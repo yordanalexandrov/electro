@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ПРОТОТИП · редакция на таблата, веригите и устройствата</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: drafting-table app. Tool rail left, 3D/plan stage centre, properties column right, status strip bottom.
+   On phones the rail becomes a horizontal strip above the status bar and properties open as a bottom sheet. */
+:root{
+  --bg:#eef0f3;            /* page ground */
+  --paper:#f4f5f7;         /* stage background */
+  --panel:#ffffff;         /* UI surfaces */
+  --line:#cfd4dc;          /* UI borders */
+  --grid-minor:#e1e4e9;
+  --grid-major:#c3c9d2;
+  --fg:#1d232c;
+  --muted:#5f6977;
+  --wall:#3a414b;          /* wall section / edges */
+  --wall3:#dde1e7;         /* wall faces in 3D */
+  --accent:#f08a24;        /* safety orange: selection, active tool */
+  --accent-ink:#1d232c;
+  --ok:#2e8b57;
+  --warn:#c9741c;
+  --bad:#c23b3b;
+  --device-fill:#ffffff;
+  --floor:#e4e0d8;         /* room floors */
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --rail:58px;
+  --side:320px;
+  --radius:6px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15181d; --paper:#1a1e24; --panel:#20252d; --line:#363d48;
+    --grid-minor:#242a32; --grid-major:#353c46;
+    --fg:#e6e9ee; --muted:#9aa4b2; --wall:#cfd5de; --wall3:#4a525e;
+    --accent:#ffa14a; --accent-ink:#15181d; --ok:#4fbf7f; --warn:#e3a04a; --bad:#e36363;
+    --device-fill:#20252d; --floor:#2a2e35; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15181d; --paper:#1a1e24; --panel:#20252d; --line:#363d48;
+  --grid-minor:#242a32; --grid-major:#353c46;
+  --fg:#e6e9ee; --muted:#9aa4b2; --wall:#cfd5de; --wall3:#4a525e;
+  --accent:#ffa14a; --accent-ink:#15181d; --ok:#4fbf7f; --warn:#e3a04a; --bad:#e36363;
+  --device-fill:#20252d; --floor:#2a2e35; color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--font);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:5px 9px;cursor:pointer;line-height:1.2}
+button:hover{border-color:var(--muted)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.danger{color:var(--bad)}
+button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+input[type=text],input[type=number],select{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:4px 7px;min-width:0}
+input[type=number]{font-family:var(--mono);font-variant-numeric:tabular-nums;width:5.5em}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;flex:none}
+.seg button{border:0;border-radius:0;padding:4px 9px}
+.seg button+button{border-left:1px solid var(--line)}
+
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:var(--rail) minmax(0,1fr) var(--side);
+  grid-template-areas:"top top top" "rail stage side" "status status status"}
+header.top{grid-area:top;display:flex;align-items:center;gap:8px;padding-block:6px;padding-left:max(12px, env(safe-area-inset-left, 0px));padding-right:max(12px, env(safe-area-inset-right, 0px));border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header .brand{display:flex;align-items:baseline;gap:8px;margin-right:4px}
+header .brand b{font-weight:600;letter-spacing:.01em}
+header .brand span{font-family:var(--mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+header #projName{width:12em}
+header .group{display:flex;gap:4px;align-items:center}
+header .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+header label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px}
+header .seg button{font-weight:600}
+#btnSide{display:none}
+
+aside.rail{grid-area:rail;display:flex;flex-direction:column;gap:4px;padding:6px;border-right:1px solid var(--line);background:var(--panel);overflow:auto}
+.rail button{width:46px;height:46px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative;flex:none}
+.rail button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.rail button .k{position:absolute;right:3px;top:2px;font:10px var(--mono);color:var(--muted)}
+.rail button.on .k{color:var(--accent-ink)}
+.rail button .t{font-size:9px;line-height:1;letter-spacing:.02em}
+.rail .gap{height:8px;flex:none}
+
+main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background:var(--paper);overflow:hidden}
+#cv,#cv3{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#cv{cursor:crosshair}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-150%);font:11px/1.2 var(--mono);color:var(--fg);background:color-mix(in srgb,var(--panel) 82%,transparent);border:1px solid var(--line);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.lbl.furn{color:var(--muted);font-size:10px;border-style:dashed}
+.lbl.sel{border-color:var(--accent);color:var(--fg);font-weight:500}
+#tip3{position:absolute;left:0;top:0;transform:translate(14px,-130%);font:12px/1.2 var(--font);color:var(--fg);background:var(--panel);border:1px solid var(--accent);border-radius:4px;padding:2px 7px;white-space:nowrap;pointer-events:none}
+.hud{position:absolute;left:10px;top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 20px);pointer-events:none}
+.hud>*{pointer-events:auto}
+.hud .opt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:5px 8px;font-size:12px;color:var(--muted)}
+.hud .opt input,.hud .opt select{font-size:12px;padding:2px 5px}
+.hud .opt .seg button{font-size:12px;padding:3px 8px}
+.hud label{display:flex;gap:4px;align-items:center}
+.draftbar{position:absolute;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.corner{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 20px)}
+.corner button{height:32px;min-width:32px;padding:0 8px;font-size:12px}
+.toast{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 12px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
+.toast.show{opacity:.92}
+
+aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0;position:relative}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:9px 6px;color:var(--muted);border-bottom:2px solid transparent}
+.tabs button.on{color:var(--fg);border-bottom-color:var(--accent);background:transparent}
+.tabbody{flex:1;overflow:auto;padding:12px 14px;min-height:0}
+.tabbody h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+.tabbody h4{margin:14px 0 6px;font-size:13px;font-weight:600}
+.props{display:grid;grid-template-columns:auto 1fr;gap:7px 10px;align-items:center}
+.props label{color:var(--muted);font-size:12px}
+.props .full{grid-column:1/-1}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--muted)}
+.pill.warn{color:var(--warn);border-color:var(--warn)}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin-right:4px}
+table.list{width:100%;border-collapse:collapse;font-size:12px}
+table.list th{text-align:left;color:var(--muted);font-weight:500;padding:4px;border-bottom:1px solid var(--line)}
+table.list td{padding:4px;border-bottom:1px solid var(--line);vertical-align:top}
+table.list tr.sel td{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+table.list tr[data-sel]{cursor:pointer}
+table.list td.num,table.list th.num{text-align:right}
+.ptlist{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-size:12px}
+.ptlist input{width:4.5em;padding:2px 5px}
+canvas#elev{width:100%;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);display:block}
+.warnlist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.warnlist li{display:flex;gap:6px;align-items:flex-start;font-size:12px;cursor:pointer}
+.warnlist li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:5px;flex:none}
+.warnlist li.ok::before{background:var(--ok)}
+.help dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:0 0 14px;font-size:12px}
+.help dt{font-family:var(--mono);color:var(--fg);white-space:nowrap}
+.help dd{margin:0;color:var(--muted)}
+.help p{font-size:12px;color:var(--muted);margin:6px 0}
+.sec{margin-top:16px}
+
+footer.status{grid-area:status;display:flex;gap:14px;align-items:center;padding-block:4px;padding-left:max(12px, env(safe-area-inset-left, 0px));padding-right:max(12px, env(safe-area-inset-right, 0px));border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--muted);min-height:30px}
+footer .hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer .coords{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
+#modal.show{display:flex}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;max-width:720px;width:100%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px}
+#modal textarea{width:100%;min-height:220px;font:12px var(--mono);background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius);padding:8px}
+#modal img{max-width:100%;border:1px solid var(--line)}
+#modal h2{margin:0;font-size:16px}
+
+@media (max-width: 860px){
+  #app{grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "stage" "rail" "status"}
+  header.top{gap:6px}
+  header .brand span,header .hideM{display:none}
+  header #projName{width:7em}
+  #btnSide{display:inline-block}
+  aside.rail{flex-direction:row;border-right:0;border-top:1px solid var(--line);padding:6px max(10px, env(safe-area-inset-left, 0px));overflow-x:auto}
+  .rail .gap{width:8px;height:auto}
+  aside.side{position:fixed;left:0;right:0;bottom:0;height:62%;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;
+    transform:translateY(105%);transition:transform .25s;z-index:20;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding-bottom:env(safe-area-inset-bottom, 0px)}
+  aside.side.open{transform:translateY(0)}
+  .side .closer{display:block}
+  .tabs{padding-right:90px}
+}
+.side .closer{display:none;position:absolute;right:10px;top:6px;padding:3px 9px;z-index:2}
+@media (prefers-reduced-motion: reduce){ aside.side,.toast{transition:none} }
+/* ---------- prototype additions ---------- */
+.ex{border:0;background:transparent;padding:0 3px;color:var(--muted);cursor:pointer;font-size:13px;line-height:1}
+.ex:hover{color:var(--accent)}
+.exbody{grid-column:1/-1;font-size:12px;color:var(--fg);background:color-mix(in srgb,var(--accent) 9%,var(--panel));border-left:3px solid var(--accent);padding:6px 8px;border-radius:4px;margin:2px 0 4px}
+.exbody .src{color:var(--muted);font-size:11px;margin-top:4px}
+.exbody a{color:inherit}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);margin:1px 2px 1px 0;cursor:pointer;background:var(--panel)}
+.chip .sw{width:8px;height:8px;border-radius:2px}
+.sev-err{color:var(--bad)} .sev-warn{color:var(--warn)} .sev-ok{color:var(--ok)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:0}
+.dot.err{background:var(--bad)} .dot.warn{background:var(--warn)} .dot.ok{background:var(--ok)}
+.calc{font-family:var(--mono);font-size:12px}
+.tree{list-style:none;margin:0;padding:0;font-size:12px}
+.tree ul{list-style:none;margin:0;padding-left:16px;border-left:1px dashed var(--line);margin-left:6px}
+.tree .node{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;cursor:pointer}
+.tree .node:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.tree .node.sel{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+.tree .node .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree .node button{padding:0 5px;font-size:11px}
+.tree .node.drop{outline:2px dashed var(--accent)}
+.kind{font:10px var(--mono);text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 3px}
+.slots{display:flex;flex-direction:column;gap:6px}
+.slot{border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:12px}
+.slot .hd{display:flex;gap:6px;align-items:center;justify-content:space-between}
+.slot .keys{display:grid;grid-template-columns:auto 1fr auto;gap:4px 6px;align-items:center;margin-top:5px}
+.slot.empty{border-style:dashed;color:var(--muted)}
+#svgplan{position:absolute;inset:0;width:100%;height:100%;display:block}
+#svgplan text{font-family:var(--mono);pointer-events:none}
+#svgplan [data-k]{cursor:pointer}
+/* switcher */
+#pswitch{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);z-index:200;display:flex;align-items:center;gap:4px;background:#111;color:#fff;border-radius:999px;padding:4px 6px;box-shadow:0 6px 24px rgba(0,0,0,.35);font:12px var(--mono)}
+#pswitch button{background:transparent;border:0;color:#fff;padding:3px 10px;font-size:14px}
+#pswitch span{padding:0 6px;white-space:nowrap}
+#pswitch .tag{background:#f08a24;color:#111;border-radius:999px;padding:1px 6px;font-weight:600}
+/* variant B */
+.vB #app{grid-template-rows:auto minmax(0,1fr) var(--dock,300px) auto;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-areas:"top top" "rail stage" "dock dock" "status status"}
+.dock{grid-area:dock;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.dock .tabs button{flex:none;padding:7px 14px}
+.dockbody{flex:1;overflow:auto;padding:10px 12px;min-height:0}
+.front{display:flex;align-items:stretch;gap:8px;min-height:100%}
+.front .ap{border:1px solid var(--line);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:3px;font-size:11px;background:var(--paper);min-width:76px}
+.front .grp{border:2px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:6px;background:color-mix(in srgb,var(--fg) 3%,transparent)}
+.front .grp.drop,.front .cols.drop{outline:2px dashed var(--accent)}
+.front .grp .gh{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:600}
+.front .cols{display:flex;gap:6px;min-height:150px}
+.col{width:112px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:flex;flex-direction:column;font-size:11px;cursor:pointer;overflow:hidden}
+.col .band{height:6px}
+.col .in{padding:5px 6px;display:flex;flex-direction:column;gap:2px}
+.col.sel{outline:2px solid var(--accent)}
+.col.paint{outline:3px solid var(--accent);box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 30%,transparent)}
+.col .nm{font-weight:600;font-size:12px}
+.col .row{justify-content:space-between}
+.col select{font-size:11px;padding:1px 2px}
+.bar{height:6px;border-radius:3px;background:var(--line);position:relative;margin:3px 0}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.add{border-style:dashed;color:var(--muted);font-size:11px}
+.card{position:absolute;right:10px;top:10px;width:300px;max-height:calc(100% - 60px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:10px 12px;font-size:12px;z-index:5}
+.card h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.grows{display:flex;flex-direction:column;gap:6px}
+.gline{display:grid;grid-template-columns:14px 140px 150px 1fr auto;gap:8px;align-items:center;font-size:12px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.gline.sel{outline:2px solid var(--accent)}
+/* variant C */
+.vC #app{grid-template-columns:300px minmax(0,1fr);grid-template-areas:"top top" "out stage" "status status"}
+.outl{grid-area:out;background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:10px 12px;min-height:0}
+.outl h3{margin:4px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.hov{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);padding:8px 10px;font-size:12px;max-width:340px;pointer-events:none}
+.hov .k{color:var(--muted)}
+.hov .why{color:var(--muted);font-size:11px;margin-left:8px}
+.modebar .seg button{padding:5px 12px}
+.armed{background:var(--accent)!important;color:var(--accent-ink)!important}
+.banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 12px;border-radius:999px;font-size:12px;z-index:6;display:flex;gap:10px;align-items:center}
+.banner button{background:transparent;color:inherit;border-color:currentColor;padding:1px 8px;font-size:11px}
+.warnlist li::before{display:none}
+.protonote{font-size:11px;color:var(--muted);border:1px dashed var(--line);border-radius:6px;padding:6px 8px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="pswitch"></div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+<script>
+'use strict';
+/* PROTOTYPE · изхвърля се. Въпрос: как изглежда и как се държи редакцията на таблата, веригите и устройствата?
+   Три варианта на един и същ модел, ?variant=A|B|C, ← / → сменят. Състоянието е само в паметта.
+   Допускане: показан е само Планът (2D). Същите панели важат и за 3D изгледа, защото изборът и оцветяването са общи. */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f1=(v,d=1)=>(Math.round(v*10**d)/10**d).toFixed(d).replace('.',',');
+const VARIANTS=[{k:'A',name:'Свойства вдясно'},{k:'B',name:'Табло отдолу'},{k:'C',name:'Режими и слоеве'}];
+let variant=(new URLSearchParams(location.search).get('variant')||'A').toUpperCase(); if(!VARIANTS.some(v=>v.k===variant)) variant='A';
+
+/* ================= model ================= */
+const ROOMS=[
+  {id:'liv',name:'Дневна',kind:'жилищна',r:[0,0,4.5,3.2]},
+  {id:'kit',name:'Кухня',kind:'кухня',r:[4.5,0,8,3.5]},
+  {id:'bed',name:'Спалня',kind:'жилищна',r:[0,3.2,4.5,6]},
+  {id:'bath',name:'Баня',kind:'баня',r:[4.5,3.5,6.3,6]},
+  {id:'hall',name:'Антре',kind:'коридор',r:[6.3,3.5,8,6]},
+];
+const WALLS=[[0,0,8,0],[8,0,8,6],[8,6,0,6],[0,6,0,0],[4.5,0,4.5,6],[0,3.2,4.5,3.2],[4.5,3.5,8,3.5],[6.3,3.5,6.3,6]];
+const IZ_B2={1.5:16.5,2.5:23,4:30,6:38,10:52};
+const SEC_COLOR={1.5:'#d98a2b',2.5:'#2f7fd9',4:'#8e44c9',6:'#c23b5b',10:'#2a9d7b'};
+const PAL=['#2f7fd9','#d9452f','#d98a2b','#2a9d7b','#8e44c9','#c23b8a','#5a8f29','#b8860b','#1f9fb5','#7a5c3e','#e0609a','#4b5bd6'];
+const GPAL=['#e0609a','#1f9fb5','#5a8f29','#b8860b','#8e44c9','#d9452f','#4b5bd6','#2a9d7b'];
+const APK={main:'Главен',mcb:'Автомат',rcd:'ДТЗ',rcbo:'RCBO',spd:'SPD'};
+const APP_TPL={Котлон:7000,Фурна:3500,Бойлер:3000,Климатик:1500,Пералня:2200,Съдомиялна:2000};
+const FRAME_TPL={s1:{label:'1 гнездо',mods:[{k:'socket'}]},s2:{label:'2 гнезда',mods:[{k:'socket'},{k:'socket'}]},k1:{label:'ключ, 1 клавиш',mods:[{k:'switch',keys:[null]}]},k2:{label:'ключ, 2 клавиша',mods:[{k:'switch',keys:[null,null]}]},ks:{label:'ключ + гнездо',mods:[{k:'switch',keys:[null]},{k:'socket'}]}};
+
+function seed(){
+  const devices=[], cables=[];
+  const D=(id,type,name,x,y,extra)=>{ devices.push(Object.assign({id,type,name,x,y},extra||{})); };
+  D('T1','board','Т1',7.92,4.4,{board:'b1'}); D('T2','board','Т2 кухня',4.58,2.4,{board:'b2'});
+  D('RK1','box','РК1',7.2,3.9); D('RK2','box','РК2',2.2,1.4); D('RK3','box','РК3',6.2,1.6); D('RK4','box','РК4',2.2,4.4);
+  D('Lh','lamp','Л антре',7.2,4.8,{P:15,group:'g_hall'}); D('Ll','lamp','Л дневна',2.2,1.9,{P:15,group:'g_liv'});
+  D('Lk','lamp','Л кухня',6.2,2.2,{P:15,group:'g_kit'}); D('Lp','lamp','Л плот',5.6,0.5,{P:15,group:null});
+  D('Lb','lamp','Л спалня',2.2,4.9,{P:15,group:'g_bed'}); D('Lw','lamp','Л баня',5.4,4.8,{P:15,group:'g_bath'});
+  const F=(id,name,x,y,h,mods,ip)=>D(id,'frame',name,x,y,{h,ip:ip||'IP20',slots:Math.max(mods.length,1),mods});
+  F('Sl','Кл дневна',4.42,2.8,100,[{k:'switch',keys:['g_liv']}]);
+  F('Sk','Кл кухня',4.58,0.7,100,[{k:'switch',keys:['g_kit',null]}]);
+  F('Sh','Кл антре',7.92,5.6,100,[{k:'switch',keys:['g_hall','g_bath']}]);
+  F('Sb','Кл спалня',4.42,3.65,100,[{k:'switch',keys:['g_bed']}]);
+  F('Sb2','Кл легло',0.08,5.3,100,[{k:'switch',keys:['g_bed']}]);
+  F('K1','К1',1.2,0.08,30,[{k:'socket'},{k:'socket'}]); F('K2','К2',3.5,0.08,30,[{k:'socket'}]); F('K3','К3',0.08,2.2,30,[{k:'socket'}]);
+  F('K4','К4',0.08,4.6,30,[{k:'socket'},{k:'socket'}]); F('K5','К5',3.6,5.92,30,[{k:'socket'}]);
+  F('Kk1','К кухня 1',5.2,0.08,110,[{k:'socket'},{k:'socket'}]); F('Kk2','К кухня 2',6.0,0.08,110,[{k:'socket'}]);
+  F('Kw','К пералня',6.2,5.92,110,[{k:'socket',app:{tpl:'Пералня',P:2200}}],'IP44');
+  D('Ak','appliance','Котлон',7.4,0.25,{tpl:'Котлон',P:7000}); D('Af','appliance','Фурна',6.9,0.25,{tpl:'Фурна',P:3500});
+  D('Ab','appliance','Бойлер',4.6,4.3,{tpl:'Бойлер',P:3000});
+  let n=0; const C=(a,b,sec,circuit,pts)=>{ n++; cables.push({id:'c'+n,name:'Каб '+n,a,b,sec,circuit,pts:pts||[],where:'в мазилка',tube:true}); };
+  // Q1 контакти дневна
+  C('T1','RK1',2.5,'q1',[[7.6,4.4],[7.6,3.9]]); C('RK1','RK2',2.5,'q1',[[7.2,3.0],[2.2,3.0]]);
+  C('RK2','K1',2.5,'q1',[[1.2,1.4]]); C('RK2','K2',2.5,'q1',[[3.5,1.4]]); C('RK2','K3',2.5,'q1',[[0.5,1.4],[0.5,2.2]]);
+  // Q2 контакти спалня
+  C('T1','RK1',2.5,'q2',[[7.65,4.35],[7.65,3.95]]); C('RK1','RK4',2.5,'q2',[[7.2,3.4],[2.2,3.4]]);
+  C('RK4','K4',2.5,'q2',[[0.5,4.4],[0.5,4.6]]); C('RK4','K5',2.5,'q2',[[3.6,4.4]]);
+  // Q3 осветление
+  C('T1','RK1',1.5,'q3',[[7.55,4.45],[7.55,3.85]]); C('RK1','Lh',1.5,'q3'); C('RK1','Sh',1.5,'q3',[[7.75,3.95],[7.75,5.6]]);
+  C('RK1','Lw',1.5,'q3',[[7.2,4.2],[5.4,4.2]]); C('RK1','RK3',1.5,'q3',[[6.2,3.9]]);
+  C('RK3','Lk',1.5,'q3'); C('RK3','Lp',1.5,'q3',[[5.6,1.6]]); C('RK3','Sk',1.5,'q3',[[4.8,1.6],[4.8,0.7]]);
+  C('RK1','RK2',1.5,'q3',[[7.25,3.85],[7.25,2.95],[2.25,2.95],[2.25,1.4]]); C('RK2','Ll',1.5,'q3'); C('RK2','Sl',1.5,'q3',[[4.2,1.4],[4.2,2.8]]);
+  C('RK1','RK4',1.5,'q3',[[7.15,3.9],[7.15,3.45],[2.25,3.45],[2.25,4.4]]); C('RK4','Lb',1.5,'q3'); C('RK4','Sb',1.5,'q3',[[4.2,4.4],[4.2,3.65]]); C('RK4','Sb2',1.5,'q3',[[1.0,4.4],[1.0,5.3]]);
+  // Q4 кухня контакти
+  C('T1','RK3',2.5,'q4',[[7.8,4.4],[7.8,1.6]]); C('RK3','Kk1',2.5,'q4',[[5.2,1.65]]); C('RK3','Kk2',2.5,'q4',[[6.0,1.65]]);
+  // Q5 захранване Т2
+  C('T1','T2',6,'q5',[[7.85,4.4],[7.85,3.6],[4.7,3.6],[4.7,2.4]]);
+  C('T2','Ak',6,'q21',[[4.7,2.35],[4.7,0.4],[7.4,0.4]]); C('T2','Af',2.5,'q22',[[4.75,2.3],[4.75,0.35],[6.9,0.35]]);
+  // Q6 бойлер, Q7 пералня
+  C('T1','Ab',2.5,'q6',[[7.6,4.55],[4.7,4.55],[4.7,4.3]]); C('T1','Kw',2.5,'q7',[[7.65,4.6],[7.65,5.0],[6.2,5.0]]);
+  const aps=[]; const A=(id,board,parent,kind,f)=>aps.push(Object.assign({id,board,parent,kind,In:16,curve:'B',IdN:30,idType:'A',circuit:null},f||{}));
+  A('m1','b1',null,'main',{In:40}); A('s1','b1','m1','spd');
+  A('r1','b1','m1','rcd',{In:40}); A('a1','b1','r1','mcb',{circuit:'q1'}); A('a2','b1','r1','mcb',{circuit:'q2'});
+  A('r2','b1','m1','rcd',{In:40}); A('a4','b1','r2','mcb',{circuit:'q4'}); A('a5','b1','r2','mcb',{In:40,curve:'C',circuit:'q5'}); A('a6','b1','r2','mcb',{circuit:'q6'});
+  A('a7','b1','m1','rcbo',{circuit:'q7'}); A('a3','b1','m1','mcb',{In:10,circuit:'q3'});
+  A('m2','b2',null,'main',{In:40}); A('a21','b2','m2','mcb',{In:32,circuit:'q21'}); A('a22','b2','m2','mcb',{circuit:'q22'});
+  const circuits=[['q1','Q1'],['q2','Q2'],['q3','Q3'],['q4','Q4'],['q5','Q5'],['q6','Q6'],['q7','Q7'],['q21','Q2.1'],['q22','Q2.2']].map(([id,no],i)=>({id,no,name:null,Kc:id==='q5'?0.7:null,color:PAL[i%PAL.length]}));
+  const groups=[['g_liv','Дневна'],['g_kit','Кухня'],['g_hall','Антре'],['g_bath','Баня'],['g_bed','Спалня']].map(([id,name],i)=>({id,name,color:GPAL[i]}));
+  return {boards:[{id:'b1',name:'Т1',dev:'T1',cap:[2,12]},{id:'b2',name:'Т2 кухня',dev:'T2',cap:[1,8]}],aps,circuits,devices,cables,groups,
+    set:{P_lamp:15,P_socket:300,Kc:{'осветителна':1,'контактна':0.6,'специална':1,'захранване':1}}};
+}
+let M=seed();
+let undoStack=[];
+function push(){ undoStack.push(JSON.stringify(M)); if(undoStack.length>80) undoStack.shift(); }
+function undo(){ if(!undoStack.length) return; M=JSON.parse(undoStack.pop()); render(); toast('Отменено'); }
+
+/* ---------- lookups ---------- */
+const dev=id=>M.devices.find(d=>d.id===id);
+const cab=id=>M.cables.find(c=>c.id===id);
+const ap=id=>M.aps.find(a=>a.id===id);
+const circ=id=>M.circuits.find(c=>c.id===id);
+const grp=id=>M.groups.find(g=>g.id===id);
+const board=id=>M.boards.find(b=>b.id===id);
+const apOfC=cid=>M.aps.find(a=>a.circuit===cid);
+const boardOfC=cid=>{ const a=apOfC(cid); return a&&board(a.board); };
+const cablesOf=did=>M.cables.filter(c=>c.a===did||c.b===did);
+const roomAt=(x,y)=>ROOMS.find(r=>x>=r.r[0]&&x<=r.r[2]&&y>=r.r[1]&&y<=r.r[3])||null;
+const children=(bid,pid)=>M.aps.filter(a=>a.board===bid&&a.parent===pid);
+function apLabel(a){ if(a.kind==='mcb') return a.curve+a.In; if(a.kind==='rcbo') return 'RCBO '+a.curve+a.In+' '+a.IdN+' mA'; if(a.kind==='rcd') return 'ДТЗ '+a.In+' A '+a.IdN+' mA '+a.idType; if(a.kind==='main') return 'Главен '+a.In+' A'; return 'SPD'; }
+const TYPE_LABEL={board:'Табло',box:'Разклонителна кутия',lamp:'Лампа',frame:'Рамка',appliance:'Уред'};
+
+/* ---------- derived ---------- */
+function devCircuits(did){ return [...new Set(cablesOf(did).map(c=>c.circuit).filter(Boolean))]; }
+function reach(cid){
+  const b=boardOfC(cid); const prev=new Map(); if(!b) return prev;
+  const q=[b.dev]; prev.set(b.dev,null);
+  while(q.length){ const u=q.shift(); for(const c of M.cables){ if(c.circuit!==cid) continue; let v=null; if(c.a===u) v=c.b; else if(c.b===u) v=c.a; if(v&&!prev.has(v)){ prev.set(v,{from:u,cable:c.id}); const dv=dev(v); if(dv&&!(dv.type==='board')) q.push(v); } } }
+  return prev;
+}
+function pathTo(cid,did){ const p=reach(cid); if(!p.has(did)) return null; const out=[]; let cur=did; while(cur){ const e=p.get(cur); out.unshift({dev:cur,cable:e&&e.cable}); cur=e&&e.from; } return out; }
+function circuitDevs(cid){ const b=boardOfC(cid); const s=new Set(); M.cables.filter(c=>c.circuit===cid).forEach(c=>{ s.add(c.a); s.add(c.b); }); if(b) s.delete(b.dev); return [...s].map(dev).filter(Boolean); }
+function loadsOf(cid){
+  const L=[];
+  for(const d of circuitDevs(cid)){
+    if(d.type==='lamp') L.push({d,P:d.P??M.set.P_lamp,what:'лампа'});
+    else if(d.type==='appliance') L.push({d,P:d.P,what:'Уред '+d.tpl});
+    else if(d.type==='frame') d.mods.forEach(m=>{ if(m.k==='socket') L.push({d,P:m.app?m.app.P:M.set.P_socket,what:m.app?'гнездо за '+m.app.tpl:'гнездо'}); });
+    else if(d.type==='board'&&d.board) L.push({d,sub:d.board,what:'подтабло'});
+  }
+  return L;
+}
+function kindOf(cid){ const L=loadsOf(cid); if(L.some(l=>l.sub)) return 'захранване'; const lamp=L.some(l=>l.d.type==='lamp'), sock=L.some(l=>l.what.startsWith('гнездо')), app=L.some(l=>l.d.type==='appliance');
+  if(sock) return 'контактна'; if(app) return 'специална'; if(lamp) return 'осветителна'; return 'празна'; }
+function KcOf(cid){ const c=circ(cid); return c.Kc??M.set.Kc[kindOf(cid)]??1; }
+function boardIB(bid){ return M.aps.filter(a=>a.board===bid&&a.circuit).reduce((s,a)=>s+IB(a.circuit),0); }
+function IB(cid){ const L=loadsOf(cid), k=KcOf(cid); if(L.some(l=>l.sub)) return L.filter(l=>l.sub).reduce((s,l)=>s+boardIB(l.sub),0)*k; return L.reduce((s,l)=>s+l.P,0)*k/230; }
+function IZ(cid){ const cs=M.cables.filter(c=>c.circuit===cid); if(!cs.length) return null; let w=cs[0]; cs.forEach(c=>{ if(IZ_B2[c.sec]<IZ_B2[w.sec]) w=c; }); return {v:IZ_B2[w.sec],cable:w}; }
+function rcdOf(cid){ let a=apOfC(cid); if(!a) return null; if(a.kind==='rcbo') return a; while(a.parent){ a=ap(a.parent); if(!a) break; if(a.kind==='rcd'||a.kind==='rcbo') return a; } return null; }
+const inBath=cid=>circuitDevs(cid).some(d=>{ const r=roomAt(d.x,d.y); return r&&r.kind==='баня'; });
+function cName(cid){ const c=circ(cid); if(!c) return 'без Верига'; if(c.name) return c.name; const k=kindOf(cid); const rooms=[...new Set(circuitDevs(cid).filter(d=>d.type!=='box').map(d=>(roomAt(d.x,d.y)||{}).name).filter(Boolean))];
+  const kk={'осветителна':'Осветление','контактна':'Контакти','специална':'','захранване':'Захранване'}[k]??'';
+  if(k==='захранване'){ const s=loadsOf(cid).find(l=>l.sub); return 'Захранване '+board(s.sub).name; }
+  if(k==='специална'){ const a=loadsOf(cid).find(l=>l.d.type==='appliance'); return a?a.d.name:'Специална'; }
+  if(k==='празна') return 'Празна Верига';
+  return kk+(rooms.length&&rooms.length<=2?' '+rooms.join(', ').toLowerCase():''); }
+const cColor=cid=>{ const c=circ(cid); return c?c.color:'#999999'; };
+
+function keysOf(gid){ const out=[]; M.devices.forEach(d=>{ if(d.type!=='frame') return; d.mods.forEach((m,mi)=>{ if(m.k==='switch') m.keys.forEach((g,ki)=>{ if(g===gid) out.push({d,mi,ki,two:m.keys.length===2}); }); }); }); return out; }
+function lampsOf(gid){ return M.devices.filter(d=>d.type==='lamp'&&d.group===gid); }
+function control(gid){ const K=keysOf(gid); const n=K.length;
+  if(n===0) return {type:'без управление',roles:[],why:'Групата няма Клавиш, затова няма как да се включи.'};
+  if(n===1) return K[0].two?{type:'сериен ключ',roles:['сериен'],why:'Един Клавиш, който е на двуклавишен ключ, затова ключът е сериен.'}:{type:'обикновено',roles:['обикновен'],why:'Един Клавиш на едноклавишен ключ.'};
+  const frames=new Set(K.map(k=>k.d.id));
+  if(n===2) return frames.size===2?{type:'девиаторно',roles:['девиатор','девиатор'],why:'Два Клавиша в '+[...frames].map(f=>dev(f).name).join(' и ')+' управляват една група, затова и двата са девиатори.'}:{type:'два клавиша на едно място',roles:['?','?'],why:'Двата Клавиша са в една Рамка. Това обикновено е грешка при свързването.'};
+  return {type:'кръстато',roles:K.map((k,i)=>i===0||i===n-1?'девиатор':'кръстат'),why:n+' Клавиша управляват групата: двата крайни са девиатори, а '+(n-2)+' в средата '+(n-2===1?'е кръстат':'са кръстати')+'.'}; }
+function keyRole(fid,mi,ki){ const g=dev(fid).mods[mi].keys[ki]; if(!g) return null; const K=keysOf(g); const i=K.findIndex(k=>k.d.id===fid&&k.mi===mi&&k.ki===ki); return control(g).roles[i]; }
+
+function checks(){
+  const out=[]; const E=(sev,text,obj,why)=>out.push({sev,text,obj,why});
+  for(const c of M.circuits){ const a=apOfC(c.id); if(!a) continue; const ib=IB(c.id), iz=IZ(c.id), k=kindOf(c.id);
+    if(k==='празна') continue;
+    if(ib>a.In) E('err',`${c.no}: I_B ${f1(ib)} A > I_n ${a.In} A`,{k:'circuit',id:c.id},'Токът на товара е по-голям от номинала на автомата и той ще изключва. Наредба № 3, чл. 1714 (I_B ≤ I_n ≤ I_Z).');
+    if(iz&&a.In>iz.v) E('err',`${c.no}: I_n ${a.In} A > I_Z ${iz.v} A (${iz.cable.name}, ${f1(iz.cable.sec)} mm²)`,{k:'circuit',id:c.id},'Автоматът пропуска повече ток, отколкото кабелът понася. Сменете автомата с по-малък или кабела с по-дебел.');
+    const r=rcdOf(c.id);
+    if(!r&&(k==='контактна'||inBath(c.id))) E('err',`${c.no}: няма ДТЗ 30 mA`,{k:'circuit',id:c.id},'Контактите и всичко в банята трябва да са защитени с ДТЗ 30 mA (Наредба № 3, чл. 1789).');
+    else if(!r&&k==='осветителна') E('warn',`${c.no}: осветлението е без ДТЗ`,{k:'circuit',id:c.id},'БДС HD 60364-4-41 препоръчва ДТЗ 30 mA и за осветлението. Наредбата не я изисква.');
+    const p=reach(c.id); circuitDevs(c.id).forEach(d=>{ if(!p.has(d.id)) E('err',`${d.name}: виси на ${c.no} без връзка до таблото`,{k:'device',id:d.id},'Кабелите на тази Верига не стигат до таблото.'); });
+  }
+  M.cables.filter(c=>!c.circuit||!apOfC(c.circuit)).forEach(c=>E('err',`${c.name}: без Верига`,{k:'cable',id:c.id},'Всеки Кабел носи Верига. Изберете я в свойствата на Кабела.'));
+  M.devices.forEach(d=>{ if(d.type==='box'||d.type==='board') return; const cs=devCircuits(d.id);
+    if(!cs.length) E('err',`${d.name}: няма Кабел`,{k:'device',id:d.id},'Устройството не е свързано. Свържете го с Кабел от кутия или от друго устройство.');
+    else if(cs.length>1&&!(d.type==='frame'&&d.mods.every(m=>m.k==='switch'))) E('err',`${d.name}: на две Вериги (${cs.map(x=>circ(x)?.no).join(', ')})`,{k:'device',id:d.id},'Консуматорът трябва да е на една Верига. Позволено е само при ключ.'); });
+  M.devices.filter(d=>d.type==='lamp'&&!d.group).forEach(d=>E('warn',`${d.name}: без управление`,{k:'device',id:d.id},'Лампата не е в Осветителна група, затова никой Клавиш не я управлява.'));
+  M.devices.filter(d=>d.type==='frame').forEach(d=>d.mods.forEach((m,mi)=>{ if(m.k==='switch') m.keys.forEach((g,ki)=>{ if(!g) E('warn',`${d.name}: Клавиш ${ki+1} без група`,{k:'device',id:d.id},'Клавишът не управлява нищо.'); }); }));
+  M.groups.forEach(g=>{ const L=lampsOf(g.id), K=keysOf(g.id); if(!L.length&&!K.length) return;
+    if(!K.length) E('warn',`Група „${g.name}“: без Клавиш`,{k:'group',id:g.id},'Групата няма управление.');
+    const cs=new Set([...L.flatMap(d=>devCircuits(d.id)),...K.flatMap(k=>devCircuits(k.d.id))]); if(cs.size>1) E('err',`Група „${g.name}“: на няколко Вериги`,{k:'group',id:g.id},'Лампите и Клавишите на една група трябва да са на една Верига (#7).'); });
+  return out;
+}
+function checksFor(o){ return checks().filter(c=>c.obj.k===o.k&&c.obj.id===o.id); }
+function worst(list){ return list.some(c=>c.sev==='err')?'err':list.length?'warn':'ok'; }
+
+/* ---------- explanations (Обяснение) ---------- */
+function exCircuitOfDevice(d){ const cs=devCircuits(d.id); if(!cs.length) return 'Устройството няма Кабел, затова няма Верига. Веригата не се избира ръчно, а идва от Кабелите.';
+  return cs.map(cid=>{ const p=pathTo(cid,d.id); const chain=p?p.map(s=>(s.cable?`<span class="muted">→ ${esc(cab(s.cable).name)} →</span> `:'')+esc(dev(s.dev).name)).join(' '):'<span class="sev-err">няма връзка до таблото</span>';
+    return `<b>${esc(circ(cid).no)}</b> ${esc(cName(cid))}: ${chain}`; }).join('<br>')+`<div class="src">Веригата на устройството се изчислява от Кабелите му (Модел на таблата, т. 6). За да я смените, сменете Веригата на Кабела.</div>`; }
+function exIB(cid){ const L=loadsOf(cid), k=KcOf(cid), kind=kindOf(cid), c=circ(cid);
+  if(L.some(l=>l.sub)){ const s=L.find(l=>l.sub); const parts=M.aps.filter(a=>a.board===s.sub&&a.circuit).map(a=>`${circ(a.circuit).no} ${f1(IB(a.circuit))} A`).join(' + ');
+    return `<span class="calc">I_B = (${parts}) × Kс ${f1(k,2)} = ${f1(IB(cid))} A</span><div class="src">Подтабло: сумата на I_B на Веригите му по Kс на захранващата Верига${c.Kc!=null?' (Kс е сменен ръчно)':''}.</div>`; }
+  const groups={}; L.forEach(l=>{ const key=l.what+'·'+l.P; groups[key]=groups[key]||{what:l.what,P:l.P,n:0}; groups[key].n++; });
+  const sum=L.reduce((s,l)=>s+l.P,0);
+  return `<span class="calc">I_B = ΣP × Kс / 230 V<br>ΣP = ${Object.values(groups).map(g=>`${g.n}×${g.P} W (${esc(g.what)})`).join(' + ')||'0'} = ${sum} W<br>I_B = ${sum} × ${f1(k,2)} / 230 = ${f1(IB(cid))} A</span><div class="src">Kс ${f1(k,2)} ${c.Kc!=null?'е сменен ръчно за тази Верига':'е подразбирането за '+kind+' Верига в настройките на Проекта'}. Гнездо без Уред се смята 300 W, лампа 15 W (настройки).</div>`; }
+function exIZ(cid){ const z=IZ(cid); if(!z) return 'Няма Кабели.'; const c=z.cable; return `<span class="calc">${esc(c.name)}: ${f1(c.sec)} mm² мед, ${esc(c.where)}, ${c.tube?'в тръба':'без тръба'} → метод B2 → I_Z = ${z.v} A</span><div class="src">Взема се най-слабият Кабел на Веригата. Таблица B.52.4 на IEC 60364-5-52, 2 натоварени жила, PVC, 30 °C.</div>`; }
+function exKind(cid){ const L=loadsOf(cid); const k=kindOf(cid); const has=w=>L.filter(l=>w(l)).length;
+  return `${has(l=>l.d.type==='lamp')} лампи, ${has(l=>l.what.startsWith('гнездо'))} гнезда, ${has(l=>l.d.type==='appliance')} Уреда${L.some(l=>l.sub)?', подтабло':''} → <b>${k}</b>.<div class="src">Видът се изчислява от консуматорите. Смесената Верига (лампи и контакти) се проверява като контактна.</div>`; }
+function exRCD(cid){ const r=rcdOf(cid); const k=kindOf(cid); if(r) return `Защитена от ${esc(apLabel(r))}${r.id===apOfC(cid).id?' (вградена)':', която е над нея в таблото'}.`;
+  return (k==='контактна'||inBath(cid)?'<span class="sev-err">Задължителна е</span> (Наредба № 3, чл. 1789: контакти, баня).':'<span class="sev-warn">Препоръчва се</span> от БДС HD 60364-4-41, но наредбата не я изисква.')+'<div class="src">Преместете автомата под ДТЗ или го сменете с RCBO.</div>'; }
+function exControl(gid){ const c=control(gid); return `<b>${c.type}</b>: ${esc(c.why)}<div class="src">Видът на управлението се изчислява от броя Клавиши в групата и не се избира (Модел на устройствата, т. 2).</div>`; }
+function exRoom(d){ const r=roomAt(d.x,d.y); return r?`Устройството е в ${esc(r.name)} (${r.kind}), защото е в нейния контур.`:'Извън Стаите.'; }
+
+/* open explanations survive re-render */
+const openEx=new Set();
+const exB=id=>`<button class="ex" data-ex="${id}" title="Обяснение" aria-label="Обяснение">ⓘ</button>`;
+const exD=(id,html)=>`<div class="exbody" data-exb="${id}" ${openEx.has(id)?'':'hidden'}>${html}</div>`;
+document.addEventListener('click',e=>{ const b=e.target.closest('.ex'); if(!b) return; e.stopPropagation(); const id=b.dataset.ex; openEx.has(id)?openEx.delete(id):openEx.add(id); document.querySelectorAll(`[data-exb="${CSS.escape(id)}"]`).forEach(x=>x.hidden=!openEx.has(id)); },true);
+
+/* ---------- mutations ---------- */
+let seqC=10, seqA=50, seqG=10, seqD=50;
+function nextNo(bid){ const b=board(bid); const pre=bid==='b1'?'Q':'Q2.'; const used=M.circuits.filter(c=>boardOfC(c.id)===b).map(c=>parseInt(c.no.replace(pre,''))||0); return pre+(Math.max(0,...used)+1); }
+function addAp(bid,parent,kind){ push(); const a={id:'a'+(++seqA),board:bid,parent,kind,In:kind==='rcd'?40:16,curve:'B',IdN:30,idType:'A',circuit:null};
+  if(kind==='mcb'||kind==='rcbo'){ const c={id:'q'+(++seqC),no:nextNo(bid),name:null,Kc:null,color:PAL[M.circuits.length%PAL.length]}; M.circuits.push(c); a.circuit=c.id; }
+  M.aps.push(a); render(); return a; }
+function removeAp(id){ const a=ap(id); if(!a||a.kind==='main') return; push(); M.aps.filter(x=>x.parent===id).forEach(x=>x.parent=a.parent);
+  if(a.circuit){ M.cables.filter(c=>c.circuit===a.circuit).forEach(c=>c.circuit=null); M.circuits=M.circuits.filter(c=>c.id!==a.circuit); }
+  M.aps=M.aps.filter(x=>x.id!==id); if(sel&&sel.id===id) sel=null; render(); }
+function canParent(a,p){ if(!p) return false; if(p.id===a.id) return false; if(!['main','rcd'].includes(p.kind)) return false; let q=p; while(q){ if(q.id===a.id) return false; q=q.parent&&ap(q.parent); } return true; }
+function moveAp(id,pid){ const a=ap(id), p=ap(pid); if(!canParent(a,p)) { toast('Там не може'); return; } push(); a.parent=pid; a.board=p.board; render(); toast(`${apLabel(a)} е под ${apLabel(p)}`); }
+function setAp(id,k,v){ push(); ap(id)[k]=v; render(); }
+function setCable(id,cid){ const c=cab(id); if(c.circuit===cid) return; push(); c.circuit=cid; render(); }
+function setKey(fid,mi,ki,gid){ push(); dev(fid).mods[mi].keys[ki]=gid; render(); }
+function setLampGroup(lid,gid){ push(); dev(lid).group=gid; render(); }
+function newGroup(name){ const g={id:'g'+(++seqG),name:name||('Група '+seqG),color:GPAL[M.groups.length%GPAL.length]}; M.groups.push(g); return g; }
+function nearestWallPt(x,y){ let best=null; WALLS.forEach(([x1,y1,x2,y2])=>{ const dx=x2-x1,dy=y2-y1,L2=dx*dx+dy*dy; let t=((x-x1)*dx+(y-y1)*dy)/L2; t=Math.max(0,Math.min(1,t)); const px=x1+dx*t,py=y1+dy*t,d=Math.hypot(x-px,y-py); if(!best||d<best.d){ const nx=-dy/Math.sqrt(L2),ny=dx/Math.sqrt(L2); const s=((x-px)*nx+(y-py)*ny)>=0?1:-1; best={d,x:px+nx*s*0.08,y:py+ny*s*0.08}; } }); return best; }
+function placeFrame(x,y,tpl){ const w=nearestWallPt(x,y); if(!w||w.d>0.5){ toast('Рамката е в стена: кликнете до стена'); return null; } push();
+  const T=FRAME_TPL[tpl]; const mods=JSON.parse(JSON.stringify(T.mods)); const isSw=mods.some(m=>m.k==='switch'); const r=roomAt(w.x,w.y);
+  const d={id:'d'+(++seqD),type:'frame',name:(isSw?'Кл ':'К ')+seqD,x:w.x,y:w.y,h:isSw?100:(r&&r.kind==='кухня'?110:30),ip:r&&r.kind==='баня'?'IP44':'IP20',slots:Math.max(mods.length,1),mods};
+  M.devices.push(d); render(); return d; }
+function placeLamp(x,y){ push(); const d={id:'d'+(++seqD),type:'lamp',name:'Л '+seqD,x,y,P:15,group:null}; M.devices.push(d); render(); return d; }
+function connect(did,srcId,cid){ const d=dev(did), s=dev(srcId); const cs=devCircuits(srcId).filter(x=>apOfC(x));
+  const go=c=>{ push(); const n=M.cables.length+1; M.cables.push({id:'c'+(++seqD),name:'Каб '+n,a:srcId,b:did,sec:kindOf(c)==='осветителна'?1.5:2.5,circuit:c,pts:[[s.x,d.y]],where:'в мазилка',tube:true}); render(); toast(`Кабелът взе ${circ(c).no} от ${s.name}`); };
+  if(s.type==='board'){ askCircuit(M.aps.filter(a=>a.board===s.board&&a.circuit).map(a=>a.circuit),`Табло ${s.name}: от коя Верига?`,go); return; }
+  if(!cs.length){ toast(s.name+' няма Верига'); return; }
+  if(cs.length===1) return go(cs[0]);
+  askCircuit(cs,`${s.name} събира ${cs.length} Вериги. Коя да носи новият Кабел?`,go); }
+function askCircuit(list,title,cb){ const m=$('modal'), b=$('modalBox'); b.innerHTML=`<h2>${esc(title)}</h2><div class="row">${list.map(c=>`<button data-c="${c}"><span class="swatch" style="background:${cColor(c)}"></span>${esc(circ(c).no)} ${esc(cName(c))}</button>`).join('')}</div><p class="small muted">Новият Кабел взема Веригата на устройството, от което тръгва. Кутията има няколко, затова приложението пита (Модел на таблата, т. 1).</p><div class="row"><button id="mX">Отказ</button></div>`;
+  m.classList.add('show'); b.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{ m.classList.remove('show'); cb(x.dataset.c); }); $('mX').onclick=()=>m.classList.remove('show'); }
+function toast(t){ let el=$('toast'); if(!el) return; el.textContent=t; el.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('show'),1800); }
+
+/* ================= plan (SVG) ================= */
+function devPathPts(c){ const a=dev(c.a), b=dev(c.b); return [[a.x,a.y],...c.pts,[b.x,b.y]]; }
+function planSVG(o){
+  // o: {colorBy:'circuit'|'section', focus:cid|null, sel, light:bool, linkGroup:gid|null, armedKey}
+  const s=[]; const sw=0.035;
+  ROOMS.forEach(r=>{ s.push(`<rect x="${r.r[0]}" y="${r.r[1]}" width="${r.r[2]-r.r[0]}" height="${r.r[3]-r.r[1]}" fill="var(--floor)" opacity=".55"/>`);
+    s.push(`<text x="${r.r[0]+0.15}" y="${r.r[3]-0.15}" font-size="0.16" fill="var(--muted)" opacity=".8">${esc(r.name)}</text>`); });
+  WALLS.forEach(w=>s.push(`<line x1="${w[0]}" y1="${w[1]}" x2="${w[2]}" y2="${w[3]}" stroke="var(--wall)" stroke-width="0.12" stroke-linecap="square"/>`));
+  const dimC=c=>(o.focus&&c.circuit!==o.focus)||o.light;
+  M.cables.forEach(c=>{ const pts=devPathPts(c).map(p=>p.join(',')).join(' ');
+    const col=o.colorBy==='section'?SEC_COLOR[c.sec]:(c.circuit&&apOfC(c.circuit)?cColor(c.circuit):'#999999');
+    const isSel=o.sel&&o.sel.k==='cable'&&o.sel.id===c.id; const op=dimC(c)?(o.light?0.12:0.13):1;
+    s.push(`<g data-k="cable" data-id="${c.id}" opacity="${op}"><polyline points="${pts}" fill="none" stroke="transparent" stroke-width="0.16"/>${isSel?`<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="0.11" opacity=".6"/>`:''}<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${c.sec>=4?sw*1.6:sw}" stroke-dasharray="${c.circuit&&apOfC(c.circuit)?'':'0.08 0.05'}"/></g>`); });
+  if(o.light){ M.groups.forEach(g=>{ const K=keysOf(g.id), L=lampsOf(g.id); const hl=o.linkGroup===g.id;
+    K.forEach(k=>L.forEach(l=>{ const kp=keyPos(k.d,k.mi,k.ki); s.push(`<line x1="${kp[0]}" y1="${kp[1]}" x2="${l.x}" y2="${l.y}" stroke="${g.color}" stroke-width="${hl?0.04:0.025}" stroke-dasharray="0.1 0.06" opacity="${o.linkGroup&&!hl?0.25:0.95}"/>`); }));
+    if(L.length>1){ for(let i=1;i<L.length;i++) s.push(`<line x1="${L[i-1].x}" y1="${L[i-1].y}" x2="${L[i].x}" y2="${L[i].y}" stroke="${g.color}" stroke-width="0.02" opacity=".7"/>`); } }); }
+  M.devices.forEach(d=>{ const isSel=o.sel&&o.sel.k==='device'&&o.sel.id===d.id; const cs=devCircuits(d.id);
+    const ring=o.colorBy==='circuit'&&cs.length===1?cColor(cs[0]):'var(--fg)';
+    const dim=(o.focus&&!cs.includes(o.focus)&&!(d.type==='board'&&boardOfC(o.focus)&&boardOfC(o.focus).dev===d.id))||(o.light&&!['lamp','frame'].includes(d.type))||(o.light&&d.type==='frame'&&!d.mods.some(m=>m.k==='switch'));
+    let g='';
+    if(d.type==='board') g=`<rect x="${d.x-0.18}" y="${d.y-0.09}" width="0.36" height="0.18" fill="var(--fg)" rx="0.02"/><text x="${d.x}" y="${d.y+0.045}" font-size="0.11" fill="var(--bg)" text-anchor="middle">${esc(d.name.split(' ')[0])}</text>`;
+    else if(d.type==='box') g=`<rect x="${d.x-0.08}" y="${d.y-0.08}" width="0.16" height="0.16" transform="rotate(45 ${d.x} ${d.y})" fill="var(--device-fill)" stroke="${cs.length>1?'var(--fg)':ring}" stroke-width="0.025"/>${cs.length>1?cs.map((c,i)=>`<circle cx="${d.x-0.06*(cs.length-1)/2+i*0.06}" cy="${d.y+0.17}" r="0.025" fill="${cColor(c)}"/>`).join(''):''}`;
+    else if(d.type==='lamp'){ const gc=d.group&&grp(d.group)?grp(d.group).color:null; g=`${o.light&&gc?`<circle cx="${d.x}" cy="${d.y}" r="0.17" fill="${gc}" opacity=".25"/>`:''}<circle cx="${d.x}" cy="${d.y}" r="0.11" fill="var(--device-fill)" stroke="${o.light?(gc||'var(--bad)'):ring}" stroke-width="0.03" ${o.light&&!gc?'stroke-dasharray="0.04 0.03"':''}/><path d="M${d.x-0.075} ${d.y-0.075}L${d.x+0.075} ${d.y+0.075}M${d.x+0.075} ${d.y-0.075}L${d.x-0.075} ${d.y+0.075}" stroke="${o.light?(gc||'var(--bad)'):ring}" stroke-width="0.02"/>`; }
+    else if(d.type==='appliance') g=`<rect x="${d.x-0.13}" y="${d.y-0.11}" width="0.26" height="0.22" fill="var(--device-fill)" stroke="${ring}" stroke-width="0.03"/><text x="${d.x}" y="${d.y+0.04}" font-size="0.1" fill="var(--fg)" text-anchor="middle">${esc(d.tpl[0])}</text>`;
+    else if(d.type==='frame'){ const n=d.slots, w=0.11; const x0=d.x-n*w/2;
+      g=`<rect x="${x0-0.02}" y="${d.y-0.075}" width="${n*w+0.04}" height="0.15" fill="var(--device-fill)" stroke="${ring}" stroke-width="0.025" rx="0.02"/>`;
+      for(let i=0;i<n;i++){ const m=d.mods[i]; const cx=x0+w*i+w/2;
+        if(!m) g+=`<rect x="${cx-0.04}" y="${d.y-0.04}" width="0.08" height="0.08" fill="none" stroke="var(--muted)" stroke-width="0.01" stroke-dasharray="0.02 0.015"/>`;
+        else if(m.k==='socket') g+=`<circle cx="${cx}" cy="${d.y}" r="0.04" fill="none" stroke="var(--fg)" stroke-width="0.015"/>${m.app?`<circle cx="${cx}" cy="${d.y}" r="0.015" fill="var(--fg)"/>`:''}`;
+        else if(m.k==='switch'){ m.keys.forEach((kg,ki)=>{ const kx=cx-(m.keys.length-1)*0.022+ki*0.044; const gc=kg&&grp(kg)?grp(kg).color:null;
+          g+= o.light? '' : `<line x1="${kx}" y1="${d.y+0.04}" x2="${kx+0.02}" y2="${d.y-0.045}" stroke="var(--fg)" stroke-width="0.015"/>`; }); } }
+      if(o.light) d.mods.forEach((m,mi)=>{ if(m.k==='switch') m.keys.forEach((kg,ki)=>{ const [kx,ky]=keyPos(d,mi,ki); const gc=kg&&grp(kg)?grp(kg).color:null; const armed=o.armedKey&&o.armedKey.f===d.id&&o.armedKey.mi===mi&&o.armedKey.ki===ki;
+          g+=`<g data-k="key" data-id="${d.id}:${mi}:${ki}"><rect x="${kx-0.07}" y="${ky-0.07}" width="0.14" height="0.14" rx="0.02" fill="${gc||'var(--panel)'}" stroke="${armed?'var(--accent)':gc?'var(--fg)':'var(--bad)'}" stroke-width="${armed?0.04:0.015}" ${gc?'':'stroke-dasharray="0.03 0.02"'}/><text x="${kx}" y="${ky+0.035}" font-size="0.09" fill="${gc?'#fff':'var(--fg)'}" text-anchor="middle">${ki+1}</text></g>`; }); });
+    }
+    s.push(`<g data-k="device" data-id="${d.id}" opacity="${dim?0.22:1}">${isSel?`<circle cx="${d.x}" cy="${d.y}" r="0.24" fill="var(--accent)" opacity=".28"/>`:''}${g}${o.labels!==false?`<text x="${d.x}" y="${d.y-0.17}" font-size="0.1" fill="var(--fg)" text-anchor="middle">${esc(d.name)}</text>`:''}</g>`); });
+  if(o.placeGhost) s.push(o.placeGhost);
+  return `<svg id="svgplan" viewBox="-0.4 -0.45 8.8 6.9" preserveAspectRatio="xMidYMid meet">${s.join('')}</svg>`;
+}
+function keyPos(d,mi,ki){ // keys pulled out of the frame in light mode so each is clickable
+  const all=[]; d.mods.forEach((m,i)=>{ if(m.k==='switch') m.keys.forEach((_,k)=>all.push([i,k])); });
+  const idx=all.findIndex(([i,k])=>i===mi&&k===ki); const n=all.length; const off=(idx-(n-1)/2)*0.17;
+  let best=null; WALLS.forEach(w=>{ const vert=w[0]===w[2]; const dd=vert?Math.abs(d.x-w[0]):Math.abs(d.y-w[1]); const inside=vert?(d.y>=Math.min(w[1],w[3])-0.01&&d.y<=Math.max(w[1],w[3])+0.01):(d.x>=Math.min(w[0],w[2])-0.01&&d.x<=Math.max(w[0],w[2])+0.01); if(inside&&(!best||dd<best.dd)) best={dd,vert,w}; });
+  if(!best) return [d.x+off,d.y+0.22];
+  if(best.vert){ const s=d.x>=best.w[0]?1:-1; return [d.x+s*0.22,d.y+off]; }
+  const s=d.y>=best.w[1]?1:-1; return [d.x+off,d.y+s*0.22];
+}
+function svgPoint(svg,e){ const p=svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY; const q=p.matrixTransform(svg.getScreenCTM().inverse()); return {x:q.x,y:q.y}; }
+
+/* ================= shared UI pieces ================= */
+let sel=null;          // {k:'device'|'cable'|'circuit'|'ap'|'group'|'board', id}
+let tool='select';     // select | frame | lamp
+let frameTpl='s1';
+let colorBy='circuit';
+let paint=null;        // cid being painted onto cables (B/C)
+let linkGroup=null;    // gid (B)
+let armedKey=null;     // {f,mi,ki} (C)
+let mode=new URLSearchParams(location.search).get('mode')||'circ';       // C: route | circ | light
+let dockTab=new URLSearchParams(location.search).get('dock')||'b1';      // B
+
+const ICON={select:'M6 4l12 8-6 1-3 6z',frame:'M5 8h14v8H5zM9 10v4M15 10v4',lamp:'M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16M7 7l10 10M17 7L7 17'};
+function header(extra){ return `<header class="top"><div class="brand"><b>Електро Трасе</b><span>прототип · редакция</span></div>
+  <div class="seg"><button disabled title="В прототипа е само План">3D</button><button class="on">План</button></div>
+  <input type="text" id="projName" value="Апартамент 48 м² · пример" style="width:14em">
+  <div class="group"><button id="bUndo" title="Отмени (Ctrl+Z)">↶</button><button id="bReset" title="Върни началните данни">Наново</button></div>
+  ${extra||''}</header>`; }
+function rail(){ return `<aside class="rail" id="rail">${[['select','Избор','V'],['frame','Рамка','R'],['lamp','Лампа','L']].map(([id,l,k])=>`<button data-tool="${id}" class="${tool===id?'on':''}" title="${l} (${k})"><span class="k">${k}</span><svg viewBox="0 0 24 24"><path d="${ICON[id]}"/></svg><span class="t">${l}</span></button>`).join('')}</aside>`; }
+function hudFrame(){ return tool==='frame'?`<div class="hud"><div class="opt">Шаблон на Рамка <select id="fTpl">${Object.entries(FRAME_TPL).map(([k,t])=>`<option value="${k}" ${k===frameTpl?'selected':''}>${t.label}</option>`).join('')}</select><span>кликнете до стена</span></div></div>`:tool==='lamp'?`<div class="hud"><div class="opt">Кликнете на тавана, за да поставите лампа</div></div>`:''; }
+function colorToggle(){ return `<div class="corner"><span class="small muted" style="align-self:center">Цвят:</span><div class="seg"><button data-cb="circuit" class="${colorBy==='circuit'?'on':''}">по Верига</button><button data-cb="section" class="${colorBy==='section'?'on':''}">по сечение</button></div></div>`; }
+function legend(){ return colorBy==='circuit'?M.circuits.filter(c=>apOfC(c.id)).map(c=>`<span class="chip" data-selc="${c.id}"><span class="sw" style="background:${c.color}"></span>${esc(c.no)}</span>`).join(''):Object.entries(SEC_COLOR).map(([s,c])=>`<span class="chip"><span class="sw" style="background:${c}"></span>${f1(+s)} mm²</span>`).join(''); }
+function status(h){ const ch=checks(); const e=ch.filter(c=>c.sev==='err').length, w=ch.length-e; return `<footer class="status"><div class="hint">${h||''}</div><div class="coords"><span class="dot err"></span> ${e} Грешки · <span class="dot warn"></span> ${w} Предупреждения</div></footer>`; }
+function circuitOptions(cur,allowNone){ return (allowNone?`<option value="">— без Верига —</option>`:'')+M.boards.map(b=>`<optgroup label="${esc(b.name)}">${M.aps.filter(a=>a.board===b.id&&a.circuit).map(a=>`<option value="${a.circuit}" ${a.circuit===cur?'selected':''}>${esc(circ(a.circuit).no)} ${esc(cName(a.circuit))}</option>`).join('')}</optgroup>`).join(''); }
+function groupOptions(cur){ return `<option value="">— без група —</option>${M.groups.map(g=>`<option value="${g.id}" ${g.id===cur?'selected':''}>${esc(g.name)} (${control(g.id).type})</option>`).join('')}<option value="__new">+ нова група…</option>`; }
+function checkList(list){ return list.length?`<ul class="warnlist">${list.map((c,i)=>`<li data-chk="${i}" class="${c.sev==='err'?'':''}" style="--c:1"><span class="dot ${c.sev}" style="margin-top:4px"></span><span>${esc(c.text)} ${exB('chk'+c.text)}</span></li>${exD('chk'+c.text,esc(c.why))}`).join('')}</ul>`:'<p class="small sev-ok">Няма Грешки и Предупреждения.</p>'; }
+
+/* frame editor (used by A, B card, C pinned card) */
+function frameEditor(d){
+  let h=`<div class="slots">`;
+  for(let i=0;i<d.slots;i++){ const m=d.mods[i];
+    if(!m){ h+=`<div class="slot empty"><div class="hd"><span>Място ${i+1}: празно</span><span class="row"><button data-addmod="${i}:socket">+ гнездо</button><button data-addmod="${i}:switch">+ ключ</button></span></div></div>`; continue; }
+    if(m.k==='socket') h+=`<div class="slot"><div class="hd"><b>${i+1} · Гнездо</b><button data-rmmod="${i}" title="Махни">✕</button></div><div class="row" style="margin-top:4px">за Уред <select data-app="${i}"><option value="">— общо (300 W) —</option>${Object.keys(APP_TPL).map(t=>`<option ${m.app&&m.app.tpl===t?'selected':''}>${t}</option>`).join('')}</select>${m.app?`<input type="number" data-appP="${i}" value="${m.app.P}" step="100"> W`:''}</div></div>`;
+    else h+=`<div class="slot"><div class="hd"><b>${i+1} · Ключ</b><span class="row"><div class="seg"><button data-nk="${i}:1" class="${m.keys.length===1?'on':''}">1 клавиш</button><button data-nk="${i}:2" class="${m.keys.length===2?'on':''}">2</button></div><button data-rmmod="${i}" title="Махни">✕</button></span></div>
+      <div class="keys">${m.keys.map((g,ki)=>{ const r=keyRole(d.id,i,ki); const exid=`kr${d.id}${i}${ki}`; return `<span class="muted">Клавиш ${ki+1}</span><select data-key="${i}:${ki}">${groupOptions(g)}</select><span>${g?`<span class="pill">${r}</span>${exB(exid)}`:'<span class="pill warn">нищо</span>'}</span>${g?exD(exid,exControl(g)):''}`; }).join('')}</div></div>`; }
+  h+=`</div><div class="row" style="margin-top:6px"><span class="small muted">Места</span><div class="seg">${[1,2,3,4,5].map(n=>`<button data-slots="${n}" class="${d.slots===n?'on':''}">${n}</button>`).join('')}</div></div>`;
+  return h; }
+function bindFrameEditor(root,d){
+  root.querySelectorAll('[data-addmod]').forEach(b=>b.onclick=()=>{ const [i,k]=b.dataset.addmod.split(':'); push(); d.mods[+i]=k==='socket'?{k:'socket'}:{k:'switch',keys:[null]}; render(); });
+  root.querySelectorAll('[data-rmmod]').forEach(b=>b.onclick=()=>{ push(); d.mods.splice(+b.dataset.rmmod,1); render(); });
+  root.querySelectorAll('[data-nk]').forEach(b=>b.onclick=()=>{ const [i,n]=b.dataset.nk.split(':').map(Number); push(); const m=d.mods[i]; m.keys=n===1?[m.keys[0]]:[m.keys[0],m.keys[1]||null]; render(); });
+  root.querySelectorAll('[data-slots]').forEach(b=>b.onclick=()=>{ const n=+b.dataset.slots; if(d.mods.length>n){ toast('Първо махнете Модул'); return; } push(); d.slots=n; render(); });
+  root.querySelectorAll('[data-app]').forEach(s=>s.onchange=()=>{ push(); const m=d.mods[+s.dataset.app]; m.app=s.value?{tpl:s.value,P:APP_TPL[s.value]}:null; render(); });
+  root.querySelectorAll('[data-appP]').forEach(s=>s.onchange=()=>{ push(); d.mods[+s.dataset.appP].app.P=+s.value; render(); });
+  root.querySelectorAll('[data-key]').forEach(s=>s.onchange=()=>{ const [i,ki]=s.dataset.key.split(':').map(Number); let v=s.value||null; if(v==='__new'){ const n=prompt('Име на новата Осветителна група','Нова група'); if(!n){ render(); return; } push(); v=newGroup(n).id; d.mods[i].keys[ki]=v; render(); return; } setKey(d.id,i,ki,v); });
+}
+/* generic device detail block used by all variants */
+function deviceDetail(d,opts){
+  opts=opts||{}; const cs=devCircuits(d.id); const exc='dc'+d.id, exr='dr'+d.id;
+  let h=`<h3>${esc(TYPE_LABEL[d.type])}${d.type==='appliance'?' · '+esc(d.tpl):''}</h3><div class="props">
+    <label>Име</label><input type="text" data-dname value="${esc(d.name)}">
+    <label>Стая ${exB(exr)}</label><div>${esc((roomAt(d.x,d.y)||{}).name||'—')}</div>${exD(exr,exRoom(d))}
+    <label>Верига ${exB(exc)}</label><div>${cs.length?cs.map(c=>`<span class="chip" data-selc="${c}"><span class="sw" style="background:${cColor(c)}"></span>${esc(circ(c).no)} ${esc(cName(c))}</span>`).join(''):'<span class="pill warn">няма Кабел</span>'} <span class="small muted">изчислена</span></div>${exD(exc,exCircuitOfDevice(d))}`;
+  if(d.type==='frame') h+=`<label>Височина</label><div><input type="number" data-dh value="${d.h}" step="5"> см</div><label>IP</label><div><select data-dip>${['IP20','IP44'].map(x=>`<option ${x===d.ip?'selected':''}>${x}</option>`).join('')}</select></div>`;
+  if(d.type==='lamp'){ const exg='lg'+d.id; h+=`<label>Мощност</label><div><input type="number" data-lp value="${d.P}" step="5"> W</div>
+    <label>Група</label><select data-lg>${groupOptions(d.group)}</select>
+    <label>Управление ${d.group?exB(exg):''}</label><div>${d.group?`<span class="pill">${control(d.group).type}</span> ${keysOf(d.group).map(k=>`<span class="chip" data-seld="${k.d.id}">${esc(k.d.name)} · кл. ${k.ki+1}</span>`).join('')}`:'<span class="pill warn">без управление</span>'}</div>${d.group?exD(exg,exControl(d.group)):''}`; }
+  if(d.type==='appliance') h+=`<label>Мощност</label><div><input type="number" data-ap value="${d.P}" step="100"> W <span class="small muted">шаблон ${APP_TPL[d.tpl]} W</span></div>`;
+  if(d.type==='box') h+=`<label>Кабели</label><div>${cablesOf(d.id).map(c=>`<span class="chip" data-selcab="${c.id}"><span class="sw" style="background:${cColor(c.circuit)}"></span>${esc(c.name)}</span>`).join('')}</div>`;
+  h+=`</div>`;
+  if(d.type==='frame') h+=`<h4>Модули</h4>${frameEditor(d)}`;
+  if(d.type!=='board'){ const srcs=M.devices.filter(x=>x.id!==d.id&&(x.type==='box'||x.type==='board'||x.type==='frame')).sort((a,b)=>Math.hypot(a.x-d.x,a.y-d.y)-Math.hypot(b.x-d.x,b.y-d.y)).slice(0,6);
+    h+=`<h4>Свържи</h4><div class="row"><select data-src>${srcs.map(x=>`<option value="${x.id}">${esc(x.name)} (${f1(Math.hypot(x.x-d.x,x.y-d.y))} м)</option>`).join('')}</select><button data-conn class="primary">Нов Кабел от там</button></div><p class="small muted">Кабелът взема Веригата на устройството, от което тръгва.</p>`; }
+  const ch=checksFor({k:'device',id:d.id}); if(ch.length) h+=`<h4>Проверки</h4>${checkList(ch)}`;
+  return h; }
+function bindDeviceDetail(root,d){
+  const q=s=>root.querySelector(s);
+  q('[data-dname]')&&(q('[data-dname]').onchange=e=>{ push(); d.name=e.target.value; render(); });
+  q('[data-dh]')&&(q('[data-dh]').onchange=e=>{ push(); d.h=+e.target.value; render(); });
+  q('[data-dip]')&&(q('[data-dip]').onchange=e=>{ push(); d.ip=e.target.value; render(); });
+  q('[data-lp]')&&(q('[data-lp]').onchange=e=>{ push(); d.P=+e.target.value; render(); });
+  q('[data-ap]')&&(q('[data-ap]').onchange=e=>{ push(); d.P=+e.target.value; render(); });
+  q('[data-lg]')&&(q('[data-lg]').onchange=e=>{ let v=e.target.value||null; if(v==='__new'){ const n=prompt('Име на новата Осветителна група','Нова група'); if(!n){ render(); return; } push(); d.group=newGroup(n).id; render(); return; } setLampGroup(d.id,v); });
+  q('[data-conn]')&&(q('[data-conn]').onclick=()=>connect(d.id,q('[data-src]').value));
+  if(d.type==='frame') bindFrameEditor(root,d);
+}
+function cableDetail(c){ const exid='cz'+c.id; return `<h3>Кабел</h3><div class="props">
+  <label>Име</label><div>${esc(c.name)}</div>
+  <label>От → до</label><div><span class="chip" data-seld="${c.a}">${esc(dev(c.a).name)}</span>→<span class="chip" data-seld="${c.b}">${esc(dev(c.b).name)}</span></div>
+  <label>Сечение</label><select data-sec>${[1.5,2.5,4,6,10].map(s=>`<option value="${s}" ${s===c.sec?'selected':''}>3×${f1(s)} mm²</option>`).join('')}</select>
+  <label>Верига ${exB('cc'+c.id)}</label><select data-cc>${circuitOptions(c.circuit,true)}</select>${exD('cc'+c.id,'Кабелът носи Верига. Тя се избира тук и от нея се изчислява Веригата на устройствата в двата края (Модел на таблата, т. 1 и 6).')}
+  <label>Полагане</label><div>${esc(c.where)}, ${c.tube?'в тръба':'без тръба'} → B2</div>
+  <label>I_Z ${exB(exid)}</label><div class="num">${IZ_B2[c.sec]} A</div>${exD(exid,`${f1(c.sec)} mm² мед, ${c.where}, в тръба → B2 → ${IZ_B2[c.sec]} A (IEC 60364-5-52, табл. B.52.4).`)}
+  </div>${checksFor({k:'cable',id:c.id}).length?checkList(checksFor({k:'cable',id:c.id})):''}`; }
+function bindCable(root,c){ const s=root.querySelector('[data-sec]'); if(s) s.onchange=()=>{ push(); c.sec=+s.value; render(); }; const cc=root.querySelector('[data-cc]'); if(cc) cc.onchange=()=>setCable(c.id,cc.value||null); }
+function circuitDetail(cid,opts){ const c=circ(cid), a=apOfC(cid); const ib=IB(cid), iz=IZ(cid); const ok1=ib<=a.In, ok2=!iz||a.In<=iz.v;
+  return `<h3>Верига ${esc(c.no)}</h3><div class="props">
+  <label>Име</label><input type="text" data-cname value="${esc(c.name||'')}" placeholder="${esc(cName(cid))}">
+  <label>Номер</label><input type="text" data-cno value="${esc(c.no)}" style="width:6em">
+  <label>Апарат</label><div class="row">${apEditor(a)}</div>
+  <label>Табло</label><div>${esc(board(a.board).name)}</div>
+  <label>Вид ${exB('k'+cid)}</label><div><span class="pill">${kindOf(cid)}</span> <span class="small muted">изчислен</span></div>${exD('k'+cid,exKind(cid))}
+  <label>I_B ${exB('ib'+cid)}</label><div class="num">${f1(ib)} A</div>${exD('ib'+cid,exIB(cid))}
+  <label>Kс</label><div><input type="number" data-kc step="0.05" min="0" max="1" value="${KcOf(cid)}"> ${c.Kc!=null?'<button data-kcr class="small">по подразбиране</button>':'<span class="small muted">от настройките</span>'}</div>
+  <label>I_Z ${exB('iz'+cid)}</label><div class="num">${iz?iz.v+' A':'—'}</div>${exD('iz'+cid,exIZ(cid))}
+  <label>Проверка</label><div class="calc"><span class="${ok1?'sev-ok':'sev-err'}">I_B ${f1(ib)}</span> ≤ <span class="${ok1&&ok2?'sev-ok':'sev-err'}">I_n ${a.In}</span> ≤ <span class="${ok2?'sev-ok':'sev-err'}">I_Z ${iz?iz.v:'—'}</span></div>
+  <label>ДТЗ ${exB('rc'+cid)}</label><div>${rcdOf(cid)?esc(apLabel(rcdOf(cid))):'<span class="pill warn">няма</span>'}</div>${exD('rc'+cid,exRCD(cid))}
+  <label>Устройства</label><div>${circuitDevs(cid).map(d=>`<span class="chip" data-seld="${d.id}">${esc(d.name)}</span>`).join('')||'<span class="muted">няма</span>'}</div>
+  </div>${checkList(checksFor({k:'circuit',id:cid}))}`; }
+function apEditor(a){ let h='';
+  if(['mcb','rcbo'].includes(a.kind)) h+=`<select data-apf="${a.id}:curve">${['B','C'].map(x=>`<option ${x===a.curve?'selected':''}>${x}</option>`).join('')}</select><select data-apf="${a.id}:In">${[6,10,13,16,20,25,32,40].map(x=>`<option ${x===a.In?'selected':''}>${x}</option>`).join('')}</select> A`;
+  if(['rcd','main'].includes(a.kind)) h+=`<select data-apf="${a.id}:In">${[25,40,63].map(x=>`<option ${x===a.In?'selected':''}>${x}</option>`).join('')}</select> A`;
+  if(['rcd','rcbo'].includes(a.kind)) h+=` <select data-apf="${a.id}:IdN">${[30,100,300].map(x=>`<option ${x===a.IdN?'selected':''}>${x}</option>`).join('')}</select> mA <select data-apf="${a.id}:idType">${['AC','A'].map(x=>`<option ${x===a.idType?'selected':''}>${x}</option>`).join('')}</select>`;
+  return h; }
+function bindAp(root){ root.querySelectorAll('[data-apf]').forEach(s=>s.onchange=()=>{ const [id,k]=s.dataset.apf.split(':'); setAp(id,k,['In','IdN'].includes(k)?+s.value:s.value); }); }
+function bindCircuit(root,cid){ const c=circ(cid); bindAp(root); const q=s=>root.querySelector(s);
+  q('[data-cname]')&&(q('[data-cname]').onchange=e=>{ push(); c.name=e.target.value||null; render(); });
+  q('[data-cno]')&&(q('[data-cno]').onchange=e=>{ push(); c.no=e.target.value||c.no; render(); });
+  q('[data-kc]')&&(q('[data-kc]').onchange=e=>{ push(); c.Kc=+e.target.value; render(); });
+  q('[data-kcr]')&&(q('[data-kcr]').onclick=()=>{ push(); c.Kc=null; render(); }); }
+function bindChips(root){
+  root.querySelectorAll('[data-seld]').forEach(x=>x.onclick=()=>{ sel={k:'device',id:x.dataset.seld}; render(); });
+  root.querySelectorAll('[data-selc]').forEach(x=>x.onclick=()=>{ sel={k:'circuit',id:x.dataset.selc}; render(); });
+  root.querySelectorAll('[data-selcab]').forEach(x=>x.onclick=()=>{ sel={k:'cable',id:x.dataset.selcab}; render(); });
+}
+function selectionHTML(){ if(!sel) return null;
+  if(sel.k==='device'&&dev(sel.id)) return deviceDetail(dev(sel.id));
+  if(sel.k==='cable'&&cab(sel.id)) return cableDetail(cab(sel.id));
+  if(sel.k==='circuit'&&circ(sel.id)&&apOfC(sel.id)) return circuitDetail(sel.id);
+  if(sel.k==='ap'&&ap(sel.id)){ const a=ap(sel.id); return `<h3>${APK[a.kind]}</h3><div class="props"><label>Стойности</label><div class="row">${apEditor(a)}</div><label>Под него</label><div>${M.aps.filter(x=>x.parent===a.id).map(x=>`<span class="pill">${esc(apLabel(x))}${x.circuit?' · '+esc(circ(x.circuit).no):''}</span>`).join(' ')||'—'}</div></div>`; }
+  return null; }
+function bindSelection(root){ if(!sel) return; bindChips(root); bindAp(root);
+  if(sel.k==='device'&&dev(sel.id)) bindDeviceDetail(root,dev(sel.id));
+  if(sel.k==='cable'&&cab(sel.id)) bindCable(root,cab(sel.id));
+  if(sel.k==='circuit'&&circ(sel.id)) bindCircuit(root,sel.id); }
+
+/* plan click shared */
+function planClick(e){
+  const svg=$('svgplan'); const t=e.target.closest('[data-k]'); const p=svgPoint(svg,e);
+  if(tool==='frame'){ const d=placeFrame(p.x,p.y,frameTpl); if(d){ sel={k:'device',id:d.id}; tool='select'; render(); toast('Рамката е поставена. Свържете я с Кабел.'); } return; }
+  if(tool==='lamp'){ const d=placeLamp(p.x,p.y); sel={k:'device',id:d.id}; tool='select'; render(); return; }
+  if(variantClick&&variantClick(t,p,e)) return;
+  if(!t){ sel=null; render(); return; }
+  sel={k:t.dataset.k==='key'?'device':t.dataset.k,id:t.dataset.k==='key'?t.dataset.id.split(':')[0]:t.dataset.id}; render(); }
+let variantClick=null;
+
+/* ================= Variant A: свойства вдясно ================= */
+let sideTab='props';
+function treeA(bid,pid,depth){ const kids=children(bid,pid); if(!kids.length) return '';
+  return `<ul class="${depth?'':'tree'}">${kids.map(a=>{ const isSel=(sel&&sel.k==='ap'&&sel.id===a.id)||(sel&&sel.k==='circuit'&&a.circuit===sel.id); const st=a.circuit?worst(checksFor({k:'circuit',id:a.circuit})):null;
+    const parents=M.aps.filter(p=>p.board===bid&&canParent(a,p)&&p.id!==a.parent);
+    return `<li><div class="node ${isSel?'sel':''}" data-node="${a.id}">${a.circuit?`<span class="swatch" style="background:${cColor(a.circuit)}"></span>`:''}<span class="kind">${APK[a.kind]}</span>
+      <span class="grow">${a.circuit?`<b>${esc(circ(a.circuit).no)}</b> ${esc(a.curve+a.In)} · ${esc(cName(a.circuit))}`:esc(apLabel(a))}</span>
+      ${a.circuit?`<span class="num small">${f1(IB(a.circuit))} A</span><span class="dot ${st}"></span>`:''}
+      ${['main','rcd'].includes(a.kind)?`<select data-add="${a.id}" title="Добави под него" style="font-size:11px;padding:0 2px;width:2.4em"><option value="">+</option><option value="mcb">автомат + Верига</option><option value="rcbo">RCBO + Верига</option>${a.kind==='main'?'<option value="rcd">ДТЗ</option><option value="spd">SPD</option>':''}</select>`:''}
+      ${a.kind!=='main'?`<select data-mv="${a.id}" title="Премести под" style="font-size:11px;padding:0 2px;width:2.4em"><option value="">↳</option>${parents.map(p=>`<option value="${p.id}">под ${esc(apLabel(p))}</option>`).join('')}</select><button data-rm="${a.id}" title="Изтрий">✕</button>`:''}
+      </div>${treeA(bid,a.id,depth+1)}</li>`; }).join('')}</ul>`; }
+function boardsTabA(){ return M.boards.map(b=>{ const feed=M.cables.find(c=>c.b===b.dev&&c.circuit&&boardOfC(c.circuit)&&boardOfC(c.circuit).id!==b.id);
+  const used=M.aps.filter(a=>a.board===b.id).length*2; return `<h3 class="sec">${esc(b.name)}</h3><p class="small muted">${feed?`Подтабло, захранено от <span class="chip" data-selc="${feed.circuit}"><span class="sw" style="background:${cColor(feed.circuit)}"></span>${esc(circ(feed.circuit).no)}</span> на ${esc(boardOfC(feed.circuit).name)} · I_B ${f1(boardIB(b.id))} A`:'Входно Табло'} · ${used}/${b.cap[0]*b.cap[1]} модула</p>${treeA(b.id,null,0)}`; }).join('')+`<p class="small muted sec">Дървото е главен прекъсвач → ДТЗ → автомат или RCBO → Верига. „+“ добавя Апарат под реда, „↳“ го мести, „✕“ го трие (Кабелите остават без Верига).</p>`; }
+function renderA(){
+  document.body.className='vA';
+  const selH=selectionHTML();
+  $('app').innerHTML=header(`<div style="flex:1"></div><span class="small muted">${legend()}</span>`)+rail()+
+   `<main class="stage" id="stage">${planSVG({colorBy,focus:sel&&sel.k==='circuit'?sel.id:null,sel:sel&&{k:sel.k,id:sel.id}})}${hudFrame()}${colorToggle()}<div class="toast" id="toast"></div></main>
+   <aside class="side" id="side"><div class="tabs">${[['props','Свойства'],['boards','Табла'],['checks','Проверки']].map(([k,l])=>`<button data-tab="${k}" class="${sideTab===k?'on':''}">${l}</button>`).join('')}</div>
+   <div class="tabbody" id="tb">${sideTab==='props'?(selH||`<div class="protonote">Вариант A: всичко е в страничния панел, както в POC-а. Изборът на Верига в „Табла“ я подчертава на плана.</div><h3>Проект</h3><p class="small muted">Изберете устройство, Кабел или Верига. Табло се редактира в раздела „Табла“.</p>${checkList(checks().slice(0,4))}`):sideTab==='boards'?boardsTabA():`<h3>Проверки</h3>${checkList(checks())}`}</div></aside>`+
+   status(sel&&sel.k==='circuit'?'Показана е само Веригата '+circ(sel.id).no+'. Кликнете празно място, за да видите всичко.':'Клик избира. Изчислените стойности имат ⓘ.');
+  const tb=$('tb');
+  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ sideTab=b.dataset.tab; render(); });
+  if(sideTab==='props') bindSelection(tb);
+  if(sideTab==='boards'){ bindChips(tb);
+    tb.querySelectorAll('[data-node]').forEach(n=>n.onclick=e=>{ if(e.target.closest('select,button')) return; const a=ap(n.dataset.node); sel=a.circuit?{k:'circuit',id:a.circuit}:{k:'ap',id:a.id}; sideTab='props'; render(); });
+    tb.querySelectorAll('[data-add]').forEach(s=>s.onchange=()=>{ if(!s.value) return; const p=ap(s.dataset.add); const a=addAp(p.board,p.id,s.value); if(a.circuit){ sel={k:'circuit',id:a.circuit}; } render(); });
+    tb.querySelectorAll('[data-mv]').forEach(s=>s.onchange=()=>{ if(s.value) moveAp(s.dataset.mv,s.value); });
+    tb.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>removeAp(b.dataset.rm)); }
+  if(sideTab==='checks') tb.querySelectorAll('[data-chk]').forEach(li=>li.onclick=e=>{ if(e.target.closest('.ex')) return; const c=checks()[+li.dataset.chk]; sel=c.obj; sideTab='props'; render(); });
+  bindChips(document.querySelector('header'));
+  variantClick=null;
+}
+
+/* ================= Variant B: табло отдолу ================= */
+function colB(a){ const cid=a.circuit; const c=circ(cid); const ib=IB(cid), iz=IZ(cid); const st=worst(checksFor({k:'circuit',id:cid})); const isSel=sel&&sel.k==='circuit'&&sel.id===cid;
+  const max=Math.max(a.In,iz?iz.v:0,ib)*1.1||1;
+  return `<div class="col ${isSel?'sel':''} ${paint===cid?'paint':''}" data-col="${cid}" draggable="true" data-drag="${a.id}"><div class="band" style="background:${c.color}"></div><div class="in">
+    <div class="row"><span class="nm">${esc(c.no)}</span><span class="dot ${st}"></span></div>
+    <div class="row"><span class="kind">${a.kind==='rcbo'?'RCBO':'MCB'}</span><select data-apf="${a.id}:curve">${['B','C'].map(x=>`<option ${x===a.curve?'selected':''}>${x}</option>`).join('')}</select><select data-apf="${a.id}:In">${[6,10,13,16,20,25,32,40].map(x=>`<option ${x===a.In?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div style="min-height:2.6em">${esc(cName(cid))}</div><div class="muted">${kindOf(cid)}</div>
+    <div class="bar" title="I_B / I_n / I_Z"><i style="width:${ib/max*100}%;background:${ib>a.In?'var(--bad)':'var(--ok)'}"></i><b style="position:absolute;left:${a.In/max*100}%;top:-3px;bottom:-3px;width:2px;background:var(--fg)"></b>${iz?`<b style="position:absolute;left:${iz.v/max*100}%;top:-3px;bottom:-3px;width:2px;background:${a.In>iz.v?'var(--bad)':'var(--muted)'}"></b>`:''}</div>
+    <div class="calc" style="font-size:10px">${f1(ib)} ≤ ${a.In} ≤ ${iz?iz.v:'—'} A</div>
+    <div class="row"><button data-paint="${cid}" class="${paint===cid?'armed':''}" title="Боядисай Кабели на плана с тази Верига">🖌</button><button data-rm="${a.id}" title="Изтрий">✕</button></div></div></div>`; }
+function frontB(bid){ const root=M.aps.find(a=>a.board===bid&&!a.parent); const kids=children(bid,root.id);
+  const b=board(bid); const feed=M.cables.find(c=>c.b===b.dev&&c.circuit&&boardOfC(c.circuit)&&boardOfC(c.circuit).id!==b.id);
+  let h=`<div class="front"><div class="ap" data-dropap="${root.id}"><b>${esc(b.name)}</b><span class="kind">Главен</span>${apEditor(root)}<span class="muted">${feed?'от '+esc(circ(feed.circuit).no)+' на '+esc(boardOfC(feed.circuit).name):'входно'}</span><span class="muted">I_B ${f1(boardIB(bid))} A</span></div>`;
+  const loose=kids.filter(a=>a.kind==='mcb'||a.kind==='rcbo');
+  kids.filter(a=>a.kind==='spd').forEach(a=>h+=`<div class="ap"><span class="kind">SPD</span><span class="muted">защита от пренапрежение</span><button data-rm="${a.id}">✕</button></div>`);
+  kids.filter(a=>a.kind==='rcd').forEach(r=>{ h+=`<div class="grp" data-dropap="${r.id}"><div class="gh"><span class="kind">ДТЗ</span>${apEditor(r)}<span style="flex:1"></span><button data-addc="${r.id}:mcb" class="add">+ Верига</button><button data-rm="${r.id}">✕</button></div><div class="cols">${children(bid,r.id).map(colB).join('')||'<span class="muted small">празно: довлачете Верига тук</span>'}</div></div>`; });
+  h+=`<div class="grp" data-dropap="${root.id}" style="border-style:dashed"><div class="gh"><span class="muted">Без ДТЗ</span><span style="flex:1"></span><button data-addc="${root.id}:mcb" class="add">+ Верига</button><button data-addc="${root.id}:rcbo" class="add">+ RCBO</button></div><div class="cols">${loose.map(colB).join('')||'<span class="muted small">—</span>'}</div></div>`;
+  h+=`<div class="ap add" style="justify-content:center;cursor:pointer" data-addc="${root.id}:rcd">+ ДТЗ</div></div>`; return h; }
+function groupsB(){ return `<div class="grows">${M.groups.map(g=>{ const c=control(g.id), L=lampsOf(g.id), K=keysOf(g.id); return `<div class="gline ${linkGroup===g.id?'sel':''}" data-grp="${g.id}"><span class="swatch" style="background:${g.color}"></span><b>${esc(g.name)}</b><span><span class="pill ${c.type==='без управление'?'warn':''}">${c.type}</span> ${exB('gc'+g.id)}</span>
+  <span>${K.map((k,i)=>`<span class="chip" data-seld="${k.d.id}">🔘 ${esc(k.d.name)} · ${k.ki+1} <span class="muted">${c.roles[i]}</span></span>`).join('')}${L.map(l=>`<span class="chip" data-seld="${l.id}">💡 ${esc(l.name)}</span>`).join('')}</span>
+  <button data-link="${g.id}" class="${linkGroup===g.id?'armed':''}">${linkGroup===g.id?'Готово':'✎ Свържи на плана'}</button></div>${exD('gc'+g.id,exControl(g.id))}`; }).join('')}
+  <div class="row"><button id="bNewG">+ нова Осветителна група</button><span class="small muted">Без група: ${M.devices.filter(d=>d.type==='lamp'&&!d.group).map(d=>`<span class="chip" data-seld="${d.id}">💡 ${esc(d.name)}</span>`).join('')||'няма'}</span></div></div>`; }
+function renderB(){
+  document.body.className='vB';
+  const selH=selectionHTML();
+  const banner=paint?`<div class="banner">🖌 Кликайте Кабели, за да им дадете ${esc(circ(paint).no)} ${esc(cName(paint))}<button id="bStop">Готово</button></div>`:linkGroup?`<div class="banner">Кликайте лампи и Клавиши, за да ги добавите към „${esc(grp(linkGroup).name)}“ или да ги махнете<button id="bStop">Готово</button></div>`:'';
+  $('app').innerHTML=header(`<div style="flex:1"></div><span class="small muted">${legend()}</span>`)+rail()+
+   `<main class="stage" id="stage">${planSVG({colorBy,focus:sel&&sel.k==='circuit'?sel.id:paint,sel,light:!!linkGroup,linkGroup})}${hudFrame()}${banner}${selH?`<div class="card" id="card"><button style="float:right;padding:0 6px" id="cardX">✕</button>${selH}</div>`:''}${colorToggle()}<div class="toast" id="toast"></div></main>
+   <section class="dock"><div class="tabs">${M.boards.map(b=>`<button data-dock="${b.id}" class="${dockTab===b.id?'on':''}">Табло ${esc(b.name)}</button>`).join('')}<button data-dock="groups" class="${dockTab==='groups'?'on':''}">Осветителни групи</button><button data-dock="checks" class="${dockTab==='checks'?'on':''}">Проверки (${checks().length})</button><span style="flex:1"></span><span class="small muted" style="align-self:center;padding-right:10px">Вариант B: таблото е винаги отдолу, като лице на табло. Влачете колона в друга ДТЗ.</span></div>
+   <div class="dockbody" id="dock">${dockTab==='groups'?groupsB():dockTab==='checks'?checkList(checks()):frontB(dockTab)}</div></section>`+
+   status(paint?'Режим боядисване':linkGroup?'Режим свързване на група':'Клик върху колона показва Веригата на плана. 🖌 боядисва Кабели.');
+  const card=$('card'); if(card){ bindSelection(card); $('cardX').onclick=()=>{ sel=null; render(); }; }
+  const dk=$('dock'); bindChips(dk); bindAp(dk);
+  document.querySelectorAll('[data-dock]').forEach(b=>b.onclick=()=>{ dockTab=b.dataset.dock; render(); });
+  dk.querySelectorAll('[data-col]').forEach(c=>c.onclick=e=>{ if(e.target.closest('select,button')) return; const id=c.dataset.col; sel=sel&&sel.k==='circuit'&&sel.id===id?null:{k:'circuit',id}; render(); });
+  dk.querySelectorAll('[data-paint]').forEach(b=>b.onclick=()=>{ paint=paint===b.dataset.paint?null:b.dataset.paint; linkGroup=null; render(); });
+  dk.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>removeAp(b.dataset.rm));
+  dk.querySelectorAll('[data-addc]').forEach(b=>b.onclick=()=>{ const [pid,k]=b.dataset.addc.split(':'); const a=addAp(ap(pid).board,pid,k); if(a.circuit){ sel={k:'circuit',id:a.circuit}; paint=a.circuit; render(); toast('Нова Верига. Боядисайте Кабелите ѝ на плана.'); } });
+  dk.querySelectorAll('[data-drag]').forEach(c=>c.ondragstart=e=>{ e.dataTransfer.setData('text/plain',c.dataset.drag); });
+  dk.querySelectorAll('[data-dropap]').forEach(z=>{ z.ondragover=e=>{ e.preventDefault(); z.classList.add('drop'); }; z.ondragleave=()=>z.classList.remove('drop'); z.ondrop=e=>{ e.preventDefault(); e.stopPropagation(); z.classList.remove('drop'); moveAp(e.dataTransfer.getData('text/plain'),z.dataset.dropap); }; });
+  dk.querySelectorAll('[data-link]').forEach(b=>b.onclick=()=>{ linkGroup=linkGroup===b.dataset.link?null:b.dataset.link; paint=null; render(); });
+  const ng=$('bNewG'); if(ng) ng.onclick=()=>{ const n=prompt('Име на групата','Нова група'); if(!n) return; push(); const g=newGroup(n); linkGroup=g.id; render(); };
+  const st=$('bStop'); if(st) st.onclick=()=>{ paint=null; linkGroup=null; render(); };
+  bindChips(document.querySelector('header'));
+  variantClick=(t)=>{ if(paint&&t&&t.dataset.k==='cable'){ setCable(t.dataset.id,paint); return true; }
+    if(linkGroup&&t){ if(t.dataset.k==='device'&&dev(t.dataset.id).type==='lamp'){ const d=dev(t.dataset.id); setLampGroup(d.id,d.group===linkGroup?null:linkGroup); return true; }
+      if(t.dataset.k==='key'){ const [f,mi,ki]=t.dataset.id.split(':'); const cur=dev(f).mods[+mi].keys[+ki]; setKey(f,+mi,+ki,cur===linkGroup?null:linkGroup); return true; } return true; }
+    return false; };
+}
+
+/* ================= Variant C: режими ================= */
+function outCirc(){ return M.boards.map(b=>{ const root=M.aps.find(a=>a.board===b.id&&!a.parent);
+  const rec=(a,d)=>{ const isC=!!a.circuit; const st=isC?worst(checksFor({k:'circuit',id:a.circuit})):null; const on=paint===a.circuit&&isC;
+    return `<li><div class="node ${on?'sel':''}" draggable="${a.kind!=='main'}" data-drag="${a.id}" data-dropap="${['main','rcd'].includes(a.kind)?a.id:''}" data-cnode="${a.id}">${isC?`<span class="swatch" style="background:${cColor(a.circuit)}"></span>`:'<span style="width:16px;color:var(--muted)">⋮⋮</span>'}<span class="kind">${APK[a.kind]}</span><span class="grow">${isC?`<b>${esc(circ(a.circuit).no)}</b> ${esc(cName(a.circuit))}`:esc(apLabel(a))}</span>${isC?`<span class="num small">${esc(a.curve+a.In)}</span><span class="dot ${st}"></span>`:''}</div>${children(b.id,a.id).length?`<ul>${children(b.id,a.id).map(x=>rec(x,d+1)).join('')}</ul>`:''}</li>`; };
+  return `<h3>${esc(b.name)} <span class="small muted" style="text-transform:none;letter-spacing:0">${f1(boardIB(b.id))} A</span></h3><ul class="tree">${rec(root,0)}</ul><div class="row" style="margin:4px 0 12px"><button data-cadd="${root.id}:rcd" class="add">+ ДТЗ</button><button data-cadd="${root.id}:mcb" class="add">+ автомат</button><button data-cadd="${root.id}:rcbo" class="add">+ RCBO</button></div>`; }).join('')+
+  `<p class="small muted">Кликнете Верига, за да стане четка, и после кликайте Кабели на плана. Влачете ред върху ДТЗ или главния, за да го преместите. Задръжте курсора над нещо на плана, за да видите изчисленото.</p>`; }
+function outLight(){ return `<h3>Осветителни групи</h3><ul class="tree">${M.groups.map(g=>{ const c=control(g.id); return `<li><div class="node" data-gsel="${g.id}"><span class="swatch" style="background:${g.color}"></span><span class="grow"><b>${esc(g.name)}</b> · ${c.type}</span><span class="small muted">${keysOf(g.id).length}🔘 ${lampsOf(g.id).length}💡</span></div></li>`; }).join('')}</ul>
+  <p class="small muted sec">Кликнете Клавиш (квадратчето с номер до ключа), после лампите, които той пали. Клик върху лампа от друга група я премества. Втори клик я маха. Цветните пунктири са връзките.</p>
+  ${armedKey?`<div class="protonote">Активен е ${esc(dev(armedKey.f).name)} · клавиш ${armedKey.ki+1}${dev(armedKey.f).mods[armedKey.mi].keys[armedKey.ki]?' → „'+esc(grp(dev(armedKey.f).mods[armedKey.mi].keys[armedKey.ki]).name)+'“':' (още без група: първата лампа ще създаде група)'}. Esc приключва.</div>`:''}
+  <h3 class="sec">Без управление</h3>${M.devices.filter(d=>d.type==='lamp'&&!d.group).map(d=>`<span class="chip">💡 ${esc(d.name)}</span>`).join('')||'<span class="small muted">няма</span>'}`; }
+function outRoute(){ return `<h3>Трасе</h3><p class="small muted">Тук се чертаят Рамки, лампи и Кабели. Цветът е по сечение. Кликнете устройство, за да отворите картата му.</p>${sel?'':''}<h3 class="sec">Проверки</h3>${checkList(checks())}`; }
+function hoverHTML(t){ const k=t.dataset.k, id=t.dataset.id;
+  if(k==='cable'){ const c=cab(id); return `<b>${esc(c.name)}</b> · 3×${f1(c.sec)} mm²<br><span class="k">Верига</span> ${c.circuit&&circ(c.circuit)?esc(circ(c.circuit).no+' '+cName(c.circuit)):'<span class="sev-err">няма</span>'}<br><span class="k">I_Z</span> ${IZ_B2[c.sec]} A <span class="why">${f1(c.sec)} mm², в мазилка, в тръба → B2</span>`; }
+  if(k==='key'){ const [f,mi,ki]=id.split(':'); const d=dev(f); const g=d.mods[+mi].keys[+ki]; return `<b>${esc(d.name)} · клавиш ${+ki+1}</b><br>${g?`„${esc(grp(g).name)}“ · ${keyRole(f,+mi,+ki)}<br><span class="why">${esc(control(g).why)}</span>`:'<span class="sev-warn">без група</span>'}`; }
+  const d=dev(id); const cs=devCircuits(id); let h=`<b>${esc(d.name)}</b> · ${TYPE_LABEL[d.type]} <span class="k">${esc((roomAt(d.x,d.y)||{}).name||'')}</span>`;
+  cs.forEach(cid=>{ const p=pathTo(cid,id); h+=`<br><span class="k">Верига</span> <span class="swatch" style="background:${cColor(cid)}"></span>${esc(circ(cid).no)} ${esc(cName(cid))}<span class="why">${p?p.map(s=>esc(dev(s.dev).name)).join(' → '):'няма връзка до таблото'}</span>`;
+    if(d.type!=='box') h+=`<br><span class="k">I_B на Веригата</span> ${f1(IB(cid))} A <span class="why">ΣP × Kс ${f1(KcOf(cid),2)} / 230</span>`; });
+  if(d.type==='lamp') h+=`<br><span class="k">Група</span> ${d.group?esc(grp(d.group).name)+' · '+control(d.group).type:'<span class="sev-warn">без управление</span>'}`;
+  if(d.type==='board'){ h+=`<br><span class="k">I_B</span> ${f1(boardIB(d.board))} A <span class="why">сума на Веригите му</span>`; }
+  const ch=checksFor({k:'device',id}); ch.forEach(c=>h+=`<br><span class="dot ${c.sev}"></span> ${esc(c.text)}`);
+  return h; }
+function renderC(){
+  document.body.className='vC';
+  const modes=[['route','Трасе'],['circ','Вериги'],['light','Осветление']];
+  const pinned=sel&&mode!=='light'?selectionHTML():null;
+  $('app').innerHTML=header(`<div class="sep"></div><div class="modebar"><div class="seg">${modes.map(([k,l])=>`<button data-mode="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div></div><div style="flex:1"></div><span class="small muted">Вариант C: режимите сменят слоя и левия списък</span>`)+
+   `<aside class="outl" id="outl">${mode==='circ'?outCirc():mode==='light'?outLight():outRoute()}</aside>
+   <main class="stage" id="stage">${planSVG({colorBy:mode==='route'?'section':'circuit',focus:mode==='circ'?paint:null,sel,light:mode==='light',armedKey,labels:true})}
+   ${mode==='route'?`<div class="hud"><div class="opt"><div class="seg">${[['select','Избор'],['frame','Рамка'],['lamp','Лампа']].map(([k,l])=>`<button data-tool="${k}" class="${tool===k?'on':''}">${l}</button>`).join('')}</div>${tool==='frame'?`<select id="fTpl">${Object.entries(FRAME_TPL).map(([k,t])=>`<option value="${k}" ${k===frameTpl?'selected':''}>${t.label}</option>`).join('')}</select>`:''}</div></div>`:''}
+   ${mode==='circ'&&paint?`<div class="banner">🖌 ${esc(circ(paint).no)} ${esc(cName(paint))}: кликайте Кабели<button id="bStop">Готово</button></div>`:''}
+   ${pinned?`<div class="card" id="card"><button style="float:right;padding:0 6px" id="cardX">✕</button>${pinned}</div>`:''}
+   <div class="toast" id="toast"></div></main>`+status(mode==='circ'?'Вериги: изберете четка вляво':mode==='light'?'Осветление: Клавиш → лампи':'Трасе');
+  document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{ mode=b.dataset.mode; paint=null; armedKey=null; tool='select'; render(); });
+  const o=$('outl'); bindChips(o);
+  o.querySelectorAll('[data-cnode]').forEach(n=>n.onclick=()=>{ const a=ap(n.dataset.cnode); if(a.circuit){ paint=paint===a.circuit?null:a.circuit; sel=paint?{k:'circuit',id:paint}:null; } else sel={k:'ap',id:a.id}; render(); });
+  o.querySelectorAll('[data-drag]').forEach(n=>n.ondragstart=e=>e.dataTransfer.setData('text/plain',n.dataset.drag));
+  o.querySelectorAll('[data-dropap]').forEach(z=>{ if(!z.dataset.dropap) return; z.ondragover=e=>{ e.preventDefault(); z.classList.add('drop'); }; z.ondragleave=()=>z.classList.remove('drop'); z.ondrop=e=>{ e.preventDefault(); z.classList.remove('drop'); moveAp(e.dataTransfer.getData('text/plain'),z.dataset.dropap); }; });
+  o.querySelectorAll('[data-cadd]').forEach(b=>b.onclick=()=>{ const [pid,k]=b.dataset.cadd.split(':'); const a=addAp(ap(pid).board,pid,k); if(a.circuit){ paint=a.circuit; sel={k:'circuit',id:a.circuit}; render(); } });
+  o.querySelectorAll('[data-gsel]').forEach(n=>n.onclick=()=>{ const K=keysOf(n.dataset.gsel); if(K[0]) armedKey={f:K[0].d.id,mi:K[0].mi,ki:K[0].ki}; render(); });
+  o.querySelectorAll('[data-chk]').forEach(li=>li.onclick=e=>{ if(e.target.closest('.ex')) return; const c=checks()[+li.dataset.chk]; sel=c.obj; render(); });
+  const card=$('card'); if(card){ bindSelection(card); $('cardX').onclick=()=>{ sel=null; paint=null; render(); }; }
+  document.querySelectorAll('.hud [data-tool]').forEach(b=>b.onclick=()=>{ tool=b.dataset.tool; render(); });
+  const st=$('bStop'); if(st) st.onclick=()=>{ paint=null; sel=null; render(); };
+  // hover card
+  const svg=$('svgplan'); let hov=document.querySelector('.hov'); if(!hov){ hov=document.createElement('div'); hov.className='hov'; hov.hidden=true; document.body.appendChild(hov); }
+  svg.onmousemove=e=>{ const t=e.target.closest('[data-k]'); if(!t){ hov.hidden=true; return; } hov.innerHTML=hoverHTML(t); hov.hidden=false; hov.style.left=Math.min(e.clientX+16,innerWidth-350)+'px'; hov.style.top=(e.clientY+16)+'px'; };
+  svg.onmouseleave=()=>hov.hidden=true;
+  variantClick=(t,p)=>{
+    if(mode==='circ'){ if(paint&&t&&t.dataset.k==='cable'){ setCable(t.dataset.id,paint); return true; } if(paint&&!t){ return true; } return false; }
+    if(mode==='light'){ if(!t){ armedKey=null; render(); return true; }
+      if(t.dataset.k==='key'){ const [f,mi,ki]=t.dataset.id.split(':'); armedKey=armedKey&&armedKey.f===f&&armedKey.mi===+mi&&armedKey.ki===+ki?null:{f,mi:+mi,ki:+ki}; render(); return true; }
+      if(t.dataset.k==='device'&&dev(t.dataset.id).type==='lamp'){ const l=dev(t.dataset.id); if(!armedKey){ toast('Първо изберете Клавиш'); return true; }
+        const m=dev(armedKey.f).mods[armedKey.mi]; let g=m.keys[armedKey.ki];
+        push(); if(!g){ g=newGroup((roomAt(l.x,l.y)||{name:'Група'}).name+' '+(M.groups.length+1)).id; m.keys[armedKey.ki]=g; }
+        l.group=l.group===g?null:g; render(); toast(l.group?`${l.name} → „${grp(g).name}“ (${control(g).type})`:`${l.name} е махната от групата`); return true; }
+      return true; }
+    return false; };
+}
+
+/* ================= render + switcher ================= */
+function render(){ ({A:renderA,B:renderB,C:renderC})[variant]();
+  const svg=$('svgplan'); if(svg) svg.addEventListener('click',planClick);
+  const u=$('bUndo'); if(u){ u.onclick=undo; u.disabled=!undoStack.length; }
+  const r=$('bReset'); if(r) r.onclick=()=>{ push(); M=seed(); sel=null; paint=null; linkGroup=null; armedKey=null; render(); };
+  document.querySelectorAll('#rail [data-tool]').forEach(b=>b.onclick=()=>{ tool=b.dataset.tool; render(); });
+  const ft=$('fTpl'); if(ft) ft.onchange=()=>{ frameTpl=ft.value; };
+  document.querySelectorAll('[data-cb]').forEach(b=>b.onclick=()=>{ colorBy=b.dataset.cb; render(); });
+  const hv=document.querySelector('.hov'); if(hv&&variant!=='C') hv.hidden=true;
+  renderSwitch(); }
+function renderSwitch(){ const i=VARIANTS.findIndex(v=>v.k===variant); const v=VARIANTS[i];
+  $('pswitch').innerHTML=`<button id="pPrev" aria-label="Предишен">←</button><span><span class="tag">ПРОТОТИП</span> ${v.k} · ${esc(v.name)}</span><button id="pNext" aria-label="Следващ">→</button>`;
+  $('pPrev').onclick=()=>go(-1); $('pNext').onclick=()=>go(1); }
+function go(d){ const i=VARIANTS.findIndex(v=>v.k===variant); variant=VARIANTS[(i+d+VARIANTS.length)%VARIANTS.length].k; const u=new URL(location); u.searchParams.set('variant',variant); history.replaceState(null,'',u); sel=null; paint=null; linkGroup=null; armedKey=null; tool='select'; render(); }
+document.addEventListener('keydown',e=>{ const t=e.target; if(t.closest&&t.closest('input,textarea,select,[contenteditable]')) return;
+  if(e.key==='ArrowLeft') go(-1); else if(e.key==='ArrowRight') go(1);
+  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); }
+  else if(e.key==='Escape'){ paint=null; linkGroup=null; armedKey=null; tool='select'; render(); }
+  else if(e.key.toLowerCase()==='v'){ tool='select'; render(); } else if(e.key.toLowerCase()==='r'){ tool='frame'; render(); } else if(e.key.toLowerCase()==='l'){ tool='lamp'; render(); } });
+render();
+</script>
+</body>
+</html>
