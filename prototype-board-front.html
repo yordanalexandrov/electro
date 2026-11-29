@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ПРОТОТИП · Изглед отпред на таблото</title>
+<!--
+  ПРОТОТИП, изхвърля се. Въпрос (issue „Изглед отпред на таблото“): как изглежда изгледът отпред на таблото
+  (DIN редове, ширина в модули, две табла / две кутии едно до друго) в приложението и като раздел в Пакета?
+  Три варианта, ?variant=A|B|C, ← / → ги сменят:
+    A = автоматично от дървото, само за четене; препълването е червен ред „извън кутията“; в Пакета е отделен лист.
+    B = ръчно: влачене по редовете (начало: автоматично); това, което не се побира, отива в „Не се побират“; в Пакета е лента под схемата.
+    C = автоматично + леки указания („нов ред след“, „резерва“); препълването предлага по-голяма кутия или втора кутия до нея;
+        в приложението е раздел „Лице“ в панела вдясно; в Пакета е на първия лист заедно с обзора (подредба D).
+  Данни: ?data=demo (измисленият апартамент 48 m², Т1 2×12 и Т2 1×8) или ?data=real (prototype-sld.data.js, личен, не е в git).
+-->
+<script src="prototype-sld.data.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px "Noto Sans", "DejaVu Sans", system-ui, sans-serif; color: #111; background: #eef0f3; }
+  header { display: flex; gap: 14px; align-items: center; padding: 8px 14px; background: #1d2733; color: #fff; }
+  header b { font-size: 15px; } header select, header button { font: inherit; }
+  header .sp { flex: 1; } header a { color: #9cf; }
+  .protonote { background: #fff7d6; border: 1px solid #e5c95b; padding: 6px 10px; border-radius: 6px; font-size: 13px; margin: 0 0 10px; }
+  main { padding: 14px 14px 90px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; } h3 { font-size: 13px; margin: 10px 0 6px; }
+  .muted { color: #667; } .small { font-size: 12px; }
+  .app { display: grid; gap: 12px; background: #fff; border: 1px solid #ccd; border-radius: 8px; padding: 10px; }
+  .appA { grid-template-columns: 300px 1fr; } .appB { grid-template-columns: 1fr 260px; } .appC { grid-template-columns: 1fr 380px; }
+  .tree { font-size: 13px; } .tree div { padding: 2px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tree div:hover { background: #eef; } .tree .sel { background: #ffe9a8; } .tree .mods { float: right; color: #889; }
+  .plan { background: repeating-linear-gradient(0deg,#f6f7f9 0 19px,#e9ecf0 19px 20px), repeating-linear-gradient(90deg,#f6f7f9 0 19px,#e9ecf0 19px 20px); border-radius: 6px; min-height: 380px; position: relative; color: #99a; display: grid; place-items: center; font-size: 13px; }
+  .side { border-left: 1px solid #dde; padding-left: 10px; }
+  .tabs { display: flex; gap: 2px; margin-bottom: 8px; } .tabs span { padding: 4px 8px; border-radius: 6px 6px 0 0; background: #e6e9ee; font-size: 12px; } .tabs .on { background: #1d2733; color: #fff; }
+  .checks div { font-size: 12px; padding: 4px 6px; border-left: 3px solid; margin: 3px 0; background: #fafafa; }
+  .err { border-color: #c62828 !important; } .warn { border-color: #d98a2b !important; } .ok { border-color: #1b7f3b !important; }
+  .checks button { font: inherit; font-size: 11px; margin-left: 4px; }
+
+  /* лице на табло */
+  .boards { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  .board { display: inline-block; }
+  .bname { font-weight: 700; font-size: 13px; margin-bottom: 3px; } .bname small { font-weight: 400; color: #667; }
+  .encls { display: flex; gap: calc(var(--m) * 0.4); align-items: flex-start; }
+  .encl { background: #f2f2ee; border: 2px solid #555; border-radius: 6px; padding: calc(var(--m)*.35) calc(var(--m)*.5); }
+  .encl.over { border: 2px dashed #c62828; background: #fff0f0; }
+  .ehead { font-size: 10px; color: #667; margin-bottom: 2px; } .encl.over .ehead { color: #c62828; font-weight: 700; }
+  .row { position: relative; display: flex; height: calc(var(--m) * 3.3); margin: calc(var(--m)*.75) 0 calc(var(--m)*.35); padding: 0; }
+  .row::before { content: ""; position: absolute; left: -4px; right: -4px; top: 42%; height: 18%; background: repeating-linear-gradient(90deg,#b9bdc4 0 6px,#a8adb5 6px 8px); z-index: 0; }
+  .ap { position: relative; z-index: 1; width: calc(var(--m) * var(--w)); height: 100%; background: #fff; border: 1px solid #444; border-radius: 2px; display: flex; flex-direction: column; align-items: center; overflow: hidden; font-size: calc(var(--m) * .26); line-height: 1.15; text-align: center; cursor: pointer; user-select: none; }
+  .ap .strip { width: 100%; height: 12%; background: var(--c, #bbb); }
+  .ap .lev { width: 34%; height: 20%; background: #333; border-radius: 1px; margin: 6% 0 4%; }
+  .ap.rcd .lev, .ap.rcbo .lev { background: #2a5bd7; } .ap.main .lev { background: #c62828; } .ap.spd { background: #f5f0e6; } .ap.spd .lev { background: #8a6d1b; }
+  .ap .t { font-weight: 700; } .ap .u { color: #b7791f; font-weight: 700; }
+  .ap.sel { outline: 3px solid #f0b400; outline-offset: 1px; } .ap.dim { opacity: .35; }
+  .ap.out { border-color: #c62828; background: #ffe5e5; }
+  .ap.drag { opacity: .4; } .ap.dropL { box-shadow: -4px 0 0 #2a5bd7; }
+  .spare { position: relative; z-index: 1; width: calc(var(--m) * var(--w)); height: 100%; border: 1px dashed #aab; border-radius: 2px; background: #fafafa99; font-size: calc(var(--m)*.22); color: #99a; display: grid; place-items: center; }
+  .spare.res { border-style: solid; background: #eef4ff; color: #557; }
+  .bus { position: absolute; top: calc(var(--m) * -.62); height: calc(var(--m)*.45); border: 1.5px solid var(--bc); border-bottom: 0; border-radius: 3px 3px 0 0; font-size: calc(var(--m)*.22); color: var(--bc); padding-left: 2px; line-height: 1; white-space: nowrap; z-index: 2; }
+  .bus.broken { border-style: dashed; }
+  .tray { margin-top: 10px; border: 2px dashed #c62828; border-radius: 6px; padding: 6px; background: #fff5f5; min-height: calc(var(--m)*4); }
+  .tray .lbl { font-size: 12px; color: #c62828; font-weight: 700; margin-bottom: 4px; }
+  .tray .row::before { display: none; }
+  .ctx { font-size: 12px; background: #f6f7fa; border: 1px solid #dde; border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
+  .ctx button { font: inherit; font-size: 12px; margin: 2px 4px 2px 0; }
+
+  /* лист от Пакета */
+  .sheetwrap { overflow: auto; background: #8a8f96; padding: 14px; border-radius: 8px; }
+  .sheet { position: relative; width: 840px; height: 594px; background: #fff; box-shadow: 0 2px 10px #0006; margin: 0 auto 14px; overflow: hidden; padding: 14px 14px 14px 34px; font-size: 9px; }
+  .sheet .frame { position: absolute; inset: 8px 8px 8px 28px; border: 1px solid #111; pointer-events: none; }
+  .sheet h4 { margin: 2px 0 4px; font-size: 11px; }
+  .tb { position: absolute; right: 8px; bottom: 8px; width: 230px; border: 1px solid #111; border-right: 0; border-bottom: 0; font-size: 7px; background: #fff; display: grid; grid-template-columns: 50px 1fr 34px 30px; }
+  .tb div { border-right: .5px solid #111; border-bottom: .5px solid #111; padding: 1.5px 3px; } .tb .k { color: #555; } .tb .big { font-weight: 700; font-size: 8px; grid-column: span 3; }
+  .sld { border: 1px solid #ccc; background: #fcfcfc; }
+  table.leg { border-collapse: collapse; font-size: 7.5px; } table.leg td, table.leg th { border: .5px solid #999; padding: 1px 3px; text-align: left; } table.leg th { background: #eee; }
+  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 1px; vertical-align: -1px; margin-right: 2px; }
+  .state { white-space: pre; font: 11px ui-monospace, monospace; background: #1d2733; color: #cfe; padding: 8px; border-radius: 6px; overflow: auto; max-height: 220px; }
+
+  .proto-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #111; color: #fff; border-radius: 999px; padding: 6px 10px; font: 14px system-ui, sans-serif; box-shadow: 0 4px 16px #0008; z-index: 99; }
+  .proto-bar button { background: #333; color: #fff; border: 0; border-radius: 999px; width: 32px; height: 32px; font-size: 16px; cursor: pointer; }
+  .proto-bar span { min-width: 420px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <b>Електро Трасе · ПРОТОТИП</b>
+  <label>Данни <select id="dataSel"><option value="demo">измислен апартамент 48 m² (Т1 + Т2)</option><option value="real">истинският проект (личен файл)</option></select></label>
+  <label>Кутия на <span id="encFor"></span> <select id="encSel"></select></label>
+  <span class="sp"></span><span class="small">модул = 18 mm</span>
+</header>
+<main id="main"></main>
+<div class="proto-bar"><button id="prev">←</button><span id="lbl"></span><button id="next">→</button></div>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const VARIANTS = { A:'Автоматично от дървото, само за четене', B:'Ръчно влачене по редовете', C:'Автоматично + указания, панел „Лице“' };
+const V = VARIANTS[Q.get('variant')] ? Q.get('variant') : 'A';
+const DATA = Q.get('data') === 'real' && window.SLD_DATA ? 'real' : 'demo';
+const PAL = ['#2f7fd9','#d9452f','#d98a2b','#2a9d7b','#8e44c9','#c23b8a','#5a8f29','#b8860b','#1f9fb5','#7a5c3e','#e0609a','#4b5bd6'];
+const BUSPAL = ['#2a5bd7','#1b7f3b','#b7791f','#8e44c9','#c23b8a','#1f9fb5'];
+const ENCL = { '1x8':[1,1,8], '1x12':[1,1,12], '2x12':[1,2,12], '3x12':[1,3,12], '4x12':[1,4,12], '2·2x12':[2,2,12], '2·3x12':[2,3,12] };
+const ENCL_TXT = k=>{ const [n,r,p]=ENCL[k]; return (n>1? n+' кутии '+r+'×'+p+' едно до друго' : r+'×'+p)+' ('+n*r*p+' мод.)'; };
+const esc = s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- данни: Табло = дърво от Апарати, всеки Апарат има ширина в модули ----------
+function demo(){
+  const B = [];
+  const t1 = { id:'b1', name:'Т1', encl:'2x12', aps:[] }, t2 = { id:'b2', name:'Т2 кухня', encl:'1x8', aps:[] };
+  const A=(b,id,parent,kind,mod,t,u,circ,undec)=>b.aps.push({id,parent,kind,mod,t,u,circ,undec});
+  A(t1,'m1',null,'main',2,'Гл. 40 A','2P'); A(t1,'s1','m1','spd',2,'SPD','T2');
+  A(t1,'r1','m1','rcd',2,'ДТЗ1','40 A 30 mA'); A(t1,'a1','r1','mcb',1,'Q1','B16','Q1'); A(t1,'a2','r1','mcb',1,'Q2','B16','Q2');
+  A(t1,'r2','m1','rcd',2,'ДТЗ2','40 A 30 mA'); A(t1,'a4','r2','mcb',1,'Q4','B16','Q4'); A(t1,'a5','r2','mcb',1,'Q5','C40','Q5'); A(t1,'a6','r2','mcb',1,'Q6','B16','Q6');
+  A(t1,'a7','m1','rcbo',2,'Q7','B16 30 mA','Q7'); A(t1,'a3','m1','mcb',1,'Q3','B10','Q3');
+  A(t2,'m2',null,'main',2,'Тов. 40 A','2P'); A(t2,'r3','m2','rcd',2,'ДТЗ','40 A 30 mA'); A(t2,'a21','r3','mcb',1,'Q2.1','B32','Q2.1'); A(t2,'a22','r3','mcb',1,'Q2.2','B16','Q2.2');
+  B.push(t1,t2);
+  const names = {Q1:'Контакти дневна',Q2:'Контакти спалня',Q3:'Осветление',Q4:'Контакти кухня',Q5:'Захранване Т2',Q6:'Бойлер',Q7:'Пералня','Q2.1':'Котлон','Q2.2':'Фурна'};
+  return { boards:B, names };
+}
+function real(){
+  const D = window.SLD_DATA, t = { id:'b1', name:'Т1', encl:'3x12', aps:[] }, names = {};
+  const A=(id,parent,kind,mod,tx,u,circ,undec)=>t.aps.push({id,parent,kind,mod,t:tx,u,circ,undec});
+  A('m', null, 'main', 2, 'Гл. прекъсвач', D.main.dev || '? A', null, !D.main.dev);
+  A('spd', 'm', 'spd', 2, 'SPD', D.spd.label.replace('SPD ',''));
+  D.groups.forEach(g=>A(g.id,'m','rcd',2,g.id,g.rating+' 30 mA'));
+  D.circuits.forEach((c,i)=>{ const no='В'+(i+1); names[no]=c.name;
+    const rc = c.prot==='RCBO';
+    A('c'+i, c.g || 'm', rc?'rcbo':'mcb', rc?2:1, no, (c.dev || c.alt || '?')+(rc?' 30 mA':''), no, !c.dev); });
+  return { boards:[t], names };
+}
+let M = DATA==='real' ? real() : demo();
+const CIRCS = M.boards.flatMap(b=>b.aps.filter(a=>a.circ).map(a=>a.circ));
+const colOf = c=>PAL[CIRCS.indexOf(c) % PAL.length];
+let selB = M.boards[0].id, selAp = null;
+const brd = id=>M.boards.find(b=>b.id===id);
+
+// ---------- автоматична подредба: ред на дървото, групата на една ДТЗ не се разделя между редове, ако се събира ----------
+function blocks(b){
+  const kids = p=>b.aps.filter(a=>a.parent===p);
+  const out = [];
+  for (const root of kids(null)) {
+    const head = [root, ...kids(root.id).filter(a=>a.kind==='spd')];
+    out.push({ aps:head });
+    for (const a of kids(root.id)) {
+      if (a.kind==='spd') continue;
+      if (a.kind==='rcd') out.push({ aps:[a, ...kids(a.id)], rcd:a });
+      else out.push({ aps:[a] });
+    }
+  }
+  return out;
+}
+const hints = {}; // C: { boardId: { breakAfter:Set, spareAfter:Map(id→mod) } }
+function H(b){ return hints[b.id] ??= { breakAfter:new Set(), spareAfter:new Map() }; }
+function autoRows(b){
+  const [, , per] = ENCL[b.encl]; const rows = [[]]; let w = 0;
+  const h = V==='C' ? H(b) : { breakAfter:new Set(), spareAfter:new Map() };
+  const push = (item, iw)=>{ rows[rows.length-1].push(item); w += iw; };
+  const nl = ()=>{ if (rows[rows.length-1].length) { rows.push([]); w = 0; } };
+  for (const bl of blocks(b)) {
+    const bw = bl.aps.reduce((s,a)=>s+a.mod,0) + bl.aps.reduce((s,a)=>s+(h.spareAfter.get(a.id)||0),0);
+    if (w + bw > per && bw <= per) nl();
+    for (const a of bl.aps) {
+      if (w + a.mod > per) nl();
+      push(a.id, a.mod);
+      const sp = h.spareAfter.get(a.id); if (sp) { if (w + sp > per) nl(); push('#res:'+sp, sp); }
+      if (h.breakAfter.has(a.id)) nl();
+    }
+  }
+  return rows.filter(r=>r.length);
+}
+
+// ---------- B: ръчна подредба, пази се отделно; това, което не се побира, е в tray ----------
+const manual = {}; // boardId → { rows:[[id]], tray:[id] }
+function fitManual(b){
+  const [n, r, per] = ENCL[b.encl], R = n*r, st = manual[b.id];
+  const all = st ? [...st.rows.flat(), ...st.tray] : null;
+  const rows = st ? st.rows.map(x=>x.slice()) : autoRows(b);
+  while (rows.length < R) rows.push([]);
+  const tray = st ? st.tray.slice() : [];
+  for (let i=R;i<rows.length;i++) tray.push(...rows[i]); rows.length = R;
+  for (const row of rows) { while (row.reduce((s,id)=>s+apw(b,id),0) > per) tray.unshift(row.pop()); }
+  for (const a of b.aps) if (!(all||rows.flat().concat(tray)).includes(a.id) && !rows.flat().includes(a.id) && !tray.includes(a.id)) tray.push(a.id);
+  manual[b.id] = { rows, tray };
+}
+const apw = (b,id)=> id.startsWith('#res:') ? +id.slice(5) : b.aps.find(a=>a.id===id).mod;
+
+function layout(b){
+  const [n, r, per] = ENCL[b.encl];
+  if (V==='B') { fitManual(b); return { rows:manual[b.id].rows, tray:manual[b.id].tray, n, r, per }; }
+  return { rows:autoRows(b), tray:[], n, r, per };
+}
+
+// ---------- проверки на лицето ----------
+function checks(b){
+  const L = layout(b), cap = L.n*L.r*L.per, used = b.aps.reduce((s,a)=>s+a.mod,0), out = [];
+  const rowsUsed = L.rows.filter(x=>x.length).length;
+  if (V!=='B' && rowsUsed > L.n*L.r) out.push(['err', `${b.name}: Апаратите са ${used} модула и заемат ${rowsUsed} реда, а кутията ${ENCL_TXT(b.encl)} има ${L.n*L.r}.`, true]);
+  else if (V==='B' && L.tray.length) out.push(['err', `${b.name}: ${L.tray.length} Апарата не са в кутията (${L.tray.map(id=>b.aps.find(a=>a.id===id)?.t).join(', ')}).`, true]);
+  else out.push(['ok', `${b.name}: ${used} от ${cap} модула, свободни ${cap-used}.`]);
+  if (used <= cap && cap - used < Math.ceil(cap*0.15)) out.push(['warn', `${b.name}: резервата е под 15 % (${cap-used} мод.). Обичайно се оставят 20 % за бъдещи Вериги.`]);
+  // ДТЗ и Веригите ѝ на различни редове → шината не стига
+  for (const a of b.aps.filter(a=>a.kind==='rcd')) {
+    const rowOf = id=>L.rows.findIndex(r=>r.includes(id));
+    const ch = b.aps.filter(c=>c.parent===a.id), rs = new Set([a.id,...ch.map(c=>c.id)].map(rowOf).filter(x=>x>=0));
+    const contiguous = (()=>{ const r = L.rows[rowOf(a.id)]; if (!r) return true; const ix=[a.id,...ch.map(c=>c.id)].map(id=>r.indexOf(id)).filter(i=>i>=0).sort((x,y)=>x-y); return ix.every((v,i)=>!i||v===ix[i-1]+1||r.slice(ix[i-1]+1,v).every(x=>x.startsWith('#res'))); })();
+    if (rs.size > 1) out.push(['warn', `${a.t}: Веригите му са на ${rs.size} реда. Гребенната шина не минава между редове, нужни са проводници.`]);
+    else if (!contiguous) out.push(['warn', `${a.t}: между Веригите му има чужд Апарат. Шината трябва да се реже.`]);
+  }
+  const und = b.aps.filter(a=>a.undec); if (und.length) out.push(['warn', `${b.name}: ${und.length} Апарата са с нерешени стойности (жълто). Ширината е по подразбиране.`]);
+  return out;
+}
+
+// ---------- рисуване на лицето ----------
+function apHTML(b, id, {m, mini, out, drag}){
+  if (id.startsWith('#res:')) return `<div class="spare res" style="--w:${+id.slice(5)}">резерва</div>`;
+  const a = b.aps.find(x=>x.id===id);
+  const sel = selAp===id, dim = selAp && !sel && V!=='B' && false;
+  return `<div class="ap ${a.kind} ${sel?'sel':''} ${out?'out':''}" data-ap="${id}" data-b="${b.id}" ${drag?'draggable="true"':''} style="--w:${a.mod};--c:${a.circ?colOf(a.circ):'#999'}" title="${esc(a.t+' '+a.u+(a.circ&&M.names[a.circ]?' · '+M.names[a.circ]:''))}">
+    <div class="strip"></div><div class="lev"></div><div class="t">${esc(a.t)}</div>${mini?'':`<div class="${a.undec?'u':''}">${esc(a.u)}</div>`}</div>`;
+}
+function rowHTML(b, row, L, opt){
+  let x = 0, h = '', bus = '';
+  const rcdIx = b.aps.filter(a=>a.kind==='rcd').map(a=>a.id);
+  // шина над всяка ДТЗ и съседните ѝ Вериги
+  let i = 0;
+  while (i < row.length) {
+    const id = row[i], a = b.aps.find(q=>q.id===id);
+    if (a && a.kind==='rcd') {
+      let j = i+1, w = a.mod, last = i;
+      while (j < row.length) { const c = b.aps.find(q=>q.id===row[j]); if (c && c.parent===a.id) { w += c.mod; last=j; j++; } else if (row[j].startsWith('#res')) { w += apw(b,row[j]); j++; } else break; }
+      const wid = row.slice(i,last+1).reduce((s,q)=>s+apw(b,q),0);
+      const allHere = b.aps.filter(c=>c.parent===a.id).every(c=>row.slice(i,last+1).includes(c.id));
+      bus += `<div class="bus ${allHere?'':'broken'}" style="left:calc(var(--m)*${x});width:calc(var(--m)*${wid});--bc:${BUSPAL[rcdIx.indexOf(a.id)%BUSPAL.length]}">шина ${esc(a.t)}${allHere?'':' (прекъсната)'}</div>`;
+    }
+    x += apw(b,id); i++;
+  }
+  const used = row.reduce((s,id)=>s+apw(b,id),0);
+  h = row.map(id=>apHTML(b,id,opt)).join('');
+  if (!opt.out && L.per - used > 0) h += `<div class="spare" style="--w:${L.per-used}">${L.per-used} св.</div>`;
+  return `<div class="row" data-b="${b.id}" data-row="${opt.rowIx}" style="width:calc(var(--m)*${L.per})">${bus}${h}</div>`;
+}
+function boardHTML(b, m, mini=false){
+  const L = layout(b), R = L.n*L.r, enc = [];
+  for (let e=0;e<L.n;e++) {
+    const rows = L.rows.slice(e*L.r, (e+1)*L.r);
+    while (rows.length < L.r) rows.push([]);
+    enc.push(`<div class="encl"><div class="ehead">${L.n>1?'кутия '+(e+1)+' · ':''}${L.r}×${L.per}</div>${rows.map((r,k)=>rowHTML(b,r,L,{m,mini,drag:V==='B'&&!mini,rowIx:e*L.r+k})).join('')}</div>`);
+  }
+  const over = L.rows.slice(R).filter(r=>r.length);
+  if (over.length) enc.push(`<div class="encl over"><div class="ehead">извън кутията: ${over.length} ред${over.length>1?'а':''}</div>${over.map((r,k)=>rowHTML(b,r,L,{m,mini,out:true,rowIx:R+k})).join('')}</div>`);
+  const used = b.aps.reduce((s,a)=>s+a.mod,0);
+  const tray = V==='B' && !mini ? `<div class="tray" data-tray="${b.id}"><div class="lbl">Не се побират (${L.tray.length}) · пуснете тук, за да извадите от кутията</div><div class="row" style="height:calc(var(--m)*3.3);flex-wrap:wrap">${L.tray.map(id=>apHTML(b,id,{m,drag:true,out:true})).join('')}</div></div>` : '';
+  return `<div class="board" style="--m:${m}px"><div class="bname">${esc(b.name)} <small>${used} / ${R*L.per} мод. · ${ENCL_TXT(b.encl)}</small></div><div class="encls">${enc.join('')}</div>${tray}</div>`;
+}
+function treeHTML(b){
+  const kids = p=>b.aps.filter(a=>a.parent===p);
+  const rec = (p,d)=>kids(p).map(a=>`<div data-ap="${a.id}" data-b="${b.id}" class="${selAp===a.id?'sel':''}" style="padding-left:${4+d*16}px">${a.circ?`<span class="sw" style="background:${colOf(a.circ)}"></span>`:''}${esc(a.t)} <span class="muted">${esc(a.u)}</span>${a.circ&&M.names[a.circ]?' · '+esc(M.names[a.circ]):''}<span class="mods">${a.mod} мод.</span></div>`+rec(a.id,d+1)).join('');
+  return `<div class="tree"><div class="muted small" style="cursor:default">Табло ${esc(b.name)} · дърво на Апаратите</div>${rec(null,0)}</div>`;
+}
+function checksHTML(b){
+  return `<div class="checks">${checks(b).map(([k,t,fix])=>`<div class="${k}">${k==='err'?'Грешка':k==='warn'?'Предупреждение':'✓'} · ${esc(t)}${fix&&V!=='B'?suggest(b):''}</div>`).join('')}</div>`;
+}
+function suggest(b){
+  const used = b.aps.reduce((s,a)=>s+a.mod,0);
+  const opts = Object.keys(ENCL).filter(k=>{ const [n,r,p]=ENCL[k]; return n*r*p >= used && k!==b.encl; }).slice(0, V==='C'?3:1);
+  return opts.map(k=>`<button data-encl="${k}">${V==='C'?'→ ':''}${esc(ENCL_TXT(k))}</button>`).join('');
+}
+
+// ---------- лист от Пакета ----------
+function titleBlock(sheet, scale){ return `<div class="tb"><div class="k">Обект</div><div class="big">${DATA==='real'?'Апартамент':'Апартамент 48 m² (измислен)'}</div><div class="k">Част</div><div class="big">Електро · силнотоково</div><div class="k">Чертеж</div><div class="big">${esc(sheet)}</div><div class="k">Мащаб</div><div>${scale}</div><div class="k">Лист</div><div>3/9</div><div class="k">Версия</div><div>Авто 2026-11-29 14:10</div><div class="k">Дата</div><div>29.11.2026</div></div>`; }
+function legendHTML(b){
+  return `<table class="leg"><tr><th>Апарат</th><th>Стойност</th><th>Мод.</th><th>Наименование</th></tr>${b.aps.map(a=>`<tr><td>${a.circ?`<span class="sw" style="background:${colOf(a.circ)}"></span>`:''}${esc(a.t)}</td><td style="${a.undec?'background:#fff3b0':''}">${esc(a.u)}${a.undec?' · за уточняване':''}</td><td>${a.mod}</td><td>${esc(a.circ?M.names[a.circ]||'':({main:'главен прекъсвач',spd:'защита от пренапрежения',rcd:'ДТЗ'}[a.kind]||''))}</td></tr>`).join('')}</table>`;
+}
+function sldStub(b, w, h){ // само груб намек за еднолинейната схема (подредба E), за да се види как стои до лицето
+  const cs = b.aps.filter(a=>a.circ), step = Math.min(34, (w-40)/Math.max(cs.length,1));
+  return `<svg class="sld" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><line x1="20" y1="30" x2="${20+step*cs.length}" y2="30" stroke="#111"/>`+
+   cs.map((a,i)=>{ const x=26+i*step; return `<line x1="${x}" y1="30" x2="${x}" y2="${h-40}" stroke="${colOf(a.circ)}" stroke-width="1.4"/><rect x="${x-4}" y="${h/2-10}" width="8" height="20" fill="#fff" stroke="#111" stroke-width=".6"/><text x="${x}" y="${h-28}" font-size="7" text-anchor="middle">${esc(a.t)}</text>`; }).join('')+
+   `<text x="20" y="18" font-size="9" font-weight="700">Еднолинейна схема ${esc(b.name)} (подредба E, само намек)</text><text x="20" y="${h-10}" font-size="7" fill="#666">Апаратите са със същите номера и цветове като в изгледа отпред.</text></svg>`;
+}
+function draftBand(b){ return checks(b).some(c=>c[0]==='err') ? `<div style="position:absolute;top:10px;left:34px;right:14px;background:#c62828;color:#fff;font-weight:700;padding:2px 6px;font-size:9px">ЧЕРНОВА: таблото не се побира в кутията</div>` : ''; }
+function packageHTML(){
+  if (V==='A') return M.boards.map(b=>`<div class="sheet"><div class="frame"></div>${draftBand(b)}<h4>3б. Табло ${esc(b.name)} · изглед отпред</h4><div style="display:flex;gap:16px;align-items:flex-start"><div>${boardHTML(b, 11, false)}</div><div>${legendHTML(b)}</div></div>${titleBlock('Табло '+b.name+' · изглед отпред','1:2')}</div>`).join('') +
+    `<p class="small" style="color:#fff">A: отделен лист след еднолинейната схема (раздел „Табло“ има две страници: схема и лице). Отметка в раздела при печат.</p>`;
+  if (V==='B') return M.boards.map(b=>`<div class="sheet"><div class="frame"></div>${draftBand(b)}${sldStub(b, 780, 330)}<h4 style="margin-top:6px">Изглед отпред</h4><div style="display:flex;gap:14px;align-items:flex-start">${boardHTML(b, 8, true)}</div>${titleBlock('Табло '+b.name,'—')}</div>`).join('') +
+    `<p class="small" style="color:#fff">B: лицето е лента под схемата на същия лист, без отделна легенда (номерата съвпадат със схемата). При много редове схемата се свива или лицето отива на следващия лист.</p>`;
+  return `<div class="sheet"><div class="frame"></div>${M.boards.map(draftBand).join('')}<h4>3. Табла · обзор (подредба D) и изглед отпред</h4><div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">${M.boards.map(b=>`<div><div class="small" style="font-weight:700;margin-bottom:2px">${esc(b.name)}</div>${overviewBoxes(b)}<div style="margin-top:6px">${boardHTML(b, 9, true)}</div></div>`).join('')}</div>${titleBlock('Табла · обзор и лице','1:2,5')}</div>` +
+    `<p class="small" style="color:#fff">C: лицето е на първия лист на раздела „Табло“, до обзора с кутии по ДТЗ. Всички Табла едно до друго. Дървото с всички стойности следва на следващите листове.</p>`;
+}
+function overviewBoxes(b){
+  return `<div style="display:flex;gap:4px;flex-wrap:wrap;max-width:360px">${blocks(b).map(bl=>`<div style="border:1px solid #888;border-radius:3px;padding:2px 4px;font-size:7.5px"><b>${esc(bl.aps[0].t)}</b> ${bl.aps.slice(1).map(a=>`<span style="color:${a.circ?colOf(a.circ):'#555'}">${esc(a.t)}</span>`).join(' ')}</div>`).join('')}</div>`;
+}
+
+// ---------- състояние (за прегледа) ----------
+function stateTxt(){
+  return M.boards.map(b=>{ const L=layout(b); return `${b.name} · ${ENCL_TXT(b.encl)}\n`+L.rows.map((r,i)=>`  ред ${i+1}${i>=L.n*L.r?' (ИЗВЪН)':''}: ${r.map(id=>id.startsWith('#res')?'[рез '+id.slice(5)+']':b.aps.find(a=>a.id===id).t).join(' | ')}  (${r.reduce((s,id)=>s+apw(b,id),0)}/${L.per})`).join('\n')+(L.tray.length?`\n  не се побират: ${L.tray.map(id=>b.aps.find(a=>a.id===id).t).join(', ')}`:''); }).join('\n')+(V==='C'?`\nуказания: ${JSON.stringify(Object.fromEntries(Object.entries(hints).map(([k,h])=>[k,{новРедСлед:[...h.breakAfter],резерваСлед:[...h.spareAfter]}])))}`:'');
+}
+
+// ---------- екран ----------
+function ctxC(){
+  if (!selAp) return `<div class="ctx muted">Изберете Апарат на лицето или в дървото. Подредбата е автоматична, но може да добавите „нов ред след“ или резерва след него.</div>`;
+  const b = brd(selB), a = b.aps.find(x=>x.id===selAp), h = H(b);
+  return `<div class="ctx"><b>${esc(a.t)}</b> ${esc(a.u)} · ${a.mod} мод. ${a.circ&&M.names[a.circ]?'· '+esc(M.names[a.circ]):''}<br>
+    <button data-hint="break">${h.breakAfter.has(a.id)?'✓ ':''}нов ред след</button><button data-hint="spare">резерва след: ${h.spareAfter.get(a.id)||0} мод. (+1)</button><button data-hint="clear">без указания</button>
+    <div class="muted small">Редът в кутията следва дървото. Преместване на друго място е само през „↳“ в дървото.</div></div>`;
+}
+function render(){
+  const b = brd(selB);
+  const encSel = document.getElementById('encSel'); document.getElementById('encFor').textContent = b.name;
+  encSel.innerHTML = Object.keys(ENCL).map(k=>`<option value="${k}" ${k===b.encl?'selected':''}>${esc(ENCL_TXT(k))}</option>`).join('');
+  const boardsRow = `<div class="boards">${M.boards.map(x=>boardHTML(x, V==='C'?13:22)).join('')}</div>`;
+  let app;
+  if (V==='A') app = `<div class="app appA"><div>${M.boards.map(treeHTML).join('<hr>')}<h3>Проверки</h3>${M.boards.map(checksHTML).join('')}</div>
+     <div><div class="tabs"><span>3D</span><span>План</span><span class="on">Табла · отпред</span></div><p class="protonote">A: лицето е отделен изглед до 3D и План. Подрежда се само от дървото (ред на Апаратите, групата на ДТЗ не се разделя, ако се събира в реда). Избраното в дървото светва на лицето и обратно. Нищо не се мести тук.</p>${boardsRow}</div></div>`;
+  else if (V==='B') app = `<div class="app appB"><div><div class="tabs"><span>3D</span><span>План</span><span class="on">Табла · отпред</span></div><p class="protonote">B: влачете Апарат пред друг Апарат, в празен ред или в „Не се побират“. Нов Апарат от дървото отива на първото свободно място. Подредбата се пази в Проекта.</p>
+     <button id="reauto">Подреди отново автоматично</button><div style="height:8px"></div>${boardsRow}</div>
+     <div class="side"><div class="tabs"><span>Свойства</span><span class="on">Табла</span><span>Проверки</span></div>${M.boards.map(treeHTML).join('<hr>')}<h3>Проверки</h3>${M.boards.map(checksHTML).join('')}</div></div>`;
+  else app = `<div class="app appC"><div class="plan">План (както в „Чертане на конструкцията и трасетата“)<br>избраната Верига е оцветена</div>
+     <div class="side"><div class="tabs"><span>Свойства</span><span class="on">Табла</span><span>Групи</span><span>Проверки</span></div>
+     <div class="tabs" style="margin-top:-4px"><span>Дърво</span><span class="on">Лице</span></div>
+     <p class="protonote">C: лицето е под раздел „Табла“, до дървото. Подреждането е автоматично с две указания. При препълване предлага кутия.</p>${boardsRow}${ctxC()}<h3>Проверки</h3>${M.boards.map(checksHTML).join('')}</div></div>`;
+  document.getElementById('main').innerHTML = app + `<h2>В Пакета за изпълнение</h2><div class="sheetwrap">${packageHTML()}</div><h2>Състояние</h2><div class="state">${esc(stateTxt())}</div>`;
+  document.getElementById('lbl').textContent = `${V} · ${VARIANTS[V]}  (${DATA==='real'?'истински':'демо'})`;
+  bind();
+}
+function bind(){
+  document.querySelectorAll('#main [data-ap]').forEach(el=>el.addEventListener('click', e=>{ selB = el.dataset.b; selAp = selAp===el.dataset.ap ? null : el.dataset.ap; render(); }));
+  document.querySelectorAll('[data-encl]').forEach(el=>el.addEventListener('click', e=>{ e.stopPropagation(); brd(selB).encl = el.dataset.encl; render(); }));
+  document.querySelectorAll('[data-hint]').forEach(el=>el.addEventListener('click', ()=>{ const h=H(brd(selB)), k=el.dataset.hint;
+    if (k==='break') h.breakAfter.has(selAp)?h.breakAfter.delete(selAp):h.breakAfter.add(selAp);
+    if (k==='spare') h.spareAfter.set(selAp,(h.spareAfter.get(selAp)||0)+1);
+    if (k==='clear') { h.breakAfter.delete(selAp); h.spareAfter.delete(selAp); } render(); }));
+  const re = document.getElementById('reauto'); if (re) re.onclick = ()=>{ M.boards.forEach(b=>delete manual[b.id]); render(); };
+  if (V!=='B') return;
+  let dragId = null, dragB = null;
+  document.querySelectorAll('.app [draggable]').forEach(el=>{
+    el.addEventListener('dragstart', e=>{ dragId = el.dataset.ap; dragB = el.dataset.b; el.classList.add('drag'); e.dataTransfer.setData('text/plain', dragId); });
+    el.addEventListener('dragover', e=>{ if (el.dataset.b===dragB) { e.preventDefault(); el.classList.add('dropL'); } });
+    el.addEventListener('dragleave', ()=>el.classList.remove('dropL'));
+    el.addEventListener('drop', e=>{ e.preventDefault(); e.stopPropagation(); move(dragB, dragId, {before:el.dataset.ap}); });
+  });
+  document.querySelectorAll('.app .row[data-row]').forEach(el=>{
+    el.addEventListener('dragover', e=>{ if (el.dataset.b===dragB) e.preventDefault(); });
+    el.addEventListener('drop', e=>{ e.preventDefault(); move(dragB, dragId, {row:+el.dataset.row}); });
+  });
+  document.querySelectorAll('.app [data-tray]').forEach(el=>{
+    el.addEventListener('dragover', e=>{ if (el.dataset.tray===dragB) e.preventDefault(); });
+    el.addEventListener('drop', e=>{ e.preventDefault(); move(dragB, dragId, {tray:true}); });
+  });
+}
+function move(bid, id, to){
+  const b = brd(bid), st = manual[bid], per = ENCL[b.encl][2];
+  if (!id || id===to.before) return render();
+  st.rows.forEach(r=>{ const i=r.indexOf(id); if (i>=0) r.splice(i,1); }); { const i=st.tray.indexOf(id); if (i>=0) st.tray.splice(i,1); }
+  if (to.tray) st.tray.push(id);
+  else if (to.before) { let done=false; st.rows.forEach(r=>{ const i=r.indexOf(to.before); if (i>=0&&!done) { r.splice(i,0,id); done=true; } }); if (!done) { const i=st.tray.indexOf(to.before); st.tray.splice(Math.max(i,0),0,id); } }
+  else st.rows[to.row].push(id);
+  // ако редът стане по-широк от кутията, последният Апарат в него пада в „Не се побират“
+  st.rows.forEach(r=>{ while (r.reduce((s,q)=>s+apw(b,q),0) > per) st.tray.unshift(r.pop()); });
+  render();
+}
+
+document.getElementById('dataSel').value = DATA;
+document.getElementById('dataSel').onchange = e=>{ Q.set('data', e.target.value); location.search = Q.toString(); };
+document.getElementById('encSel').onchange = e=>{ brd(selB).encl = e.target.value; render(); };
+const go = d=>{ const k=Object.keys(VARIANTS), i=(k.indexOf(V)+d+k.length)%k.length; Q.set('variant', k[i]); location.search = Q.toString(); };
+document.getElementById('prev').onclick = ()=>go(-1); document.getElementById('next').onclick = ()=>go(1);
+addEventListener('keydown', e=>{ if (e.target.closest('input,textarea,select,[contenteditable]')) return; if (e.key==='ArrowLeft') go(-1); if (e.key==='ArrowRight') go(1); });
+if (Q.get('data')==='real' && !window.SLD_DATA) document.body.insertAdjacentHTML('afterbegin','<p class="protonote" style="margin:10px">Няма prototype-sld.data.js, показвам демо данните.</p>');
+render();
+</script>
+</body>
+</html>
