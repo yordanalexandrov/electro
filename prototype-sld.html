@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ПРОТОТИП · Голяма еднолинейна схема</title>
+<!--
+  ПРОТОТИП, изхвърля се. Въпрос (issue #12): как изглежда еднолинейната схема, когато таблото е голямо
+  (~22 Вериги, 6 ДТЗ, RCBO, SPD)? Три подредби, ?variant=A|B|C:
+  A = колони (както в малкия пример, сгъстени), B = дърво отгоре надолу с ред за всяка Верига, C = обзор + лист за всяко ДТЗ.
+  Данните идват от prototype-sld.data.js (лични, изключени от git). Ако го няма, страницата казва това.
+-->
+<script src="prototype-sld.data.js"></script>
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  * { box-sizing: border-box; }
+  html { background: #8a8f96; }
+  body { margin: 0; font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; color: #111; }
+  .sheets { display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 24px 0 90px; }
+  .sheet { position: relative; width: 420mm; height: 297mm; background: #fff; overflow: hidden; padding: 10mm 10mm 10mm 20mm; box-shadow: 0 2px 10px #0005; break-after: page; }
+  @media screen { .sheet { zoom: var(--z, .6); } }
+  @media print { html { background: #fff; } .sheets { display: block; padding: 0; } .sheet { box-shadow: none; } .proto-bar { display: none !important; } }
+  .frame { position: absolute; inset: 5mm 5mm 5mm 15mm; border: .5mm solid #111; pointer-events: none; }
+  h2 { font-size: 5.5mm; margin: 0 0 2mm; } .muted { color: #555; } .small { font-size: 3mm; }
+  .tb { position: absolute; right: 5mm; bottom: 5mm; width: 120mm; border: .5mm solid #111; border-right: 0; border-bottom: 0; font-size: 2.8mm; background: #fff; display: grid; grid-template-columns: 26mm 1fr 18mm 16mm; }
+  .tb div { border-right: .25mm solid #111; border-bottom: .25mm solid #111; padding: .8mm 1.4mm; } .tb .k { color: #555; } .tb .big { font-weight: 700; font-size: 3.6mm; grid-column: span 3; }
+  .proto-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #111; color: #fff; border-radius: 999px; padding: 6px 10px; font: 14px system-ui, sans-serif; box-shadow: 0 4px 16px #0008; z-index: 99; }
+  .proto-bar button { background: #333; color: #fff; border: 0; border-radius: 999px; width: 32px; height: 32px; font-size: 16px; cursor: pointer; }
+  .proto-bar span { min-width: 300px; text-align: center; } .proto-bar small { color: #aaa; }
+  .missing { background: #fff; padding: 20mm; font-size: 5mm; }
+</style>
+</head>
+<body>
+<div class="sheets" id="sheets"></div>
+<div class="proto-bar"><button id="prev">←</button><span id="lbl"></span><button id="next">→</button></div>
+<script>
+'use strict';
+const D = window.SLD_DATA;
+const IZ = { 1.5:15.5, 2.5:21, 4:28, 6:36 };
+const KIND_COL = { 'осветителна':'#d98a2b', 'контактна':'#2f7fd9', 'специална':'#8e44c9' };
+const AMBER = '#b7791f', f1 = v=>v.toFixed(1).replace('.',',');
+let C = [], G = [], BLOCKS = [];
+if (D) {
+  C = D.circuits.map((c,i)=>({ ...c, id:'В'+(i+1), prot: c.prot || 'MCB', In: c.dev ? +c.dev.slice(1) : null }));
+  G = D.groups.map(g=>({ ...g, cs: C.filter(c=>c.g===g.id) }));
+  // blocks hanging on the main bus, in order: each RCD with its circuits, then each single RCBO / MCB
+  BLOCKS = [...G.map(g=>({ kind:'rcd', g, cs:g.cs })), ...C.filter(c=>!c.g).map(c=>({ kind:c.prot.toLowerCase(), cs:[c] }))];
+}
+const devTxt = c=>c.dev || c.alt || '?', und = c=>!c.dev, cabTxt = c=>c.cable ? 'СВТ '+c.cable : (c.alt_cable || '?');
+const IB = c=>c.P ? c.P/230 : null;
+const check = c=>{ const ib=IB(c); if(!c.In||!c.s) return '?'; if(ib==null) return c.In<=IZ[c.s]?'I_n ≤ I_Z ✓':'✗'; return ib<=c.In&&c.In<=IZ[c.s]?'✓':'✗'; };
+const rcdOf = c=>c.g ? `${c.g} · ${G.find(g=>g.id===c.g).n}` : (c.prot==='RCBO' ? 'собствена (RCBO)' : '—');
+const ROWS = [ // shared table definition
+  ['Верига', c=>c.id], ['Наименование', c=>c.name], ['ДТЗ · N', rcdOf], ['Апарат', c=>(c.prot==='RCBO'?'RCBO ':'')+devTxt(c)+(c.prot==='RCBO'?' 30 mA A':'')],
+  ['Кабел', cabTxt], ['P, W', c=>c.P?String(c.P):'—'], ['I_B, A', c=>IB(c)?f1(IB(c)):'—'], ['I_Z, A', c=>c.s?f1(IZ[c.s]):'?'], ['Проверка', check], ['Бележка', c=>c.note||''],
+];
+const colorOf = (v,c,lab)=> v==='?'||v.includes('?')||(und(c)&&lab==='Апарат') ? AMBER : v.startsWith('✗')?'#c62828': v.includes('✓')?'#1b7f3b':'#111';
+
+// symbols: breaker drawn vertically (top→down) or horizontally (left→right), ellipse = residual-current part
+function brkV(x,y,label,sub,col='#111',rcd=false){ return `<line x1="${x}" y1="${y}" x2="${x}" y2="${y+4}" stroke="${col}" stroke-width=".5"/><line x1="${x}" y1="${y+4}" x2="${x+4}" y2="${y+11}" stroke="${col}" stroke-width=".5"/><line x1="${x}" y1="${y+12}" x2="${x}" y2="${y+16}" stroke="${col}" stroke-width=".5"/>${rcd?`<ellipse cx="${x}" cy="${y+8}" rx="4" ry="2" fill="none" stroke="${col}" stroke-width=".35"/>`:`<path d="M${x-1.2} ${y+2.8}l2.4 2.4m0 -2.4l-2.4 2.4" stroke="${col}" stroke-width=".4"/>`}${label?`<text x="${x+5}" y="${y+7}" font-size="2.8" font-weight="700" fill="${col}">${label}</text>`:''}${sub?`<text x="${x+5}" y="${y+10.5}" font-size="2.3" fill="#555">${sub}</text>`:''}`; }
+function brkH(x,y,col='#111',rcd=false){ return `<line x1="${x}" y1="${y}" x2="${x+3}" y2="${y}" stroke="${col}" stroke-width=".5"/><line x1="${x+3}" y1="${y}" x2="${x+9}" y2="${y-3.5}" stroke="${col}" stroke-width=".5"/><line x1="${x+10}" y1="${y}" x2="${x+13}" y2="${y}" stroke="${col}" stroke-width=".5"/>${rcd?`<ellipse cx="${x+6.5}" cy="${y-1}" rx="3.2" ry="1.7" fill="none" stroke="${col}" stroke-width=".35"/>`:`<path d="M${x+1.5} ${y-1}l2 2m0 -2l-2 2" stroke="${col}" stroke-width=".4"/>`}`; }
+function head(){ return `<text x="4" y="5" font-size="3" font-weight="700">${D.supply}</text>`; }
+
+// ---------- A: columns, like the small example, compressed to fit ----------
+function columns(blocks,{colW=16,x0=30,titleH=48,rows=ROWS}={}){ const cs=blocks.flatMap(b=>b.cs), n=cs.length, W=x0+colW*n+4; let s='';
+  const cx=i=>x0+colW*i+colW/2, idx=c=>cs.indexOf(c), mx=(cx(0)+cx(n-1))/2;
+  s+=`<text x="${mx+3}" y="5" font-size="3">${D.supply}</text><line x1="${mx}" y1="2" x2="${mx}" y2="10" stroke="#111" stroke-width=".5"/>`+brkV(mx,10,'Главен прекъсвач',D.main.dev||'номинал ?','#111');
+  s+=`<line x1="${mx}" y1="26" x2="${mx}" y2="34" stroke="#111" stroke-width=".5"/><line x1="${mx}" y1="30" x2="${mx+22}" y2="30" stroke="#111" stroke-width=".5"/><rect x="${mx+22}" y="27" width="6" height="6" fill="#fff" stroke="#111" stroke-width=".4"/><path d="M${mx+25} 27.6v2.4l-1.5 1h3l-1.5 1v.4" stroke="#111" stroke-width=".3" fill="none"/><text x="${mx+30}" y="31" font-size="2.6">${D.spd.label} <tspan fill="${AMBER}">(${D.spd.note})</tspan></text>`;
+  s+=`<line x1="${cx(0)}" y1="34" x2="${cx(n-1)}" y2="34" stroke="#111" stroke-width="1"/>`;
+  for(const b of blocks){ const a=idx(b.cs[0]), z=idx(b.cs[b.cs.length-1]), gx=(cx(a)+cx(z))/2;
+    if(b.kind==='rcd'){ s+=`<line x1="${gx}" y1="34" x2="${gx}" y2="40" stroke="#111" stroke-width=".5"/>`+brkV(gx,40,b.g.id,`${b.g.rating} · 30 mA · A · ${b.g.n}`,'#111',true)+`<line x1="${cx(a)}" y1="60" x2="${cx(z)}" y2="60" stroke="#111" stroke-width=".7"/><line x1="${gx}" y1="56" x2="${gx}" y2="60" stroke="#111" stroke-width=".5"/>`; }
+    for(const c of b.cs){ const i=idx(c), y=b.kind==='rcd'?60:34, col=KIND_COL[c.kind];
+      s+=`<line x1="${cx(i)}" y1="${y}" x2="${cx(i)}" y2="66" stroke="#111" stroke-width=".5"/>`+brkV(cx(i),66,'','',und(c)?AMBER:'#111',c.prot==='RCBO')+`<line x1="${cx(i)}" y1="82" x2="${cx(i)}" y2="92" stroke="${col}" stroke-width=".8"/><path d="M${cx(i)-1.6} 91h3.2l-1.6 2.6z" fill="${col}"/>`; } }
+  const yR=96; let y=yR;
+  for(const [lab,fn] of rows){ const tall=lab==='Наименование'||lab==='Бележка', rh=tall?titleH:(rows===ROWS&&(lab==='ДТЗ · N'||lab==='Апарат'||lab==='Проверка')?16:6.5);
+    s+=`<rect x="2" y="${y}" width="${W-4}" height="${rh}" fill="#fff" stroke="#333" stroke-width=".2"/><text x="3.5" y="${y+4.4}" font-size="2.6" fill="#333">${lab}</text>`;
+    cs.forEach((c,i)=>{ const v=fn(c), col=lab==='Верига'?KIND_COL[c.kind]:colorOf(v,c,lab); if(rh>6.5) s+=`<text transform="translate(${cx(i)+1} ${y+rh-1.5}) rotate(-90)" font-size="2.5" fill="${col}">${v}</text>`; else s+=`<text x="${cx(i)}" y="${y+4.4}" font-size="2.5" text-anchor="middle" font-weight="${lab==='Верига'?700:400}" fill="${col}">${v}</text>`; });
+    y+=rh; }
+  return { svg:`<svg width="${W}mm" height="${y+2}mm" viewBox="0 0 ${W} ${y+2}" font-family="inherit">${s}</svg>`, W, H:y+2 }; }
+
+// ---------- B: tree top→down, one row per circuit, table to the right ----------
+function tree(BL=BLOCKS){ const rh=7.2, gap=2.5, xBus=14, xRcd=20, xSub=44, xBrk=50, xT=70; const cols=[[14,'Верига'],[64,'Наименование'],[26,'ДТЗ · N'],[30,'Апарат'],[22,'Кабел'],[14,'P, W'],[14,'I_B, A'],[14,'I_Z, A'],[22,'Проверка'],[0,'Бележка']];
+  let s='', y=38; s+=head()+`<line x1="${xBus}" y1="8" x2="${xBus}" y2="12" stroke="#111" stroke-width=".5"/>`+brkV(xBus,12,'Главен прекъсвач',D.main.dev||'номинал ?')+`<line x1="${xBus}" y1="28" x2="${xBus+8}" y2="28" stroke="#111" stroke-width=".5"/><rect x="${xBus+8}" y="25" width="6" height="6" fill="#fff" stroke="#111" stroke-width=".4"/><text x="${xBus+16}" y="29" font-size="2.6">${D.spd.label} <tspan fill="${AMBER}">(${D.spd.note})</tspan></text>`;
+  // header
+  let x=xT; cols.forEach(([w,l])=>{ s+=`<text x="${x+1}" y="${y-1.5}" font-size="2.6" font-weight="700">${l}</text>`; x+=w; }); s+=`<line x1="${xT}" y1="${y}" x2="398" y2="${y}" stroke="#333" stroke-width=".3"/>`;
+  const yTop=y; y+=1.5;
+  for(const b of BL){ const y0=y, mid=y0+rh*b.cs.length/2;
+    if(b.kind==='rcd'){ s+=`<line x1="${xBus}" y1="${mid}" x2="${xRcd}" y2="${mid}" stroke="#111" stroke-width=".5"/>`+brkH(xRcd,mid,'#111',true)+`<line x1="${xRcd+13}" y1="${mid}" x2="${xSub}" y2="${mid}" stroke="#111" stroke-width=".5"/><text x="${xRcd}" y="${mid-5}" font-size="2.6" font-weight="700">${b.g.id}</text><text x="${xRcd}" y="${mid+4.2}" font-size="2.1" fill="#555">${b.g.rating} · 30 mA · A</text>`;
+      s+=`<line x1="${xSub}" y1="${y0+rh/2}" x2="${xSub}" y2="${y0+rh*(b.cs.length-.5)}" stroke="#111" stroke-width=".7"/>`; }
+    b.cs.forEach((c,i)=>{ const yy=y0+rh*i+rh/2, col=KIND_COL[c.kind], x1=b.kind==='rcd'?xSub:xBus;
+      s+=`<line x1="${x1}" y1="${yy}" x2="${xBrk}" y2="${yy}" stroke="#111" stroke-width=".5"/>`+brkH(xBrk,yy,und(c)?AMBER:'#111',c.prot==='RCBO')+`<line x1="${xBrk+13}" y1="${yy}" x2="${xT}" y2="${yy}" stroke="${col}" stroke-width=".8"/>`;
+      if(i%2===0) s+=`<rect x="${xT}" y="${yy-rh/2}" width="${398-xT}" height="${rh}" fill="#f5f5f5"/>`;
+      let x=xT; cols.forEach(([w,l])=>{ const v=ROWS.find(r=>r[0]===l)[1](c); s+=`<text x="${x+1}" y="${yy+1}" font-size="2.6" font-weight="${l==='Верига'?700:400}" fill="${l==='Верига'?col:colorOf(v,c,l)}">${v}</text>`; x+=w; }); });
+    y+=rh*b.cs.length+gap; s+=`<line x1="${xT}" y1="${y-gap/2}" x2="398" y2="${y-gap/2}" stroke="#ccc" stroke-width=".2"/>`; }
+  s=s.replace('</text>',`</text><line x1="${xBus}" y1="28" x2="${xBus}" y2="${y-gap-rh/2}" stroke="#111" stroke-width="1"/>`);
+  return `<svg width="400mm" height="${y+2}mm" viewBox="0 0 400 ${y+2}" font-family="inherit">${s}</svg>`; }
+
+// ---------- C: overview block diagram + one sheet per 2–3 groups ----------
+function overview(){ const bw=57, gap=5, W=BLOCKS.length; let s=head(); const perRow=6, x0=16, xc=x0-7;
+  s+=`<line x1="200" y1="8" x2="200" y2="12" stroke="#111" stroke-width=".5"/>`+brkV(200,12,'Главен прекъсвач',D.main.dev||'номинал ?')+`<line x1="200" y1="28" x2="222" y2="28" stroke="#111" stroke-width=".5"/><rect x="222" y="25" width="6" height="6" fill="#fff" stroke="#111" stroke-width=".4"/><text x="230" y="29" font-size="2.6">${D.spd.label}</text><line x1="200" y1="28" x2="200" y2="36" stroke="#111" stroke-width=".5"/>`;
+  const rows=[BLOCKS.slice(0,perRow),BLOCKS.slice(perRow)]; let y=36;
+  rows.forEach((row,ri)=>{ const xs=row.map((_,i)=>x0+i*(bw+gap)+bw/2); s+=`<line x1="${xc}" y1="${y}" x2="${xs[xs.length-1]}" y2="${y}" stroke="#111" stroke-width="1"/>`;
+    if(ri) s+=`<line x1="${xc}" y1="36" x2="${xc}" y2="${y}" stroke="#111" stroke-width="1"/>`;
+    row.forEach((b,i)=>{ const x=x0+i*(bw+gap), title=b.kind==='rcd'?`${b.g.id} · ${b.g.rating} · 30 mA · ${b.g.n}`:(b.kind==='rcbo'?'RCBO '+devTxt(b.cs[0]):'MCB '+devTxt(b.cs[0]));
+      s+=`<line x1="${x+bw/2}" y1="${y}" x2="${x+bw/2}" y2="${y+6}" stroke="#111" stroke-width=".5"/><rect x="${x}" y="${y+6}" width="${bw}" height="${8+b.cs.length*6}" fill="#fff" stroke="#111" stroke-width=".4"/><text x="${x+2}" y="${y+11.5}" font-size="2.8" font-weight="700" fill="${b.kind!=='rcd'&&und(b.cs[0])?AMBER:'#111'}">${title}</text>`;
+      b.cs.forEach((c,k)=>{ s+=`<rect x="${x+2}" y="${y+14+k*6}" width="1.6" height="4" fill="${KIND_COL[c.kind]}"/><text x="${x+5}" y="${y+17.2+k*6}" font-size="2.5"><tspan font-weight="700">${c.id}</tspan> ${devTxt(c)} · ${c.name.length>26?c.name.slice(0,25)+'…':c.name}</text>`; }); });
+    y+=8+Math.max(...row.map(b=>8+b.cs.length*6))+10; });
+  return `<svg width="400mm" height="${y}mm" viewBox="0 0 400 ${y}" font-family="inherit">${s}</svg>`; }
+
+// ---------- sheets ----------
+let NO=0; const legend=`<div class="small muted" style="margin-top:2mm"><span style="color:${AMBER};font-weight:700">Жълто</span> = за уточняване (две възможни стойности или липсва). Цвят на Веригата: <span style="color:#d98a2b">осветителна</span>, <span style="color:#2f7fd9">контактна</span>, <span style="color:#8e44c9">специална</span>. Отделна N шина за всяко ДТЗ.</div>`;
+function sheet(title,body,scale='—'){ NO++; return `<section class="sheet"><div class="frame"></div>${body}<div class="tb"><div class="k">Обект</div><div class="big">${D.name}</div><div class="k">Чертеж</div><div class="big">${title}</div><div class="k">Мащаб</div><div>${scale}</div><div class="k">Лист</div><div>${NO}/@T</div></div></section>`; }
+const fitSvg=(svg,maxW,maxH,w,h)=>{ const k=Math.min(1,maxW/w,maxH/h); return `<div style="width:${w*k}mm;height:${h*k}mm"><div style="transform:scale(${k});transform-origin:0 0;width:${w}mm">${svg}</div></div>${k<0.99?`<div class="small" style="color:#c62828">Смалено до ${Math.round(k*100)} %, за да се събере на A3.</div>`:''}`; };
+const VARIANTS = {
+  A:{ name:'Колони (като малкия пример)', build(){ const r=columns(BLOCKS); return sheet('Еднолинейна схема',`<h2>Еднолинейна схема · ${C.length} Вериги</h2>${fitSvg(r.svg,385,235,r.W,r.H)}${legend}`); } },
+  B:{ name:'Дърво с ред за Верига', build(){ return sheet('Еднолинейна схема',`<h2>Еднолинейна схема · ${C.length} Вериги</h2>${tree()}${legend}`); } },
+  C:{ name:'Обзор + лист за група ДТЗ', build(){ let h=sheet('Табло: обзор',`<h2>Табло: обзор на защитите</h2>${overview()}${legend}`);
+      const chunks=[BLOCKS.slice(0,3),BLOCKS.slice(3,6),BLOCKS.slice(6)];
+      chunks.forEach((ch,i)=>{ const r=columns(ch,{colW:Math.min(40,370/ch.flatMap(b=>b.cs).length),titleH:30}); h+=sheet(`Еднолинейна схема ${i+1}/${chunks.length}`,`<h2>Еднолинейна схема ${i+1}/${chunks.length} · ${ch.map(b=>b.kind==='rcd'?b.g.id:b.cs[0].id).join(', ')}</h2>${fitSvg(r.svg,385,235,r.W,r.H)}${legend}`); });
+      return h; } },
+};
+VARIANTS.D={ name:'Комбинирано: обзор + дърво', build(){ let h=sheet('Табло: обзор',`<h2>Табло: обзор на защитите</h2>${overview()}${legend}`);
+  // split the tree into sheets of whole blocks, max 32 circuits each
+  const pages=[[]]; let n=0; for(const b of BLOCKS){ if(n+b.cs.length>32){ pages.push([]); n=0; } pages[pages.length-1].push(b); n+=b.cs.length; }
+  pages.forEach((pg,i)=>{ h+=sheet(`Еднолинейна схема${pages.length>1?` ${i+1}/${pages.length}`:''}`,`<h2>Еднолинейна схема · ${pg.flatMap(b=>b.cs).length} Вериги${pages.length>1?` (${i+1}/${pages.length})`:''}</h2>${tree(pg)}${legend}`); });
+  return h; } };
+const SHORT_ROWS=[['Верига',c=>c.id],['ДТЗ · N',c=>c.g?G.find(g=>g.id===c.g).n:(c.prot==='RCBO'?'RCBO':'—')],['Апарат',devTxt],['Кабел',c=>c.cable||c.alt_cable||'?'],
+  ['P, W',c=>c.P?String(c.P):'—'],['I_B, A',c=>IB(c)?f1(IB(c)):'—'],['I_Z, A',c=>c.s?f1(IZ[c.s]):'?'],['Проверка',c=>{ const v=check(c); return v.includes('✓')?'✓':v; }]];
+function namesTable(cs){ const half=Math.ceil(cs.length/2), part=a=>`<table style="border-collapse:collapse;font-size:2.9mm;width:100%">${a.map((c,i)=>`<tr style="background:${i%2?'#fff':'#f5f5f5'}"><td style="padding:.6mm 1.5mm;font-weight:700;color:${KIND_COL[c.kind]};width:10mm">${c.id}</td><td style="padding:.6mm 1.5mm">${c.name}</td><td style="padding:.6mm 1.5mm;color:${c.note&&c.note.includes('?')?AMBER:'#555'}">${c.note||''}</td></tr>`).join('')}</table>`;
+  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:3mm;width:385mm">${part(cs.slice(0,half))}${part(cs.slice(half))}</div>`; }
+VARIANTS.E={ name:'Колони + отделна таблица с имената', build(){ const r=columns(BLOCKS,{colW:16,rows:SHORT_ROWS});
+  return sheet('Еднолинейна схема',`<h2>Еднолинейна схема · ${C.length} Вериги</h2>${fitSvg(r.svg,385,170,r.W,r.H)}${namesTable(C)}${legend}`); } };
+const KEYS=Object.keys(VARIANTS);
+function render(){ const v=new URLSearchParams(location.search).get('variant'), key=KEYS.includes(v)?v:'A'; NO=0;
+  document.getElementById('sheets').innerHTML = D ? VARIANTS[key].build().replaceAll('@T',NO) : '<div class="missing">Няма prototype-sld.data.js до този файл. Данните на голямото табло са лични и не са в git.</div>';
+  document.getElementById('lbl').innerHTML=`<b>${key}</b> · ${VARIANTS[key].name} <small>· ${NO} листа</small>`;
+  document.documentElement.style.setProperty('--z', Math.min(1,(innerWidth-40)/1587).toFixed(3)); }
+function go(d){ const cur=new URLSearchParams(location.search).get('variant')||'A', i=(KEYS.indexOf(cur)+d+KEYS.length)%KEYS.length, u=new URL(location); u.searchParams.set('variant',KEYS[i]); history.replaceState(null,'',u); render(); scrollTo(0,0); }
+document.getElementById('prev').onclick=()=>go(-1); document.getElementById('next').onclick=()=>go(1);
+addEventListener('keydown',e=>{ if(e.key==='ArrowLeft') go(-1); if(e.key==='ArrowRight') go(1); });
+addEventListener('resize',render); render();
+</script>
+</body>
+</html>
