@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ПРОТОТИП · чертане на конструкцията и трасетата</title>
+<style>
+/* PROTOTYPE, изхвърля се. Три варианта, ?variant=A|B|C, ← / → ги сменят. Всичко е в паметта. */
+:root{
+  --bg:#eef0f3; --paper:#f6f7f9; --panel:#fff; --line:#cfd4dc; --grid:#e3e6ea;
+  --fg:#1d232c; --muted:#5f6977; --wall:#3a414b; --concrete:#7b8594; --gk:#b9c0ca;
+  --accent:#f08a24; --accent-ink:#1d232c; --ok:#2e8b57; --warn:#c9741c; --bad:#c23b3b;
+  --band:rgba(240,138,36,.16); --zone:rgba(194,59,59,.22); --lining:rgba(47,127,217,.16); --ceil:#2f7fd9;
+  --floor:#ebe7df; --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --rail:64px; --side:330px; --r:6px; color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--font);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:5px 9px;cursor:pointer;line-height:1.2}
+button:hover{border-color:var(--muted)}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.danger{color:var(--bad)}
+input[type=text],input[type=number],select{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:3px 6px;min-width:0}
+input[type=number]{width:6em;font-family:var(--mono)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;flex:none}
+.seg button{border:0;border-radius:0;padding:4px 10px}
+.seg button+button{border-left:1px solid var(--line)}
+.muted{color:var(--muted)} .small{font-size:12px} .num{font-family:var(--mono)}
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:var(--rail) minmax(0,1fr) var(--side);
+  grid-template-areas:"top top top" "rail stage side" "status status status"}
+header{grid-area:top;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header .brand b{font-weight:600} header .brand span{font:11px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-left:6px}
+header .sp{flex:1}
+header label{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--muted)}
+aside.rail{grid-area:rail;display:flex;flex-direction:column;gap:4px;padding:6px;border-right:1px solid var(--line);background:var(--panel);overflow:auto}
+.rail button{width:52px;min-height:46px;padding:3px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;position:relative;flex:none;font-size:10px;line-height:1.1}
+.rail button .g{font-size:17px;line-height:1}
+.rail button .k{position:absolute;right:3px;top:2px;font:9px var(--mono);color:var(--muted)}
+.rail h5{margin:8px 0 2px;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:center}
+main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background:var(--paper);overflow:hidden;display:flex;flex-direction:column}
+.pane{position:relative;flex:1;min-height:0;overflow:hidden}
+.pane canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.pane .v3{position:absolute;inset:0}
+.pane .v3 canvas{position:absolute;inset:0}
+.pane+.pane{border-top:2px solid var(--line)}
+.panebar{position:absolute;left:8px;top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;z-index:3;max-width:calc(100% - 16px)}
+.panebar .box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;font-size:12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.panebar .seg button{font-size:12px;padding:3px 8px}
+.tip{position:absolute;left:0;top:0;pointer-events:none;font:11px var(--mono);background:var(--panel);border:1px solid var(--accent);border-radius:4px;padding:1px 6px;white-space:nowrap;z-index:4;transform:translate(14px,-130%)}
+aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:9px 6px;color:var(--muted);border-bottom:2px solid transparent}
+.tabs button.on{color:var(--fg);border-bottom-color:var(--accent);background:transparent;font-weight:600}
+.tabbody{flex:1;overflow:auto;padding:12px 14px;min-height:0}
+.tabbody h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.tabbody h4{margin:14px 0 6px;font-size:13px}
+.props{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}
+.props label{color:var(--muted);font-size:12px}
+.props .full{grid-column:1/-1}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.acts button{font-size:12px}
+.note{font-size:12px;color:var(--muted);background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;margin-top:8px}
+.note b{color:var(--fg)}
+.elevbox{margin-top:12px;height:230px;position:relative;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--paper)}
+.elevbox canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+ul.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+ul.checks li{font-size:12px;display:flex;gap:6px;cursor:pointer;align-items:flex-start}
+ul.checks li i{font-style:normal;font:11px var(--mono);border-radius:3px;padding:0 4px;flex:none;color:#fff}
+ul.checks li.err i{background:var(--bad)} ul.checks li.warn i{background:var(--warn)} ul.checks li.info i{background:var(--muted)}
+footer{grid-area:status;display:flex;gap:14px;align-items:center;padding:4px 12px;border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--muted);min-height:28px}
+footer .hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chooser{position:fixed;left:50%;top:112px;transform:translateX(-50%);z-index:40;background:var(--panel);border:2px solid var(--accent);border-radius:10px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.25);min-width:340px;max-width:92vw}
+#chooser h4{margin:0 0 6px;font-size:14px}
+#chooser .opt{display:flex;width:100%;text-align:left;gap:8px;margin-top:5px;align-items:baseline}
+#chooser .opt kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+#chooser .opt .m{margin-left:auto;font-family:var(--mono);color:var(--muted);white-space:nowrap}
+#chooser .opt.bad{color:var(--bad)}
+.toast{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 12px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:45;display:flex;gap:10px;align-items:center}
+.toast.show{opacity:.95;pointer-events:auto}
+.toast button{background:transparent;color:var(--bg);border-color:var(--bg);padding:1px 8px;font-size:12px}
+#pswitch{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:60;display:flex;gap:4px;align-items:center;background:#111;color:#fff;border-radius:999px;padding:4px 6px;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:12px}
+#pswitch button{background:#333;color:#fff;border:0;border-radius:999px;padding:3px 10px}
+#pswitch span{padding:0 8px;white-space:nowrap}
+@media (max-width:860px){
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto 40%;grid-template-areas:"top" "stage" "rail" "status" "side"}
+  aside.rail{flex-direction:row;border-right:0;border-top:1px solid var(--line);overflow-x:auto}
+  .rail h5{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="chooser" hidden></div>
+<div class="toast" id="toast"><span id="toastT"></span><button id="toastU" hidden>Отмени</button></div>
+<div id="pswitch"><button id="pv">←</button><span id="pl"></span><button id="pn">→</button></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+'use strict';
+/* PROTOTYPE · изхвърля се.
+   Въпрос: как изглежда и как се държи чертането на конструкцията и трасетата в 3D, в Плана и в Разгъвката?
+   A: трети режим „Конструкция“ в превключвателя, един изглед на цял екран (3D | План | Разгъвка).
+   B: без нов режим. Конструкцията се отбелязва от свойствата на избрана стена или Стая, а Разгъвката е в панела.
+   C: без режими. Един лост с инструменти, а екранът е разделен на План (или 3D) и Разгъвка, с общ курсор.
+   „Призрачният следващ участък“ не е тук: отложен е от „Автоматично трасиране: подход и правила“ (#16). */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f2=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
+const mm=v=>Math.round(v*1000);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const VARIANTS=[{k:'A',name:'Режим „Конструкция“'},{k:'B',name:'Действия върху избраното'},{k:'C',name:'План + Разгъвка заедно'}];
+let variant=(new URLSearchParams(location.search).get('variant')||'A').toUpperCase(); if(!VARIANTS.some(v=>v.k===variant)) variant='A';
+
+/* ================= model ================= */
+const H=2.6;
+const ROOMS=[
+  {id:'liv',name:'Дневна',r:[0,0,4.5,3.2]},{id:'kit',name:'Кухня',r:[4.5,0,8,3.5]},{id:'bed',name:'Спалня',r:[0,3.2,4.5,6]},
+  {id:'bath',name:'Баня',r:[4.5,3.5,6.3,6]},{id:'hall',name:'Антре',r:[6.3,3.5,8,6]}];
+const OPEN=[
+  {wall:'w1',s0:1.0,s1:2.4,z0:.9,z1:2.3,kind:'прозорец'},{wall:'w1',s0:6.4,s1:7.6,z0:.9,z1:2.2,kind:'прозорец'},
+  {wall:'w3',s0:5.0,s1:6.5,z0:.9,z1:2.3,kind:'прозорец'},{wall:'w4',s0:3.8,s1:5.0,z0:.9,z1:2.3,kind:'прозорец'},
+  {wall:'w5a',s0:1.6,s1:2.4,z0:0,z1:2.05,kind:'врата'},{wall:'w6',s0:3.4,s1:4.2,z0:0,z1:2.05,kind:'врата'},
+  {wall:'w7',s0:2.5,s1:3.3,z0:0,z1:2.05,kind:'врата'},{wall:'w8',s0:.5,s1:1.3,z0:0,z1:2.05,kind:'врата'},
+  {wall:'w2',s0:4.9,s1:5.8,z0:0,z1:2.1,kind:'врата'}];
+const PROFS={'Н3':{name:'Наредба № 3, чл. 1717',top:.1,bot:.1,vw:.1,strip:.2,vstrip:.2},
+             'DIN':{name:'DIN 18015-3',top:.3,bot:.3,mid:1.15,vw:.2,strip:.3,vstrip:.2}};
+const MATS=['тухла','гипсокартон','стоманобетон'];
+function seed(){
+  const walls=[['w1',[0,0],[8,0],.25],['w2',[8,0],[8,6],.25],['w3',[8,6],[0,6],.25],['w4',[0,6],[0,0],.25],
+    ['w5a',[4.5,0],[4.5,3.5],.12],['w5b',[4.5,3.5],[4.5,6],.12],['w6',[0,3.2],[4.5,3.2],.12],['w7',[4.5,3.5],[8,3.5],.12],['w8',[6.3,3.5],[6.3,6],.12]]
+    .map(([id,a,b,t])=>({id,a,b,t,mat:id==='w5a'?'стоманобетон':'тухла'}));
+  const D=(id,type,name,o)=>Object.assign({id,type,name},o);
+  const devices=[
+    D('T1','board','Т1',{wall:'w2',side:1,u:4.4,z:1.6}), D('RK1','box','РК1',{wall:'w7',side:1,u:2.2,z:2.45}),
+    D('RK2','box','РК2',{wall:'w6',side:-1,u:3.2,z:2.45}), D('RK3','box','РК3',{wall:'w7',side:-1,u:1.7,z:2.45}),
+    D('L1','lamp','Л1',{x:1.2,y:1.6}), D('L2','lamp','Л2',{x:3.4,y:1.6}), D('L3','lamp','Л3',{x:6.2,y:1.8}),
+    D('L4','lamp','Л4',{x:6.0,y:.4}), D('L5','lamp','Л5',{x:5.4,y:4.8}),
+    D('S1','frame','Кл1',{wall:'w5a',side:1,u:1.4,z:1.0}), D('K1','frame','К1',{wall:'w1',side:1,u:.6,z:.3}),
+    D('K2','frame','К2',{wall:'w1',side:1,u:3.6,z:.3}), D('K3','frame','К3',{wall:'w1',side:1,u:5.2,z:1.1}),
+    D('K4','frame','К4',{wall:'w1',side:1,u:7.8,z:1.1}), D('K5','frame','К5',{wall:'w5b',side:-1,u:1.6,z:1.1})];
+  const P=(x,y,z,e)=>Object.assign({x,y,z},e||{});
+  let n=0; const cables=[]; const C=(a,b,pts)=>cables.push({id:'c'+(++n),name:'Каб '+n,a,b,pts});
+  C('T1','RK1',[P(7.875,4.4,2.45),P(7.875,3.56,2.45)]);
+  C('RK1','RK2',[P(6.7,3.56,2.6),P(6.7,3.5,2.6,{cross:'w7'}),P(6.7,3.0,2.6),P(4.56,3.0,2.6),P(4.56,3.0,2.45),P(4.5,3.0,2.45,{via:'O2'}),P(4.44,3.0,2.45),P(4.44,3.0,2.6),P(3.2,3.0,2.6),P(3.2,3.14,2.6)]);
+  C('RK2','L1',[P(3.2,3.14,2.6),P(3.2,2.62,2.6),P(2.525,2.62,2.6),P(2.525,2.62,2.425),P(2.4,2.62,2.425,{via:'O1'}),P(2.275,2.62,2.425),P(2.275,2.62,2.6),P(1.2,2.62,2.6)]);
+  C('RK2','L2',[P(3.2,3.14,2.6),P(3.2,1.6,2.6)]);
+  C('RK2','S1',[P(4.44,3.14,2.45),P(4.44,1.4,2.45)]);
+  C('RK2','K1',[P(3.2,3.14,2.6),P(3.15,2.58,2.6),P(2.525,2.58,2.6),P(2.525,2.58,2.425),P(2.4,2.58,2.425,{via:'O1'}),P(2.275,2.58,2.425),P(2.275,2.58,2.6),P(.6,2.58,2.6),P(.6,.125,2.6),P(.6,.125,2.5)]);
+  return {walls,devices,cables,
+    beams:[{id:'G1',name:'Г1',a:[2.4,.125],b:[2.4,3.14],w:.25,d:.35}],
+    cols:[{id:'C1',name:'Кол1',r:[2.85,.125,3.15,.4]}],
+    ceils:[{id:'OT1',name:'ОТ1',poly:[[4.56,.125],[7.875,.125],[7.875,.7],[4.56,.7]],h:2.35,wool:true},
+           {id:'OT2',name:'ОТ2',poly:[[4.56,3.56],[6.24,3.56],[6.24,5.875],[4.56,5.875]],h:2.4,wool:false}],
+    linings:[{id:'P1',name:'ПО1',wall:'w5b',side:-1,s0:.2,s1:2.3,depth:.1,wool:false}],
+    zones:[{id:'Z1',name:'Зона 1',on:'face',wall:'w1',side:1,u0:5.7,u1:6.1,z0:0,z1:2.2,reason:'щранг ВиК'},
+           {id:'Z2',name:'Зона 2',on:'floor',r:[4.65,3.65,6.15,5.75],reason:'подово отопление'}],
+    holes:[{id:'O1',name:'О1',hk:'beam',host:'G1',s:2.6-.125,z:2.425,dia:20,kind:'съществуващ',reason:''},
+           {id:'O2',name:'О2',hk:'wall',host:'w5a',u:3.0,z:2.45,dia:40,kind:'разрешен',reason:'съгласувано с конструктора'}],
+    set:{profile:'Н3',fill:40}};
+}
+let M=seed(), seq=100;
+const undoStack=[];
+function push(){ undoStack.push(JSON.stringify(M)); if(undoStack.length>80) undoStack.shift(); }
+function undo(){ if(!undoStack.length) return; M=JSON.parse(undoStack.pop()); UI.sel=null; changed(); toast('Отменено'); }
+
+/* ================= geometry ================= */
+const W=id=>M.walls.find(w=>w.id===id);
+const devById=id=>M.devices.find(d=>d.id===id);
+const PROF=()=>PROFS[M.set.profile];
+function geom(w){ const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],L=Math.hypot(dx,dy); return {L,ux:dx/L,uy:dy/L,nx:-dy/L,ny:dx/L}; }
+function face(wid,side){ const w=W(wid),g=geom(w); return {key:wid+':'+side,w,side,L:g.L,ux:g.ux,uy:g.uy,nx:g.nx*side,ny:g.ny*side,ox:w.a[0]+g.nx*side*w.t/2,oy:w.a[1]+g.ny*side*w.t/2}; }
+const fpt=(f,u)=>[f.ox+f.ux*u,f.oy+f.uy*u];
+const fu=(f,x,y)=>(x-f.ox)*f.ux+(y-f.oy)*f.uy;
+const fd=(f,x,y)=>(x-f.ox)*f.nx+(y-f.oy)*f.ny;
+const roomAt=(x,y)=>ROOMS.find(r=>x>=r.r[0]&&x<=r.r[2]&&y>=r.r[1]&&y<=r.r[3])||null;
+const flipOf=f=>(f.ny*f.ux-f.nx*f.uy)<0;
+function faceRoom(f){ const [x,y]=fpt(f,f.L/2); return roomAt(x+f.nx*.2,y+f.ny*.2); }
+const FACES=[]; (function(){ M.walls.forEach(w=>[1,-1].forEach(s=>{ const f=face(w.id,s); if(faceRoom(f)) FACES.push(f.key); })); })();
+const faceByKey=k=>{ const [w,s]=k.split(':'); return face(w,+s); };
+function faceName(f){ const r=faceRoom(f); const d=f.ny>.5?'северна':f.ny<-.5?'южна':f.nx>.5?'западна':'източна'; return `${r?r.name:'?'}, ${d} стена`; }
+function inPoly(x,y,P){ let c=false; for(let i=0,j=P.length-1;i<P.length;j=i++){ const [xi,yi]=P[i],[xj,yj]=P[j]; if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi)) c=!c; } return c; }
+function ceilObjAt(x,y){ let b=null; M.ceils.forEach(c=>{ if(inPoly(x,y,c.poly)&&(!b||c.h<b.h)) b=c; }); return b; }
+const ceilAt=(x,y)=>{ const c=ceilObjAt(x,y); return c?c.h:H; };
+function ceilAtFace(f,u){ const [x,y]=fpt(f,clamp(u,0,f.L)); return ceilAt(x+f.nx*.03,y+f.ny*.03); }
+function onFace(p,f){ const d=fd(f,p.x,p.y),u=fu(f,p.x,p.y); return Math.abs(d)<.03&&u>-.03&&u<f.L+.03?{u,d}:null; }
+function faceOfPoint(p){ for(const k of FACES){ const f=faceByKey(k),o=onFace(p,f); if(o) return {f,u:o.u}; } return null; }
+function nearestFace(x,y,tol){ let b=null; FACES.forEach(k=>{ const f=faceByKey(k),d=fd(f,x,y),u=fu(f,x,y); if(d>-.03&&d<tol&&u>-.05&&u<f.L+.05&&(!b||d<b.d)) b={f,u:clamp(u,0,f.L),d}; }); return b; }
+const isCeil=p=>p.z>=ceilAt(p.x,p.y)-.005;
+const isFloor=p=>p.z<.005;
+function devPos(d){ if(d.wall){ const f=face(d.wall,d.side),[x,y]=fpt(f,d.u); return {x,y,z:d.z}; } return {x:d.x,y:d.y,z:ceilAt(d.x,d.y)}; }
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+const pathLen=P=>P.reduce((s,p,i)=>i?s+dist(P[i-1],p):0,0);
+function cablePath(c){ const a=devById(c.a),b=devById(c.b); return [a?devPos(a):c.pts[0],...c.pts,...(b?[devPos(b)]:[])]; }
+function beamRect(b){ const dx=b.b[0]-b.a[0],dy=b.b[1]-b.a[1],L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,nx=-uy,ny=ux,h=b.w/2;
+  return {L,ux,uy,nx,ny,pts:[[b.a[0]+nx*h,b.a[1]+ny*h],[b.b[0]+nx*h,b.b[1]+ny*h],[b.b[0]-nx*h,b.b[1]-ny*h],[b.a[0]-nx*h,b.a[1]-ny*h]]}; }
+function holePos(o){ if(o.hk==='beam'){ const b=M.beams.find(x=>x.id===o.host); if(!b) return null; const g=beamRect(b); return {x:b.a[0]+g.ux*o.s,y:b.a[1]+g.uy*o.s,z:o.z}; }
+  if(o.hk==='wall'){ const w=W(o.host),g=geom(w); return {x:w.a[0]+g.ux*o.u,y:w.a[1]+g.uy*o.u,z:o.z}; }
+  return {x:o.x,y:o.y,z:o.z}; }
+function ceilSegs(f){ const out=[]; let cur=null; for(let u=0;u<=f.L+1e-9;u+=.05){ const c=ceilAtFace(f,u); if(!cur||Math.abs(cur.c-c)>1e-6){ if(cur) cur.u1=u; cur={u0:u,u1:f.L,c}; out.push(cur); } } return out; }
+function colOnFace(c,f){ const P=[[c.r[0],c.r[1]],[c.r[2],c.r[1]],[c.r[2],c.r[3]],[c.r[0],c.r[3]]]; const ds=P.map(p=>fd(f,p[0],p[1])),us=P.map(p=>fu(f,p[0],p[1]));
+  const lo=Math.min(...ds),hi=Math.max(...ds),u0=Math.min(...us),u1=Math.max(...us); if(lo>.03||hi<.05||lo<-.2||u1<0||u0>f.L) return null; return {u0,u1,p:hi}; }
+function segX(A,B,a,b){ const rx=B.x-A.x,ry=B.y-A.y,sx=b[0]-a[0],sy=b[1]-a[1],den=rx*sy-ry*sx; if(Math.abs(den)<1e-9) return null;
+  const qx=a[0]-A.x,qy=a[1]-A.y,t=(qx*sy-qy*sx)/den,s=(qx*ry-qy*rx)/den; return t>.002&&t<.998&&s>0&&s<1?{t,s}:null; }
+function clipBox(ax,ay,bx,by,x0,y0,x1,y1){ let t0=0,t1=1; const dx=bx-ax,dy=by-ay; const P=[-dx,dx,-dy,dy],Q=[ax-x0,x1-ax,ay-y0,y1-ay];
+  for(let i=0;i<4;i++){ if(Math.abs(P[i])<1e-12){ if(Q[i]<0) return null; continue; } const r=Q[i]/P[i]; if(P[i]<0) t0=Math.max(t0,r); else t1=Math.min(t1,r); if(t0>t1) return null; } return [t0,t1]; }
+const lerp=(A,B,t)=>({x:A.x+(B.x-A.x)*t,y:A.y+(B.y-A.y)*t,z:A.z+(B.z-A.z)*t});
+
+/* ================= snapping ================= */
+function faceGuides(f,u){ const P=PROF(),c=ceilAtFace(f,u); const h=[{z:c-P.top,l:'пояс под тавана'},{z:P.bot,l:'пояс над пода'}]; if(P.mid) h.push({z:P.mid,l:'среден пояс (DIN)'});
+  const v=[]; OPEN.filter(o=>o.wall===f.w.id).forEach(o=>{ const k=o.kind==='врата'?'вратата':'прозореца'; v.push({u:o.s0-P.vw,l:'пояс до '+k},{u:o.s1+P.vw,l:'пояс до '+k}); });
+  M.devices.filter(d=>d.wall===f.w.id&&d.side===f.side).forEach(d=>v.push({u:d.u,l:'вертикала при '+d.name}));
+  M.holes.filter(o=>o.hk==='wall'&&o.host===f.w.id).forEach(o=>{ v.push({u:o.u,l:'Отвор '+o.name}); h.push({z:o.z,l:'Отвор '+o.name}); });
+  return {h,v,c}; }
+function snapFace(f,u,z,prev){ const T=.12; let gu=null,gz=null,lockZ=false,lockU=false; const pf=prev?onFace(prev,f):null;
+  if(pf&&!UI.free){ if(Math.abs(u-pf.u)>=Math.abs(z-prev.z)){ z=prev.z; lockZ=true; } else { u=pf.u; lockU=true; } }
+  if(!UI.free){
+    if(!lockU){ let b=null; faceGuides(f,u).v.forEach(g=>{ const d=Math.abs(g.u-u); if(d<T&&(!b||d<b.d)) b={d,g}; }); if(b){ u=b.g.u; gu=b.g.l; } }
+    const G=faceGuides(f,u);
+    if(!lockZ){ let b=null; G.h.forEach(g=>{ const d=Math.abs(g.z-z); if(d<T&&(!b||d<b.d)) b={d,g}; }); if(b){ z=b.g.z; gz=b.g.l; } }
+    else { const g=G.h.find(g=>Math.abs(g.z-z)<1e-3); gz=g?g.l+' · хоризонтално':'хоризонтално'; }
+    if(lockU&&!gu) gu='вертикално';
+  }
+  u=clamp(u,0,f.L); z=clamp(z,0,ceilAtFace(f,u)); const [x,y]=fpt(f,u);
+  return {pt:{x,y,z},label:[gz,gu].filter(Boolean).join(' · ')||'стена',face:f,u,z}; }
+function snapCeil(x,y,prev){ let lab='таван'; if(!UI.free){ if(prev&&(isCeil(prev)||faceOfPoint(prev))){ const dx=x-prev.x,dy=y-prev.y,L=Math.hypot(dx,dy); if(L>.02){ const a=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4); x=prev.x+Math.cos(a)*L; y=prev.y+Math.sin(a)*L; lab=Math.round(a/(Math.PI/4))%2?'таван · 45°':'таван · 0/90°'; } }
+    const fa=nearestFace(x,y,.15); if(fa){ [x,y]=fpt(fa.f,fa.u); lab='ръб таван/стена'; } }
+  return {pt:{x,y,z:ceilAt(x,y)},label:lab}; }
+function snapFloor(x,y,prev){ let lab='под'; if(!UI.free){ if(prev&&isFloor(prev)){ if(Math.abs(x-prev.x)>=Math.abs(y-prev.y)) y=prev.y; else x=prev.x; lab='под · 0/90°'; }
+    const fa=nearestFace(x,y,.4); if(fa){ const [fx,fy]=fpt(fa.f,fa.u); const nx=fx+fa.f.nx*.15,ny=fy+fa.f.ny*.15; if(prev&&isFloor(prev)&&Math.abs(prev.x-nx)>.01&&Math.abs(prev.y-ny)>.01){} x=nx; y=ny; lab='линия на 150 mm от стената'; } }
+  return {pt:{x,y,z:0},label:lab}; }
+function cablePt(pick,prev){ if(!pick) return null;
+  if(pick.dev){ const d=devById(pick.dev); return {end:d.id,pt:devPos(d),label:'край: '+d.name}; }
+  if(pick.direct) return {pt:pick.direct,label:pick.label};
+  if(pick.face) return snapFace(pick.face.f,pick.face.u,pick.face.z,prev);
+  if(pick.surf==='ceil') return snapCeil(pick.x,pick.y,prev);
+  if(pick.surf==='floor') return snapFloor(pick.x,pick.y,prev);
+  return null; }
+
+/* ================= obstacles ================= */
+function corners(A,B){ const fa=faceOfPoint(A),fb=faceOfPoint(B),ca=isCeil(A),cb=isCeil(B);
+  if(fa&&fb&&fa.f.key===fb.f.key) return [];
+  if(fa&&!ca&&cb&&!fb) return [{x:A.x,y:A.y,z:ceilAtFace(fa.f,fa.u)}];
+  if(ca&&!fa&&fb&&!cb) return [{x:B.x,y:B.y,z:ceilAtFace(fb.f,fb.u)}];
+  if(fa&&fb){ const f=fa.f,g=fb.f,den=f.ux*g.uy-f.uy*g.ux; if(Math.abs(den)>1e-6){ const t=((g.ox-f.ox)*g.uy-(g.oy-f.oy)*g.ux)/den; const X={x:f.ox+f.ux*t,y:f.oy+f.uy*t,z:A.z}; const ug=fu(g,X.x,X.y); if(t>-.05&&t<f.L+.05&&ug>-.05&&ug<g.L+.05) return [X]; } }
+  if(fa&&isFloor(B)&&!fb) return [{x:A.x,y:A.y,z:0}];
+  if(isFloor(A)&&fb&&!fa) return [{x:B.x,y:B.y,z:0}];
+  return []; }
+const dedupe=P=>P.filter((p,i)=>!i||dist(p,P[i-1])>.003);
+function viaRoute(A,B,c,nx,ny,half,z,via){ const sA=((A.x-c.x)*nx+(A.y-c.y)*ny)>=0?1:-1; const H1={x:c.x+nx*sA*half,y:c.y+ny*sA*half},H2={x:c.x-nx*sA*half,y:c.y-ny*sA*half};
+  return dedupe([{...H1,z:A.z},{...H1,z},{x:c.x,y:c.y,z,via},{...H2,z},{...H2,z:B.z}]); }
+function wallObs(A,B){ for(const w of M.walls){ const r=segX(A,B,w.a,w.b); if(!r) continue; const g=geom(w),u=r.s*g.L,X=lerp(A,B,r.t);
+    if(OPEN.some(o=>o.wall===w.id&&u>o.s0&&u<o.s1&&X.z>o.z0&&X.z<o.z1)) continue;
+    if(w.mat!=='стоманобетон') return {auto:`Минава през стена от ${w.mat}: точката е отбелязана в плана`,opts:[{label:'минаване',pts:[{...X,cross:w.id}]}]};
+    const opts=[];
+    M.holes.filter(o=>o.hk==='wall'&&o.host===w.id).forEach(o=>opts.push({label:`през ${o.kind==='разрешен'?'разрешения':'съществуващия'} Отвор ${o.name} (Ø${o.dia})`,pts:viaRoute(A,B,holePos(o),g.nx,g.ny,w.t/2,o.z,o.id)}));
+    OPEN.filter(o=>o.wall===w.id&&o.kind==='врата').forEach(o=>{ const uj=Math.abs(u-o.s0)<Math.abs(u-o.s1)?o.s0+.03:o.s1-.03; const zd=Math.min(A.z,B.z,o.z1-.05);
+      const c={x:w.a[0]+g.ux*uj,y:w.a[1]+g.uy*uj}; const sA=((A.x-c.x)*g.nx+(A.y-c.y)*g.ny)>=0?1:-1; const J1={x:c.x+g.nx*sA*w.t/2,y:c.y+g.ny*sA*w.t/2},J2={x:c.x-g.nx*sA*w.t/2,y:c.y-g.ny*sA*w.t/2};
+      opts.push({label:'обход през вратата (по страницата ѝ)',pts:dedupe([{...J1,z:A.z},{...J1,z:zd},{...J2,z:zd},{...J2,z:B.z}])}); });
+    opts.push({label:'Пробив (К2: Грешка)',bad:true,pts:[{...X,drill:{host:w.id,k:'wall'}}]});
+    return {title:'Кабелът пресича стоманобетонна стена',hl:{k:'wall',id:w.id},opts}; } return null; }
+function beamObs(A,B){ for(const b of M.beams){ const zb=H-b.d; if(Math.min(A.z,B.z)<zb-.001) continue; const g=beamRect(b);
+    const loc=p=>[(p.x-b.a[0])*g.ux+(p.y-b.a[1])*g.uy,(p.x-b.a[0])*g.nx+(p.y-b.a[1])*g.ny]; const la=loc(A),lb=loc(B);
+    const r=clipBox(la[0],la[1],lb[0],lb[1],0,-b.w/2,g.L,b.w/2); if(!r||r[0]<1e-4||r[1]>1-1e-4||r[1]-r[0]<1e-6) continue;
+    const E1=lerp(A,B,r[0]),E2=lerp(A,B,r[1]); const opts=[{label:'обход по повърхността (страна, дъно, страна)',pts:[E1,{...E1,z:zb},{...E2,z:zb},E2]}];
+    M.holes.filter(o=>o.hk==='beam'&&o.host===b.id).forEach(o=>opts.push({label:`през ${o.kind==='разрешен'?'разрешения':'съществуващия'} Отвор ${o.name} (Ø${o.dia})`,pts:viaRoute(A,B,holePos(o),g.nx,g.ny,b.w/2,o.z,o.id)}));
+    opts.push({label:'Пробив (К1: Грешка)',bad:true,pts:[{...lerp(A,B,(r[0]+r[1])/2),drill:{host:b.id,k:'beam'}}]});
+    return {title:`Кабелът пресича Греда ${b.name}`,hl:{k:'beam',id:b.id},opts}; } return null; }
+function colObs(A,B){ const fa=faceOfPoint(A),fb=faceOfPoint(B); if(!fa||!fb||fa.f.key!==fb.f.key||Math.abs(A.z-B.z)>.01) return null; const f=fa.f;
+  for(const c of M.cols){ const o=colOnFace(c,f); if(!o) continue; const lo=Math.min(fa.u,fb.u),hi=Math.max(fa.u,fb.u); if(!(lo<o.u0&&hi>o.u1)) continue;
+    const d=fb.u>fa.u?1:-1,ui=d>0?o.u0:o.u1,uo=d>0?o.u1:o.u0; const P=(u,off)=>{ const [x,y]=fpt(f,u); return {x:x+f.nx*off,y:y+f.ny*off,z:A.z}; };
+    const opts=[{label:'обход по лицето на Колоната, в мазилката',pts:[P(ui,0),P(ui,o.p),P(uo,o.p),P(uo,0)]}];
+    M.holes.filter(h=>h.hk==='col'&&h.host===c.id).forEach(h=>opts.push({label:`през Отвор ${h.name}`,pts:[{...P((o.u0+o.u1)/2,0),via:h.id}]}));
+    opts.push({label:'Пробив (К1: Грешка)',bad:true,pts:[{...P((o.u0+o.u1)/2,0),drill:{host:c.id,k:'col'}}]});
+    return {title:`Кабелът минава през Колона ${c.name}`,hl:{k:'col',id:c.id},opts}; } return null; }
+function detours(pa,pb,r,m){ const out=[];
+  for(const ax of [0,1]){ const o=1-ax; if(Math.abs(pa[o]-pb[o])>1e-3) continue; const q=pa[o]; if(!(q>r[o]&&q<r[o+2])) return null;
+    const lo=Math.min(pa[ax],pb[ax]),hi=Math.max(pa[ax],pb[ax]); if(!(lo<r[ax]&&hi>r[ax+2])) return null; const d=pb[ax]>pa[ax]?1:-1,pin=d>0?r[ax]-m:r[ax+2]+m,pout=d>0?r[ax+2]+m:r[ax]-m;
+    for(const [qq,s] of [[r[o]-m,-1],[r[o+2]+m,1]]){ const mk=(a,b)=>{ const v=[0,0]; v[ax]=a; v[o]=b; return v; }; out.push({ax,s,pts:[mk(pin,q),mk(pin,qq),mk(pout,qq),mk(pout,q)]}); } return out; }
+  return null; }
+function zoneObs(A,B){ const fa=faceOfPoint(A),fb=faceOfPoint(B);
+  for(const z of M.zones){ let D=null,map=null,names=null,valid=()=>true,front=false;
+    if(z.on==='face'&&fa&&fb&&fa.f.key===fb.f.key&&fa.f.key===z.wall+':'+z.side){ const f=fa.f; D=detours([fa.u,A.z],[fb.u,B.z],[z.u0,z.z0,z.u1,z.z1],.05);
+      map=p=>{ const [x,y]=fpt(f,p[0]); return {x,y,z:p[1]}; }; valid=p=>p[0]>=0&&p[0]<=f.L&&p[1]>=0&&p[1]<=ceilAtFace(f,p[0]);
+      const fl=flipOf(f); names=dd=>dd.ax===0?(dd.s>0?'обход отгоре':'обход отдолу'):((dd.s>0)!==fl?'обход отдясно':'обход отляво');
+      front=M.linings.some(l=>l.wall===z.wall&&l.side===z.side&&l.s0<=z.u0&&l.s1>=z.u1); }
+    else if(z.on!=='face'&&((z.on==='floor'&&isFloor(A)&&isFloor(B))||(z.on==='ceil'&&isCeil(A)&&isCeil(B)))){ const zz=A.z; D=detours([A.x,A.y],[B.x,B.y],z.r,.05); map=p=>({x:p[0],y:p[1],z:z.on==='ceil'?ceilAt(p[0],p[1]):zz});
+      names=dd=>dd.ax===0?(dd.s>0?'обход от юг':'обход от север'):(dd.s>0?'обход от изток':'обход от запад'); front=z.on==='ceil'&&!!ceilObjAt((z.r[0]+z.r[2])/2,(z.r[1]+z.r[3])/2); }
+    if(!D) continue;
+    const opts=D.filter(dd=>dd.pts.every(valid)).map(dd=>({label:names(dd)+' (по контура, с прави участъци)',pts:dd.pts.map(map)}));
+    const mid=lerp(A,B,.5);
+    if(front) opts.push({label:'мини пред нея, в кухината',pts:[{...mid,front:z.id}]});
+    opts.push({label:'направо през зоната (К3: Грешка)',bad:true,pts:[{...mid,inzone:z.id}]});
+    return {title:`Кабелът пресича Забранена зона ${z.name} (${z.reason})`,hl:{k:'zone',id:z.id},opts}; }
+  return null; }
+const obstacle=(A,B)=>wallObs(A,B)||beamObs(A,B)||colObs(A,B)||zoneObs(A,B);
+
+/* ================= checks ================= */
+function checks(){ const out=[]; const add=(sev,code,msg,obj)=>out.push({sev,code,msg,obj});
+  M.cables.forEach(c=>{ const P=cablePath(c);
+    c.pts.forEach(p=>{ if(p.drill){ const host=p.drill.k==='beam'?M.beams.find(b=>b.id===p.drill.host):p.drill.k==='col'?M.cols.find(x=>x.id===p.drill.host):W(p.drill.host);
+        add('err',p.drill.k==='wall'?'К2':'К1',`${c.name}: Пробив през ${p.drill.k==='beam'?'Греда':p.drill.k==='col'?'Колона':'стоманобетонна стена'} ${host?host.name||host.id:''} извън Отвор`,{k:'cable',id:c.id}); }
+      if(p.inzone){ const z=M.zones.find(z=>z.id===p.inzone); add('err','К3',`${c.name} минава през Забранена зона ${z?z.name:''}`,{k:'cable',id:c.id}); } });
+    let k6=false; P.forEach(p=>{ const fo=faceOfPoint(p); if(!fo||k6) return; const l=M.linings.find(l=>l.wall+':'+l.side===fo.f.key&&fo.u>=l.s0&&fo.u<=l.s1); if(!l) return;
+      const c0=ceilAtFace(fo.f,fo.u),Pp=PROF(); const inBand=(p.z>=c0-Pp.strip-1e-3)||(p.z<=Pp.bot+Pp.strip/2+1e-3)||M.devices.some(d=>d.wall+':'+d.side===fo.f.key&&Math.abs(d.u-fo.u)<.02);
+      if(!inBand){ k6=true; add('warn','К6',`${c.name}: в Обшивка ${l.name} извън поясите`,{k:'cable',id:c.id}); } }); });
+  M.devices.forEach(d=>{ if(!d.wall) return; M.zones.filter(z=>z.on==='face'&&z.wall===d.wall&&z.side===d.side).forEach(z=>{ if(d.u>z.u0&&d.u<z.u1&&d.z>z.z0&&d.z<z.z1) add('err','К3',`${d.name} е в Забранена зона ${z.name}`,{k:'dev',id:d.id}); }); });
+  for(let i=0;i<M.ceils.length;i++) for(let j=i+1;j<M.ceils.length;j++){ const a=M.ceils[i],b=M.ceils[j]; if(a.poly.some(p=>inPoly(p[0]+.001,p[1]+.001,b.poly))||b.poly.some(p=>inPoly(p[0]+.001,p[1]+.001,a.poly))) add('err','К4',`Окачените тавани ${a.name} и ${b.name} се застъпват`,{k:'ceil',id:a.id}); }
+  M.holes.forEach(o=>{ const n=M.cables.filter(c=>c.pts.some(p=>p.via===o.id)).length; const area=Math.PI*(o.dia/2)**2, used=n*Math.PI*25; const pct=used/area*100;
+    if(n&&pct>M.set.fill) add('warn','К7',`Отвор ${o.name} е претъпкан: ${n} Кабела, ${Math.round(pct)} % от площта (праг ${M.set.fill} %)`,{k:'hole',id:o.id});
+    if(o.kind==='разрешен') add(o.reason?'info':'err',o.reason?'Откл.':'Отвор',o.reason?`Разрешен Отвор ${o.name}: „${o.reason}“ (излиза в „Отклонения от нормите“)`:`Разрешен Отвор ${o.name} няма причина`,{k:'hole',id:o.id}); });
+  return out; }
+const holeFill=o=>{ const n=M.cables.filter(c=>c.pts.some(p=>p.via===o.id)).length; return {n,pct:n*Math.PI*25/(Math.PI*(o.dia/2)**2)*100}; };
+
+/* ================= UI state ================= */
+const UI={mode:'cons',view:variant==='C'?'plan':'plan',tool:'select',level:'top',free:false,sel:null,draft:null,ts:null,preview:null,cursor:null,hl:null,
+  face:'w5a:1',pinned:false,mat:'стоманобетон',ceilWhole:false,tab:'props',choosing:false,showCons:true,showElec:true,snapOn:true};
+const TOOLS={
+  select:{g:'↖',t:'Избор',k:'V'}, cable:{g:'〰',t:'Кабел',k:'C'},
+  beam:{g:'▭',t:'Греда',k:'G'}, col:{g:'■',t:'Колона',k:'K'}, ceil:{g:'⬚',t:'Окачен таван',k:'T'}, lining:{g:'▥',t:'Обшивка',k:'O'},
+  zone:{g:'⊘',t:'Забр. зона',k:'Z'}, hole:{g:'◎',t:'Отвор',k:'H'}, mat:{g:'▦',t:'Материал',k:'M'}};
+const CONS_TOOLS=['beam','col','ceil','lining','zone','hole','mat'];
+const HINT={
+  select:'Клик избира. В Разгъвката и в 3D клик на стена я отваря в Разгъвката.',
+  cable:'Клик на устройство започва Кабел · клик добавя точка · клик на устройство го завършва · Backspace маха точка · Esc отказва · Shift: без прилепване',
+  beam:'Два клика в Плана или по тавана в 3D: оста на Гредата (0/90°). Ширина и височина се сменят в свойствата.',
+  col:'Клик до стена слага Колона плътно до нея, клик в Стая я слага свободно.',
+  ceil:'Клик по клик очертайте участъка, Enter или клик на първата точка затваря. Или „Цялата Стая“ и клик в Стаята.',
+  lining:'Два клика по една и съща стена: от точка до точка. Дълбочина и вата в свойствата.',
+  zone:'Два клика по една стена (в Разгъвката или в 3D) за правоъгълник. В Стая: два клика по пода или тавана според „Ниво“.',
+  hole:'Клик върху Греда, Колона или стоманобетонна стена.',
+  mat:'Клик върху стена прилага избрания материал.'};
+const sel=UI; // alias for templates
+function lastPt(){ const d=UI.draft; if(!d) return null; return d.pts.length?d.pts[d.pts.length-1]:devPos(devById(d.start)); }
+function consEditable(){ return variant!=='A'||UI.mode==='cons'; }
+function elecEditable(){ return variant!=='A'||UI.mode==='route'; }
+function dimCons(){ return variant==='A'&&UI.mode==='route'?.55:variant==='C'&&!UI.showCons?0:1; }
+function dimElec(){ return variant==='A'&&UI.mode==='cons'?.25:variant==='C'&&!UI.showElec?0:1; }
+
+/* ================= toast & chooser ================= */
+let toastTm=null;
+function toast(t,undoable){ $('toastT').textContent=t; $('toastU').hidden=!undoable; $('toast').classList.add('show'); clearTimeout(toastTm); toastTm=setTimeout(()=>$('toast').classList.remove('show'),undoable?5000:2200); }
+$('toastU').onclick=()=>{ undo(); $('toast').classList.remove('show'); };
+function choose(ob,A,B){ return new Promise(res=>{ UI.choosing=true; UI.hl=ob.hl; const base=dist(A,B)+(UI.draft?pathLen([devPos(devById(UI.draft.start)),...UI.draft.pts]):0);
+  const el=$('chooser'); el.hidden=false;
+  el.innerHTML=`<h4>${esc(ob.title)}</h4><div class="small muted">Изберете как да мине участъкът. Метражът е за целия Кабел досега.</div>`+ob.opts.map((o,i)=>{ const L=base-dist(A,B)+pathLen([A,...o.pts,B]); const ex=pathLen([A,...o.pts,B])-dist(A,B);
+    return `<button class="opt${o.bad?' bad':''}" data-i="${i}"><kbd>${i+1}</kbd> ${esc(o.label)}<span class="m">+${f2(ex)} m · ${f2(L)} m</span></button>`; }).join('')+`<div class="small muted" style="margin-top:6px"><kbd>Esc</kbd> отказва участъка</div>`;
+  const done=v=>{ el.hidden=true; UI.choosing=false; UI.hl=null; UI.optPrev=null; document.removeEventListener('keydown',kd,true); redraw(); res(v); };
+  const kd=e=>{ if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); done(null); } const n=parseInt(e.key); if(n>=1&&n<=ob.opts.length){ e.stopPropagation(); e.preventDefault(); done(ob.opts[n-1]); } };
+  document.addEventListener('keydown',kd,true); el.querySelectorAll('.opt').forEach(b=>{ b.onclick=()=>{ UI.optPrev=null; done(ob.opts[+b.dataset.i]); }; b.onmouseenter=()=>{ UI.optPrev=[A,...ob.opts[+b.dataset.i].pts,B]; rebuild3D(); redraw(); }; b.onmouseleave=()=>{ UI.optPrev=null; redraw(); }; }); UI.optPrev=[A,...ob.opts[0].pts,B]; redraw(); }); }
+
+/* ================= actions ================= */
+async function addCablePoint(cp){ const A=lastPt(); const targets=[...corners(A,cp.pt),cp.pt]; const out=[]; let prev=A; const snap=JSON.stringify(M);
+  for(const B of targets){ const ob=obstacle(prev,B); let mids=[];
+    if(ob){ let opt; if(ob.auto||ob.opts.length===1){ opt=ob.opts[0]; if(ob.auto) toast(ob.auto); else toast(opt.label,true); } else { opt=await choose(ob,prev,B); if(!opt){ redraw(); return; } } mids=opt.pts; }
+    out.push(...mids,B); prev=B; }
+  undoStack.push(snap);
+  if(cp.end){ out.pop(); const d=UI.draft; const c={id:'c'+(++seq),name:'Каб '+seq,a:d.start,b:cp.end,pts:dedupe([devPos(devById(d.start)),...d.pts,...out]).slice(1)}; M.cables.push(c); UI.draft=null; UI.sel={k:'cable',id:c.id};
+    toast(`${c.name}: ${devById(c.a).name} → ${devById(c.b).name}, ${f2(pathLen(cablePath(c)))} m`); }
+  else UI.draft.pts.push(...out);
+  changed(); }
+function planPick(x,y,tool){ const p={src:'plan',x,y};
+  const dv=M.devices.find(d=>{ const q=devPos(d); return Math.hypot(q.x-x,q.y-y)<.18; }); if(dv&&dimElec()) p.dev=dv.id;
+  const fa=nearestFace(x,y,.22); p.room=roomAt(x,y);
+  if(fa){ const P=PROF(); let u=fa.u,z;
+    if(tool==='cable'&&UI.level==='frame'){ const ds=M.devices.filter(d=>d.wall+':'+d.side===fa.f.key); const d=ds.sort((a,b)=>Math.abs(a.u-u)-Math.abs(b.u-u))[0]; if(d){ const [px,py]=fpt(fa.f,d.u); p.direct={x:px,y:py,z:d.z+(d.z>1.5?-.15:.15)}; p.label='вертикала при '+d.name; } }
+    z=UI.level==='bot'?P.bot:ceilAtFace(fa.f,u)-P.top; p.face={f:fa.f,u,z}; p.wall=fa.f; }
+  else { p.surf=UI.level==='bot'?'floor':'ceil'; }
+  p.obj=planObjAt(x,y); return p; }
+function planObjAt(x,y){ if(dimElec()&&elecEditable()){ const dv=M.devices.find(d=>{ const q=devPos(d); return Math.hypot(q.x-x,q.y-y)<.18; }); if(dv) return {k:'dev',id:dv.id}; }
+  if(dimCons()){
+    for(const o of M.holes){ const q=holePos(o); if(q&&Math.hypot(q.x-x,q.y-y)<.15) return {k:'hole',id:o.id}; }
+    for(const c of M.cols) if(x>=c.r[0]&&x<=c.r[2]&&y>=c.r[1]&&y<=c.r[3]) return {k:'col',id:c.id};
+    for(const z of M.zones){ if(z.on!=='face'){ if(x>=z.r[0]&&x<=z.r[2]&&y>=z.r[1]&&y<=z.r[3]) return {k:'zone',id:z.id}; } else { const f=face(z.wall,z.side),d=fd(f,x,y),u=fu(f,x,y); if(d>-.03&&d<.1&&u>z.u0&&u<z.u1) return {k:'zone',id:z.id}; } }
+    for(const l of M.linings){ const f=face(l.wall,l.side),d=fd(f,x,y),u=fu(f,x,y); if(d>-.03&&d<l.depth+.03&&u>l.s0&&u<l.s1) return {k:'lining',id:l.id}; }
+    for(const b of M.beams){ const g=beamRect(b),t=(x-b.a[0])*g.ux+(y-b.a[1])*g.uy,v=(x-b.a[0])*g.nx+(y-b.a[1])*g.ny; if(t>=0&&t<=g.L&&Math.abs(v)<=b.w/2) return {k:'beam',id:b.id}; } }
+  if(dimElec()) for(const c of M.cables){ const P=cablePath(c); for(let i=1;i<P.length;i++){ if(segDist(x,y,P[i-1],P[i])<.06) return {k:'cable',id:c.id}; } }
+  for(const w of M.walls){ const g=geom(w); const t=(x-w.a[0])*g.ux+(y-w.a[1])*g.uy,v=(x-w.a[0])*g.nx+(y-w.a[1])*g.ny; if(t>=0&&t<=g.L&&Math.abs(v)<=w.t/2+.04){ const fs=[1,-1].map(s=>face(w.id,s)).filter(f=>FACES.includes(f.key)); const side=v>=0||fs.length===1?(fs.find(f=>f.side===(v>=0?1:-1))||fs[0]).side:-1; return {k:'wall',id:w.id,side}; } }
+  if(dimCons()){ const c=ceilObjAt(x,y); if(c&&(variant!=='B'||UI.tool!=='select')) return {k:'ceil',id:c.id}; if(c&&variant==='B') return {k:'ceil',id:c.id}; }
+  const r=roomAt(x,y); if(r&&variant==='B') return {k:'room',id:r.id};
+  return null; }
+function segDist(x,y,a,b){ const dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy; let t=L2?((x-a.x)*dx+(y-a.y)*dy)/L2:0; t=clamp(t,0,1); return Math.hypot(x-a.x-dx*t,y-a.y-dy*t); }
+function elevPick(f,u,z){ const [x,y]=fpt(f,u); const p={src:'elev',x,y,z,face:{f,u,z},wall:f};
+  const dv=M.devices.find(d=>d.wall+':'+d.side===f.key&&Math.abs(d.u-u)<.15&&Math.abs(d.z-z)<.15); if(dv&&dimElec()) p.dev=dv.id;
+  p.obj=elevObjAt(f,u,z); return p; }
+function elevObjAt(f,u,z){ if(dimElec()&&elecEditable()){ const dv=M.devices.find(d=>d.wall+':'+d.side===f.key&&Math.abs(d.u-u)<.15&&Math.abs(d.z-z)<.15); if(dv) return {k:'dev',id:dv.id}; }
+  if(dimCons()){
+    for(const o of M.holes){ if(o.hk==='wall'&&o.host===f.w.id&&Math.abs(o.u-u)<.1&&Math.abs(o.z-z)<.1) return {k:'hole',id:o.id}; }
+    for(const zn of M.zones){ if(zn.on==='face'&&zn.wall+':'+zn.side===f.key&&u>zn.u0&&u<zn.u1&&z>zn.z0&&z<zn.z1) return {k:'zone',id:zn.id}; }
+    for(const c of M.cols){ const o=colOnFace(c,f); if(o&&u>o.u0&&u<o.u1) return {k:'col',id:c.id}; }
+    for(const b of M.beams){ for(const e of [b.a,b.b]){ if(Math.abs(fd(f,e[0],e[1]))<.05&&Math.abs(fu(f,e[0],e[1])-u)<b.w/2&&z>H-b.d) return {k:'beam',id:b.id}; } }
+    for(const l of M.linings){ if(l.wall+':'+l.side===f.key&&u>l.s0&&u<l.s1) return {k:'lining',id:l.id}; } }
+  return {k:'wall',id:f.w.id,side:f.side}; }
+
+function toolClick(p){ if(UI.choosing) return; const t=UI.tool;
+  if(t==='select'){ UI.sel=p.obj||null; if(p.obj&&p.obj.k==='wall'){ UI.face=p.obj.id+':'+p.obj.side; if(variant==='C') UI.pinned=true; } changed(false); return; }
+  if(t==='cable'){ if(!elecEditable()) return;
+    if(!UI.draft){ if(p.dev){ UI.draft={start:p.dev,pts:[]}; UI.sel=null; redraw(); toast('Кабел от '+devById(p.dev).name+': кликайте точки до устройството'); } else toast('Кабелът започва от устройство'); return; }
+    const cp=cablePt(p,lastPt()); if(!cp) return; if(cp.end===UI.draft.start&&!UI.draft.pts.length) return; addCablePoint(cp); return; }
+  if(!consEditable()) return;
+  const ts=UI.ts||(UI.ts={pts:[]});
+  if(t==='beam'){ const xy=[p.x,p.y]; if(!ts.pts.length){ ts.pts.push(xy); redraw(); return; } const a=ts.pts[0]; const b=Math.abs(xy[0]-a[0])>=Math.abs(xy[1]-a[1])?[xy[0],a[1]]:[a[0],xy[1]];
+    push(); const o={id:'G'+(++seq),name:'Г'+(M.beams.length+1),a,b,w:.25,d:.35}; M.beams.push(o); UI.ts=null; UI.sel={k:'beam',id:o.id}; changed(); toast(`${o.name}: ${f2(Math.hypot(b[0]-a[0],b[1]-a[1]))} m, 250 mm × 350 mm под тавана`); return; }
+  if(t==='col'){ push(); const fa=nearestFace(p.x,p.y,.3); let r; if(fa){ const [x,y]=fpt(fa.f,fa.u),cx=x+fa.f.nx*.15,cy=y+fa.f.ny*.15; r=[cx-.15,cy-.15,cx+.15,cy+.15]; } else r=[p.x-.15,p.y-.15,p.x+.15,p.y+.15];
+    const o={id:'C'+(++seq),name:'Кол'+(M.cols.length+1),r}; M.cols.push(o); UI.ts=null; UI.sel={k:'col',id:o.id}; changed(); return; }
+  if(t==='ceil'){ if(UI.ceilWhole){ const r=p.room||roomAt(p.x,p.y); if(!r) return; ceilWholeRoom(r); return; }
+    let xy=[Math.round(p.x*20)/20,Math.round(p.y*20)/20]; const fa=nearestFace(p.x,p.y,.15); if(fa) xy=fpt(fa.f,fa.u);
+    if(ts.pts.length){ const l=ts.pts[ts.pts.length-1]; if(Math.abs(xy[0]-l[0])>=Math.abs(xy[1]-l[1])) xy[1]=l[1]; else xy[0]=l[0]; const f0=ts.pts[0]; if(ts.pts.length>=3&&Math.hypot(xy[0]-f0[0],xy[1]-f0[1])<.15){ finishCeil(); return; } }
+    ts.pts.push(xy); redraw(); return; }
+  if(t==='lining'){ if(!p.face){ toast('Обшивката е по стена: кликнете стена'); return; } if(!ts.f){ ts.f=p.face.f.key; ts.u=p.face.u; redraw(); return; } if(ts.f!==p.face.f.key){ toast('Втората точка трябва да е на същата стена'); return; }
+    push(); const f=p.face.f; const o={id:'P'+(++seq),name:'ПО'+(M.linings.length+1),wall:f.w.id,side:f.side,s0:Math.min(ts.u,p.face.u),s1:Math.max(ts.u,p.face.u),depth:.1,wool:false}; M.linings.push(o); UI.ts=null; UI.sel={k:'lining',id:o.id}; changed(); return; }
+  if(t==='zone'){ if(p.face&&(p.src!=='plan'||!ts.surf)){ if(!ts.f){ ts.f=p.face.f.key; ts.u=p.face.u; ts.z=p.src==='plan'?0:p.face.z; redraw(); return; } if(ts.f!==p.face.f.key){ toast('Втората точка трябва да е на същата стена'); return; }
+      push(); const f=p.face.f,z2=p.src==='plan'?ceilAtFace(f,p.face.u):p.face.z; const o={id:'Z'+(++seq),name:'Зона '+(M.zones.length+1),on:'face',wall:f.w.id,side:f.side,u0:Math.min(ts.u,p.face.u),u1:Math.max(ts.u,p.face.u),z0:Math.min(ts.z,z2),z1:Math.max(ts.z,z2),reason:''};
+      M.zones.push(o); UI.ts=null; UI.sel={k:'zone',id:o.id}; changed(); if(p.src==='plan') toast('В Плана зоната на стена е на цялата височина. Височината се сменя в свойствата или в Разгъвката.'); return; }
+    const surf=UI.level==='bot'?'floor':'ceil'; if(!ts.surf){ ts.surf=surf; ts.xy=[p.x,p.y]; redraw(); return; }
+    push(); const o={id:'Z'+(++seq),name:'Зона '+(M.zones.length+1),on:ts.surf,r:[Math.min(ts.xy[0],p.x),Math.min(ts.xy[1],p.y),Math.max(ts.xy[0],p.x),Math.max(ts.xy[1],p.y)],reason:''}; M.zones.push(o); UI.ts=null; UI.sel={k:'zone',id:o.id}; changed(); return; }
+  if(t==='hole'){ const ob=p.obj; let o=null;
+    if(ob&&ob.k==='beam'){ const b=M.beams.find(x=>x.id===ob.id),g=beamRect(b); const s=clamp((p.x-b.a[0])*g.ux+(p.y-b.a[1])*g.uy,.05,g.L-.05); o={hk:'beam',host:b.id,s,z:H-b.d/2}; }
+    else if(ob&&ob.k==='col'){ const c=M.cols.find(x=>x.id===ob.id); o={hk:'col',host:c.id,x:(c.r[0]+c.r[2])/2,y:(c.r[1]+c.r[3])/2,z:p.face?p.face.z:2.45}; }
+    else if(p.face&&p.face.f.w.mat==='стоманобетон'){ o={hk:'wall',host:p.face.f.w.id,u:p.face.u,z:p.face.z}; }
+    if(!o){ toast('Отвор има само в Греда, Колона или стоманобетонна стена'); return; }
+    push(); Object.assign(o,{id:'O'+(++seq),name:'О'+(M.holes.length+1),dia:40,kind:'съществуващ',reason:''}); M.holes.push(o); UI.sel={k:'hole',id:o.id}; changed(); return; }
+  if(t==='mat'){ const w=p.wall?p.wall.w:(p.obj&&p.obj.k==='wall'?W(p.obj.id):null); if(!w){ toast('Кликнете стена'); return; } push(); W(w.id).mat=UI.mat; UI.sel={k:'wall',id:w.id,side:p.wall?p.wall.side:p.obj.side}; changed(); toast(`Стената е ${UI.mat}`); return; } }
+function finishCeil(){ const ts=UI.ts; if(!ts||ts.pts.length<3) return; push(); const o={id:'OT'+(++seq),name:'ОТ'+(M.ceils.length+1),poly:ts.pts,h:2.4,wool:false}; M.ceils.push(o); UI.ts=null; UI.sel={k:'ceil',id:o.id}; changed(); }
+function ceilWholeRoom(r){ push(); const i=.06; const o={id:'OT'+(++seq),name:'ОТ'+(M.ceils.length+1),poly:[[r.r[0]+i,r.r[1]+i],[r.r[2]-i,r.r[1]+i],[r.r[2]-i,r.r[3]-i],[r.r[0]+i,r.r[3]-i]],h:2.4,wool:false}; M.ceils.push(o); UI.sel={k:'ceil',id:o.id}; changed(); toast(`Окачен таван за ${r.name} на 2,40 m`); }
+function hover(p){ UI.cursor=p?{x:p.x,y:p.y,z:p.z??(p.face?p.face.z:null),src:p.src}:null; UI.hoverPick=p;
+  if(variant==='C'&&p&&!UI.pinned&&p.src!=='elev'&&p.wall) UI.face=p.wall.key;
+  UI.preview=(UI.tool==='cable'&&UI.draft&&p)?cablePt(p,lastPt()):null; redraw(); }
+
+/* ================= 2D drawing ================= */
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function fitCanvas(cv){ const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1; if(cv.width!==Math.round(r.width*dpr)||cv.height!==Math.round(r.height*dpr)){ cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr); } const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,w:r.width,h:r.height}; }
+function hatch(g,color,step=6){ const c=document.createElement('canvas'); c.width=c.height=step; const x=c.getContext('2d'); x.strokeStyle=color; x.lineWidth=1; x.beginPath(); x.moveTo(0,step); x.lineTo(step,0); x.stroke(); return g.createPattern(c,'repeat'); }
+const CAB_COL=['#2f7fd9','#d9452f','#2a9d7b','#8e44c9','#d98a2b','#c23b8a','#1f9fb5','#5a8f29'];
+const cabColor=c=>CAB_COL[(parseInt(c.id.slice(1))||0)%CAB_COL.length];
+const isSel=(k,id)=>UI.sel&&UI.sel.k===k&&UI.sel.id===id;
+const isHl=(k,id)=>(UI.hl&&UI.hl.k===k&&UI.hl.id===id)||isSel(k,id);
+function makePlan(cv){ const V={kind:'plan',cv};
+  V.draw=()=>{ const {g,w,h}=fitCanvas(cv); V.s=Math.min((w-50)/8.3,(h-50)/6.3); V.ox=(w-8*V.s)/2; V.oy=(h-6*V.s)/2; drawPlan(V,g,w,h); };
+  V.w2s=(x,y)=>[V.ox+x*V.s,V.oy+y*V.s]; V.s2w=(X,Y)=>[(X-V.ox)/V.s,(Y-V.oy)/V.s];
+  const pos=e=>{ const r=cv.getBoundingClientRect(); return V.s2w(e.clientX-r.left,e.clientY-r.top); };
+  cv.addEventListener('pointermove',e=>{ UI.free=e.shiftKey||!UI.snapOn; const [x,y]=pos(e); hover(planPick(x,y,UI.tool)); });
+  cv.addEventListener('pointerleave',()=>hover(null));
+  cv.addEventListener('click',e=>{ UI.free=e.shiftKey||!UI.snapOn; const [x,y]=pos(e); toolClick(planPick(x,y,UI.tool)); });
+  cv.addEventListener('dblclick',()=>{ if(UI.tool==='ceil') finishCeil(); });
+  return V; }
+function drawPlan(V,g,w,h){ const S=V.s,P=(x,y)=>V.w2s(x,y); g.clearRect(0,0,w,h); g.fillStyle=css('--paper'); g.fillRect(0,0,w,h);
+  g.strokeStyle=css('--grid'); g.lineWidth=1; for(let x=0;x<=8;x+=.5){ const [a,b]=P(x,0),[c,d]=P(x,6); g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke(); } for(let y=0;y<=6;y+=.5){ const [a,b]=P(0,y),[c,d]=P(8,y); g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke(); }
+  ROOMS.forEach(r=>{ const [a,b]=P(r.r[0],r.r[1]); g.fillStyle=css('--floor'); g.fillRect(a,b,(r.r[2]-r.r[0])*S,(r.r[3]-r.r[1])*S); });
+  const kc=dimCons();
+  g.globalAlpha=kc;
+  if(kc){ M.zones.filter(z=>z.on!=='face').forEach(z=>{ const [a,b]=P(z.r[0],z.r[1]); g.fillStyle=hatch(g,z.on==='ceil'?'rgba(194,59,59,.45)':'rgba(194,59,59,.6)'); g.fillRect(a,b,(z.r[2]-z.r[0])*S,(z.r[3]-z.r[1])*S); g.strokeStyle=isHl('zone',z.id)?css('--accent'):css('--bad'); g.lineWidth=isHl('zone',z.id)?2.5:1; g.setLineDash(z.on==='ceil'?[5,3]:[]); g.strokeRect(a,b,(z.r[2]-z.r[0])*S,(z.r[3]-z.r[1])*S); g.setLineDash([]);
+      label(g,a+4,b+12,`${z.name} ${z.on==='ceil'?'таван':'под'}: ${z.reason||'без причина'}`,css('--bad')); });
+    M.ceils.forEach(c=>{ g.beginPath(); c.poly.forEach((p,i)=>{ const [x,y]=P(p[0],p[1]); i?g.lineTo(x,y):g.moveTo(x,y); }); g.closePath(); g.fillStyle='rgba(47,127,217,.07)'; g.fill(); g.setLineDash([10,3,2,3]); g.strokeStyle=isHl('ceil',c.id)?css('--accent'):css('--ceil'); g.lineWidth=isHl('ceil',c.id)?2.5:1.3; g.stroke(); g.setLineDash([]);
+      const [x,y]=P(c.poly[0][0],c.poly[0][1]); label(g,x+4,y+24,`${c.name} ${f2(c.h)} m${c.wool?' · вата':''}`,css('--ceil')); }); }
+  g.globalAlpha=1;
+  M.walls.forEach(wl=>{ const gg=geom(wl); const [a,b]=P(...wl.a),[c,d]=P(...wl.b); g.lineCap='butt'; g.lineWidth=wl.t*S;
+    g.strokeStyle=wl.mat==='стоманобетон'?css('--concrete'):wl.mat==='гипсокартон'?css('--gk'):css('--wall'); g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke();
+    if(wl.mat==='стоманобетон'){ g.strokeStyle=hatch(g,'rgba(255,255,255,.7)',5); g.stroke(); }
+    if(isHl('wall',wl.id)){ g.strokeStyle=css('--accent'); g.lineWidth=3; g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke(); }
+    OPEN.filter(o=>o.wall===wl.id).forEach(o=>{ const [x1,y1]=P(wl.a[0]+gg.ux*o.s0,wl.a[1]+gg.uy*o.s0),[x2,y2]=P(wl.a[0]+gg.ux*o.s1,wl.a[1]+gg.uy*o.s1); g.strokeStyle=o.kind==='врата'?css('--floor'):'#bcd7f0'; g.lineWidth=wl.t*S-2; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); }); });
+  if(UI.face&&(variant!=='B'||(UI.sel&&UI.sel.k==='wall'))){ const f=faceByKey(UI.face),[a,b]=P(...fpt(f,0)),[c,d]=P(...fpt(f,f.L)); g.strokeStyle=css('--accent'); g.lineWidth=2; g.setLineDash([4,3]); g.beginPath(); g.moveTo(a+f.nx*5,b+f.ny*5); g.lineTo(c+f.nx*5,d+f.ny*5); g.stroke(); g.setLineDash([]); }
+  g.globalAlpha=kc;
+  if(kc){
+    M.linings.forEach(l=>{ const f=face(l.wall,l.side); const q=[fpt(f,l.s0),fpt(f,l.s1)]; g.beginPath(); const pts=[[q[0][0],q[0][1]],[q[1][0],q[1][1]],[q[1][0]+f.nx*l.depth,q[1][1]+f.ny*l.depth],[q[0][0]+f.nx*l.depth,q[0][1]+f.ny*l.depth]]; pts.forEach((p,i)=>{ const [x,y]=P(...p); i?g.lineTo(x,y):g.moveTo(x,y); }); g.closePath(); g.fillStyle=css('--lining'); g.fill(); g.strokeStyle=isHl('lining',l.id)?css('--accent'):css('--ceil'); g.lineWidth=isHl('lining',l.id)?2.5:1; g.stroke(); });
+    M.zones.filter(z=>z.on==='face').forEach(z=>{ const f=face(z.wall,z.side); const [a,b]=P(...fpt(f,z.u0)),[c,d]=P(...fpt(f,z.u1)); g.strokeStyle=isHl('zone',z.id)?css('--accent'):css('--bad'); g.lineWidth=6; g.beginPath(); g.moveTo(a+f.nx*4,b+f.ny*4); g.lineTo(c+f.nx*4,d+f.ny*4); g.stroke(); label(g,(a+c)/2+f.nx*14,(b+d)/2+f.ny*14,z.name,css('--bad')); });
+    M.cols.forEach(c=>{ const [a,b]=P(c.r[0],c.r[1]); g.fillStyle=css('--concrete'); g.fillRect(a,b,(c.r[2]-c.r[0])*S,(c.r[3]-c.r[1])*S); g.fillStyle=hatch(g,'rgba(255,255,255,.7)',5); g.fillRect(a,b,(c.r[2]-c.r[0])*S,(c.r[3]-c.r[1])*S); if(isHl('col',c.id)){ g.strokeStyle=css('--accent'); g.lineWidth=2.5; g.strokeRect(a,b,(c.r[2]-c.r[0])*S,(c.r[3]-c.r[1])*S); } label(g,a+(c.r[2]-c.r[0])*S+3,b+10,c.name,css('--muted')); });
+    M.beams.forEach(b=>{ const r=beamRect(b); g.beginPath(); r.pts.forEach((p,i)=>{ const [x,y]=P(...p); i?g.lineTo(x,y):g.moveTo(x,y); }); g.closePath(); g.fillStyle='rgba(123,133,148,.18)'; g.fill(); g.setLineDash([7,4]); g.strokeStyle=isHl('beam',b.id)?css('--accent'):css('--concrete'); g.lineWidth=isHl('beam',b.id)?2.5:1.5; g.stroke(); g.setLineDash([]);
+      const [x,y]=P((b.a[0]+b.b[0])/2,(b.a[1]+b.b[1])/2); label(g,x+b.w*S/2+3,y,`${b.name} ${mm(b.w)}×${mm(b.d)}`,css('--muted')); });
+    M.holes.forEach(o=>{ const q=holePos(o); if(!q) return; const [x,y]=P(q.x,q.y); g.beginPath(); g.arc(x,y,6,0,7); g.fillStyle=o.kind==='разрешен'?css('--accent'):css('--panel'); g.fill(); g.strokeStyle=isHl('hole',o.id)?css('--accent'):css('--fg'); g.lineWidth=isHl('hole',o.id)?2.5:1.2; g.stroke(); label(g,x+8,y-6,o.name,css('--fg')); }); }
+  g.globalAlpha=1;
+  const ke=dimElec(); g.globalAlpha=ke;
+  if(ke){ M.cables.forEach(c=>drawCable2D(g,cablePath(c),P,cabColor(c),isSel('cable',c.id)));
+    M.devices.forEach(d=>{ const q=devPos(d),[x,y]=P(q.x,q.y); devSym(g,d,x,y,isSel('dev',d.id)); }); }
+  g.globalAlpha=1;
+  drawDraft2D(g,P,(q)=>[q.x,q.y]);
+  // tool previews
+  const hp=UI.hoverPick; const ts=UI.ts;
+  if(ts&&hp&&hp.src==='plan'){ g.strokeStyle=css('--accent'); g.lineWidth=1.5; g.setLineDash([5,3]);
+    if(UI.tool==='beam'&&ts.pts.length){ const a=ts.pts[0]; const b=Math.abs(hp.x-a[0])>=Math.abs(hp.y-a[1])?[hp.x,a[1]]:[a[0],hp.y]; const [x1,y1]=P(...a),[x2,y2]=P(...b); g.lineWidth=.25*S; g.globalAlpha=.4; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); g.globalAlpha=1; }
+    if(UI.tool==='ceil'&&ts.pts.length){ g.beginPath(); ts.pts.forEach((p,i)=>{ const [x,y]=P(...p); i?g.lineTo(x,y):g.moveTo(x,y); }); const [x,y]=P(hp.x,hp.y); g.lineTo(x,y); g.stroke(); }
+    if(UI.tool==='zone'&&ts.surf){ const [a,b]=P(...ts.xy),[c,d]=P(hp.x,hp.y); g.strokeRect(Math.min(a,c),Math.min(b,d),Math.abs(c-a),Math.abs(d-b)); }
+    if((UI.tool==='lining'||UI.tool==='zone')&&ts.f){ const f=faceByKey(ts.f); const [a,b]=P(...fpt(f,ts.u)); const u2=clamp(fu(f,hp.x,hp.y),0,f.L); const [c,d]=P(...fpt(f,u2)); g.lineWidth=6; g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke(); }
+    g.setLineDash([]); }
+  if(ts&&UI.tool==='ceil'&&ts.pts.length&&(!hp||hp.src!=='plan')){ g.strokeStyle=css('--accent'); g.beginPath(); ts.pts.forEach((p,i)=>{ const [x,y]=P(...p); i?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke(); }
+  if(UI.cursor&&UI.cursor.src!=='plan'){ const [x,y]=P(UI.cursor.x,UI.cursor.y); g.strokeStyle=css('--accent'); g.lineWidth=1.5; g.beginPath(); g.arc(x,y,7,0,7); g.moveTo(x-11,y); g.lineTo(x+11,y); g.moveTo(x,y-11); g.lineTo(x,y+11); g.stroke(); }
+  if(UI.preview&&hp&&hp.src==='plan') tipAt(V.cv,...P(UI.preview.pt.x,UI.preview.pt.y),`${UI.preview.label} · z ${f2(UI.preview.pt.z)} m`); else hideTip(V.cv); }
+function label(g,x,y,t,c){ g.font='11px '+css('--mono'); g.fillStyle=c; g.fillText(t,x,y); }
+function devSym(g,d,x,y,sel){ g.lineWidth=sel?2.5:1.4; g.strokeStyle=sel?css('--accent'):css('--fg'); g.fillStyle=css('--panel');
+  if(d.type==='board'){ g.fillRect(x-7,y-5,14,10); g.strokeRect(x-7,y-5,14,10); }
+  else if(d.type==='box'){ g.beginPath(); g.arc(x,y,5,0,7); g.fill(); g.stroke(); }
+  else if(d.type==='lamp'){ g.beginPath(); g.arc(x,y,7,0,7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x-5,y-5); g.lineTo(x+5,y+5); g.moveTo(x+5,y-5); g.lineTo(x-5,y+5); g.stroke(); }
+  else { g.fillRect(x-5,y-5,10,10); g.strokeRect(x-5,y-5,10,10); }
+  label(g,x+8,y+12,d.name,css('--muted')); }
+function drawCable2D(g,Pth,P,col,sel){ g.strokeStyle=col; g.lineWidth=sel?3.5:1.8; g.beginPath(); Pth.forEach((p,i)=>{ const [x,y]=P(p.x,p.y); i?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke();
+  Pth.forEach(p=>{ const [x,y]=P(p.x,p.y); if(p.drill){ g.strokeStyle=css('--bad'); g.lineWidth=2.5; g.beginPath(); g.moveTo(x-6,y-6); g.lineTo(x+6,y+6); g.moveTo(x+6,y-6); g.lineTo(x-6,y+6); g.stroke(); }
+    else if(p.cross){ g.fillStyle=css('--fg'); g.fillRect(x-3,y-3,6,6); } else if(p.inzone){ g.fillStyle=css('--bad'); g.beginPath(); g.arc(x,y,4,0,7); g.fill(); } else if(p.front){ g.strokeStyle=css('--ceil'); g.lineWidth=1.5; g.beginPath(); g.arc(x,y,5,0,7); g.stroke(); } }); }
+function drawDraft2D(g,P){ if(UI.optPrev){ g.save(); g.setLineDash([2,3]); g.strokeStyle='#111'; g.lineWidth=3; g.beginPath(); UI.optPrev.forEach((p,i)=>{ const [x,y]=P(p.x,p.y); i?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke(); g.restore(); } const d=UI.draft; if(!d) return; const pts=[devPos(devById(d.start)),...d.pts]; drawCable2D(g,pts,P,css('--accent'),true);
+  if(UI.preview){ const a=pts[pts.length-1],b=UI.preview.pt; const [x1,y1]=P(a.x,a.y),[x2,y2]=P(b.x,b.y); g.setLineDash([5,4]); g.strokeStyle=css('--accent'); g.lineWidth=2; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); g.setLineDash([]); g.beginPath(); g.arc(x2,y2,5,0,7); g.fillStyle=css('--accent'); g.fill(); } }
+function tipAt(cv,x,y,t){ let el=cv.parentElement.querySelector('.tip'); if(!el){ el=document.createElement('div'); el.className='tip'; cv.parentElement.appendChild(el); } el.hidden=false; el.style.left=x+'px'; el.style.top=y+'px'; el.textContent=t; }
+function hideTip(cv){ const el=cv.parentElement.querySelector('.tip'); if(el) el.hidden=true; }
+
+/* ---- elevation ---- */
+function makeElev(cv,getFace){ const V={kind:'elev',cv,getFace};
+  V.draw=()=>{ const {g,w,h}=fitCanvas(cv); const f=getFace(); g.clearRect(0,0,w,h); g.fillStyle=css('--paper'); g.fillRect(0,0,w,h); if(!f){ label(g,14,28,'Изберете стена, за да видите Разгъвката',css('--muted')); return; }
+    V.f=f; V.fl=flipOf(f); const top=V.side?14:58; V.s=Math.min((w-60)/f.L,(h-22-top)/H); V.ox=(w-f.L*V.s)/2; V.oy=h-22; drawElev(V,g,w,h,f); };
+  V.w2s=(u,z)=>[V.ox+(V.fl?V.f.L-u:u)*V.s,V.oy-z*V.s]; V.s2w=(X,Y)=>{ let u=(X-V.ox)/V.s; if(V.fl) u=V.f.L-u; return [u,(V.oy-Y)/V.s]; };
+  const pos=e=>{ const r=cv.getBoundingClientRect(); return V.s2w(e.clientX-r.left,e.clientY-r.top); };
+  cv.addEventListener('pointermove',e=>{ if(!V.f) return; UI.free=e.shiftKey||!UI.snapOn; const [u,z]=pos(e); if(u<-.3||u>V.f.L+.3){ hover(null); return; } hover(elevPick(V.f,clamp(u,0,V.f.L),clamp(z,0,H))); });
+  cv.addEventListener('pointerleave',()=>hover(null));
+  cv.addEventListener('click',e=>{ if(!V.f) return; UI.free=e.shiftKey||!UI.snapOn; const [u,z]=pos(e); if(u<-.3||u>V.f.L+.3) return; toolClick(elevPick(V.f,clamp(u,0,V.f.L),clamp(z,0,H))); });
+  return V; }
+function drawElev(V,g,w,h,f){ const P=(u,z)=>V.w2s(u,z),S=V.s; const rect=(u0,z0,u1,z1)=>{ const [a,b]=P(u0,z1),[c,d]=P(u1,z0); return [Math.min(a,c),b,Math.abs(c-a),d-b]; };
+  g.fillStyle=f.w.mat==='стоманобетон'?'#d8dbe0':f.w.mat==='гипсокартон'?'#f0f2f5':'#ebe3d9'; g.fillRect(...rect(0,0,f.L,H));
+  if(f.w.mat==='стоманобетон'){ g.fillStyle=hatch(g,'rgba(80,90,105,.25)',8); g.fillRect(...rect(0,0,f.L,H)); }
+  const kc=dimCons(), P_=PROF(); const showBands=UI.tool==='cable'||variant!=='A'||UI.mode==='route';
+  // ceiling profile
+  const cs=ceilSegs(f); g.fillStyle='rgba(47,127,217,.12)'; cs.forEach(s=>{ if(s.c<H) g.fillRect(...rect(s.u0,s.c,s.u1,H)); });
+  if(showBands){ g.fillStyle=css('--band'); cs.forEach(s=>g.fillRect(...rect(s.u0,s.c-P_.top-P_.strip/2,s.u1,s.c-P_.top+P_.strip/2))); g.fillRect(...rect(0,P_.bot-P_.strip/2,f.L,P_.bot+P_.strip/2)); if(P_.mid) g.fillRect(...rect(0,P_.mid-.15,f.L,P_.mid+.15));
+    OPEN.filter(o=>o.wall===f.w.id).forEach(o=>{ g.fillRect(...rect(o.s0-P_.vw-P_.vstrip/2,0,o.s0-P_.vw+P_.vstrip/2,ceilAtFace(f,o.s0))); g.fillRect(...rect(o.s1+P_.vw-P_.vstrip/2,0,o.s1+P_.vw+P_.vstrip/2,ceilAtFace(f,o.s1))); }); }
+  OPEN.filter(o=>o.wall===f.w.id).forEach(o=>{ g.fillStyle=o.kind==='врата'?css('--floor'):'#cfe3f6'; g.fillRect(...rect(o.s0,o.z0,o.s1,o.z1)); g.strokeStyle=css('--muted'); g.lineWidth=1; g.strokeRect(...rect(o.s0,o.z0,o.s1,o.z1)); const [x,y]=P((o.s0+o.s1)/2,(o.z0+o.z1)/2); label(g,x-18,y,o.kind,css('--muted')); });
+  g.globalAlpha=kc;
+  if(kc){
+    M.linings.filter(l=>l.wall+':'+l.side===f.key).forEach(l=>{ g.fillStyle=css('--lining'); g.fillRect(...rect(l.s0,0,l.s1,ceilAtFace(f,(l.s0+l.s1)/2))); g.strokeStyle=isHl('lining',l.id)?css('--accent'):css('--ceil'); g.lineWidth=isHl('lining',l.id)?2.5:1; g.setLineDash([6,3]); g.strokeRect(...rect(l.s0,0,l.s1,ceilAtFace(f,(l.s0+l.s1)/2))); g.setLineDash([]); const [x,y]=P(l.s0,1.3); label(g,x+4,y,`${l.name} обшивка ${mm(l.depth)} mm${l.wool?' · вата':''}`,css('--ceil')); });
+    M.cols.forEach(c=>{ const o=colOnFace(c,f); if(!o) return; g.fillStyle=css('--concrete'); g.fillRect(...rect(o.u0,0,o.u1,H)); g.fillStyle=hatch(g,'rgba(255,255,255,.6)',5); g.fillRect(...rect(o.u0,0,o.u1,H)); if(isHl('col',c.id)){ g.strokeStyle=css('--accent'); g.lineWidth=2.5; g.strokeRect(...rect(o.u0,0,o.u1,H)); } const [x,y]=P((o.u0+o.u1)/2,1.4); label(g,x-14,y,c.name,'#fff'); });
+    M.beams.forEach(b=>{ [b.a,b.b].forEach(e=>{ if(Math.abs(fd(f,e[0],e[1]))>.05) return; const u=fu(f,e[0],e[1]); g.fillStyle=css('--concrete'); g.fillRect(...rect(u-b.w/2,H-b.d,u+b.w/2,H)); if(isHl('beam',b.id)){ g.strokeStyle=css('--accent'); g.lineWidth=2.5; g.strokeRect(...rect(u-b.w/2,H-b.d,u+b.w/2,H)); } const [x,y]=P(u+b.w/2,H-b.d); label(g,x+3,y+10,b.name,css('--muted')); });
+      const ra=Math.abs(fd(f,b.a[0],b.a[1])),rb=Math.abs(fd(f,b.b[0],b.b[1])); if(ra<.2&&rb<.2){ const u0=fu(f,...b.a),u1=fu(f,...b.b); g.fillStyle='rgba(123,133,148,.5)'; g.fillRect(...rect(Math.min(u0,u1),H-b.d,Math.max(u0,u1),H)); } });
+    M.zones.filter(z=>z.on==='face'&&z.wall+':'+z.side===f.key).forEach(z=>{ g.fillStyle=hatch(g,'rgba(194,59,59,.6)'); g.fillRect(...rect(z.u0,z.z0,z.u1,z.z1)); g.strokeStyle=isHl('zone',z.id)?css('--accent'):css('--bad'); g.lineWidth=isHl('zone',z.id)?2.5:1.2; g.strokeRect(...rect(z.u0,z.z0,z.u1,z.z1)); const [x,y]=P(z.u0,z.z1); label(g,Math.min(x,P(z.u1,0)[0])+2,y+12,`${z.name}: ${z.reason||'?'}`,css('--bad')); });
+    M.holes.filter(o=>o.hk==='wall'&&o.host===f.w.id).forEach(o=>{ const [x,y]=P(o.u,o.z); g.beginPath(); g.arc(x,y,Math.max(5,o.dia/2000*S),0,7); g.fillStyle=o.kind==='разрешен'?css('--accent'):css('--panel'); g.fill(); g.strokeStyle=isHl('hole',o.id)?css('--accent'):css('--fg'); g.lineWidth=isHl('hole',o.id)?2.5:1.3; g.stroke(); label(g,x+8,y-6,`${o.name} Ø${o.dia} ${o.kind}`,css('--fg')); }); }
+  g.globalAlpha=1;
+  g.strokeStyle=css('--wall'); g.lineWidth=2; g.strokeRect(...rect(0,0,f.L,H)); g.beginPath(); cs.forEach(s=>{ const [a,b]=P(s.u0,s.c),[c]=P(s.u1,s.c); g.moveTo(a,b); g.lineTo(c,b); }); g.strokeStyle=css('--ceil'); g.stroke();
+  // electrical
+  const ke=dimElec(); g.globalAlpha=ke;
+  const onF=p=>onFace(p,f);
+  if(ke){ M.cables.forEach(c=>{ const Pth=cablePath(c); g.strokeStyle=cabColor(c); g.lineWidth=isSel('cable',c.id)?3.5:2; for(let i=1;i<Pth.length;i++){ const a=onF(Pth[i-1]),b=onF(Pth[i]); if(a&&b){ const [x1,y1]=P(a.u,Pth[i-1].z),[x2,y2]=P(b.u,Pth[i].z); g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); } else if(a||b){ const q=a?Pth[i-1]:Pth[i],o=a||b; const [x,y]=P(o.u,q.z); g.beginPath(); g.arc(x,y,3,0,7); g.fillStyle=cabColor(c); g.fill(); } } });
+    M.devices.filter(d=>d.wall+':'+d.side===f.key).forEach(d=>{ const [x,y]=P(d.u,d.z); devSym(g,d,x,y,isSel('dev',d.id)); }); }
+  g.globalAlpha=1;
+  // draft
+  if(UI.optPrev){ g.save(); g.setLineDash([2,3]); g.strokeStyle='#111'; g.lineWidth=3; const Q=UI.optPrev; for(let i=1;i<Q.length;i++){ const a=onF(Q[i-1]),b=onF(Q[i]); if(a&&b){ const [x1,y1]=P(a.u,Q[i-1].z),[x2,y2]=P(b.u,Q[i].z); g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); } } g.restore(); }
+  if(UI.draft){ const pts=[devPos(devById(UI.draft.start)),...UI.draft.pts]; g.strokeStyle=css('--accent'); g.lineWidth=3; for(let i=1;i<pts.length;i++){ const a=onF(pts[i-1]),b=onF(pts[i]); if(a&&b){ const [x1,y1]=P(a.u,pts[i-1].z),[x2,y2]=P(b.u,pts[i].z); g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); } }
+    const pv=UI.preview; if(pv){ const a=pts[pts.length-1],ao=onF(a),bo=onF(pv.pt); if(bo){ const [x2,y2]=P(bo.u,pv.pt.z); if(ao){ const [x1,y1]=P(ao.u,a.z); g.setLineDash([5,4]); g.lineWidth=2; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); g.setLineDash([]); } g.beginPath(); g.arc(x2,y2,5,0,7); g.fillStyle=css('--accent'); g.fill(); } } }
+  // guide highlight
+  const hp=UI.hoverPick;
+  if(UI.preview&&hp&&hp.src==='elev'&&UI.preview.face){ const pv=UI.preview; g.strokeStyle=css('--accent'); g.setLineDash([3,3]); g.lineWidth=1; const [x,y]=P(pv.u,pv.z); g.beginPath(); g.moveTo(V.ox,y); g.lineTo(V.ox+f.L*S,y); g.moveTo(x,V.oy); g.lineTo(x,V.oy-H*S); g.stroke(); g.setLineDash([]); tipAt(V.cv,x,y,`${pv.label} · ${f2(pv.z)} m`); }
+  else if(hp&&hp.src==='elev'&&UI.tool==='cable'&&!UI.draft){ hideTip(V.cv); }
+  else hideTip(V.cv);
+  const ts=UI.ts; if(ts&&ts.f===f.key&&hp&&hp.src==='elev'){ g.strokeStyle=css('--accent'); g.setLineDash([5,3]); g.lineWidth=1.5; const [a,b]=P(ts.u,UI.tool==='zone'?ts.z:0),[c,d]=P(hp.face.u,UI.tool==='zone'?hp.face.z:H); g.strokeRect(Math.min(a,c),Math.min(b,d),Math.abs(c-a),Math.abs(d-b)); g.setLineDash([]); }
+  if(UI.cursor&&UI.cursor.src!=='elev'){ const o=onFace(UI.cursor,f); if(o&&UI.cursor.z!=null){ const [x,y]=P(o.u,UI.cursor.z); g.strokeStyle=css('--accent'); g.lineWidth=1.5; g.beginPath(); g.arc(x,y,7,0,7); g.stroke(); } else if(o){ const [x]=P(o.u,0); g.strokeStyle=css('--accent'); g.setLineDash([3,3]); g.beginPath(); g.moveTo(x,V.oy); g.lineTo(x,V.oy-H*S); g.stroke(); g.setLineDash([]); } }
+  // axis labels
+  label(g,V.ox,V.oy+15,'0',css('--muted')); label(g,V.ox+f.L*S-30,V.oy+15,f2(f.L)+' m',css('--muted')); label(g,6,V.oy-(H-P_.top)*S+4,f2(H-P_.top),css('--warn')); label(g,6,V.oy-P_.bot*S+4,f2(P_.bot),css('--warn')); }
+
+/* ---- 3D ---- */
+function make3D(el){ const V={kind:'3d',el,draw:()=>{},rebuild:()=>{}}; if(typeof THREE==='undefined'||!THREE.OrbitControls){ el.innerHTML='<p style="padding:20px">three.js не се зареди (нужен е интернет за CDN).</p>'; return V; }
+  const R=new THREE.WebGLRenderer({antialias:true}); R.setPixelRatio(devicePixelRatio||1); el.appendChild(R.domElement);
+  const scene=new THREE.Scene(); scene.background=new THREE.Color(css('--paper')); const cam=new THREE.PerspectiveCamera(42,1,.05,100); cam.position.set(4,11.5,9.2);
+  const ctl=new THREE.OrbitControls(cam,R.domElement); ctl.target.set(4,.8,3); ctl.update();
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8899aa,.85)); const dl=new THREE.DirectionalLight(0xffffff,.45); dl.position.set(6,12,9); scene.add(dl);
+  const root=new THREE.Group(),dyn=new THREE.Group(); scene.add(root); scene.add(dyn); let pick=[];
+  const mat=(c,o)=>new THREE.MeshLambertMaterial(Object.assign({color:c},o||{}));
+  const tmat=(c,op)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:op,depthWrite:false,side:THREE.DoubleSide});
+  const v3=(x,y,z)=>new THREE.Vector3(x,z,y);
+  const box=(cx,cy,cz,sx,sy,sz,rot,m,ud)=>{ const me=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m); me.position.set(cx,cz,cy); me.rotation.y=rot; me.userData=ud||{}; root.add(me); if(ud) pick.push(me); return me; };
+  const quad=(f,u0,u1,z0,z1,m,off,ud,grp)=>{ const me=new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(u1-u0),Math.abs(z1-z0)),m); const [x,y]=fpt(f,(u0+u1)/2); me.position.set(x+f.nx*off,(z0+z1)/2,y+f.ny*off); me.rotation.y=Math.atan2(f.nx,f.ny); me.userData=ud||{}; (grp||root).add(me); if(ud) pick.push(me); return me; };
+  const flat=(x0,y0,x1,y1,z,m,ud,grp)=>{ const me=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,y1-y0),m); me.rotation.x=-Math.PI/2; me.position.set((x0+x1)/2,z,(y0+y1)/2); me.userData=ud||{}; (grp||root).add(me); if(ud) pick.push(me); return me; };
+  const line=(P,c,grp,w)=>{ const g=new THREE.BufferGeometry().setFromPoints(P.map(p=>v3(p.x,p.y,p.z+.004))); const l=new THREE.Line(g,new THREE.LineBasicMaterial({color:c,linewidth:w||1})); (grp||root).add(l); return l; };
+  const ball=(p,r,c,grp,ud)=>{ const me=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),mat(c)); me.position.copy(v3(p.x,p.y,p.z)); me.userData=ud||{}; (grp||root).add(me); if(ud) pick.push(me); return me; };
+  V.rebuild=()=>{ while(root.children.length){ const c=root.children.pop(); c.geometry&&c.geometry.dispose(); } pick=[]; const ACC=css('--accent');
+    const kc=dimCons(),ke=dimElec();
+    ROOMS.forEach(r=>flat(r.r[0],r.r[1],r.r[2],r.r[3],0,mat(css('--floor')),{k:'floor',room:r.id}));
+    M.walls.forEach(w=>{ const g=geom(w),rot=-Math.atan2(g.uy,g.ux); const col=isHl('wall',w.id)?ACC:w.mat==='стоманобетон'?'#9aa3af':w.mat==='гипсокартон'?'#eef0f3':'#d9d4cc'; const m=mat(col);
+      const ops=OPEN.filter(o=>o.wall===w.id).sort((a,b)=>a.s0-b.s0); const pieces=[]; let u=0; ops.forEach(o=>{ pieces.push([u,o.s0,0,H]); if(o.z0>0) pieces.push([o.s0,o.s1,0,o.z0]); if(o.z1<H) pieces.push([o.s0,o.s1,o.z1,H]); u=o.s1; }); pieces.push([u,g.L,0,H]);
+      pieces.forEach(([u0,u1,z0,z1])=>{ if(u1-u0<.005) return; const cu=(u0+u1)/2; box(w.a[0]+g.ux*cu,w.a[1]+g.uy*cu,(z0+z1)/2,u1-u0,z1-z0,w.t,rot,m,{k:'wall',id:w.id}); }); });
+    if(kc){
+      M.beams.forEach(b=>{ const r=beamRect(b),rot=-Math.atan2(r.uy,r.ux); box((b.a[0]+b.b[0])/2,(b.a[1]+b.b[1])/2,H-b.d/2,r.L,b.d,b.w,rot,mat(isHl('beam',b.id)?ACC:'#8d96a3',{transparent:kc<1,opacity:kc}),{k:'beam',id:b.id}); });
+      M.cols.forEach(c=>box((c.r[0]+c.r[2])/2,(c.r[1]+c.r[3])/2,H/2,c.r[2]-c.r[0],H,c.r[3]-c.r[1],0,mat(isHl('col',c.id)?ACC:'#8d96a3',{transparent:kc<1,opacity:kc}),{k:'col',id:c.id}));
+      M.ceils.forEach(c=>{ const sh=new THREE.Shape(c.poly.map(p=>new THREE.Vector2(p[0],-p[1]))); const me=new THREE.Mesh(new THREE.ShapeGeometry(sh),tmat(isHl('ceil',c.id)?ACC:css('--ceil'),.22*kc)); me.rotation.x=-Math.PI/2; me.position.y=c.h; me.userData={k:'ceil',id:c.id}; root.add(me); pick.push(me); });
+      M.linings.forEach(l=>{ const f=face(l.wall,l.side); quad(f,l.s0,l.s1,0,ceilAtFace(f,(l.s0+l.s1)/2),tmat(isHl('lining',l.id)?ACC:css('--ceil'),.25*kc),l.depth,{k:'lining',id:l.id,fk:f.key}); });
+      M.zones.forEach(z=>{ const m=tmat(isHl('zone',z.id)?ACC:css('--bad'),.4*kc); if(z.on==='face'){ const f=face(z.wall,z.side); const ln=M.linings.find(l=>l.wall===z.wall&&l.side===z.side&&l.s0<=z.u0&&l.s1>=z.u1); quad(f,z.u0,z.u1,z.z0,z.z1,m,.006,{k:'zone',id:z.id,fk:f.key}); } else flat(z.r[0],z.r[1],z.r[2],z.r[3],z.on==='floor'?.005:ceilAt((z.r[0]+z.r[2])/2,(z.r[1]+z.r[3])/2)-.005,m,{k:'zone',id:z.id}); });
+      M.holes.forEach(o=>{ const q=holePos(o); if(!q) return; let n=[1,0]; if(o.hk==='beam'){ const r=beamRect(M.beams.find(b=>b.id===o.host)); n=[r.nx,r.ny]; } else if(o.hk==='wall'){ const g=geom(W(o.host)); n=[g.nx,g.ny]; }
+        const me=new THREE.Mesh(new THREE.CylinderGeometry(Math.max(o.dia/2000,.03),Math.max(o.dia/2000,.03),.4,16),mat(isHl('hole',o.id)?ACC:o.kind==='разрешен'?'#f08a24':'#333')); me.position.copy(v3(q.x,q.y,q.z)); me.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(n[0],0,n[1])); me.userData={k:'hole',id:o.id}; root.add(me); pick.push(me); }); }
+    if(ke){ M.cables.forEach(c=>{ const Pth=cablePath(c); line(Pth,isSel('cable',c.id)?ACC:cabColor(c)); Pth.forEach(p=>{ if(p.drill) ball(p,.05,'#c23b3b'); else if(p.via) ball(p,.03,'#2e8b57'); else if(p.cross) ball(p,.025,'#333'); else if(p.inzone) ball(p,.04,'#c23b3b'); }); });
+      M.devices.forEach(d=>{ const q=devPos(d); const c=isSel('dev',d.id)?ACC:d.type==='lamp'?'#ffd34d':d.type==='board'?'#555':d.type==='box'?'#888':'#fff'; ball(q,d.type==='board'?.12:.07,c,root,{k:'dev',id:d.id}); }); }
+    if(UI.tool==='cable'&&ke){ const P_=PROF(),m=tmat('#f08a24',.2); FACES.forEach(k=>{ const f=faceByKey(k); ceilSegs(f).forEach(s=>quad(f,s.u0,s.u1,s.c-P_.top-P_.strip/2,s.c-P_.top+P_.strip/2,m,.004)); quad(f,0,f.L,P_.bot-P_.strip/2,P_.bot+P_.strip/2,m,.004); if(P_.mid) quad(f,0,f.L,P_.mid-.15,P_.mid+.15,m,.004);
+      OPEN.filter(o=>o.wall===f.w.id).forEach(o=>{ quad(f,o.s0-P_.vw-P_.vstrip/2,o.s0-P_.vw+P_.vstrip/2,0,ceilAtFace(f,o.s0),m,.004); quad(f,o.s1+P_.vw-P_.vstrip/2,o.s1+P_.vw+P_.vstrip/2,0,ceilAtFace(f,o.s1),m,.004); }); }); }
+    V.draw(); };
+  const tip=document.createElement('div'); tip.className='tip'; tip.hidden=true; el.appendChild(tip);
+  V.draw=()=>{ while(dyn.children.length){ const c=dyn.children.pop(); c.geometry&&c.geometry.dispose(); } const ACC=css('--accent');
+    if(UI.draft){ const pts=[devPos(devById(UI.draft.start)),...UI.draft.pts]; if(pts.length>1) line(pts,ACC,dyn); if(UI.preview) line([pts[pts.length-1],UI.preview.pt],ACC,dyn); }
+    const pv=UI.preview||null; const cur=pv?pv.pt:(UI.cursor&&UI.cursor.z!=null?UI.cursor:null);
+    if(cur){ ball(cur,.045,ACC,dyn); } tip.hidden=true;
+    if(pv&&UI.hoverPick&&UI.hoverPick.src==='3d'){ const v=v3(pv.pt.x,pv.pt.y,pv.pt.z).project(cam); const r=el.getBoundingClientRect(); tip.hidden=false; tip.style.left=((v.x+1)/2*r.width)+'px'; tip.style.top=((1-v.y)/2*r.height)+'px'; tip.textContent=`${pv.label} · z ${f2(pv.pt.z)} m`; }
+    if(UI.optPrev) line(UI.optPrev,'#111111',dyn); if(UI.ts&&UI.tool==='ceil'&&UI.ts.pts.length) line(UI.ts.pts.map(p=>({x:p[0],y:p[1],z:2.4})),ACC,dyn);
+    if(UI.ts&&UI.tool==='beam'&&UI.ts.pts.length&&UI.hoverPick){ const a=UI.ts.pts[0],hp=UI.hoverPick; const b=Math.abs(hp.x-a[0])>=Math.abs(hp.y-a[1])?[hp.x,a[1]]:[a[0],hp.y]; line([{x:a[0],y:a[1],z:H-.2},{x:b[0],y:b[1],z:H-.2}],ACC,dyn); }
+    const r=el.getBoundingClientRect(); if(r.width&&r.height){ R.setSize(r.width,r.height,false); R.domElement.style.width='100%'; R.domElement.style.height='100%'; cam.aspect=r.width/r.height; cam.updateProjectionMatrix(); } R.render(scene,cam); };
+  ctl.addEventListener('change',()=>R.render(scene,cam));
+  const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+  function pick3(e){ const r=R.domElement.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1); ray.setFromCamera(ndc,cam); const hits=ray.intersectObjects(pick,false); if(!hits.length) return null;
+    const h=hits[0],ud=h.object.userData,pt=h.point; const p={src:'3d',x:pt.x,y:pt.z,z:pt.y};
+    if(ud.k==='dev'){ if(dimElec()) p.dev=ud.id; p.obj={k:'dev',id:ud.id}; return p; }
+    if(ud.k==='wall'){ const n=h.face.normal.clone().transformDirection(h.object.matrixWorld); if(Math.abs(n.y)>.5) return null; const w=W(ud.id),g=geom(w); const side=(n.x*g.nx+n.z*g.ny)>=0?1:-1; const f=face(ud.id,side); if(!FACES.includes(f.key)) return null;
+      p.face={f,u:clamp(fu(f,p.x,p.y),0,f.L),z:clamp(p.z,0,H)}; p.wall=f; p.obj=elevObjAt(f,p.face.u,p.face.z); const dv=M.devices.find(d=>d.wall+':'+d.side===f.key&&Math.abs(d.u-p.face.u)<.12&&Math.abs(d.z-p.face.z)<.12); if(dv&&dimElec()) p.dev=dv.id; return p; }
+    if(ud.fk){ const f=faceByKey(ud.fk); p.face={f,u:clamp(fu(f,p.x,p.y),0,f.L),z:clamp(p.z,0,H)}; p.wall=f; const [x,y]=fpt(f,p.face.u); p.x=x; p.y=y; p.obj={k:ud.k,id:ud.id}; return p; }
+    if(ud.k==='floor'||ud.k==='zone'&&!ud.fk){ if(UI.level!=='bot'&&['cable','zone','beam','ceil'].includes(UI.tool)){ let y0=H; for(let i=0;i<2;i++){ const t=(y0-ray.ray.origin.y)/ray.ray.direction.y; const q=ray.ray.origin.clone().add(ray.ray.direction.clone().multiplyScalar(t)); p.x=q.x; p.y=q.z; y0=ceilAt(p.x,p.y); } p.z=y0; p.surf='ceil'; }
+      else { p.surf='floor'; p.z=0; } p.room=roomAt(p.x,p.y); p.obj=ud.k==='zone'?{k:'zone',id:ud.id}:(variant==='B'&&p.room?{k:'room',id:p.room.id}:null); return p; }
+    if(ud.k==='ceil'){ p.surf='ceil'; p.z=ceilAt(p.x,p.y); p.obj={k:'ceil',id:ud.id}; p.room=roomAt(p.x,p.y); return p; }
+    if(ud.k==='beam'){ p.surf='ceil'; p.z=ceilAt(p.x,p.y); p.obj={k:'beam',id:ud.id}; return p; }
+    p.obj={k:ud.k,id:ud.id}; return p; }
+  let down=null; R.domElement.addEventListener('pointerdown',e=>{ down=[e.clientX,e.clientY]; });
+  R.domElement.addEventListener('pointermove',e=>{ UI.free=e.shiftKey||!UI.snapOn; if(e.buttons) return; hover(pick3(e)); });
+  R.domElement.addEventListener('pointerup',e=>{ if(!down) return; const m=Math.hypot(e.clientX-down[0],e.clientY-down[1]); down=null; if(m>5) return; UI.free=e.shiftKey||!UI.snapOn; const p=pick3(e); if(p) toolClick(p); });
+  new ResizeObserver(()=>V.draw()).observe(el);
+  return V; }
+
+/* ================= side panel ================= */
+function num(label,val,key,unit,step,scale=1){ return `<label>${label}</label><span><input type="number" step="${step||0.01}" value="${+(val*scale).toFixed(scale>1?0:2)}" data-k="${key}" data-sc="${scale}"> ${unit||''}</span>`; }
+function objOf(s){ if(!s) return null; const L={beam:M.beams,col:M.cols,ceil:M.ceils,lining:M.linings,zone:M.zones,hole:M.holes,cable:M.cables,dev:M.devices,wall:M.walls}[s.k]; if(s.k==='room') return ROOMS.find(r=>r.id===s.id); return L?L.find(o=>o.id===s.id):null; }
+function propsHTML(){ const s=UI.sel,o=objOf(s); if(!o) return `<p class="muted small">Нищо не е избрано.</p>${variant==='B'?'<div class="note">В този вариант конструкцията се отбелязва от свойствата: изберете <b>стена</b> или <b>Стая</b> в Плана или в 3D.</div>':''}${variant==='A'?`<div class="note">Режим <b>${UI.mode==='cons'?'Конструкция':'Трасе'}</b>. ${UI.mode==='cons'?'Кабелите и устройствата са избледнели и не се избират.':'Конструкцията се вижда и се избира, но се редактира в режим Конструкция.'}</div>`:''}`;
+  const ro=['beam','col','ceil','lining','zone','hole'].includes(s.k)&&!consEditable();
+  let h='';
+  const del=`<div class="acts"><button class="danger" data-act="del">Изтрий</button></div>`;
+  if(s.k==='beam'){ const L=beamRect(o).L; h=`<h3>Греда ${esc(o.name)}</h3><div class="props">${num('Ширина',o.w,'w','mm',10,1000)}${num('Височина под тавана',o.d,'d','mm',10,1000)}<label>Дължина</label><span class="num">${f2(L)} m</span><label>Отвори</label><span>${M.holes.filter(x=>x.host===o.id).map(x=>esc(x.name)).join(', ')||'няма'}</span></div>
+    <div class="note">Таванно трасе през Гредата пита за избор: обход по повърхността, през Отвор или Пробив (К1).</div><div class="acts"><button data-act="holeMid">+ Отвор в средата</button></div>${del}`; }
+  if(s.k==='col'){ h=`<h3>Колона ${esc(o.name)}</h3><div class="props">${num('Ширина (x)',o.r[2]-o.r[0],'cw','mm',10,1000)}${num('Дълбочина (y)',o.r[3]-o.r[1],'cd','mm',10,1000)}</div><div class="note">От пода до тавана. Стенно трасе пита за обход по лицето ѝ, Отвор или Пробив (К1).</div>${del}`; }
+  if(s.k==='ceil'){ const r=roomAt(o.poly[0][0]+.1,o.poly[0][1]+.1); h=`<h3>Окачен таван ${esc(o.name)}</h3><div class="props">${num('Височина',o.h,'h','m',.05)}<label>Топлоизолация</label><span><input type="checkbox" data-k="wool" ${o.wool?'checked':''}> вата</span><label>Стая</label><span>${r?esc(r.name):'?'}</span></div>
+    ${o.wool?'<div class="note">Кабел в кухина с вата: „в изолацията“ (A2 в тръба, A1 без) е подразбирането. Із-1971 чл. 242: при горима изолация тръбата е метална.</div>':''}<div class="note">Поясите по чл. 1717 се мерят от този таван, а Лампите и Рамките под него взимат неговата височина.</div>
+    <div class="acts">${r?`<button data-act="ceilRoom">Цялата Стая (${esc(r.name)})</button>`:''}</div>${del}`; }
+  if(s.k==='lining'){ h=`<h3>Предстенна обшивка ${esc(o.name)}</h3><div class="props"><label>Стена</label><span>${esc(faceName(face(o.wall,o.side)))}</span>${num('От',o.s0,'s0','m',.05)}${num('До',o.s1,'s1','m',.05)}${num('Дълбочина',o.depth,'depth','mm',10,1000)}<label>Топлоизолация</label><span><input type="checkbox" data-k="wool" ${o.wool?'checked':''}> вата</span></div><div class="note">В кухината кабелите минават без канал. Извън поясите: Предупреждение К6.</div>${del}`; }
+  if(s.k==='zone'){ h=`<h3>Забранена зона ${esc(o.name)}</h3><div class="props"><label>Причина</label><input type="text" value="${esc(o.reason)}" data-k="reason" placeholder="напр. тръби, подово">${o.on==='face'?`<label>Стена</label><span>${esc(faceName(face(o.wall,o.side)))}</span>${num('От',o.u0,'u0','m',.05)}${num('До',o.u1,'u1','m',.05)}${num('Долу',o.z0,'z0','m',.05)}${num('Горе',o.z1,'z1','m',.05)}`:`<label>Повърхност</label><span>${o.on==='floor'?'под':'таван'}</span>`}</div><div class="note">Не се реже канал, не се пробива и не се монтира нищо (К3). Кабел в кухина може да мине пред нея.</div>${del}`; }
+  if(s.k==='hole'){ const hf=holeFill(o); h=`<h3>Отвор ${esc(o.name)}</h3><div class="props"><label>Вид</label><select data-k="kind">${['съществуващ','разрешен'].map(k=>`<option ${o.kind===k?'selected':''}>${k}</option>`).join('')}</select>${num('Диаметър',o.dia,'dia','mm',5)}${o.kind==='разрешен'?`<label>Причина</label><input type="text" data-k="reason" value="${esc(o.reason)}" placeholder="задължителна" style="${o.reason?'':'border-color:var(--bad)'}">`:''}${o.hk==='beam'?num('Място по Гредата',o.s,'s','m',.05):''}${num('Височина',o.z,'z','m',.01)}
+    <label>Пълнене</label><span class="num" style="color:${hf.pct>M.set.fill?'var(--warn)':'inherit'}">${hf.n} Кабела · ${Math.round(hf.pct)} % <button class="ex" title="Обяснение" data-act="exfill">ⓘ</button></span></div>
+    <div class="note" id="exfill" hidden>Сума от външните сечения на Кабелите през Отвора (прототипът брои Ø10 mm за Кабел) спрямо площта на Отвора: ${hf.n} × 78,5 mm² / ${Math.round(Math.PI*(o.dia/2)**2)} mm². Прагът ${M.set.fill} % е в настройките на Проекта (К7).</div>
+    <div class="note">${o.kind==='разрешен'?'Разрешеният Отвор още не е пробит, а е съгласуван. Излиза веднъж в „Отклонения от нормите“.':'Съществуващият Отвор е само на плана.'} Кабел през него не дава К1/К2.</div>${del}`; }
+  if(s.k==='wall'){ const f=face(o.id,s.side||1); h=`<h3>Стена</h3><div class="props"><label>Страна</label><span>${esc(faceName(f))}</span><label>Материал</label><select data-k="mat">${MATS.map(m=>`<option ${o.mat===m?'selected':''}>${m}</option>`).join('')}</select><label>Дебелина</label><span class="num">${mm(o.t)} mm</span><label>Дължина</label><span class="num">${f2(f.L)} m</span></div>`;
+    if(variant==='B'){ h+=`<h4>Отбележи по тази стена</h4><div class="acts"><button data-act="markBeam">Греда</button><button data-act="markCol">Колона</button><button data-act="markLining">Обшивка (цялата)</button><button data-act="markZone">Забранена зона…</button>${o.mat==='стоманобетон'?'<button data-act="markHole">Отвор…</button>':''}</div>
+      <div class="small muted" style="margin-top:6px">„…“ значи, че след това се посочва в Разгъвката отдолу.</div><div class="elevbox"><canvas id="sideElev"></canvas></div>`; }
+    else h+=`<div class="note">${variant==='A'?'Разгъвката на тази стена е в изгледа „Разгъвка“.':'Разгъвката отдолу е закачена за тази стена.'}</div>`; }
+  if(s.k==='room'){ h=`<h3>Стая ${esc(o.name)}</h3><h4>Отбележи в Стаята</h4><div class="acts"><button data-act="roomCeil">Окачен таван за цялата Стая</button><button data-act="toolCeil">Начертай участък от таван</button><button data-act="zoneFloor">Забранена зона в пода</button><button data-act="zoneCeil">… в тавана</button><button data-act="freeBeam">Свободна Греда</button><button data-act="freeCol">Свободна Колона</button></div><div class="note">Тук се отбелязва конструкция, която не е по една стена.</div>`; }
+  if(s.k==='cable'){ const P=cablePath(o); const sp=o.pts.filter(p=>p.drill||p.via||p.cross||p.front||p.inzone); h=`<h3>${esc(o.name)}</h3><div class="props"><label>От → до</label><span>${esc(devById(o.a)?.name)} → ${esc(devById(o.b)?.name)}</span><label>Метраж</label><span class="num">${f2(pathLen(P))} m</span><label>Точки</label><span class="num">${o.pts.length}</span></div>
+    <h4>Особени места</h4><ul class="checks">${sp.map(p=>`<li class="${p.drill||p.inzone?'err':'info'}"><i>${p.drill?(p.drill.k==='wall'?'К2':'К1'):p.inzone?'К3':p.via?'Отвор':p.front?'кухина':'стена'}</i>${p.drill?'Пробив през '+esc(p.drill.host):p.via?'през '+esc(M.holes.find(h=>h.id===p.via)?.name):p.cross?'минава през '+esc(p.cross)+' ('+esc(W(p.cross).mat)+')':p.front?'пред Забранена зона в кухината':'през Забранена зона'}</li>`).join('')||'<li class="muted">няма</li>'}</ul>${elecEditable()?del:''}`; }
+  if(s.k==='dev'){ const q=devPos(o); h=`<h3>${esc(o.name)}</h3><div class="props"><label>Вид</label><span>${esc(o.type)}</span><label>Височина</label><span class="num">${f2(q.z)} m</span></div><div class="note">Устройствата се редактират в прототипа „Редакция на таблата, веригите и устройствата“.</div>`; }
+  if(ro) h=h.replace(/<input /g,'<input disabled ').replace(/<select /g,'<select disabled ').replace(/data-act="(?!exfill)/g,'disabled data-act="')+`<div class="note">Само за четене в режим Трасе. <button data-act="toCons">Към Конструкция</button></div>`;
+  return h; }
+function checksHTML(){ const C=checks(); const n=k=>C.filter(c=>c.sev===k).length; return `<h3>Проверки „Конструкция“</h3><p class="small muted">${n('err')} Грешки · ${n('warn')} Предупреждения</p><ul class="checks">${C.map((c,i)=>`<li class="${c.sev}" data-ci="${i}"><i>${esc(c.code)}</i><span>${esc(c.msg)}</span></li>`).join('')||'<li class="muted">Няма.</li>'}</ul>`; }
+function renderSide(){ const el=$('sideBody'); if(!el) return; document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab)); const n=checks().filter(c=>c.sev==='err').length; const tb=document.querySelector('.tabs button[data-tab=checks]'); if(tb) tb.textContent='Проверки'+(n?` (${n})`:'');
+  el.innerHTML=UI.tab==='props'?propsHTML():checksHTML();
+  el.querySelectorAll('[data-k]').forEach(inp=>inp.addEventListener('change',()=>setField(inp)));
+  el.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>act(b.dataset.act)));
+  el.querySelectorAll('[data-ci]').forEach(li=>li.addEventListener('click',()=>{ const c=checks()[+li.dataset.ci]; UI.sel=c.obj; UI.tab='props'; changed(false); }));
+  const se=$('sideElev'); if(se){ const V=makeElev(se,()=>UI.sel&&UI.sel.k==='wall'?face(UI.sel.id,UI.sel.side||1):null); views=views.filter(v=>!v.side); V.side=true; views.push(V); requestAnimationFrame(()=>V.draw()); } else views=views.filter(v=>!v.side); }
+function setField(inp){ const o=objOf(UI.sel); if(!o) return; push(); const k=inp.dataset.k,sc=+inp.dataset.sc||1; let v=inp.type==='checkbox'?inp.checked:inp.type==='number'?(+inp.value)/sc:inp.value;
+  if(k==='cw'){ o.r[2]=o.r[0]+v; } else if(k==='cd'){ o.r[3]=o.r[1]+v; } else o[k]=v; changed(); }
+function act(a){ const s=UI.sel,o=objOf(s);
+  if(a==='del'){ push(); const L={beam:'beams',col:'cols',ceil:'ceils',lining:'linings',zone:'zones',hole:'holes',cable:'cables'}[s.k]; M[L]=M[L].filter(x=>x.id!==s.id);
+    if(s.k==='hole') M.cables.forEach(c=>c.pts.forEach(p=>{ if(p.via===s.id){ delete p.via; const h=objOf(s); p.drill={host:'?',k:'beam'}; } }));
+    if(s.k==='beam') M.holes=M.holes.filter(h=>h.host!==s.id); UI.sel=null; changed(); if(s.k==='hole') toast('Кабелите през Отвора вече минават с Пробив (К1)'); return; }
+  if(a==='exfill'){ const e=$('exfill'); if(e) e.hidden=!e.hidden; return; }
+  if(a==='toCons'){ UI.mode='cons'; UI.tool='select'; buildLayout(); return; }
+  if(a==='holeMid'){ push(); const L=beamRect(o).L; const h={id:'O'+(++seq),name:'О'+(M.holes.length+1),hk:'beam',host:o.id,s:L/2,z:H-o.d/2,dia:40,kind:'съществуващ',reason:''}; M.holes.push(h); UI.sel={k:'hole',id:h.id}; changed(); return; }
+  if(a==='ceilRoom'){ const r=roomAt(o.poly[0][0]+.1,o.poly[0][1]+.1); push(); const i=.06; o.poly=[[r.r[0]+i,r.r[1]+i],[r.r[2]-i,r.r[1]+i],[r.r[2]-i,r.r[3]-i],[r.r[0]+i,r.r[3]-i]]; changed(); return; }
+  if(s&&s.k==='wall'){ const f=face(o.id,s.side||1);
+    if(a==='markBeam'){ push(); const b={id:'G'+(++seq),name:'Г'+(M.beams.length+1),a:[...o.a],b:[...o.b],w:o.t,d:.35}; M.beams.push(b); UI.sel={k:'beam',id:b.id}; changed(); toast(`${b.name} по стената: ширина = дебелината ${mm(o.t)} mm, 350 mm под тавана`); return; }
+    if(a==='markCol'){ push(); const [x,y]=fpt(f,f.L/2),cx=x+f.nx*.15,cy=y+f.ny*.15; const c={id:'C'+(++seq),name:'Кол'+(M.cols.length+1),r:[cx-.15,cy-.15,cx+.15,cy+.15]}; M.cols.push(c); UI.sel={k:'col',id:c.id}; changed(); toast('Колона по средата на стената. Мястото се сменя в свойствата.'); return; }
+    if(a==='markLining'){ push(); const l={id:'P'+(++seq),name:'ПО'+(M.linings.length+1),wall:o.id,side:f.side,s0:0,s1:f.L,depth:.1,wool:false}; M.linings.push(l); UI.sel={k:'lining',id:l.id}; changed(); return; }
+    if(a==='markZone'){ setTool('zone'); toast('Два клика в Разгъвката отдолу: ъглите на зоната'); return; }
+    if(a==='markHole'){ setTool('hole'); toast('Клик в Разгъвката отдолу: мястото на Отвора'); return; } }
+  if(s&&s.k==='room'){ const r=o;
+    if(a==='roomCeil'){ ceilWholeRoom(r); return; } if(a==='toolCeil'){ UI.ceilWhole=false; setTool('ceil'); return; }
+    if(a==='zoneFloor'){ UI.level='bot'; setTool('zone'); toast('Два клика в Плана: ъглите на зоната в пода'); return; } if(a==='zoneCeil'){ UI.level='top'; setTool('zone'); toast('Два клика в Плана: ъглите на зоната в тавана'); return; }
+    if(a==='freeBeam'){ setTool('beam'); return; } if(a==='freeCol'){ setTool('col'); return; } } }
+
+/* ================= layout ================= */
+let views=[];
+function railHTML(list){ return list.map(t=>t==='|'?'<div style="height:8px"></div>':t.startsWith('#')?`<h5>${t.slice(1)}</h5>`:`<button data-tool="${t}" class="${UI.tool===t?'on':''}" title="${esc(TOOLS[t].t)} (${TOOLS[t].k})"><span class="k">${TOOLS[t].k}</span><span class="g">${TOOLS[t].g}</span>${esc(TOOLS[t].t)}</button>`).join(''); }
+function hudHTML(){ const t=UI.tool; let h='';
+  if(t==='cable'||t==='zone'){ h+=`<div class="box">Ниво <span class="seg">${[['top','под тавана'],['bot','над пода'],['frame','при Рамката']].filter(x=>t==='cable'||x[0]!=='frame').map(([k,l])=>`<button data-lvl="${k}" class="${UI.level===k?'on':''}">${l}</button>`).join('')}</span></div>`; }
+  if(t==='cable') h+=`<div class="box"><label><input type="checkbox" id="snapOn" ${UI.snapOn?'checked':''}> прилепване</label><span class="muted">Shift: временно без</span></div>`;
+  if(t==='ceil') h+=`<div class="box"><span class="seg"><button data-cw="0" class="${!UI.ceilWhole?'on':''}">Начертай участък</button><button data-cw="1" class="${UI.ceilWhole?'on':''}">Цялата Стая</button></span>${UI.ts&&UI.ts.pts.length>=3?'<button id="ceilDone">Затвори (Enter)</button>':''}</div>`;
+  if(t==='mat') h+=`<div class="box">Материал <select id="matSel">${MATS.map(m=>`<option ${UI.mat===m?'selected':''}>${m}</option>`).join('')}</select></div>`;
+  if(UI.draft) h+=`<div class="box">Кабел от <b>${esc(devById(UI.draft.start).name)}</b> · ${f2(pathLen([devPos(devById(UI.draft.start)),...UI.draft.pts]))} m <button id="draftCancel">Откажи</button></div>`;
+  return h; }
+function bindHud(root){ root.querySelectorAll('[data-lvl]').forEach(b=>b.onclick=()=>{ UI.level=b.dataset.lvl; renderHud(); });
+  root.querySelectorAll('[data-cw]').forEach(b=>b.onclick=()=>{ UI.ceilWhole=b.dataset.cw==='1'; UI.ts=null; renderHud(); redraw(); });
+  const s=root.querySelector('#matSel'); if(s) s.onchange=()=>UI.mat=s.value; const so=root.querySelector('#snapOn'); if(so) so.onchange=()=>UI.snapOn=so.checked;
+  const cd=root.querySelector('#ceilDone'); if(cd) cd.onclick=finishCeil; const dc=root.querySelector('#draftCancel'); if(dc) dc.onclick=()=>{ UI.draft=null; UI.preview=null; changed(false); }; }
+function renderHud(){ document.querySelectorAll('.hud').forEach(el=>{ el.innerHTML=hudHTML(); bindHud(el); }); const st=$('hint'); if(st) st.textContent=(variant==='A'&&UI.mode==='light')?'Режим „Осветление“ е в прототипа „Редакция“.':HINT[UI.tool]; }
+function setTool(t){ if(variant==='A'){ if(CONS_TOOLS.includes(t)&&UI.mode!=='cons') return; if(t==='cable'&&UI.mode!=='route') return; } UI.tool=t; UI.ts=null; UI.draft=null; UI.preview=null; document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t)); renderHud(); rebuild3D(); redraw(); }
+function header(extra){ return `<header><span class="brand"><b>Електро Трасе</b><span>прототип · конструкция и трасета</span></span>${extra}<span class="sp"></span><label>Пояси <select id="prof">${Object.keys(PROFS).map(k=>`<option value="${k}" ${M.set.profile===k?'selected':''}>${PROFS[k].name}</option>`).join('')}</select></label><button id="undo" title="Ctrl+Z">↶ Отмени</button></header>`; }
+const side=()=>`<aside class="side"><div class="tabs"><button data-tab="props">Свойства</button><button data-tab="checks">Проверки</button></div><div class="tabbody" id="sideBody"></div></aside>`;
+const footer=()=>`<footer><span class="hint" id="hint"></span><span class="num" id="coords"></span></footer>`;
+function stageView(kind,id){ if(kind==='plan') return `<div class="pane" id="${id}"><canvas></canvas><div class="panebar hud"></div></div>`;
+  if(kind==='3d') return `<div class="pane" id="${id}"><div class="v3"></div><div class="panebar hud"></div></div>`;
+  return `<div class="pane" id="${id}"><canvas></canvas><div class="panebar"><div class="box">Разгъвка: <select class="facesel">${FACES.map(k=>`<option value="${k}" ${UI.face===k?'selected':''}>${esc(faceName(faceByKey(k)))}</option>`).join('')}</select>${variant==='C'?`<button class="pin ${UI.pinned?'on':''}" title="Закачи стената">📌 ${UI.pinned?'закачена':'следва курсора'}</button>`:''}</div>${variant==='A'?'<span class="hud" style="display:contents"></span>':''}</div></div>`; }
+function buildLayout(){ views=[]; const app=$('app'); let html='';
+  if(variant==='A'){ const rail=UI.mode==='cons'?['select','|','#Конструкция',...CONS_TOOLS]:['select','cable'];
+    html=header(`<span class="seg" id="modeSeg">${[['cons','Конструкция'],['route','Трасе'],['light','Осветление']].map(([k,l])=>`<button data-mode="${k}" class="${UI.mode===k?'on':''}">${l}</button>`).join('')}</span><span class="seg" id="viewSeg">${[['3d','3D'],['plan','План'],['elev','Разгъвка']].map(([k,l])=>`<button data-view="${k}" class="${UI.view===k?'on':''}">${l}</button>`).join('')}</span>`)
+      +`<aside class="rail">${railHTML(rail)}${UI.mode==='route'?'<button disabled title="в прототипа „Редакция“"><span class="g">▢</span>Рамка</button><button disabled><span class="g">○</span>Кутия</button>':''}</aside><main class="stage">${stageView(UI.view,'p1')}</main>`+side()+footer(); }
+  if(variant==='B'){ if(UI.view==='elev') UI.view='plan';
+    html=header(`<span class="seg">${['Трасе','Осветление'].map((l,i)=>`<button class="${i?'':'on'}" ${i?'disabled title="в прототипа „Редакция“"':''}>${l}</button>`).join('')}</span><span class="seg" id="viewSeg">${[['3d','3D'],['plan','План']].map(([k,l])=>`<button data-view="${k}" class="${UI.view===k?'on':''}">${l}</button>`).join('')}</span>`)
+      +`<aside class="rail">${railHTML(['select','cable'])}</aside><main class="stage">${stageView(UI.view,'p1')}</main>`+side()+footer(); }
+  if(variant==='C'){ if(UI.view==='elev') UI.view='plan';
+    html=header(`<span class="seg">${['Трасе','Осветление'].map((l,i)=>`<button class="${i?'':'on'}" ${i?'disabled title="в прототипа „Редакция“"':''}>${l}</button>`).join('')}</span><span class="seg" id="viewSeg">${[['plan','План'],['3d','3D']].map(([k,l])=>`<button data-view="${k}" class="${UI.view===k?'on':''}">${l}</button>`).join('')}</span><label><input type="checkbox" id="showCons" ${UI.showCons?'checked':''}> Конструкция</label><label><input type="checkbox" id="showElec" ${UI.showElec?'checked':''}> Електро</label>`)
+      +`<aside class="rail">${railHTML(['#Трасе','select','cable','#Конструкция',...CONS_TOOLS])}</aside><main class="stage" style="display:grid;grid-template-rows:3fr 2fr">${stageView(UI.view,'p1')}${stageView('elev','p2')}</main>`+side()+footer(); }
+  app.innerHTML=html; app.style.setProperty('--side',variant==='B'?'420px':'330px');
+  // mount views
+  document.querySelectorAll('.pane').forEach(p=>{ const cv=p.querySelector('canvas'),v3=p.querySelector('.v3');
+    if(v3) views.push(make3D(v3)); else if(p.querySelector('.facesel')) views.push(makeElev(cv,()=>faceByKey(UI.face))); else views.push(makePlan(cv)); });
+  document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+  document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{ if(b.dataset.mode==='light'){ toast('Режимът „Осветление“ е в прототипа „Редакция“'); return; } UI.mode=b.dataset.mode; UI.tool='select'; UI.draft=null; UI.ts=null; UI.sel=null; buildLayout(); });
+  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{ UI.view=b.dataset.view; buildLayout(); });
+  document.querySelectorAll('.facesel').forEach(s=>s.onchange=()=>{ UI.face=s.value; if(variant==='C') UI.pinned=true; buildLayout(); });
+  document.querySelectorAll('.pin').forEach(b=>b.onclick=()=>{ UI.pinned=!UI.pinned; b.classList.toggle('on',UI.pinned); b.textContent='📌 '+(UI.pinned?'закачена':'следва курсора'); });
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{ UI.tab=b.dataset.tab; renderSide(); });
+  const sc=$('showCons'); if(sc) sc.onchange=()=>{ UI.showCons=sc.checked; rebuild3D(); redraw(); }; const se=$('showElec'); if(se) se.onchange=()=>{ UI.showElec=se.checked; rebuild3D(); redraw(); };
+  $('prof').onchange=e=>{ push(); M.set.profile=e.target.value; changed(); toast('Профилът сменя линиите за прилепване и проверката'); };
+  $('undo').onclick=undo;
+  renderHud(); renderSide(); requestAnimationFrame(()=>{ rebuild3D(); redraw(); }); }
+function rebuild3D(){ views.forEach(v=>v.kind==='3d'&&v.rebuild()); }
+let rq=false; function redraw(){ if(rq) return; rq=true; requestAnimationFrame(()=>{ rq=false; views.forEach(v=>v.draw()); const c=$('coords'); if(c){ const u=UI.cursor; c.textContent=u?`x ${f2(u.x)} · y ${f2(u.y)}${u.z!=null?' · z '+f2(u.z):''}`:''; }
+  document.querySelectorAll('.facesel').forEach(s=>{ if(s.value!==UI.face) s.value=UI.face; }); }); }
+function changed(rebuild=true){ if(rebuild!==false) rebuild3D(); else rebuild3D(); renderSide(); renderHud(); redraw(); }
+
+/* ================= keyboard & switcher ================= */
+document.addEventListener('keydown',e=>{ const tag=(e.target.tagName||'').toLowerCase(); if(tag==='input'||tag==='select'||tag==='textarea') return; if(UI.choosing) return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){ const i=VARIANTS.findIndex(v=>v.k===variant); const n=VARIANTS[(i+(e.key==='ArrowRight'?1:VARIANTS.length-1))%VARIANTS.length]; go(n.k); return; }
+  if(e.key==='Escape'){ if(UI.draft){ UI.draft=null; UI.preview=null; } else if(UI.ts) UI.ts=null; else UI.sel=null; changed(false); return; }
+  if(e.key==='Enter'){ if(UI.tool==='ceil') finishCeil(); else if(UI.draft) toast('Кабелът завършва с клик на устройство'); return; }
+  if(e.key==='Backspace'){ if(UI.draft&&UI.draft.pts.length){ UI.draft.pts.pop(); redraw(); renderHud(); } else if(UI.ts&&UI.ts.pts&&UI.ts.pts.length){ UI.ts.pts.pop(); redraw(); } e.preventDefault(); return; }
+  if(e.key==='Delete'&&UI.sel){ act('del'); return; }
+  const t=Object.keys(TOOLS).find(k=>TOOLS[k].k===e.key.toUpperCase()); if(t&&!e.ctrlKey&&!e.metaKey){ if(variant==='A'){ if(CONS_TOOLS.includes(t)&&UI.mode!=='cons'){ toast('Конструкцията се чертае в режим Конструкция'); return; } if(t==='cable'&&UI.mode!=='route'){ toast('Кабелът се чертае в режим Трасе'); return; } } if(variant==='B'&&CONS_TOOLS.includes(t)){ toast('Тук конструкцията се отбелязва от свойствата на стена или Стая'); return; } setTool(t); } });
+function go(k){ const u=new URL(location.href); u.searchParams.set('variant',k); history.replaceState(null,'',u); variant=k; UI.sel=null; UI.draft=null; UI.ts=null; UI.tool='select'; if(k!=='A'&&UI.view==='elev') UI.view='plan'; renderSwitch(); buildLayout(); }
+function renderSwitch(){ const v=VARIANTS.find(v=>v.k===variant); $('pl').textContent=`${v.k} · ${v.name}`; }
+$('pv').onclick=()=>{ const i=VARIANTS.findIndex(v=>v.k===variant); go(VARIANTS[(i+VARIANTS.length-1)%VARIANTS.length].k); };
+$('pn').onclick=()=>{ const i=VARIANTS.findIndex(v=>v.k===variant); go(VARIANTS[(i+1)%VARIANTS.length].k); };
+window.addEventListener('resize',redraw);
+renderSwitch(); buildLayout();
+</script>
+</body>
+</html>
