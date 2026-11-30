@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Deploys the current branch to homesrv (spec #27, §4.6): push, then on homesrv
-# pull and `docker compose up -d --build`, then check /api/health over HTTPS in
-# Tailscale. The first run clones ~/electro and sets up `tailscale serve`.
+# Deploys master to homesrv (spec #27, §4.6): push, then on homesrv pull and
+# `docker compose up -d --build`, then check /api/health over HTTPS in
+# Tailscale. The first run clones ~/electro; every run (re)applies the same
+# `tailscale serve` config, which is idempotent.
 #
-#   scripts/deploy.sh            # DEPLOY_HOST=homesrv, PORT=18097
+#   scripts/deploy.sh            # DEPLOY_HOST overrides the ssh host (homesrv)
 set -euo pipefail
 
 host=${DEPLOY_HOST:-homesrv}
 port=18097
 repo=https://github.com/yordanalexandrov/electro.git
-branch=$(git branch --show-current)
+branch=master
 
-[ -n "$branch" ] || { echo "deploy: не е на клон (detached HEAD)." >&2; exit 1; }
+[ "$(git branch --show-current)" = "$branch" ] || { echo "deploy: пуска се само от $branch." >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "deploy: има незаписани промени; commit-ни ги първо." >&2; exit 1; }
 
 echo "deploy: git push ($branch)"
@@ -33,7 +34,7 @@ docker compose up -d --build
 tailscale serve --bg --https="$port" "http://127.0.0.1:$port" >/dev/null
 REMOTE
 
-dns=$(ssh "$host" tailscale status --json | sed -n 's/^\s*"DNSName": "\([^"]*\)\.",\?$/\1/p' | head -1)
+dns=$(ssh "$host" tailscale status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).Self.DNSName.replace(/\.$/,"")))')
 [ -n "$dns" ] || { echo "deploy: не намерих името на $host в Tailscale." >&2; exit 1; }
 url="https://$dns:$port/api/health"
 

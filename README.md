@@ -33,7 +33,7 @@ pnpm typecheck
 scripts/deploy.sh
 ```
 
-Скриптът пуска текущия клон: `git push`, после на homesrv `git pull` в `~/electro` и `docker compose up -d --build`, накрая проверява `/api/health` през HTTPS. При първото пускане клонира repo-то (то е public) и пуска
+Скриптът пуска `master`: `git push`, после на homesrv `git pull` в `~/electro` и `docker compose up -d --build`, накрая проверява `/api/health` през HTTPS. При първото пускане клонира repo-то (то е public). Всеки път пуска и
 
 ```sh
 tailscale serve --bg --https=18097 http://127.0.0.1:18097

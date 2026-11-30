@@ -1,6 +1,7 @@
 # electro on homesrv (spec #27, §4.6). Node listens only on 127.0.0.1:18097;
 # `tailscale serve --bg --https=18097 http://127.0.0.1:18097` puts HTTPS in
-# front of it on the Tailscale address. The SQLite database lives in ./data.
+# front of it on the Tailscale address. The SQLite database lives in ./data,
+# which must belong to uid 1000 (the image's `node` user; yordan on homesrv).
 services:
   electro:
     build: .
