@@ -1,5 +1,5 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
-import { readProject, type ProjectError } from '@electro/shared';
+import { readProject, type Project, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { ceilH } from './geometry.ts';
 import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
@@ -137,8 +137,23 @@ function bindKeyboard(): void {
 
 export function openModal(html: string): void { $('modalBox').innerHTML = html; $('modal').classList.add('show'); }
 export function closeModal(): void { $('modal').classList.remove('show'); }
+/**
+ * Asks for a Project as JSON (pasted or from a file) and hands over the one
+ * that passes the schema. The modal lists what is wrong otherwise; `use` may
+ * throw ProjectError[] to have them listed too.
+ */
+export function askJson(title: string, ok: string, use: (p: Project) => void | Promise<void>): void {
+  openModal(`<h2>${esc(title)}</h2><p class="muted small">Поставете JSON от „Запази“ или изберете файл.</p><input type="file" id="mFile" accept="application/json,.json"><textarea id="mTxt" placeholder="{ ... }"></textarea><div id="mErr" class="errs small" role="alert" hidden></div><div class="row"><button id="mOk" class="primary">${esc(ok)}</button><button id="mNo">Отказ</button></div>`);
+  const apply = async (txt: string) => {
+    let raw: unknown; try { raw = JSON.parse(txt); } catch { showImportErrors([{ path: '', message: 'Текстът не е валиден JSON.' }]); return; }
+    const r = readProject(raw); if (!r.ok) { showImportErrors(r.errors); return; }
+    try { await use(r.project); closeModal(); } catch (errs) { showImportErrors(errs as ProjectError[]); }
+  };
+  $('mFile').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => void apply(rd.result as string); rd.readAsText(f); };
+  $('mOk').onclick = () => void apply($<HTMLTextAreaElement>('mTxt').value); $('mNo').onclick = closeModal;
+}
 /** The import modal lists what is wrong with the document; the current Project stays as it is. */
-export function showImportErrors(errors: ProjectError[]): void {
+function showImportErrors(errors: ProjectError[]): void {
   const MAX = 50, more = errors.length - MAX;
   $('mErr').innerHTML = `<p><b>Проектът не е зареден</b> · ${errors.length} ${errors.length === 1 ? 'несъответствие' : 'несъответствия'} със схемата</p><ul>${errors.slice(0, MAX).map((e) => `<li>${e.path ? `<code>${esc(e.path)}</code> ` : ''}${esc(e.message)}</li>`).join('')}${more > 0 ? `<li>… и още ${more}</li>` : ''}</ul>`;
   $('mErr').hidden = false;
@@ -166,16 +181,9 @@ function bindButtons(): void {
     };
     $('mNo').onclick = closeModal;
   };
-  $('btnImport').onclick = () => {
-    openModal(`<h2>Отвори проект</h2><p class="muted small">Поставете JSON от „Запази“ или изберете файл.</p><input type="file" id="mFile" accept="application/json,.json"><textarea id="mTxt" placeholder="{ ... }"></textarea><div id="mErr" class="errs small" role="alert" hidden></div><div class="row"><button id="mOk" class="primary">Зареди</button><button id="mNo">Отказ</button></div>`);
-    const apply = (txt: string) => {
-      let raw: unknown; try { raw = JSON.parse(txt); } catch { showImportErrors([{ path: '', message: 'Текстът не е валиден JSON.' }]); return; }
-      const r = readProject(raw); if (!r.ok) { showImportErrors(r.errors); return; }
-      pushHistory(); app.S = r.project; app.sel = null; app.draft = null; closeModal(); commit(); fitBtn(false); toast('Проектът е зареден');
-    };
-    $('mFile').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => apply(r.result as string); r.readAsText(f); };
-    $('mOk').onclick = () => apply($<HTMLTextAreaElement>('mTxt').value); $('mNo').onclick = closeModal;
-  };
+  $('btnImport').onclick = () => askJson('Отвори проект', 'Зареди', (p) => {
+    pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Проектът е зареден');
+  });
   $('btnPng').onclick = () => {
     const url = app.viewMode === '3d' && T3.ok ? snapshot3() : cv.toDataURL('image/png');
     openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><a download="${esc(app.S.name || 'plan')}.png" href="${url}"><button class="primary">Свали .png</button></a><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;

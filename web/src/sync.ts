@@ -40,6 +40,8 @@ export function createSync<T>({ read, put, onStatus, onRejected, delay = 1000, r
   let status: SyncStatus = 'saved';
   let timer: ReturnType<typeof setTimeout> | undefined;
   let inFlight: Promise<void> | null = null;
+  /** goes up on every open(); a write that answers after it belongs to the Project before and is dropped */
+  let gen = 0;
 
   const set = (s: SyncStatus) => { if (s !== status) { status = s; onStatus(s); } };
   const schedule = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => { void write(false); }, ms); };
@@ -50,11 +52,15 @@ export function createSync<T>({ read, put, onStatus, onRejected, delay = 1000, r
     if (!dirty || stopped) return;
     dirty = false;
     set('saving');
+    const mine = gen;
     const attempt = (async () => {
       try {
-        rev = (await put(read(), rev, keepalive)).rev;
+        const r = (await put(read(), rev, keepalive)).rev;
+        if (mine !== gen) return;
+        rev = r;
         if (!dirty) set('saved');
       } catch (err) {
+        if (mine !== gen) return;
         dirty = true;
         if (typeof (err as { status?: unknown })?.status === 'number') {
           stopped = true; set('rejected'); onRejected?.(err);
@@ -64,13 +70,14 @@ export function createSync<T>({ read, put, onStatus, onRejected, delay = 1000, r
       }
     })();
     inFlight = attempt;
-    try { await attempt; } finally { inFlight = null; }
+    try { await attempt; } finally { if (inFlight === attempt) inFlight = null; }
+    if (mine !== gen) return;
     // a change that came in while the write was in flight goes up next
     if (dirty && !stopped && status === 'saving') schedule(delay);
   }
 
   return {
-    open(r) { clearTimeout(timer); rev = r; dirty = false; stopped = false; set('saved'); },
+    open(r) { gen++; inFlight = null; clearTimeout(timer); rev = r; dirty = false; stopped = false; set('saved'); },
     changed() {
       if (stopped) return;
       dirty = true;

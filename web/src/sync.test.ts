@@ -122,5 +122,32 @@ describe('sync', () => {
     sync.open(7);
     expect(sync.status).toBe('saved');
   });
+
+  it('ignores a write that answers after another Project was opened', async () => {
+    const sync = setup();
+    sync.open(1);
+    sync.changed();
+    await vi.advanceTimersByTimeAsync(1000);
+    sync.open(40);
+    calls[0]!.resolve(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sync.rev).toBe(40);
+    expect(sync.status).toBe('saved');
+    calls.length = 0;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('does not retry the old Project once another one is opened', async () => {
+    const sync = setup();
+    sync.open(1);
+    sync.changed();
+    await vi.advanceTimersByTimeAsync(1000);
+    calls[0]!.reject(new TypeError('Failed to fetch'));
+    await vi.advanceTimersByTimeAsync(0);
+    sync.open(40);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(1);
+  });
 });
 

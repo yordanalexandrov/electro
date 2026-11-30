@@ -13,4 +13,9 @@ describe('originText', () => {
     expect(originText(origin, [meta({ id: 'p1', name: 'Рила', deletedAt: '2026-12-01T10:00:00Z' })])).toBe('от изтрит Проект „Рила“, 30.11.2026');
     expect(originText(origin, [])).toBe('от изтрит Проект „Рила“, 30.11.2026');
   });
+
+  it('names the source by its stored name while the list is not known yet', () => {
+    expect(originText(origin, null)).toBe('Вариант на „Рила“, 30.11.2026');
+  });
 });
+

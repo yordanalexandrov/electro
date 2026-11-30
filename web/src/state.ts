@@ -31,8 +31,8 @@ export const app = {
   S: emptyProject(),
   /** the open Project on the server; null until one is opened */
   projectId: null as string | null,
-  /** the list from the server, as last read */
-  projects: [] as ProjectMeta[],
+  /** the list from the server, as last read; null until it is */
+  projects: null as ProjectMeta[] | null,
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets
   viewMode: '3d' as '3d' | '2d',
   tool: 'select' as ToolId,

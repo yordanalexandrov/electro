@@ -12,10 +12,12 @@ export function fmtDate(iso: string): string {
 /**
  * The link to the source as the properties of the Project show it. A live
  * source is named by its current name; a deleted one (in „Изтрити“ or gone
- * for good) by the name it had when the Вариант was made.
+ * for good) by the name it had when the Вариант was made. Until the list is
+ * read (`null`), the stored name stands in.
  */
-export function originText(origin: Origin, projects: Pick<ProjectMeta, 'id' | 'name' | 'deletedAt'>[]): string {
-  const src = projects.find((p) => p.id === origin.projectId);
+export function originText(origin: Origin, projects: Pick<ProjectMeta, 'id' | 'name' | 'deletedAt'>[] | null): string {
   const date = fmtDate(origin.at);
+  if (!projects) return `Вариант на „${origin.name}“, ${date}`;
+  const src = projects.find((p) => p.id === origin.projectId);
   return src && !src.deletedAt ? `Вариант на „${src.name}“, ${date}` : `от изтрит Проект „${origin.name}“, ${date}`;
 }

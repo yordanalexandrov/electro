@@ -2,14 +2,14 @@
 // The app opens on the list; `#p=<id>` in the address is the open Project, so
 // a reload stays in it and „Назад“ goes back to the list. The open Project is
 // saved to the server by `sync.ts`; localStorage is not where it lives.
-import { readProject, sampleProject } from '@electro/shared';
+import { sampleProject } from '@electro/shared';
 import { api, ApiError, type NewProject } from './api.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
-import { closeModal, fitBtn, openModal, rebuild, showImportErrors, toast, updateUI } from './ui.ts';
+import { askJson, closeModal, fitBtn, openModal, rebuild, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
 
 const SYNC_TEXT: Record<SyncStatus, string> = { saved: 'Записано', saving: 'Записва…', offline: 'Няма връзка', rejected: 'Не е записано' };
@@ -21,8 +21,11 @@ const sync = createSync({
   read: () => app.S,
   put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive),
   onStatus: showStatus,
-  onRejected: (err) => toast(err instanceof ApiError ? err.message : 'Сървърът отказа записа.'),
+  onRejected: (err) => toast(errText(err)),
 });
+
+/** What to tell the user about a failed request: the server's message, or that it could not be reached. */
+const errText = (err: unknown) => err instanceof ApiError ? err.message : 'Няма връзка със сървъра.';
 
 function showStatus(s: SyncStatus): void {
   const el = $('syncState');
@@ -47,9 +50,10 @@ function routeId(): string | null {
 async function route(): Promise<void> {
   const id = routeId();
   if (id && id === app.projectId) { showList(false); return; }
-  await sync.flush();
-  if (id) await openProject(id);
-  else await showProjects();
+  if (!id) { await showProjects(); return; }
+  // the open Project stays open until what is unsaved in it is on the server
+  if (app.projectId && !(await savedNow())) { go(app.projectId); return; }
+  await openProject(id);
 }
 
 const go = (id: string | null) => { location.hash = id ? `p=${encodeURIComponent(id)}` : ''; };
@@ -60,6 +64,7 @@ async function openProject(id: string): Promise<void> {
     toast(err instanceof ApiError && err.status === 404 ? 'Няма такъв Проект.' : 'Проектът не се отвори: няма връзка със сървъра.');
     go(null); return;
   }
+  if (routeId() !== id) return; // the address moved on while this was loading
   app.projectId = p.id;
   app.S = p.data;
   app.sel = null; app.draft = null;
@@ -68,8 +73,9 @@ async function openProject(id: string): Promise<void> {
   sync.open(p.rev);
   showList(false);
   rebuild(); renderSide(); updateUI(); fitBtn(false);
-  // the list is for the origin of a Вариант in the properties; it may come later
-  api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* the properties show the stored name */ });
+  // the list is for the origin of a Вариант in the properties; until it comes, the stored name stands in
+  app.projects = null;
+  api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });
 }
 
 // --- the list
@@ -93,7 +99,7 @@ async function showProjects(): Promise<void> {
 }
 
 function renderItems(): void {
-  const live = app.projects.filter((p) => !p.deletedAt);
+  const live = (app.projects ?? []).filter((p) => !p.deletedAt);
   const ul = $('pItems');
   ul.innerHTML = live.length
     ? live.map((p) => `<li data-id="${esc(p.id)}"${p.id === app.projectId ? ' class="cur"' : ''}>
@@ -107,14 +113,17 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('bg-BG', { hou
 async function onItem(e: MouseEvent): Promise<void> {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]'); if (!btn) return;
   const id = btn.closest<HTMLElement>('li')!.dataset.id!;
-  const p = app.projects.find((x) => x.id === id)!;
+  const p = app.projects?.find((x) => x.id === id); if (!p) return;
   if (btn.dataset.act === 'open') { go(id); return; }
   if (btn.dataset.act === 'rename') {
     askName('Преименувай проекта', p.name, 'Преименувай', async (name) => {
       // the open Project is renamed in its document, so the next save does not undo it
       if (id === app.projectId && !(await savedNow())) return;
       const m = await api.rename(id, name);
-      if (id === app.projectId) { app.S.name = m.name; lastJson = JSON.stringify(app.S); sync.open(m.rev); updateUI(); }
+      if (id === app.projectId) {
+        // the rename is a write of its own; what changed meanwhile goes up after it, against the new rev
+        app.S.name = m.name; sync.open(m.rev); lastJson = ''; noteChange(); updateUI();
+      }
       await showProjects();
     });
     return;
@@ -136,7 +145,7 @@ async function savedNow(): Promise<boolean> {
 /** Runs a request from the list; a refusal or a lost connection is shown, not thrown. */
 async function guard(fn: () => Promise<void>): Promise<boolean> {
   try { await fn(); return true; } catch (err) {
-    toast(err instanceof ApiError ? err.message : 'Няма връзка със сървъра.');
+    toast(errText(err));
     return false;
   }
 }
@@ -156,17 +165,11 @@ async function createAndOpen(p: NewProject): Promise<void> {
 }
 
 function newFromJson(): void {
-  openModal(`<h2>Нов проект от JSON</h2><p class="muted small">Поставете JSON от „Запази“ или изберете файл.</p><input type="file" id="mFile" accept="application/json,.json"><textarea id="mTxt" placeholder="{ ... }"></textarea><div id="mErr" class="errs small" role="alert" hidden></div><div class="row"><button id="mOk" class="primary">Създай</button><button id="mNo">Отказ</button></div>`);
-  const apply = async (txt: string) => {
-    let raw: unknown; try { raw = JSON.parse(txt); } catch { showImportErrors([{ path: '', message: 'Текстът не е валиден JSON.' }]); return; }
-    const r = readProject(raw); if (!r.ok) { showImportErrors(r.errors); return; }
-    try { await createAndOpen({ from: 'json', data: r.project }); closeModal(); } catch (err) {
-      if (err instanceof ApiError && err.body.errors) showImportErrors(err.body.errors);
-      else showImportErrors([{ path: '', message: err instanceof ApiError ? err.message : 'Няма връзка със сървъра.' }]);
+  askJson('Нов проект от JSON', 'Създай', async (data) => {
+    try { await createAndOpen({ from: 'json', data }); } catch (err) {
+      throw err instanceof ApiError && err.body.errors ? err.body.errors : [{ path: '', message: errText(err) }];
     }
-  };
-  $('mFile').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => void apply(rd.result as string); rd.readAsText(f); };
-  $('mOk').onclick = () => void apply($<HTMLTextAreaElement>('mTxt').value); $('mNo').onclick = closeModal;
+  });
 }
 
 // --- start
