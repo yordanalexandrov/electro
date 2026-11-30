@@ -74,7 +74,8 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
       if (!read.ok) return invalid(reply, read.errors);
       data = read.project;
     } else return reply.code(400).send({ error: 'from', message: `Непознат източник „${from}“: очаква се empty, sample или json.` });
-    if (typeof name === 'string' && name.trim()) data.name = name.trim();
+    const given = cleanName(name);
+    if (given) data.name = given;
 
     const id = randomUUID();
     const t = now();
@@ -109,14 +110,14 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
   });
 
   app.patch<IdParams & { Body: { name?: unknown } }>('/api/projects/:id', async (req, reply) => {
-    const name = req.body?.name;
-    if (typeof name !== 'string' || !name.trim()) return reply.code(400).send({ error: 'name', message: 'Името не може да е празно.' });
+    const name = cleanName(req.body?.name);
+    if (!name) return reply.code(400).send({ error: 'name', message: 'Името не може да е празно.' });
     const row = find(req.params.id);
     if (!row) return notFound(reply);
     if (row.deleted_at) return deleted(reply);
     const read = readStored(row);
     if (!read.ok) return storedInvalid(reply, read.errors);
-    const rev = write(row.id, { ...read.project, name: name.trim() }, row.rev);
+    const rev = write(row.id, { ...read.project, name }, row.rev);
     if (rev === null) return conflict(reply, find(row.id)!);
     return meta(find(row.id)!);
   });
@@ -153,9 +154,17 @@ function conflict(reply: FastifyReply, row: Row) {
   return reply.code(409).send({ error: 'conflict', rev: row.rev, data: current.ok ? current.project : null });
 }
 
-/** A document written by an older client: `v` below the current schema, or no `v` at all (the POC's v3). */
+/** A Project name as given, trimmed; null when it is missing or blank. */
+function cleanName(name: unknown): string | null {
+  return typeof name === 'string' && name.trim() ? name.trim() : null;
+}
+
+/**
+ * A document written by a client from before a deploy: `v` below the current
+ * schema. One without `v` is not from a client of this server (only the POC
+ * left `v` out), so it goes to validation and gets a 400.
+ */
 function isOlderSchema(data: unknown): boolean {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
-  const v = (data as { v?: unknown }).v;
-  return v === undefined || (typeof v === 'number' && v < SCHEMA_VERSION);
+  const v = (data as { v?: unknown } | null)?.v;
+  return typeof v === 'number' && v < SCHEMA_VERSION;
 }

@@ -2,7 +2,8 @@
 // panel, junction boxes and 25 cables. Plain data, so the server creates it
 // for POST /api/projects {from: "sample"} and the web app loads it the same.
 // Plan coordinates in metres: x right, y down, z = height from the floor.
-import { ProjectSchema, type Project } from './project.ts';
+import { readProject } from './migrate.ts';
+import type { Project } from './project.ts';
 
 const SAMPLE = {
   v: 4,
@@ -75,7 +76,9 @@ const SAMPLE = {
   seq: {"wall":8,"panel":1,"box":4,"light":5,"switch":4,"socket":9,"cable":25},
 };
 
-/** A fresh copy of the sample flat. */
+/** A fresh copy of the sample flat, read like any stored Project so it follows later schemas. */
 export function sampleProject(): Project {
-  return ProjectSchema.parse(structuredClone(SAMPLE));
+  const read = readProject(structuredClone(SAMPLE));
+  if (!read.ok) throw new Error(`Примерният апартамент не минава схемата: ${read.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`);
+  return read.project;
 }

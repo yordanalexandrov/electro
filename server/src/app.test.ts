@@ -127,6 +127,13 @@ describe('PUT /api/projects/:id', () => {
     expect((await put(p.id, { data })).status).toBe(400);
   });
 
+  it('refuses a document without `v` with 400, not as an old client', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const { status, body } = await put(p.id, { data: {}, baseRev: 1 });
+    expect(status).toBe(400);
+    expect(body.error).toBe('invalid');
+  });
+
   it('refuses an invalid document with 400 and the list of errors', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const data = { ...(await get(p.id)).data, devices: [{ id: 'D1', type: 'socket', name: 'К1', wallId: 'W9', t: 0.5, z: 0.3 }] };
