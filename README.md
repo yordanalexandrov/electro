@@ -27,6 +27,20 @@ pnpm test       # vitest
 pnpm typecheck
 ```
 
+## Deploy на homesrv
+
+```sh
+scripts/deploy.sh
+```
+
+Скриптът пуска текущия клон: `git push`, после на homesrv `git pull` в `~/electro` и `docker compose up -d --build`, накрая проверява `/api/health` през HTTPS. При първото пускане клонира repo-то (то е public) и пуска
+
+```sh
+tailscale serve --bg --https=18097 http://127.0.0.1:18097
+```
+
+Приложението е на `https://homesrv.<tailnet>.ts.net:18097`, само в Tailscale. Контейнерът е с `network_mode: host` и Node слуша само на `127.0.0.1:18097`, затова портът не е достъпен по HTTP отвън. SQLite базата е в `~/electro/data`. Командата на `tailscale serve` изисква `yordan` да е operator (`sudo tailscale set --operator=yordan`).
+
 three.js 0.128 и шрифтовете идват от npm, затова приложението тръгва без интернет. Проектите се пазят на сървъра (SQLite), а не в браузъра.
 
 ## Код

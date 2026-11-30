@@ -1,0 +1,25 @@
+# electro on homesrv (spec #27, §4.6). Node listens only on 127.0.0.1:18097;
+# `tailscale serve --bg --https=18097 http://127.0.0.1:18097` puts HTTPS in
+# front of it on the Tailscale address. The SQLite database lives in ./data.
+services:
+  electro:
+    build: .
+    image: electro:latest
+    container_name: electro
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      HOST: 127.0.0.1
+      PORT: 18097
+      DB_PATH: /app/data/electro.db
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:18097/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3

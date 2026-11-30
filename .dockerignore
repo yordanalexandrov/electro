@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/*.test.ts
+data
+backups
+.git
+.claude
+*.tsbuildinfo
