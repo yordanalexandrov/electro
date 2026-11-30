@@ -39,7 +39,7 @@ scripts/deploy.sh
 tailscale serve --bg --https=18097 http://127.0.0.1:18097
 ```
 
-Приложението е на `https://homesrv.<tailnet>.ts.net:18097`, само в Tailscale. Контейнерът е с `network_mode: host` и Node слуша само на `127.0.0.1:18097`, затова портът не е достъпен по HTTP отвън. SQLite базата е в `~/electro/data`. Командата на `tailscale serve` изисква `yordan` да е operator (`sudo tailscale set --operator=yordan`).
+Приложението е на `https://homesrv.<tailnet>.ts.net:18097`, само в Tailscale. Контейнерът е с `network_mode: host` и Node слуша само на `127.0.0.1:18097`, затова портът не е достъпен по HTTP отвън. SQLite базата е в `~/electro/data`. Командата на `tailscale serve` изисква `yordan` да е operator (`sudo tailscale set --operator=yordan`). Serve трябва да е разрешен за tailnet-а веднъж: ако не е, скриптът показва линк към login.tailscale.com.
 
 three.js 0.128 и шрифтовете идват от npm, затова приложението тръгва без интернет. Проектите се пазят на сървъра (SQLite), а не в браузъра.
 

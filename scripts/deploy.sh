@@ -31,7 +31,13 @@ echo "deploy: $(git log -1 --oneline)"
 # the bind mount must exist and belong to the user, or Docker makes it as root
 mkdir -p data
 docker compose up -d --build
-tailscale serve --bg --https="$port" "http://127.0.0.1:$port" >/dev/null
+# Serve must be enabled for the tailnet once; until then the command waits on
+# a login.tailscale.com link, so give up after 30 s and show what it printed.
+if ! out=$(timeout 30 tailscale serve --bg --https="$port" "http://127.0.0.1:$port" 2>&1); then
+  echo "deploy: tailscale serve не тръгна:" >&2
+  echo "$out" >&2
+  exit 1
+fi
 REMOTE
 
 dns=$(ssh "$host" tailscale status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).Self.DNSName.replace(/\.$/,"")))')
