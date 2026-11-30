@@ -1,12 +1,88 @@
-import { emptyProject, type Project } from './project.ts';
+import type { z } from 'zod';
+import { ProjectSchema, SCHEMA_VERSION, type Project } from './project.ts';
+
+/** One structural problem in a Project document, e.g. `walls[1].th`: „очаква се число“. */
+export interface ProjectError {
+  path: string;
+  message: string;
+}
+
+export type ReadResult = { ok: true; project: Project } | { ok: false; errors: ProjectError[] };
+
+type Doc = Record<string, unknown>;
+
+/** One step of the chain: a pure function from a vN document to a vN+1 document. */
+export type Migration = (doc: Doc) => Doc;
+
+/** The chain, keyed by the version a step reads: `{ 3: v3→v4, 4: v4→v5, … }`. */
+export type Migrations = Readonly<Record<number, Migration>>;
+
+/** v3 (the POC format) is the first schema, so the chain is empty for now. */
+export const MIGRATIONS: Migrations = {};
 
 /**
- * Reads a stored or imported Project (localStorage, JSON file). This is where
- * the vN→vN+1 migrations will run. For now it is the POC's lenient read: any
- * object with a `walls` array is accepted, missing fields get the empty
- * defaults, and the elements themselves are not checked (zod comes in stage 2).
+ * Reads a stored or imported Project (localStorage, JSON file, a restored
+ * Version): runs the migrations up to the current schema, then validates it.
+ * Missing top-level fields get the empty defaults, as in the POC.
  */
-export function readProject(raw: unknown): Project | null {
-  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { walls?: unknown }).walls)) return null;
-  return Object.assign(emptyProject(), raw) as Project;
+export function readProject(raw: unknown, migrations: Migrations = MIGRATIONS): ReadResult {
+  let doc = raw;
+  if (isDoc(raw)) {
+    // the POC always wrote v3; an object without `v` is read as v3
+    const from = raw.v === undefined ? SCHEMA_VERSION : raw.v;
+    if (typeof from === 'number' && Number.isInteger(from) && from < SCHEMA_VERSION) {
+      let d: Doc = raw;
+      for (let v = from; v < SCHEMA_VERSION; v++) {
+        const step = migrations[v];
+        if (!step) return { ok: false, errors: [{ path: 'v', message: `Схема v${from} не се поддържа: няма миграция от v${v}.` }] };
+        d = { ...step(d), v: v + 1 };
+      }
+      doc = d;
+    } else if (typeof from === 'number' && from > SCHEMA_VERSION) {
+      return { ok: false, errors: [{ path: 'v', message: `Проектът е от по-нова схема (v${from}), а приложението познава v${SCHEMA_VERSION}. Презаредете страницата.` }] };
+    } else if (raw.v === undefined) doc = { ...raw, v: SCHEMA_VERSION };
+  }
+  const parsed = ProjectSchema.safeParse(doc, { error: messageBg });
+  if (!parsed.success) return { ok: false, errors: parsed.error.issues.map(toError) };
+  return { ok: true, project: parsed.data };
+}
+
+function isDoc(v: unknown): v is Doc {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+const KIND_BG: Record<string, string> = {
+  number: 'число', string: 'текст', boolean: 'да/не', object: 'обект', array: 'списък', null: 'празно (null)',
+};
+
+function kindOf(v: unknown): string {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  if (typeof v === 'number' && Number.isNaN(v)) return 'NaN';
+  return typeof v;
+}
+
+/** The import list is read by the user, so every zod issue gets a Bulgarian message. */
+function messageBg(issue: z.core.$ZodRawIssue): string {
+  switch (issue.code) {
+    case 'invalid_type':
+      if (issue.input === undefined) return 'Липсва задължително поле.';
+      return `Очаква се ${KIND_BG[issue.expected] ?? issue.expected}, а е ${KIND_BG[kindOf(issue.input)] ?? kindOf(issue.input)}.`;
+    case 'invalid_value':
+      return `Очаква се ${issue.values.map((v) => JSON.stringify(v)).join(' или ')}.`;
+    case 'invalid_union':
+      return 'Стойността не е от позволените видове.';
+    default:
+      return 'Невалидна стойност.';
+  }
+}
+
+function toError(issue: z.core.$ZodIssue): ProjectError {
+  return { path: formatPath(issue.path), message: issue.message };
+}
+
+function formatPath(path: PropertyKey[]): string {
+  let out = '';
+  for (const k of path) out += typeof k === 'number' ? `[${k}]` : (out ? '.' : '') + String(k);
+  return out;
 }

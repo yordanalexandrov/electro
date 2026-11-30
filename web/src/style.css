@@ -146,6 +146,10 @@ footer .coords{font-family:var(--mono);font-variant-numeric:tabular-nums;white-s
 #modal textarea{width:100%;min-height:220px;font:12px var(--mono);background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius);padding:8px}
 #modal img{max-width:100%;border:1px solid var(--line)}
 #modal h2{margin:0;font-size:16px}
+#modal .errs{border:1px solid var(--bad);border-radius:var(--radius);padding:8px 10px;max-height:200px;overflow:auto}
+#modal .errs p{margin:0 0 4px;color:var(--bad)}
+#modal .errs ul{margin:0;padding-left:18px}
+#modal .errs code{font-family:var(--mono)}
 
 @media (max-width: 860px){
   #app{grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "stage" "rail" "status"}

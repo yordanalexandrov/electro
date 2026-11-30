@@ -1,5 +1,5 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
-import { emptyProject, readProject } from '@electro/shared';
+import { emptyProject, readProject, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
@@ -137,6 +137,12 @@ function bindKeyboard(): void {
 
 function openModal(html: string): void { $('modalBox').innerHTML = html; $('modal').classList.add('show'); }
 function closeModal(): void { $('modal').classList.remove('show'); }
+/** The import modal lists what is wrong with the document; the current Project stays as it is. */
+function showImportErrors(errors: ProjectError[]): void {
+  const MAX = 50, more = errors.length - MAX;
+  $('mErr').innerHTML = `<p><b>Проектът не е зареден</b> · ${errors.length} ${errors.length === 1 ? 'несъответствие' : 'несъответствия'} със схемата</p><ul>${errors.slice(0, MAX).map((e) => `<li>${e.path ? `<code>${esc(e.path)}</code> ` : ''}${esc(e.message)}</li>`).join('')}${more > 0 ? `<li>… и още ${more}</li>` : ''}</ul>`;
+  $('mErr').hidden = false;
+}
 
 function bindButtons(): void {
   $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d');
@@ -166,10 +172,11 @@ function bindButtons(): void {
     $('mNo').onclick = closeModal;
   };
   $('btnImport').onclick = () => {
-    openModal(`<h2>Отвори проект</h2><p class="muted small">Поставете JSON от „Запази“ или изберете файл.</p><input type="file" id="mFile" accept="application/json,.json"><textarea id="mTxt" placeholder="{ ... }"></textarea><div class="row"><button id="mOk" class="primary">Зареди</button><button id="mNo">Отказ</button></div>`);
+    openModal(`<h2>Отвори проект</h2><p class="muted small">Поставете JSON от „Запази“ или изберете файл.</p><input type="file" id="mFile" accept="application/json,.json"><textarea id="mTxt" placeholder="{ ... }"></textarea><div id="mErr" class="errs small" role="alert" hidden></div><div class="row"><button id="mOk" class="primary">Зареди</button><button id="mNo">Отказ</button></div>`);
     const apply = (txt: string) => {
-      try { const p = readProject(JSON.parse(txt)); if (!p) throw 0; pushHistory(); app.S = p; app.sel = null; app.draft = null; closeModal(); commit(); fitBtn(false); toast('Проектът е зареден'); }
-      catch { toast('Текстът не е валиден проект'); }
+      let raw: unknown; try { raw = JSON.parse(txt); } catch { showImportErrors([{ path: '', message: 'Текстът не е валиден JSON.' }]); return; }
+      const r = readProject(raw); if (!r.ok) { showImportErrors(r.errors); return; }
+      pushHistory(); app.S = r.project; app.sel = null; app.draft = null; closeModal(); commit(); fitBtn(false); toast('Проектът е зареден');
     };
     $('mFile').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => apply(r.result as string); r.readAsText(f); };
     $('mOk').onclick = () => apply($<HTMLTextAreaElement>('mTxt').value); $('mNo').onclick = closeModal;
