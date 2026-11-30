@@ -22,7 +22,12 @@ export function commit(): void {
   rebuild(); renderSide(); updateUI();
 }
 export function load(): boolean {
-  try { const j = localStorage.getItem(LS_KEY); if (j) { const p = readProject(JSON.parse(j)); if (p) { app.S = p; return true; } } } catch { /* corrupt entry */ }
+  try {
+    const j = localStorage.getItem(LS_KEY); if (!j) return false;
+    const r = readProject(JSON.parse(j)); if (r.ok) { app.S = r.project; return true; }
+    // keep the rejected buffer next to the key instead of losing it on the next save
+    localStorage.setItem(LS_KEY + '.invalid', j); console.warn('Запазеният проект не минава схемата', r.errors);
+  } catch { /* corrupt entry */ }
   return false;
 }
 export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels })); } catch { /* ignore */ } }
