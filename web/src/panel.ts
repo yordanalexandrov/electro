@@ -3,6 +3,7 @@ import type { CablePoint, Wall } from '@electro/shared';
 import { CABLE_TYPES, CEIL_EPS, TYPES, WALL_T } from './constants.ts';
 import { cableById, cableLength, devById, devPos, deviceCables, isCeil, projWall, ptPos, totalsByType, wallById, wallLen, ceilH } from './geometry.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
+import { originText } from './origin.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { render, toast, updateUI } from './ui.ts';
@@ -65,7 +66,8 @@ function renderProps(): void {
     const tot = totalsByType(S);
     el.innerHTML = `<h3>Проект</h3>
       <div class="props"><label>Стени</label><div class="num">${S.layout.walls.length}</div><label>Елементи</label><div class="num">${S.devices.length}</div><label>Кабели</label><div class="num">${S.cables.length}</div>
-      <label>Общо кабел</label><div class="num">${fmt(tot.all)} м</div><label>Таван</label><div class="num">${cm(ceilH(S))} см</div></div>
+      <label>Общо кабел</label><div class="num">${fmt(tot.all)} м</div><label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
+      ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}</div>
       <h3 class="sec">Как да започнете</h3>
       <p class="small muted">Маркирайте стена, елемент или кабел, за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Списък“ показва метража и проверките.</p>`;
     return;

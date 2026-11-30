@@ -95,9 +95,26 @@ export const LayoutSchema = z.object({
 });
 export type Layout = z.infer<typeof LayoutSchema>;
 
+/**
+ * Where a Вариант came from: the Project it was duplicated from, with that
+ * Project's name and the time, so the link still reads as text after the
+ * source is deleted (spec #27, §4.4 т. 5). For information only.
+ */
+export const OriginSchema = z.object({
+  projectId: z.string(),
+  name: z.string(),
+  /** ISO time of the duplication */
+  at: z.string(),
+  /** the Версия it was made from; absent when made from the current state */
+  versionId: z.string().optional(),
+});
+export type Origin = z.infer<typeof OriginSchema>;
+
 export const ProjectSchema = z.object({
   v: z.literal(SCHEMA_VERSION),
   name: z.string().default('Нов проект'),
+  /** set only on a Вариант */
+  origin: OriginSchema.optional(),
   layout: LayoutSchema,
   devices: z.array(DeviceSchema).default([]),
   cables: z.array(CableSchema).default([]),

@@ -1,0 +1,55 @@
+// The client side of /api/projects (spec #27, §4.2). Thin: every call is one
+// request, and a failed one throws ApiError with the status and the body.
+import type { Project, ProjectError } from '@electro/shared';
+
+/** A Project as the list shows it: everything but `data`. */
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  rev: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  lastOpenedAt: string | null;
+}
+
+export type ProjectWithData = ProjectMeta & { data: Project };
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly body: { error?: string; message?: string; errors?: ProjectError[]; [k: string]: unknown }) {
+    super(body.message || `HTTP ${status}`);
+  }
+}
+
+async function call<T>(method: string, url: string, body?: unknown, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    ...init,
+  });
+  const json = res.status === 204 ? undefined : await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, json ?? {});
+  return json as T;
+}
+
+export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { from: 'json'; data: unknown });
+
+export const api = {
+  list: () => call<ProjectMeta[]>('GET', '/api/projects'),
+  get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
+  create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
+  rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
+  duplicate: (id: string, name?: string) => call<ProjectMeta>('POST', `/api/projects/${id}/duplicate`, name ? { name } : {}),
+  /**
+   * Writes the whole document. `keepalive` lets the request outlive the page
+   * (pagehide), but browsers cap such a body at 64 KB, so it is used only
+   * for documents that fit.
+   */
+  put: (id: string, data: Project, baseRev: number, keepalive = false) => {
+    const body = JSON.stringify({ data, baseRev });
+    return call<{ rev: number }>('PUT', `/api/projects/${id}`, undefined, {
+      headers: { 'content-type': 'application/json' }, body, keepalive: keepalive && new TextEncoder().encode(body).length < 60_000,
+    });
+  },
+};

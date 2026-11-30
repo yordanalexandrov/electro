@@ -122,6 +122,20 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     return meta(find(row.id)!);
   });
 
+  app.post<IdParams & { Body: { name?: unknown } }>('/api/projects/:id/duplicate', async (req, reply) => {
+    const row = find(req.params.id);
+    if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
+    const read = readStored(row);
+    if (!read.ok) return storedInvalid(reply, read.errors);
+    const name = cleanName(req.body?.name) ?? `${row.name} (вариант)`;
+    const t = now();
+    const data: Project = { ...read.project, name, origin: { projectId: row.id, name: row.name, at: t } };
+    const id = randomUUID();
+    sql.insert.run(id, name, JSON.stringify(data), t, t);
+    return reply.code(201).send(meta(find(id)!));
+  });
+
   app.delete<IdParams & { Querystring: { forever?: string } }>('/api/projects/:id', async (req, reply) => {
     if (!find(req.params.id)) return notFound(reply);
     if (req.query.forever === '1') sql.hardDelete.run(req.params.id);

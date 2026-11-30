@@ -1,6 +1,7 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
 import { emptyProject, type CablePoint } from '@electro/shared';
+import type { ProjectMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
 import type { XY } from './geometry.ts';
@@ -28,6 +29,10 @@ export interface Snap {
 
 export const app = {
   S: emptyProject(),
+  /** the open Project on the server; null until one is opened */
+  projectId: null as string | null,
+  /** the list from the server, as last read */
+  projects: [] as ProjectMeta[],
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets
   viewMode: '3d' as '3d' | '2d',
   tool: 'select' as ToolId,

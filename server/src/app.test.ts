@@ -187,6 +187,42 @@ describe('DELETE /api/projects/:id', () => {
   });
 });
 
+describe('POST /api/projects/:id/duplicate', () => {
+  const duplicate = async (id: string, payload: object = {}) => {
+    const res = await app.inject({ method: 'POST', url: `/api/projects/${id}/duplicate`, payload });
+    return { status: res.statusCode, body: res.json() };
+  };
+
+  it('makes a Variant from the current state that remembers the Project it came from', async () => {
+    const { body: src } = await create({ name: 'Рила', from: 'empty' });
+    const data = { ...(await get(src.id)).data, layout: { H: 2.7, walls: [wall] } };
+    await put(src.id, { data, baseRev: 1 });
+
+    const { status, body: v } = await duplicate(src.id);
+    expect(status).toBe(201);
+    expect(v).toMatchObject({ name: 'Рила (вариант)', rev: 1 });
+    expect(v.id).not.toBe(src.id);
+    const read = await get(v.id);
+    expect(read.data).toMatchObject({ name: 'Рила (вариант)', layout: { H: 2.7, walls: [wall] } });
+    expect(read.data.origin).toEqual({ projectId: src.id, name: 'Рила', at: expect.any(String) });
+    // the source is left as it was
+    expect(await get(src.id)).toMatchObject({ rev: 2, data: { name: 'Рила' } });
+    expect((await get(src.id)).data.origin).toBeUndefined();
+  });
+
+  it('takes the name it is given', async () => {
+    const { body: src } = await create({ name: 'Рила', from: 'empty' });
+    expect((await duplicate(src.id, { name: 'Рила без баня' })).body.name).toBe('Рила без баня');
+  });
+
+  it('answers 404 for an unknown Project and 410 for an Изтрит Проект', async () => {
+    expect((await duplicate('nope')).status).toBe(404);
+    const { body: src } = await create({ name: 'Рила', from: 'empty' });
+    await app.inject({ method: 'DELETE', url: `/api/projects/${src.id}` });
+    expect((await duplicate(src.id)).status).toBe(410);
+  });
+});
+
 describe('the built frontend', () => {
   it('is served next to the API, and unknown /api paths stay 404', async () => {
     const dist = mkdtempSync(join(tmpdir(), 'electro-dist-'));

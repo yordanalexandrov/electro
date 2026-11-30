@@ -1,6 +1,6 @@
-// Project state: history (undo/redo), persistence and mutations.
-import { readProject, type CablePoint, type DeviceType, type Project } from '@electro/shared';
-import { CABLE_TYPES, LS_KEY, LS_PREF, TYPES, WALL_T } from './constants.ts';
+// Project state: history (undo/redo), mutations, and the hook that saves them.
+import type { CablePoint, DeviceType, Project } from '@electro/shared';
+import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import type { XY } from './geometry.ts';
 import { app } from './state.ts';
 import { renderSide } from './panel.ts';
@@ -16,19 +16,12 @@ export function pushHistory(): void { undoStack.push(JSON.stringify(app.S)); if 
 export function undo(): void { if (!undoStack.length) return; redoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(undoStack.pop()!); app.draft = null; app.sel = null; commit(); toast('Отменено'); }
 export function redo(): void { if (!redoStack.length) return; undoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(redoStack.pop()!); app.draft = null; app.sel = null; commit(); toast('Повторено'); }
 
-let saveT: ReturnType<typeof setTimeout> | undefined;
+let onCommit: () => void = () => {};
+/** Called after every commit; the open Project is saved from there (`projects.ts`). */
+export function setOnCommit(fn: () => void): void { onCommit = fn; }
 export function commit(): void {
-  clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS_KEY, JSON.stringify(app.S)); } catch { /* storage full or blocked */ } }, 300);
+  onCommit();
   rebuild(); renderSide(); updateUI();
-}
-export function load(): boolean {
-  try {
-    const j = localStorage.getItem(LS_KEY); if (!j) return false;
-    const r = readProject(JSON.parse(j)); if (r.ok) { app.S = r.project; return true; }
-    // keep the rejected buffer next to the key instead of losing it on the next save
-    localStorage.setItem(LS_KEY + '.invalid', j); console.warn('Запазеният проект не минава схемата', r.errors);
-  } catch { /* corrupt entry */ }
-  return false;
 }
 export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels })); } catch { /* ignore */ } }
 export function loadPref(): void {

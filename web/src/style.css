@@ -140,6 +140,18 @@ footer.status{grid-area:status;display:flex;gap:14px;align-items:center;padding-
 footer .hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 footer .coords{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
 
+header .sync{font-size:12px;color:var(--muted);white-space:nowrap}
+header .sync[data-state="offline"],header .sync[data-state="rejected"]{color:var(--bad);font-weight:600}
+#projects{position:fixed;inset:0;background:var(--bg);z-index:40;overflow:auto;padding:max(16px, env(safe-area-inset-top, 0px)) 16px 16px}
+#projects[hidden]{display:none}
+#projects .plist{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+#projects .phead{display:flex;align-items:center;gap:8px}
+#projects .phead b{font-size:18px}
+#pItems{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#pItems li{display:flex;gap:6px;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:6px}
+#pItems li.cur{border-color:var(--accent)}
+#pItems li.muted,#pItems li.perr{padding:12px;align-items:center;gap:10px}
+#pItems .pOpen{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;text-align:left;min-height:44px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
 #modal.show{display:flex}
 #modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;max-width:720px;width:100%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px}

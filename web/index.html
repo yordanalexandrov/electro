@@ -13,11 +13,11 @@
       <button id="vm3" title="3D изглед (3)">3D</button><button id="vm2" title="План отгоре (2)">План</button>
     </div>
     <input type="text" id="projName" aria-label="Име на проекта" placeholder="Име на проекта">
+    <span id="syncState" class="sync" role="status" aria-live="polite"></span>
     <div class="sep hideM"></div>
     <div class="group">
-      <button id="btnNew" class="hideM" title="Нов празен проект">Ново</button>
+      <button id="btnProjects" title="Списък с Проекти">Проекти</button>
       <button id="btnRila" class="hideM" title="Зареди апартамента от Rila.sh3d, вариант C">Рила C</button>
-      <button id="btnSample" class="hideM" title="Зареди измисления примерен апартамент">Пример</button>
       <button id="btnImport" class="hideM" title="Отвори JSON">Отвори</button>
       <button id="btnExport" class="hideM" title="Запази като JSON">Запази</button>
       <button id="btnPng" class="hideM" title="Снимка на изгледа (PNG)">PNG</button>
@@ -99,7 +99,7 @@
       <p>3. Разклонителна кутия: на тавана или на стена. Лампата е на тавана.</p>
       <p>4. Кабел: започнете от табло или кутия. В режим „По стена“ кликът по стена дава точка на тази височина. В режим „По тавана“ кликът дава точка на тавана. Клик върху елемент завършва кабела.</p>
       <p>5. Между точки на различна височина кабелът минава вертикално, после хоризонтално. Дължината включва спусканията.</p>
-      <p>Проектът се пази автоматично в този браузър. „Запази“ дава JSON, който може да се отвори после.</p>
+      <p>Проектът се записва автоматично на сървъра секунда след последната промяна. Индикаторът до името показва „Записано“, „Записва…“ или „Няма връзка“. „Проекти“ отваря списъка, откъдето се създава, преименува и дублира Проект. „Запази“ дава JSON, който може да се отвори после.</p>
     </div>
   </aside>
 
@@ -107,6 +107,14 @@
     <div class="hint" id="hint"></div>
     <div class="coords" id="coords"></div>
   </footer>
+</div>
+
+<div id="projects" hidden>
+  <div class="plist">
+    <div class="phead"><b>Проекти</b><span style="flex:1"></span><button id="pBack" hidden>Към отворения</button></div>
+    <div class="row"><button id="pNewEmpty" class="primary">Нов празен</button><button id="pNewSample">Примерен</button><button id="pNewJson">От JSON</button></div>
+    <ul id="pItems"></ul>
+  </div>
 </div>
 
 <div id="modal"><div class="box" id="modalBox"></div></div>

@@ -1,5 +1,5 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
-import { emptyProject, readProject, sampleProject, type ProjectError } from '@electro/shared';
+import { readProject, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { ceilH } from './geometry.ts';
 import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
@@ -135,10 +135,10 @@ function bindKeyboard(): void {
   window.addEventListener('keyup', (e) => { if (e.key === ' ') app.spaceDown = false; });
 }
 
-function openModal(html: string): void { $('modalBox').innerHTML = html; $('modal').classList.add('show'); }
-function closeModal(): void { $('modal').classList.remove('show'); }
+export function openModal(html: string): void { $('modalBox').innerHTML = html; $('modal').classList.add('show'); }
+export function closeModal(): void { $('modal').classList.remove('show'); }
 /** The import modal lists what is wrong with the document; the current Project stays as it is. */
-function showImportErrors(errors: ProjectError[]): void {
+export function showImportErrors(errors: ProjectError[]): void {
   const MAX = 50, more = errors.length - MAX;
   $('mErr').innerHTML = `<p><b>Проектът не е зареден</b> · ${errors.length} ${errors.length === 1 ? 'несъответствие' : 'несъответствия'} със схемата</p><ul>${errors.slice(0, MAX).map((e) => `<li>${e.path ? `<code>${esc(e.path)}</code> ` : ''}${esc(e.message)}</li>`).join('')}${more > 0 ? `<li>… и още ${more}</li>` : ''}</ul>`;
   $('mErr').hidden = false;
@@ -155,12 +155,7 @@ function bindButtons(): void {
   $('ceilH').onchange = (e) => { pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };
   $('projName').onchange = (e) => { app.S.name = (e.target as HTMLInputElement).value; commit(); };
   $('modal').addEventListener('click', (e) => { if ((e.target as HTMLElement).id === 'modal') closeModal(); });
-  $('btnNew').onclick = () => {
-    openModal(`<h2>Нов проект</h2><p class="muted">Текущият план ще бъде заменен с празен. Може да го върнете с „Отмени“.</p><div class="row"><button id="mOk" class="primary">Започни на чисто</button><button id="mNo">Отказ</button></div>`);
-    $('mOk').onclick = () => { pushHistory(); app.S = emptyProject(); app.sel = null; app.draft = null; closeModal(); commit(); fitBtn(false); setTool('wall'); }; $('mNo').onclick = closeModal;
-  };
   $('btnRila').onclick = () => { pushHistory(); app.S = rilaProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е апартаментът Рила, вариант C'); };
-  $('btnSample').onclick = () => { pushHistory(); app.S = sampleProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е примерният апартамент'); };
   $('btnExport').onclick = () => {
     const S = app.S; const j = JSON.stringify(S, null, 1);
     openModal(`<h2>Запази проекта</h2><p class="muted small">Копирайте текста или свалете файла. Същият текст се отваря с „Отвори“.</p><textarea id="mTxt" readonly>${esc(j)}</textarea><div class="row"><button id="mCopy" class="primary">Копирай</button><a id="mDl" download="${esc(S.name || 'proekt')}.json"><button>Свали .json</button></a><button id="mNo">Затвори</button></div>`);
