@@ -21,11 +21,13 @@ export type Migrations = Readonly<Record<number, Migration>>;
 const POC_VERSION = 3;
 
 export const MIGRATIONS: Migrations = {
-  // v3 → v4: the layout moves under `layout`; the rest stays where it was
-  3: ({ H, walls, doors, rooms, furniture, ...rest }) => ({
-    ...rest,
-    layout: definedOnly({ H, walls, doors, rooms, furniture }),
-  }),
+  // v3 → v4: the layout moves under `layout`; the rest stays where it was.
+  // A document without `v` that already has a layout is v4 written by hand.
+  3: (d) => {
+    if ('layout' in d) return d;
+    const { H, walls, doors, rooms, furniture, ...rest } = d;
+    return { ...rest, layout: definedOnly({ H, walls, doors, rooms, furniture }) };
+  },
 };
 
 /** Leaves out the fields a stored document lacked, so the schema fills its defaults. */
