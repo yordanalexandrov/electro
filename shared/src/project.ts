@@ -1,12 +1,17 @@
-// Project document, schema v3 (the POC format). Plan coordinates in metres:
+// Project document, schema v4. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
+//
+// The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
+// Стаи and furniture (ADR 0002). The ceiling height `H` goes with it too,
+// because it comes from the level in Sweet Home 3D. The devices and cables of
+// Част Електро, the name and `seq` sit next to it and refer to it (ADR 0003).
 //
 // The zod schema is the source of the TS types. It is structural only: types,
 // required fields, unique ids and references to existing objects. The
 // normative Проверки live elsewhere and never block a save (spec #27, §4.1).
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'socket', 'switch', 'light']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
@@ -80,35 +85,46 @@ export const CableSchema = z.object({
 });
 export type Cable = z.infer<typeof CableSchema>;
 
-export const ProjectSchema = z.object({
-  v: z.literal(SCHEMA_VERSION),
-  name: z.string().default('Нов проект'),
+export const LayoutSchema = z.object({
   /** ceiling height, m */
   H: z.number().default(2.6),
   walls: z.array(WallSchema),
   doors: z.array(DoorSchema).default([]),
   rooms: z.array(RoomSchema).default([]),
   furniture: z.array(FurnitureSchema).default([]),
+});
+export type Layout = z.infer<typeof LayoutSchema>;
+
+export const ProjectSchema = z.object({
+  v: z.literal(SCHEMA_VERSION),
+  name: z.string().default('Нов проект'),
+  layout: LayoutSchema,
   devices: z.array(DeviceSchema).default([]),
   cables: z.array(CableSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
-  for (const key of ['walls', 'doors', 'devices', 'cables'] as const) {
-    p[key].forEach((o, i) => {
+  const collections = [
+    [['layout', 'walls'], p.layout.walls],
+    [['layout', 'doors'], p.layout.doors],
+    [['devices'], p.devices],
+    [['cables'], p.cables],
+  ] as const;
+  for (const [path, items] of collections) {
+    items.forEach((o, i) => {
       const prev = owner.get(o.id);
-      if (prev) ctx.addIssue({ code: 'custom', path: [key, i, 'id'], message: `„${o.id}“ вече е зает от ${prev}.` });
-      else owner.set(o.id, `${key}[${i}]`);
+      if (prev) ctx.addIssue({ code: 'custom', path: [...path, i, 'id'], message: `„${o.id}“ вече е зает от ${prev}.` });
+      else owner.set(o.id, `${path.join('.')}[${i}]`);
     });
   }
   // references point to objects that exist
-  const walls = new Set(p.walls.map((w) => w.id));
+  const walls = new Set(p.layout.walls.map((w) => w.id));
   const devices = new Set(p.devices.map((d) => d.id));
   const requireRef = (ids: Set<string>, what: string, id: string, path: (string | number)[]) => {
     if (!ids.has(id)) ctx.addIssue({ code: 'custom', path, message: `Няма ${what} „${id}“.` });
   };
-  p.doors.forEach((o, i) => requireRef(walls, 'стена', o.wallId, ['doors', i, 'wallId']));
+  p.layout.doors.forEach((o, i) => requireRef(walls, 'стена', o.wallId, ['layout', 'doors', i, 'wallId']));
   p.devices.forEach((d, i) => { if (d.wallId !== null) requireRef(walls, 'стена', d.wallId, ['devices', i, 'wallId']); });
   p.cables.forEach((c, i) => c.points.forEach((pt, j) => {
     if (pt.kind === 'wall') requireRef(walls, 'стена', pt.wallId, ['cables', i, 'points', j, 'wallId']);
@@ -126,5 +142,5 @@ export type Project = z.infer<typeof ProjectSchema>;
 
 /** The empty Project: every field at the schema's default. */
 export function emptyProject(): Project {
-  return ProjectSchema.parse({ v: SCHEMA_VERSION, walls: [] });
+  return ProjectSchema.parse({ v: SCHEMA_VERSION, layout: { walls: [] } });
 }

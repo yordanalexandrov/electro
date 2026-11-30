@@ -41,5 +41,6 @@ export const TOOLS: Tool[] = [
 
 export const isDeviceTool = (t: ToolId): t is DeviceType => t in TYPES;
 
+// The key keeps its v3 name so the POC's buffer is not lost; `readProject` migrates what it holds.
 export const LS_KEY = 'electro.poc.v3';
 export const LS_PREF = 'electro.poc.pref';

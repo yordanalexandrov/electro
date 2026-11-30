@@ -17,8 +17,21 @@ export type Migration = (doc: Doc) => Doc;
 /** The chain, keyed by the version a step reads: `{ 3: v3→v4, 4: v4→v5, … }`. */
 export type Migrations = Readonly<Record<number, Migration>>;
 
-/** v3 (the POC format) is the first schema, so the chain is empty for now. */
-export const MIGRATIONS: Migrations = {};
+/** The schema the POC wrote, and the oldest one the chain reads. */
+const POC_VERSION = 3;
+
+export const MIGRATIONS: Migrations = {
+  // v3 → v4: the layout moves under `layout`; the rest stays where it was
+  3: ({ H, walls, doors, rooms, furniture, ...rest }) => ({
+    ...rest,
+    layout: definedOnly({ H, walls, doors, rooms, furniture }),
+  }),
+};
+
+/** Leaves out the fields a stored document lacked, so the schema fills its defaults. */
+function definedOnly(o: Doc): Doc {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+}
 
 /**
  * Reads a stored or imported Project (localStorage, JSON file, a restored
@@ -29,7 +42,7 @@ export function readProject(raw: unknown, migrations: Migrations = MIGRATIONS): 
   let doc = raw;
   if (isDoc(raw)) {
     // the POC always wrote v3; an object without `v` is read as v3
-    const from = raw.v === undefined ? SCHEMA_VERSION : raw.v;
+    const from = raw.v === undefined ? POC_VERSION : raw.v;
     if (typeof from === 'number' && Number.isInteger(from) && from < SCHEMA_VERSION) {
       let d: Doc = raw;
       for (let v = from; v < SCHEMA_VERSION; v++) {
@@ -40,7 +53,7 @@ export function readProject(raw: unknown, migrations: Migrations = MIGRATIONS): 
       doc = d;
     } else if (typeof from === 'number' && from > SCHEMA_VERSION) {
       return { ok: false, errors: [{ path: 'v', message: `Проектът е от по-нова схема (v${from}), а приложението познава v${SCHEMA_VERSION}. Презаредете страницата.` }] };
-    } else if (raw.v === undefined) doc = { ...raw, v: SCHEMA_VERSION };
+    }
   }
   const parsed = ProjectSchema.safeParse(doc, { error: messageBg });
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map(toError) };
