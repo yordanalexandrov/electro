@@ -48,6 +48,7 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
 
   /**
    * Writes a whole document as the next rev, only if `rev` is still `baseRev`.
+   * `rev` counts writes of the current state; it is not a Версия.
    * Returns the new rev, or null when another write got there first.
    */
   const write = (id: string, data: Project, baseRev: number): number | null => {
@@ -57,6 +58,8 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
 
   const invalid = (reply: FastifyReply, errors: ProjectError[]) => reply.code(400).send({ error: 'invalid', errors });
   const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'not-found', message: 'Няма такъв Проект.' });
+  const deleted = (reply: FastifyReply) => reply.code(410).send({ error: 'deleted', message: 'Проектът е изтрит.' });
+  const storedInvalid = (reply: FastifyReply, errors: ProjectError[]) => reply.code(500).send({ error: 'stored-invalid', errors });
 
   app.get('/api/health', async () => ({ ok: true, schema: SCHEMA_VERSION }));
 
@@ -84,7 +87,7 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     const row = find(req.params.id);
     if (!row) return notFound(reply);
     const read = readStored(row);
-    if (!read.ok) return reply.code(500).send({ error: 'stored-invalid', errors: read.errors });
+    if (!read.ok) return storedInvalid(reply, read.errors);
     sql.opened.run(now(), row.id);
     return { ...meta(row), data: read.project };
   });
@@ -94,10 +97,10 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     if (!Number.isInteger(baseRev)) return reply.code(400).send({ error: 'baseRev', message: 'Липсва baseRev.' });
     const row = find(req.params.id);
     if (!row) return notFound(reply);
-    if (row.deleted_at) return reply.code(410).send({ error: 'deleted', message: 'Проектът е изтрит.' });
+    if (row.deleted_at) return deleted(reply);
     if (isOlderSchema(data)) {
       // a client from before a deploy: it reloads, migrates its buffer and sends again
-      return reply.code(409).send({ error: 'reload', schema: SCHEMA_VERSION, message: 'Нужно презареждане: приложението има нова версия.' });
+      return reply.code(409).send({ error: 'reload', schema: SCHEMA_VERSION, message: `Нужно презареждане: сървърът пише схема v${SCHEMA_VERSION}. Презаредете страницата.` });
     }
     const read = readProject(data);
     if (!read.ok) return invalid(reply, read.errors);
@@ -111,8 +114,9 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     if (typeof name !== 'string' || !name.trim()) return reply.code(400).send({ error: 'name', message: 'Името не може да е празно.' });
     const row = find(req.params.id);
     if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
     const read = readStored(row);
-    if (!read.ok) return reply.code(500).send({ error: 'stored-invalid', errors: read.errors });
+    if (!read.ok) return storedInvalid(reply, read.errors);
     const rev = write(row.id, { ...read.project, name: name.trim() }, row.rev);
     if (rev === null) return conflict(reply, find(row.id)!);
     return meta(find(row.id)!);

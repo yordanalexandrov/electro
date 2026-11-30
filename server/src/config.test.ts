@@ -9,4 +9,8 @@ describe('readConfig', () => {
   it('takes HOST, PORT and DB_PATH from the environment', () => {
     expect(readConfig({ HOST: '0.0.0.0', PORT: '3000', DB_PATH: '/data/x.db' })).toMatchObject({ host: '0.0.0.0', port: 3000, dbPath: '/data/x.db' });
   });
+
+  it('refuses a PORT that is not a port', () => {
+    expect(() => readConfig({ PORT: 'abc' })).toThrow();
+  });
 });

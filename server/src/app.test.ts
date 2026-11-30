@@ -57,6 +57,10 @@ describe('POST /api/projects', () => {
     expect((await app.inject({ method: 'GET', url: '/api/projects' })).json()).toEqual([]);
   });
 
+  it('refuses an unknown source with 400', async () => {
+    expect((await create({ from: 'version' })).status).toBe(400);
+  });
+
   it('creates the sample flat', async () => {
     const { status, body } = await create({ from: 'sample' });
     expect(status).toBe(201);
@@ -115,6 +119,14 @@ describe('PUT /api/projects/:id', () => {
     expect(await get(p.id)).toMatchObject({ rev: 1, data: { layout: { walls: [] } } });
   });
 
+  it('answers 404 for a missing Project and 400 for a write without baseRev', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = (await get(p.id)).data;
+    expect((await app.inject({ method: 'GET', url: '/api/projects/nope' })).statusCode).toBe(404);
+    expect((await put('nope', { data, baseRev: 1 })).status).toBe(404);
+    expect((await put(p.id, { data })).status).toBe(400);
+  });
+
   it('refuses an invalid document with 400 and the list of errors', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const data = { ...(await get(p.id)).data, devices: [{ id: 'D1', type: 'socket', name: 'К1', wallId: 'W9', t: 0.5, z: 0.3 }] };
@@ -156,6 +168,7 @@ describe('DELETE /api/projects/:id', () => {
     expect(listed.deletedAt).toEqual(expect.any(String));
     expect(listed).not.toHaveProperty('data');
     expect((await put(p.id, { data, baseRev: 1 })).status).toBe(410);
+    expect((await app.inject({ method: 'PATCH', url: `/api/projects/${p.id}`, payload: { name: 'Друга' } })).statusCode).toBe(410);
   });
 
   it('deletes forever with ?forever=1', async () => {

@@ -12,9 +12,11 @@ export interface Config {
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export function readConfig(env: Record<string, string | undefined>): Config {
+  const port = env.PORT ? Number(env.PORT) : 18097;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT „${env.PORT}“ не е порт.`);
   return {
     host: env.HOST || '127.0.0.1',
-    port: env.PORT ? Number(env.PORT) : 18097,
+    port,
     dbPath: env.DB_PATH || here('../../data/electro.db'),
     webDist: env.WEB_DIST || here('../../web/dist'),
   };

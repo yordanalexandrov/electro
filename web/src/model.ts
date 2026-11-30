@@ -2,12 +2,11 @@
 import { readProject, type CablePoint, type DeviceType, type Project } from '@electro/shared';
 import { CABLE_TYPES, LS_KEY, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import type { XY } from './geometry.ts';
+import { nextName, uid } from './ids.ts';
 import { app } from './state.ts';
 import { renderSide } from './panel.ts';
 import { rebuild, toast, updateUI } from './ui.ts';
 
-import { nextName, uid } from './ids.ts';
-export { nextName, uid };
 
 export const undoStack: string[] = [];
 export const redoStack: string[] = [];
