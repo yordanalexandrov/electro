@@ -4,8 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { emptyProject, readProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
-import { sampleProject } from '@electro/web/sample';
+import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
 import type { Db } from './db.ts';
 
 export interface AppOptions {

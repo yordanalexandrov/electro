@@ -1,11 +1,10 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
-import { emptyProject, readProject, type ProjectError } from '@electro/shared';
+import { emptyProject, readProject, sampleProject, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { ceilH } from './geometry.ts';
 import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { rilaProject } from './rila.ts';
-import { sampleProject } from './sample.ts';
 import { app } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, esc, numIn } from './util.ts';
