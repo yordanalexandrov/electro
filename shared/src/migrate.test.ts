@@ -130,6 +130,11 @@ describe('readProject', () => {
       expect(readProject(noV)).toEqual(readProject(v3));
     });
 
+    it('leaves a document without `v` that already has a layout as it is', () => {
+      const r = readProject({ name: 'Ръчно', layout: { walls: [wall('w1')] } });
+      expect(r.ok && r.project.layout.walls).toEqual([wall('w1')]);
+    });
+
     it('fills what a v3 document lacks with the empty defaults', () => {
       const r = readProject({ v: 3, walls: [wall('w1')] });
       expect(r.ok && r.project.layout).toEqual({ H: 2.6, walls: [wall('w1')], doors: [], rooms: [], furniture: [] });

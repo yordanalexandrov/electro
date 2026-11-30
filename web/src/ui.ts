@@ -1,6 +1,7 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
 import { emptyProject, readProject, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
+import { ceilH } from './geometry.ts';
 import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { rilaProject } from './rila.ts';
@@ -35,7 +36,7 @@ export function updateUI(): void {
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   $('draftbar').hidden = !app.draft;
-  if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(app.S.layout.H));
+  if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(ceilH(app.S)));
   if (document.activeElement !== $('projName')) $<HTMLInputElement>('projName').value = app.S.name;
   cv.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? 'default' : 'crosshair';
   renderHud(); setHint();
@@ -43,7 +44,7 @@ export function updateUI(): void {
 function renderHud(): void {
   const S = app.S, tool = app.tool;
   const h = $('hud'); const is3 = app.viewMode === '3d'; let html = '';
-  const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(S.layout.H)}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
+  const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
   if (tool === 'cable') {
     html = `<div class="opt"><div class="seg"><button id="cmWall" class="${app.cableMode === 'wall' ? 'on' : ''}">По стена</button><button id="cmCeil" class="${app.cableMode === 'ceiling' ? 'on' : ''}">По тавана</button></div>
       ${app.cableMode === 'wall' ? (is3 ? `<label><input type="checkbox" id="fixCab" ${app.fixCabH ? 'checked' : ''}> фиксирана h</label> ${hIn('cabH', app.cableH, !app.fixCabH)}` : `<span>h ${hIn('cabH', app.cableH)}</span>`) : ''}
@@ -62,9 +63,9 @@ function renderHud(): void {
   const value = (e: Event) => (e.target as HTMLInputElement).value;
   on('cmWall', 'onclick', () => { app.cableMode = 'wall'; renderHud(); render(); }); on('cmCeil', 'onclick', () => { app.cableMode = 'ceiling'; renderHud(); render(); });
   on('fixCab', 'onchange', (e) => { app.fixCabH = checked(e); renderHud(); });
-  on('cabH', 'onchange', (e) => { app.cableH = clamp((numIn(value(e)) || 0) / 100, 0, app.S.layout.H); });
+  on('cabH', 'onchange', (e) => { app.cableH = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
-  on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, app.S.layout.H); });
+  on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
@@ -152,7 +153,7 @@ function bindButtons(): void {
   $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels;
   $('btnOrtho').onclick = () => { app.ortho = !app.ortho; updateUI(); };
   $('zoomIn').onclick = () => zoomBtn(1.25); $('zoomOut').onclick = () => zoomBtn(1 / 1.25);
-  $('ceilH').onchange = (e) => { pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, S.layout.H); }); commit(); };
+  $('ceilH').onchange = (e) => { pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };
   $('projName').onchange = (e) => { app.S.name = (e.target as HTMLInputElement).value; commit(); };
   $('modal').addEventListener('click', (e) => { if ((e.target as HTMLElement).id === 'modal') closeModal(); });
   $('btnNew').onclick = () => {

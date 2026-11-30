@@ -6,6 +6,8 @@ import { clamp, cm } from './util.ts';
 export interface XY { x: number; y: number }
 export interface XYZ { x: number; y: number; z: number }
 
+/** Ceiling height, m: part of the layout. */
+export const ceilH = (P: Project): number => P.layout.H;
 export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.layout.walls.find((w) => w.id === id);
 export const devById = (P: Project, id: string | null | undefined): Device | undefined => P.devices.find((d) => d.id === id);
 export const cableById = (P: Project, id: string | null | undefined): Cable | undefined => P.cables.find((c) => c.id === id);
@@ -34,13 +36,13 @@ export function nearestWall(P: Project, x: number, y: number, max: number): Near
 export function snapGrid(v: number): number { return Math.round(v / GRID) * GRID; }
 
 export function devPos(P: Project, d: Device): XYZ {
-  if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, P.layout.H) }; } }
-  return { x: d.x || 0, y: d.y || 0, z: d.z == null ? P.layout.H : Math.min(d.z, P.layout.H) };
+  if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, ceilH(P)) }; } }
+  return { x: d.x || 0, y: d.y || 0, z: d.z == null ? ceilH(P) : Math.min(d.z, ceilH(P)) };
 }
 export function ptPos(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
-  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, P.layout.H) }; } return { x: 0, y: 0, z: 0 }; }
-  return { x: p.x, y: p.y, z: P.layout.H };
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, ceilH(P)) }; } return { x: 0, y: 0, z: 0 }; }
+  return { x: p.x, y: p.y, z: ceilH(P) };
 }
 // 2D drawing positions: wall items sit on the face of the wall they are mounted on
 export function devRP(P: Project, d: Device): XYZ {
@@ -50,10 +52,10 @@ export function devRP(P: Project, d: Device): XYZ {
 }
 export function ptRP(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devRP(P, d) : { x: 0, y: 0, z: 0 }; }
-  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const o = wallOff(w, p.t, p.side, 0.03); return { x: o.x, y: o.y, z: Math.min(p.z, P.layout.H) }; } }
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const o = wallOff(w, p.t, p.side, 0.03); return { x: o.x, y: o.y, z: Math.min(p.z, ceilH(P)) }; } }
   return ptPos(P, p);
 }
-export function isCeil(P: Project, z: number): boolean { return z >= P.layout.H - CEIL_EPS; }
+export function isCeil(P: Project, z: number): boolean { return z >= ceilH(P) - CEIL_EPS; }
 
 /** Length of a Cable: horizontal run plus every vertical drop between its points. */
 export function cableLength(P: Project, c: Cable): number {

@@ -1,7 +1,7 @@
 // Side panel (bottom sheet on phones): properties, list with Проверки and cable totals, Разгъвка of a wall.
 import type { CablePoint, Wall } from '@electro/shared';
 import { CABLE_TYPES, CEIL_EPS, TYPES, WALL_T } from './constants.ts';
-import { cableById, cableLength, devById, devPos, deviceCables, isCeil, projWall, ptPos, totalsByType, wallById, wallLen } from './geometry.ts';
+import { cableById, cableLength, devById, devPos, deviceCables, isCeil, projWall, ptPos, totalsByType, wallById, wallLen, ceilH } from './geometry.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
@@ -13,7 +13,7 @@ import { validate, type SelKind } from './validate.ts';
 export function drawElevation(canvas: HTMLCanvasElement, w: Wall): void {
   readColors();
   const S = app.S;
-  const L = wallLen(w), H = S.layout.H; const cw = canvas.clientWidth || 280; const pad = 28;
+  const L = wallLen(w), H = ceilH(S); const cw = canvas.clientWidth || 280; const pad = 28;
   const sc = Math.min((cw - pad * 2) / L, (260 - pad * 2) / H); const ch = Math.round(H * sc + pad * 2);
   const dpr = window.devicePixelRatio || 1; canvas.width = cw * dpr; canvas.height = ch * dpr; canvas.style.height = ch + 'px';
   const g = canvas.getContext('2d')!; g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -65,7 +65,7 @@ function renderProps(): void {
     const tot = totalsByType(S);
     el.innerHTML = `<h3>Проект</h3>
       <div class="props"><label>Стени</label><div class="num">${S.layout.walls.length}</div><label>Елементи</label><div class="num">${S.devices.length}</div><label>Кабели</label><div class="num">${S.cables.length}</div>
-      <label>Общо кабел</label><div class="num">${fmt(tot.all)} м</div><label>Таван</label><div class="num">${cm(S.layout.H)} см</div></div>
+      <label>Общо кабел</label><div class="num">${fmt(tot.all)} м</div><label>Таван</label><div class="num">${cm(ceilH(S))} см</div></div>
       <h3 class="sec">Как да започнете</h3>
       <p class="small muted">Маркирайте стена, елемент или кабел, за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Списък“ показва метража и проверките.</p>`;
     return;
@@ -92,7 +92,7 @@ function renderProps(): void {
     el.innerHTML = `<h3>${esc(T.label)}</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(d.name)}">
       <label>Място</label><div>${w ? 'стена ' + esc(w.name) : 'таван'}</div>
-      ${w ? `<label for="pZ">Височина</label><div><input type="number" id="pZ" step="5" min="0" max="${cm(S.layout.H)}" value="${cm(p.z)}"> см от пода</div>
+      ${w ? `<label for="pZ">Височина</label><div><input type="number" id="pZ" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(p.z)}"> см от пода</div>
       <label for="pT">По стената</label><div><input type="number" id="pT" step="0.05" min="0" max="${fmt(wallLen(w))}" value="${(d.t! * wallLen(w)).toFixed(2)}"> м от началото</div>
       <label>Лице</label><div><button id="pFlip">Обърни към другата страна</button></div>`
       : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
@@ -102,7 +102,7 @@ function renderProps(): void {
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
     $('pName').onchange = (e) => { pushHistory(); d.name = val(e); commit(); };
     if (w) {
-      $('pZ').onchange = (e) => { pushHistory(); d.z = clamp((numIn(val(e)) || 0) / 100, 0, S.layout.H); commit(); };
+      $('pZ').onchange = (e) => { pushHistory(); d.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit(); };
       $('pT').onchange = (e) => { pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
       $('pFlip').onclick = () => { pushHistory(); d.side = -(d.side || 1); commit(); };
     }
@@ -121,22 +121,22 @@ function renderProps(): void {
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       <label>Дължина</label><div class="num">${fmt(cableLength(S, c))} м <span class="muted small">с 10 % резерв ${fmt(cableLength(S, c) * 1.1)} м</span></div>
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
-      <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(S.layout.H)}" placeholder="см"><button id="pAllHBtn">Приложи</button></div>
+      <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см"><button id="pAllHBtn">Приложи</button></div>
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger">Изтрий</button></div></div>
       <h4>Точки на трасето</h4><div class="ptlist">
       ${c.points.map((p, i) => {
         const q = P[i]!; const kind = p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : p.kind === 'wall' ? 'стена ' + esc((wallById(S, p.wallId) || { name: '?' }).name) : 'таван';
-        return `<span class="num muted">${i + 1}</span><span>${kind}${p.kind !== 'device' ? ` <span class="muted small num">${fmt(q.x)}; ${fmt(q.y)}</span>` : ''}</span><span>${p.kind === 'wall' ? `<input type="number" data-i="${i}" class="ptz" step="5" min="0" max="${cm(S.layout.H)}" value="${cm(q.z)}" aria-label="Височина на точка ${i + 1}"> см` : `<span class="num muted">${cm(q.z)} см</span>`}</span>`;
+        return `<span class="num muted">${i + 1}</span><span>${kind}${p.kind !== 'device' ? ` <span class="muted small num">${fmt(q.x)}; ${fmt(q.y)}</span>` : ''}</span><span>${p.kind === 'wall' ? `<input type="number" data-i="${i}" class="ptz" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(q.z)}" aria-label="Височина на точка ${i + 1}"> см` : `<span class="num muted">${cm(q.z)} см</span>`}</span>`;
       }).join('')}</div>
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
     $('pType').onchange = (e) => { pushHistory(); c.type = val(e); c.color = (CABLE_TYPES.find((t) => t.id === c.type) || { color: '' }).color || c.color; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
-    $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, S.layout.H); }); commit(); };
+    $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); c.points.reverse(); commit(); };
     $('pDel').onclick = deleteSelected;
     el.querySelectorAll<HTMLInputElement>('.ptz').forEach((inp) => inp.onchange = (e) => {
-      pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, S.layout.H); commit();
+      pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();
     });
   }
 }

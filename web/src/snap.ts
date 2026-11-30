@@ -1,7 +1,7 @@
 // Snapping shared by 2D and 3D, plus 2D dragging of walls, devices and cable points.
 import type { CablePoint, Device, DeviceType } from '@electro/shared';
 import { TYPES, ZSTEP } from './constants.ts';
-import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallPtLabel } from './geometry.ts';
+import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallPtLabel, ceilH } from './geometry.ts';
 import type { Placement } from './model.ts';
 import { app, type Snap } from './state.ts';
 import { clamp, cm } from './util.ts';
@@ -15,7 +15,7 @@ export function orthoCeil(x: number, y: number) {
 export function snapZ(z: number): number {
   const S = app.S; z = Math.round(z / ZSTEP) * ZSTEP; const lp = lastDraftPt();
   if (lp) { const pz = ptPos(S, lp).z; if (Math.abs(z - pz) < 0.1) z = pz; }
-  if (z > S.layout.H - 0.1) z = S.layout.H; return clamp(z, 0, S.layout.H);
+  if (z > ceilH(S) - 0.1) z = ceilH(S); return clamp(z, 0, ceilH(S));
 }
 export function cleanPt(p: Snap): CablePoint {
   if (p.kind === 'device') return { kind: 'device', deviceId: p.deviceId! };
@@ -58,7 +58,7 @@ export function snapCable(wx: number, wy: number): Snap {
   const nd = nearestDevice2(wx, wy, t * 1.6);
   if (nd) return { kind: 'device', deviceId: nd.dev.id, label: TYPES[nd.dev.type].label + ' ' + nd.dev.name };
   const nw = nearestWall(S, wx, wy, t * 1.3);
-  if (nw) { const z = app.cableMode === 'ceiling' ? S.layout.H : Math.min(app.cableH, S.layout.H); return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) }; }
+  if (nw) { const z = app.cableMode === 'ceiling' ? ceilH(S) : Math.min(app.cableH, ceilH(S)); return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) }; }
   const c = orthoCeil(wx, wy); return { kind: 'ceiling', x: c.x, y: c.y, label: 'таван' };
 }
 
@@ -91,6 +91,6 @@ export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; 
   else if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
     if (p.kind === 'wall') { const nw = nearestWall(S, wx, wy, thr() * 2); if (nw) { p.wallId = nw.wall.id; p.t = nw.t; p.side = sideOf(nw.wall, wx, wy); } }
-    else { const nw = nearestWall(S, wx, wy, thr()); if (nw) c.points[d.idx] = { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: S.layout.H, side: sideOf(nw.wall, wx, wy) }; else { p.x = snapGrid(wx); p.y = snapGrid(wy); } }
+    else { const nw = nearestWall(S, wx, wy, thr()); if (nw) c.points[d.idx] = { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: ceilH(S), side: sideOf(nw.wall, wx, wy) }; else { p.x = snapGrid(wx); p.y = snapGrid(wy); } }
   }
 }

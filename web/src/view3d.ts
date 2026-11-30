@@ -4,8 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CablePoint, Device } from '@electro/shared';
 import { CABLE_TYPES, CEIL_EPS, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
-  bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel,
-} from './geometry.ts';
+  bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
 import { addDevice, commit, pushHistory } from './model.ts';
 import { cleanPt, dragWall, lastDraftPt, orthoCeil, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, type Snap } from './state.ts';
@@ -92,13 +91,13 @@ function clearGroup(g: THREE.Group): void { g.children.slice().forEach((o) => g.
 function devFrame3(d: Device) {
   const S = app.S; const p = devPos(S, d);
   if (d.wallId) { const w = wallById(S, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0); const n = wallN(w), s = d.side || 1; return { pos: V3(o.x, p.z, o.y), n: V3(n.x * s, 0, n.y * s), wall: true }; } }
-  return { pos: V3(p.x, S.layout.H, p.y), n: V3(0, -1, 0), wall: false };
+  return { pos: V3(p.x, ceilH(S), p.y), n: V3(0, -1, 0), wall: false };
 }
 function pt3(p: CablePoint): THREE.Vector3 {
   const S = app.S;
-  if (p.kind === 'device') { const d = devById(S, p.deviceId); if (!d) return V3(0, 0, 0); const f = devFrame3(d); return f.wall ? f.pos.clone().addScaledVector(f.n, 0.012) : f.pos.clone().setY(S.layout.H - 0.012); }
-  if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, Math.min(p.z, S.layout.H - 0.012), o.y); }
-  return V3(p.x, S.layout.H - 0.012, p.y);
+  if (p.kind === 'device') { const d = devById(S, p.deviceId); if (!d) return V3(0, 0, 0); const f = devFrame3(d); return f.wall ? f.pos.clone().addScaledVector(f.n, 0.012) : f.pos.clone().setY(ceilH(S) - 0.012); }
+  if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, Math.min(p.z, ceilH(S) - 0.012), o.y); }
+  return V3(p.x, ceilH(S) - 0.012, p.y);
 }
 // cables run vertically first when climbing, horizontally first when descending (the length model is horizontal + vertical)
 function path3(pts: CablePoint[]): THREE.Vector3[] {
@@ -122,7 +121,7 @@ export function rebuild3D(): void {
   T3.disp.forEach((g) => g.dispose()); T3.disp = [];
   [T3.gFloor, T3.gWalls, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
   T3.labels = []; document.querySelectorAll('#labels .lbl').forEach((e) => e.remove());
-  const H = S.layout.H;
+  const H = ceilH(S);
   const wallMat = lambert(C.wall3, xray ? { transparent: true, opacity: 0.28, depthWrite: false } : {});
   const wallSel = lambert(C.acc, xray ? { transparent: true, opacity: 0.45, depthWrite: false } : {});
   const edgeMat = mat3('edge', () => new THREE.LineBasicMaterial({ color: C.wall, transparent: true, opacity: 0.55 }));
@@ -170,7 +169,7 @@ export function rebuild3D(): void {
     if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(h); }
     const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
     T3.gDev.add(g);
-    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(S.layout.H - (d.type === 'light' ? 0.32 : 0.08)), isSel);
+    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(ceilH(S) - (d.type === 'light' ? 0.32 : 0.08)), isSel);
   }
   // cables
   for (const c of S.cables) {
@@ -218,7 +217,7 @@ export function overlay3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, draft = app.draft;
   const g = T3.gOver; g.children.slice().forEach((o) => { g.remove(o); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
-  if (T3.ceilGrid) { T3.ceilGrid.visible = ['cable', 'light', 'box'].includes(app.tool); T3.ceilGrid.position.y = S.layout.H; }
+  if (T3.ceilGrid) { T3.ceilGrid.visible = ['cable', 'light', 'box'].includes(app.tool); T3.ceilGrid.position.y = ceilH(S); }
   T3.tip = null;
   const acc = mat3('accT', () => new THREE.MeshLambertMaterial({ color: C.acc, transparent: true, opacity: 0.45, depthWrite: false }));
   const mk = mat3('mk', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false }));
@@ -227,7 +226,7 @@ export function overlay3D(): void {
     const pts = draft.pts.slice(); if (snap) pts.push(snap as { x: number; y: number });
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1]!, b = pts[i]!; const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 0.01) continue;
-      const geo = new THREE.BoxGeometry(L + WALL_T, S.layout.H, WALL_T); const m = new THREE.Mesh(geo, acc); m.userData.own = true; m.position.set((a.x + b.x) / 2, S.layout.H / 2, (a.y + b.y) / 2); m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x); g.add(m);
+      const geo = new THREE.BoxGeometry(L + WALL_T, ceilH(S), WALL_T); const m = new THREE.Mesh(geo, acc); m.userData.own = true; m.position.set((a.x + b.x) / 2, ceilH(S) / 2, (a.y + b.y) / 2); m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x); g.add(m);
     }
     draft.pts.forEach((p) => { const b = ball3(g, V3(p.x, 0.02, p.y), 0.06, mk); b.renderOrder = 11; });
     if (snap && draft.pts.length) { const a = draft.pts[draft.pts.length - 1]!; T3.tip = { pos: V3(snap.x!, 0.05, snap.y!), text: fmt(Math.hypot(snap.x! - a.x, snap.y! - a.y)) + ' м' + (snap.label ? ' · ' + snap.label : '') }; }
@@ -253,25 +252,25 @@ function cast3(e: { clientX: number; clientY: number }): void { const r = T3.el.
 function hits3(groups: THREE.Object3D[]) { return T3.ray.intersectObjects(groups, true).filter((h) => h.object.userData && h.object.userData.kind); }
 function planeHit(y: number): THREE.Vector3 | null { const v = new THREE.Vector3(); const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y); return T3.ray.ray.intersectPlane(pl, v) ? v : null; }
 function floorPt() { const v = planeHit(0); return v ? { x: v.x, y: v.z } : null; }
-function ceilPt() { const v = planeHit(app.S.layout.H); return v ? { x: v.x, y: v.z, dist: v.distanceTo(T3.ray.ray.origin) } : null; }
+function ceilPt() { const v = planeHit(ceilH(app.S)); return v ? { x: v.x, y: v.z, dist: v.distanceTo(T3.ray.ray.origin) } : null; }
 function wallInfo(h: THREE.Intersection) {
   const S = app.S; const w = wallById(S, h.object.userData.id); if (!w) return null; const pr = projWall(w, h.point.x, h.point.z);
   const raw = sideRaw(w, h.point.x, h.point.z); const th = w.th || WALL_T;
   const side = Math.abs(raw) > th * 0.3 ? (raw < 0 ? -1 : 1) : sideOf(w, T3.camera.position.x, T3.camera.position.z);
-  return { wall: w, t: pr.t, side, x: pr.x, y: pr.y, hz: clamp(h.point.y, 0, S.layout.H) };
+  return { wall: w, t: pr.t, side, x: pr.x, y: pr.y, hz: clamp(h.point.y, 0, ceilH(S)) };
 }
 function firstWallHit() { const h = hits3([T3.gWalls])[0]; return h ? wallInfo(h) : null; }
 function snapPlace3(kind: Device['type']) {
   const S = app.S; const T = TYPES[kind]; const wantWall = T.place === 'wall' || (T.place === 'any' && app.boxPlace === 'wall');
   if (wantWall) {
     const wi = firstWallHit(); if (!wi) return { ok: false as const, label: 'Посочете лицето на стена' };
-    const z = app.fixDevH ? (app.placeH[kind] ?? T.z!) : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, S.layout.H);
+    const z = app.fixDevH ? (app.placeH[kind] ?? T.z!) : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S));
     const o = wallOff(wi.wall, wi.t, wi.side, 0.02);
     return { ok: true as const, wallId: wi.wall.id, t: wi.t, side: wi.side, x: wi.x, y: wi.y, z, label: 'стена ' + wi.wall.name + ' · h ' + cm(z) + ' см', pos3: V3(o.x, z, o.y) };
   }
   const c = ceilPt(); if (!c) return { ok: false as const, label: 'Посочете тавана' };
   const x = snapGrid(c.x), y = snapGrid(c.y);
-  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, S.layout.H - 0.02, y) };
+  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, ceilH(S) - 0.02, y) };
 }
 function snapCable3(): Snap | null {
   const S = app.S;
@@ -280,15 +279,15 @@ function snapCable3(): Snap | null {
   if (app.cableMode === 'ceiling') {
     const c = ceilPt();
     if (c) {
-      const nw = nearestWall(S, c.x, c.y, 0.15); if (nw) return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: S.layout.H, side: sideOf(nw.wall, c.x, c.y), label: wallPtLabel(S, nw.wall, S.layout.H) };
+      const nw = nearestWall(S, c.x, c.y, 0.15); if (nw) return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: ceilH(S), side: sideOf(nw.wall, c.x, c.y), label: wallPtLabel(S, nw.wall, ceilH(S)) };
       const q = orthoCeil(c.x, c.y); return { kind: 'ceiling', x: q.x, y: q.y, label: 'таван' };
     }
-    const wi = firstWallHit(); if (wi) return { kind: 'wall', wallId: wi.wall.id, t: wi.t, z: S.layout.H, side: wi.side, label: wallPtLabel(S, wi.wall, S.layout.H) };
+    const wi = firstWallHit(); if (wi) return { kind: 'wall', wallId: wi.wall.id, t: wi.t, z: ceilH(S), side: wi.side, label: wallPtLabel(S, wi.wall, ceilH(S)) };
     return null;
   }
   const wi = firstWallHit();
   if (wi) {
-    let t = wi.t, z = app.fixCabH ? Math.min(app.cableH, S.layout.H) : snapZ(wi.hz);
+    let t = wi.t, z = app.fixCabH ? Math.min(app.cableH, ceilH(S)) : snapZ(wi.hz);
     const lp = lastDraftPt();
     if (app.ortho && lp && !app.fixCabH) { // keep runs on the same wall horizontal or vertical
       const lw = lp.kind === 'wall' ? lp.wallId : (lp.kind === 'device' ? (devById(S, lp.deviceId) || { wallId: null }).wallId : null);
@@ -336,13 +335,13 @@ function applyDrag3(d: Drag): void {
   if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
-    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dev.wallId = wi.wall.id; dev.t = wi.t; dev.side = wi.side; if (!app.fixDevH) dev.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, S.layout.H); }
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dev.wallId = wi.wall.id; dev.t = wi.t; dev.side = wi.side; if (!app.fixDevH) dev.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
     else { const c = ceilPt(); if (c) { dev.x = snapGrid(c.x); dev.y = snapGrid(c.y); } }
     return;
   }
   if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
-    if (p.kind === 'wall') { const wi = firstWallHit(); if (!wi) return; p.wallId = wi.wall.id; p.t = wi.t; p.side = wi.side; if (!isCeil(S, p.z) && !app.fixCabH) p.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, S.layout.H); }
+    if (p.kind === 'wall') { const wi = firstWallHit(); if (!wi) return; p.wallId = wi.wall.id; p.t = wi.t; p.side = wi.side; if (!isCeil(S, p.z) && !app.fixCabH) p.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
     else { const cp = ceilPt(); if (cp) { p.x = snapGrid(cp.x); p.y = snapGrid(cp.y); } }
   }
 }
@@ -389,7 +388,7 @@ export function fit3D(top: boolean): void {
   if (!T3.ok) return; resize3D(); const S = app.S; const b = bounds(S); const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2; const size = Math.max(3, b.maxx - b.minx, b.maxy - b.miny);
   const c = T3.controls, cam = T3.camera; c.target.set(cx, top ? 0 : 0.6, cy);
   const fov = cam.fov * Math.PI / 180; const dist = (size * 0.66) / Math.tan(fov / 2) / Math.min(1, cam.aspect) + 1.5;
-  if (top) cam.position.set(cx, dist * 0.8 + S.layout.H, cy + 0.001);
+  if (top) cam.position.set(cx, dist * 0.8 + ceilH(S), cy + 0.001);
   else { const s = new THREE.Spherical(dist * 1.02, 0.72, 0.5); const off = new THREE.Vector3().setFromSpherical(s); cam.position.copy(c.target).add(off); }
   cam.lookAt(c.target); c.update(); dirty3 = true;
 }
