@@ -1,0 +1,401 @@
+// 3D view (three.js 0.128): scene, raycasting, pointer input.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { CablePoint, Device } from '@electro/shared';
+import { CABLE_TYPES, CEIL_EPS, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
+import {
+  bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel,
+} from './geometry.ts';
+import { addDevice, commit, pushHistory } from './model.ts';
+import { cleanPt, dragWall, lastDraftPt, orthoCeil, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { app, type Snap } from './state.ts';
+import { C, readColors } from './theme.ts';
+import { cableTap, wallTap } from './tools.ts';
+import { toast } from './ui.ts';
+import { $, clamp, cm, fmt } from './util.ts';
+
+interface Label3 { el: HTMLDivElement; pos: THREE.Vector3 }
+interface T3State {
+  ok: boolean;
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  el: HTMLCanvasElement;
+  controls: OrbitControls;
+  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
+  ray: THREE.Raycaster;
+  ndc: THREE.Vector2;
+  occ?: THREE.Raycaster;
+  G: { cyl: THREE.CylinderGeometry; sph: THREE.SphereGeometry; box: THREE.BoxGeometry };
+  mats: Record<string, THREE.Material>;
+  disp: THREE.BufferGeometry[];
+  labels: Label3[];
+  UP: THREE.Vector3;
+  ceilGrid?: THREE.GridHelper;
+  tip: { pos: THREE.Vector3; text: string } | null;
+}
+export const T3 = { ok: false } as T3State;
+let dirty3 = true;
+export function markDirty3(): void { dirty3 = true; }
+
+export function init3D(): boolean {
+  let renderer: THREE.WebGLRenderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); } catch { return false; }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const el = renderer.domElement; el.id = 'cv3'; $('stage').insertBefore(el, $('labels'));
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 300);
+  camera.position.set(6, 10, 14);
+  T3.renderer = renderer; T3.scene = scene; T3.camera = camera; T3.el = el;
+  bindPointer3(el); // our handlers run before OrbitControls' handlers
+  const controls = new OrbitControls(camera, el);
+  controls.enableDamping = true; controls.dampingFactor = 0.14; controls.screenSpacePanning = true;
+  controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 0.6; controls.maxDistance = 80;
+  controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  controls.addEventListener('change', () => { dirty3 = true; });
+  T3.controls = controls;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.8));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(6, 14, 9); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-8, 6, -5); scene.add(fill);
+  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
+  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
+  T3.ray = new THREE.Raycaster(); T3.ndc = new THREE.Vector2();
+  T3.G = { cyl: new THREE.CylinderGeometry(1, 1, 1, 10, 1), sph: new THREE.SphereGeometry(1, 16, 12), box: new THREE.BoxGeometry(1, 1, 1) };
+  T3.mats = {}; T3.disp = []; T3.labels = []; T3.tip = null;
+  T3.UP = new THREE.Vector3(0, 1, 0);
+  T3.ok = true;
+  applyTheme3();
+  new ResizeObserver(resize3D).observe($('stage'));
+  resize3D();
+  (function loop() { requestAnimationFrame(loop); if (app.viewMode !== '3d') return; controls.update(); if (dirty3) { dirty3 = false; renderer.render(scene, camera); updateLabels3(); } })();
+  return true;
+}
+const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export function resize3D(): void { if (!T3.ok) return; const r = $('stage').getBoundingClientRect(); if (!r.width || !r.height) return; T3.renderer.setSize(r.width, r.height, false); T3.camera.aspect = r.width / r.height; T3.camera.updateProjectionMatrix(); dirty3 = true; }
+function mat3<M extends THREE.Material>(key: string, make: () => M): M { if (!T3.mats[key]) T3.mats[key] = make(); return T3.mats[key] as M; }
+function lambert(color: string, extra?: THREE.MeshLambertMaterialParameters) { return mat3('l' + color + JSON.stringify(extra || {}), () => new THREE.MeshLambertMaterial(Object.assign({ color }, extra || {}))); }
+export function applyTheme3(): void {
+  if (!T3.ok) return; readColors();
+  Object.values(T3.mats).forEach((m) => m.dispose()); T3.mats = {};
+  T3.scene.background = new THREE.Color(C.paper);
+  const g = T3.gStatic; g.children.slice().forEach((o) => { g.remove(o); (o as THREE.Mesh).geometry?.dispose(); });
+  const minor = new THREE.GridHelper(60, 600, C.gm, C.gm); minor.position.y = 0.001;
+  const major = new THREE.GridHelper(60, 60, C.gM, C.gM); major.position.y = 0.002;
+  g.add(minor, major);
+  const ceil = new THREE.GridHelper(60, 120, C.acc, C.acc); const cm_ = ceil.material as THREE.Material; cm_.transparent = true; cm_.opacity = 0.16; cm_.depthWrite = false; T3.ceilGrid = ceil; g.add(ceil);
+  rebuild3D();
+}
+/** G key: grid visibility in 3D (the ceiling grid follows the tool instead). */
+export function setGrid3(show: boolean): void { if (!T3.ok) return; T3.gStatic.children.forEach((o) => { if (o !== T3.ceilGrid) o.visible = show; }); dirty3 = true; }
+function clearGroup(g: THREE.Group): void { g.children.slice().forEach((o) => g.remove(o)); }
+function devFrame3(d: Device) {
+  const S = app.S; const p = devPos(S, d);
+  if (d.wallId) { const w = wallById(S, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0); const n = wallN(w), s = d.side || 1; return { pos: V3(o.x, p.z, o.y), n: V3(n.x * s, 0, n.y * s), wall: true }; } }
+  return { pos: V3(p.x, S.H, p.y), n: V3(0, -1, 0), wall: false };
+}
+function pt3(p: CablePoint): THREE.Vector3 {
+  const S = app.S;
+  if (p.kind === 'device') { const d = devById(S, p.deviceId); if (!d) return V3(0, 0, 0); const f = devFrame3(d); return f.wall ? f.pos.clone().addScaledVector(f.n, 0.012) : f.pos.clone().setY(S.H - 0.012); }
+  if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, Math.min(p.z, S.H - 0.012), o.y); }
+  return V3(p.x, S.H - 0.012, p.y);
+}
+// cables run vertically first when climbing, horizontally first when descending (the length model is horizontal + vertical)
+function path3(pts: CablePoint[]): THREE.Vector3[] {
+  const out: THREE.Vector3[] = []; let prev: THREE.Vector3 | null = null, prevZ = 0;
+  for (const p of pts) {
+    const q = pt3(p), z = ptPos(app.S, p).z;
+    if (prev && Math.abs(z - prevZ) > CEIL_EPS) { out.push(prevZ < z ? V3(prev.x, q.y, prev.z) : V3(q.x, prev.y, q.z)); }
+    out.push(q); prev = q; prevZ = z;
+  }
+  return out;
+}
+function seg3(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): void {
+  const d = b.clone().sub(a); const len = d.length(); if (len < 1e-4) return;
+  const m = new THREE.Mesh(T3.G.cyl, mat); m.scale.set(r, len, r); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(T3.UP, d.normalize());
+  if (ud) m.userData = ud; group.add(m);
+}
+function ball3(group: THREE.Group, p: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): THREE.Mesh { const m = new THREE.Mesh(T3.G.sph, mat); m.scale.setScalar(r); m.position.copy(p); if (ud) m.userData = ud; group.add(m); return m; }
+export function rebuild3D(): void {
+  if (!T3.ok) return; readColors();
+  const S = app.S, sel = app.sel, xray = app.xray;
+  T3.disp.forEach((g) => g.dispose()); T3.disp = [];
+  [T3.gFloor, T3.gWalls, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
+  T3.labels = []; document.querySelectorAll('#labels .lbl').forEach((e) => e.remove());
+  const H = S.H;
+  const wallMat = lambert(C.wall3, xray ? { transparent: true, opacity: 0.28, depthWrite: false } : {});
+  const wallSel = lambert(C.acc, xray ? { transparent: true, opacity: 0.45, depthWrite: false } : {});
+  const edgeMat = mat3('edge', () => new THREE.LineBasicMaterial({ color: C.wall, transparent: true, opacity: 0.55 }));
+  for (const w of S.walls) {
+    const L = wallLen(w); if (L < 0.02) continue; const th = w.th || WALL_T; const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
+    // split the wall into solid pieces around door openings (a lintel stays above each door)
+    const ops = S.doors.filter((o) => o.wallId === w.id).map((o) => ({ a: o.t * L - o.w / 2, b: o.t * L + o.w / 2, h: Math.min(o.h, H) })).sort((p, q) => p.a - q.a);
+    const pieces: [number, number, number, number][] = []; let cur = -th / 2;
+    for (const o of ops) { if (o.a > cur) pieces.push([cur, o.a, 0, H]); pieces.push([Math.max(cur, o.a), o.b, o.h, H]); cur = Math.max(cur, o.b); }
+    if (cur < L + th / 2) pieces.push([cur, L + th / 2, 0, H]);
+    const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, rot = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    for (const [a, b, z0, z1] of pieces) {
+      if (b - a < 0.005 || z1 - z0 < 0.005) continue;
+      const geo = new THREE.BoxGeometry(b - a, z1 - z0, th); T3.disp.push(geo); const mid = (a + b) / 2;
+      const m = new THREE.Mesh(geo, isSel ? wallSel : wallMat); m.position.set(w.x1 + ux * mid, (z0 + z1) / 2, w.y1 + uy * mid); m.rotation.y = rot;
+      m.userData = { kind: 'wall', id: w.id }; T3.gWalls.add(m);
+      const eg = new THREE.EdgesGeometry(geo); T3.disp.push(eg); const e = new THREE.LineSegments(eg, edgeMat); e.position.copy(m.position); e.rotation.copy(m.rotation); T3.gWalls.add(e);
+    }
+  }
+  // room floors and furniture (not pickable)
+  const floorMat = lambert(C.floor, { side: THREE.DoubleSide });
+  for (const r of S.rooms) {
+    const sh = new THREE.Shape(r.pts.map(([x, y]) => new THREE.Vector2(x, y))); const geo = new THREE.ShapeGeometry(sh); T3.disp.push(geo);
+    const m = new THREE.Mesh(geo, floorMat); m.rotation.x = Math.PI / 2; m.position.y = 0.004; T3.gFloor.add(m);
+  }
+  const furnMat = lambert('#b9c1cc', { transparent: true, opacity: 0.55 });
+  for (const f of S.furniture) {
+    const m = new THREE.Mesh(T3.G.box, furnMat); m.scale.set(f.w, f.h, f.d); m.position.set(f.x, f.h / 2, f.y); m.rotation.y = -(f.a || 0); T3.gFloor.add(m);
+    addLabel3(f.name, V3(f.x, f.h + 0.05, f.y), false, 'furn');
+  }
+  // devices
+  const inv = mat3('inv', () => new THREE.MeshBasicMaterial({ visible: false }));
+  const halo = mat3('halo', () => new THREE.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: 0.35, depthWrite: false }));
+  for (const d of S.devices) {
+    const f = devFrame3(d); const g = new THREE.Group(); g.position.copy(f.pos);
+    if (f.wall) g.lookAt(f.pos.clone().add(f.n)); else g.rotation.x = Math.PI / 2; // local +Z points out of the mounting surface
+    const B = (sx: number, sy: number, sz: number, z: number, col: string) => { const m = new THREE.Mesh(T3.G.box, lambert(col)); m.scale.set(sx, sy, sz); m.position.z = z; g.add(m); return m; };
+    const Cy = (r: number, h: number, z: number, col: string, extra?: THREE.MeshLambertMaterialParameters) => { const m = new THREE.Mesh(T3.G.cyl, lambert(col, extra)); m.scale.set(r, h, r); m.rotation.x = Math.PI / 2; m.position.z = z; g.add(m); return m; };
+    if (d.type === 'panel') { B(0.34, 0.46, 0.1, 0.05, '#3b434e'); B(0.27, 0.36, 0.012, 0.104, '#68727f'); B(0.2, 0.04, 0.01, 0.112, '#f08a24'); }
+    else if (d.type === 'socket') { B(0.13, 0.13, 0.008, 0.004, '#3b434e'); B(0.11, 0.11, 0.014, 0.012, '#f7f8fa'); Cy(0.04, 0.012, 0.024, '#2f7fd9'); }
+    else if (d.type === 'switch') { B(0.13, 0.13, 0.008, 0.004, '#3b434e'); B(0.11, 0.11, 0.014, 0.012, '#f7f8fa'); B(0.05, 0.075, 0.012, 0.025, '#d98a2b'); }
+    else if (d.type === 'box') { Cy(0.05, 0.04, 0.02, '#8d96a2'); Cy(0.052, 0.006, 0.042, '#aab2bc'); }
+    else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, lambert('#ffd27a', { emissive: '#ffb43a', emissiveIntensity: 0.6 })); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
+    const isSel = !!sel && sel.kind === 'device' && sel.id === d.id;
+    if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(h); }
+    const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
+    T3.gDev.add(g);
+    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(S.H - (d.type === 'light' ? 0.32 : 0.08)), isSel);
+  }
+  // cables
+  for (const c of S.cables) {
+    const isSel = sel && sel.kind === 'cable' && sel.id === c.id;
+    const m = lambert(c.color, isSel ? { emissive: C.acc, emissiveIntensity: 0.45 } : {});
+    const P = path3(c.points); const r = isSel ? 0.016 : 0.011;
+    for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }
+    for (const p of P) ball3(T3.gCab, p, r, m);
+  }
+  // handles for the selection
+  const hm = mat3('handle', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false, transparent: true, opacity: 0.9 }));
+  if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
+  if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
+  overlay3D();
+}
+function addLabel3(text: string, pos: THREE.Vector3, isSel: boolean, cls?: string): void {
+  const el = document.createElement('div'); el.className = 'lbl' + (isSel ? ' sel' : '') + (cls ? ' ' + cls : ''); el.textContent = text; $('labels').appendChild(el);
+  T3.labels.push({ el, pos });
+}
+function updateLabels3(): void {
+  const r = $('stage').getBoundingClientRect(); const cam = T3.camera; const v = new THREE.Vector3();
+  const occRay = T3.occ || (T3.occ = new THREE.Raycaster()); const wallMeshes = T3.gWalls.children.filter((o) => (o as THREE.Mesh).isMesh);
+  const dist = cam.position.distanceTo(T3.controls.target);
+  for (const l of T3.labels) {
+    if (!app.showLabels || app.viewMode !== '3d') { l.el.style.display = 'none'; continue; }
+    v.copy(l.pos).project(cam);
+    const dl = cam.position.distanceTo(l.pos); const far = dl > Math.max(14, dist * 1.6);
+    if (v.z > 1 || v.z < -1 || far) { l.el.style.display = 'none'; continue; }
+    if (!app.xray) {
+      occRay.set(cam.position, l.pos.clone().sub(cam.position).normalize()); occRay.far = dl - 0.03;
+      if (occRay.intersectObjects(wallMeshes, false).length) { l.el.style.display = 'none'; continue; }
+    }
+    l.el.style.display = ''; l.el.style.transform = `translate(${((v.x + 1) / 2 * r.width).toFixed(1)}px,${((1 - v.y) / 2 * r.height).toFixed(1)}px) translate(-50%,-150%)`;
+  }
+  const tip = $('tip3');
+  if (T3.tip && app.viewMode === '3d') {
+    v.copy(T3.tip.pos).project(cam);
+    if (v.z < 1) { tip.hidden = false; tip.textContent = T3.tip.text; tip.style.transform = `translate(${((v.x + 1) / 2 * r.width).toFixed(1)}px,${((1 - v.y) / 2 * r.height).toFixed(1)}px) translate(14px,-130%)`; } else tip.hidden = true;
+  } else tip.hidden = true;
+}
+// transient overlay: drafts, hover marker, ceiling grid
+let hover3: { snap: Snap | null } | null = null;
+export function clearHover3(): void { hover3 = null; }
+export function overlay3D(): void {
+  if (!T3.ok) return; readColors();
+  const S = app.S, draft = app.draft;
+  const g = T3.gOver; g.children.slice().forEach((o) => { g.remove(o); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
+  if (T3.ceilGrid) { T3.ceilGrid.visible = ['cable', 'light', 'box'].includes(app.tool); T3.ceilGrid.position.y = S.H; }
+  T3.tip = null;
+  const acc = mat3('accT', () => new THREE.MeshLambertMaterial({ color: C.acc, transparent: true, opacity: 0.45, depthWrite: false }));
+  const mk = mat3('mk', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false }));
+  const snap = hover3 && hover3.snap;
+  if (draft && draft.type === 'wall') {
+    const pts = draft.pts.slice(); if (snap) pts.push(snap as { x: number; y: number });
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!, b = pts[i]!; const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 0.01) continue;
+      const geo = new THREE.BoxGeometry(L + WALL_T, S.H, WALL_T); const m = new THREE.Mesh(geo, acc); m.userData.own = true; m.position.set((a.x + b.x) / 2, S.H / 2, (a.y + b.y) / 2); m.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x); g.add(m);
+    }
+    draft.pts.forEach((p) => { const b = ball3(g, V3(p.x, 0.02, p.y), 0.06, mk); b.renderOrder = 11; });
+    if (snap && draft.pts.length) { const a = draft.pts[draft.pts.length - 1]!; T3.tip = { pos: V3(snap.x!, 0.05, snap.y!), text: fmt(Math.hypot(snap.x! - a.x, snap.y! - a.y)) + ' м' + (snap.label ? ' · ' + snap.label : '') }; }
+  }
+  if (draft && draft.type === 'cable') {
+    const pts = draft.pts.slice(); if (snap && snap.kind) pts.push(cleanPt(snap));
+    const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
+    const m = mat3('draftCab' + ct.color, () => new THREE.MeshBasicMaterial({ color: ct.color, transparent: true, opacity: 0.85 }));
+    const P = path3(pts); for (let i = 1; i < P.length; i++) seg3(g, P[i - 1]!, P[i]!, 0.014, m); P.forEach((p) => ball3(g, p, 0.02, m));
+  }
+  if (snap) {
+    let pos: THREE.Vector3 | null = null;
+    if (snap.kind) pos = pt3(cleanPt(snap));
+    else if (snap.pos3) pos = snap.pos3;
+    else if (snap.x != null) pos = V3(snap.x, 0.02, snap.y!);
+    if (pos) { const b = ball3(g, pos, 0.035, mk); b.renderOrder = 12; if (!T3.tip && snap.label) T3.tip = { pos, text: snap.label }; }
+  }
+  dirty3 = true;
+}
+
+// raycasting helpers
+function cast3(e: { clientX: number; clientY: number }): void { const r = T3.el.getBoundingClientRect(); T3.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); T3.ray.setFromCamera(T3.ndc, T3.camera); }
+function hits3(groups: THREE.Object3D[]) { return T3.ray.intersectObjects(groups, true).filter((h) => h.object.userData && h.object.userData.kind); }
+function planeHit(y: number): THREE.Vector3 | null { const v = new THREE.Vector3(); const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y); return T3.ray.ray.intersectPlane(pl, v) ? v : null; }
+function floorPt() { const v = planeHit(0); return v ? { x: v.x, y: v.z } : null; }
+function ceilPt() { const v = planeHit(app.S.H); return v ? { x: v.x, y: v.z, dist: v.distanceTo(T3.ray.ray.origin) } : null; }
+function wallInfo(h: THREE.Intersection) {
+  const S = app.S; const w = wallById(S, h.object.userData.id); if (!w) return null; const pr = projWall(w, h.point.x, h.point.z);
+  const raw = sideRaw(w, h.point.x, h.point.z); const th = w.th || WALL_T;
+  const side = Math.abs(raw) > th * 0.3 ? (raw < 0 ? -1 : 1) : sideOf(w, T3.camera.position.x, T3.camera.position.z);
+  return { wall: w, t: pr.t, side, x: pr.x, y: pr.y, hz: clamp(h.point.y, 0, S.H) };
+}
+function firstWallHit() { const h = hits3([T3.gWalls])[0]; return h ? wallInfo(h) : null; }
+function snapPlace3(kind: Device['type']) {
+  const S = app.S; const T = TYPES[kind]; const wantWall = T.place === 'wall' || (T.place === 'any' && app.boxPlace === 'wall');
+  if (wantWall) {
+    const wi = firstWallHit(); if (!wi) return { ok: false as const, label: 'Посочете лицето на стена' };
+    const z = app.fixDevH ? (app.placeH[kind] ?? T.z!) : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, S.H);
+    const o = wallOff(wi.wall, wi.t, wi.side, 0.02);
+    return { ok: true as const, wallId: wi.wall.id, t: wi.t, side: wi.side, x: wi.x, y: wi.y, z, label: 'стена ' + wi.wall.name + ' · h ' + cm(z) + ' см', pos3: V3(o.x, z, o.y) };
+  }
+  const c = ceilPt(); if (!c) return { ok: false as const, label: 'Посочете тавана' };
+  const x = snapGrid(c.x), y = snapGrid(c.y);
+  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, S.H - 0.02, y) };
+}
+function snapCable3(): Snap | null {
+  const S = app.S;
+  const dh = hits3([T3.gDev])[0];
+  if (dh) { const d = devById(S, dh.object.userData.id); if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name }; }
+  if (app.cableMode === 'ceiling') {
+    const c = ceilPt();
+    if (c) {
+      const nw = nearestWall(S, c.x, c.y, 0.15); if (nw) return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: S.H, side: sideOf(nw.wall, c.x, c.y), label: wallPtLabel(S, nw.wall, S.H) };
+      const q = orthoCeil(c.x, c.y); return { kind: 'ceiling', x: q.x, y: q.y, label: 'таван' };
+    }
+    const wi = firstWallHit(); if (wi) return { kind: 'wall', wallId: wi.wall.id, t: wi.t, z: S.H, side: wi.side, label: wallPtLabel(S, wi.wall, S.H) };
+    return null;
+  }
+  const wi = firstWallHit();
+  if (wi) {
+    let t = wi.t, z = app.fixCabH ? Math.min(app.cableH, S.H) : snapZ(wi.hz);
+    const lp = lastDraftPt();
+    if (app.ortho && lp && !app.fixCabH) { // keep runs on the same wall horizontal or vertical
+      const lw = lp.kind === 'wall' ? lp.wallId : (lp.kind === 'device' ? (devById(S, lp.deviceId) || { wallId: null }).wallId : null);
+      if (lw === wi.wall.id) {
+        const q = ptPos(S, lp); const lt = projWall(wi.wall, q.x, q.y).t; const L = wallLen(wi.wall);
+        if (Math.abs(t - lt) * L < Math.abs(z - q.z)) t = lt; else z = q.z;
+      }
+    }
+    return { kind: 'wall', wallId: wi.wall.id, t, z, side: wi.side, label: wallPtLabel(S, wi.wall, z) };
+  }
+  const c = ceilPt(); if (c) { const q = orthoCeil(c.x, c.y); return { kind: 'ceiling', x: q.x, y: q.y, label: 'таван' }; }
+  return null;
+}
+function computeSnap3(): Snap | null {
+  const tool = app.tool;
+  if (tool === 'wall') { const f = floorPt(); return f ? snapWallPoint3(f.x, f.y) : null; }
+  if (tool === 'cable') return snapCable3();
+  if (isDeviceTool(tool)) { const s = snapPlace3(tool); return s.ok ? { pos3: s.pos3, label: s.label } : { label: s.label }; }
+  return null;
+}
+function snapWallPoint3(x: number, y: number): Snap { const keep = app.view.s; app.view.s = Math.max(30, dist3PxScale()); const p = snapWallPoint(x, y); app.view.s = keep; return p; }
+function dist3PxScale(): number { const d = T3.camera.position.distanceTo(T3.controls.target); return clamp(900 / d, 20, 300); }
+function pickHit3() { // small devices win over the cables that run into them
+  const all = hits3([T3.gDev, T3.gCab, T3.gWalls]); if (!all.length) return null;
+  const dh = all.find((h) => h.object.userData.kind === 'device');
+  if (dh && !all.some((h) => h.object.userData.kind === 'wall' && h.distance < dh.distance - 0.05)) return dh;
+  return all[0]!;
+}
+function pick3() {
+  const h = pickHit3(); if (!h) return null;
+  const u = h.object.userData; return { kind: u.kind, id: u.id };
+}
+function pickDrag3(): Drag | null {
+  const S = app.S, sel = app.sel;
+  const hh = T3.ray.intersectObjects(T3.gHandles.children, false)[0];
+  if (hh) { const u = hh.object.userData; return u.h === 'cablePt' ? { kind: 'cablePt', id: u.id, idx: u.idx } : { kind: 'wallEnd', id: u.id, end: u.end }; }
+  if (!sel) return null;
+  const h = pickHit3(); if (!h) return null; const u = h.object.userData;
+  if (sel.kind === 'device' && u.kind === 'device' && u.id === sel.id) return { kind: 'device', id: u.id };
+  if (sel.kind === 'wall' && u.kind === 'wall' && u.id === sel.id) { const w = wallById(S, u.id); const f = floorPt(); if (w && f) return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, start: f }; }
+  return null;
+}
+function applyDrag3(d: Drag): void {
+  const S = app.S;
+  if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
+  if (d.kind === 'device') {
+    const dev = devById(S, d.id); if (!dev) return;
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dev.wallId = wi.wall.id; dev.t = wi.t; dev.side = wi.side; if (!app.fixDevH) dev.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, S.H); }
+    else { const c = ceilPt(); if (c) { dev.x = snapGrid(c.x); dev.y = snapGrid(c.y); } }
+    return;
+  }
+  if (d.kind === 'cablePt') {
+    const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
+    if (p.kind === 'wall') { const wi = firstWallHit(); if (!wi) return; p.wallId = wi.wall.id; p.t = wi.t; p.side = wi.side; if (!isCeil(S, p.z) && !app.fixCabH) p.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, S.H); }
+    else { const cp = ceilPt(); if (cp) { p.x = snapGrid(cp.x); p.y = snapGrid(cp.y); } }
+  }
+}
+function tap3(): void {
+  const tool = app.tool;
+  if (tool === 'select') { app.sel = pick3(); commit(); if (app.sel && app.isTouchOnly && window.innerWidth <= 860) toast('Влачете маркирания елемент, за да го местите'); return; }
+  if (tool === 'wall') { const f = floorPt(); if (f) wallTap(snapWallPoint3(f.x, f.y)); return; }
+  if (isDeviceTool(tool)) { const s = snapPlace3(tool); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
+  if (tool === 'cable') { const s = snapCable3(); if (s) cableTap(s); else toast('Посочете стена, таван или елемент'); }
+}
+function bindPointer3(el: HTMLCanvasElement): void {
+  let p3: { id: number; x: number; y: number; t: number; drag: Drag | null; moved: boolean; pushed: boolean } | null = null; const down = new Set<number>();
+  el.addEventListener('pointerdown', (e) => {
+    down.add(e.pointerId); app.isTouchOnly = e.pointerType === 'touch';
+    if (down.size > 1) { if (p3 && p3.pushed) commit(); p3 = null; T3.controls.enabled = true; return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) { p3 = null; return; }
+    cast3(e);
+    const drag = (app.tool === 'select' && !app.spaceDown) ? pickDrag3() : null;
+    p3 = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), drag, moved: false, pushed: false };
+    if (drag) { T3.controls.enabled = false; try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (p3 && p3.id === e.pointerId) {
+      if (Math.hypot(e.clientX - p3.x, e.clientY - p3.y) > (e.pointerType === 'touch' ? 10 : 5)) p3.moved = true;
+      if (p3.drag && p3.moved) { cast3(e); if (!p3.pushed) { pushHistory(); p3.pushed = true; } applyDrag3(p3.drag); rebuild3D(); }
+      return;
+    }
+    if (e.pointerType === 'touch') return;
+    cast3(e); const f = floorPt(); if (f) $('coords').textContent = `x ${fmt(f.x)}  y ${fmt(f.y)} м`;
+    hover3 = { snap: computeSnap3() }; overlay3D();
+    let over = false; if (app.tool === 'select') { over = !!(T3.ray.intersectObjects(T3.gHandles.children, false)[0] || hits3([T3.gDev, T3.gCab, T3.gWalls])[0]); }
+    el.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? (over ? 'pointer' : 'default') : 'crosshair';
+  });
+  const up = (e: PointerEvent) => {
+    down.delete(e.pointerId); if (!p3 || p3.id !== e.pointerId) return;
+    const p = p3; p3 = null; T3.controls.enabled = true;
+    if (p.drag && p.moved) { if (p.pushed) commit(); return; }
+    if (!p.moved && performance.now() - p.t < 800 && e.type === 'pointerup') { cast3(e); tap3(); if (e.pointerType === 'touch') { hover3 = null; overlay3D(); } }
+  };
+  window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  el.addEventListener('pointerleave', () => { if (!p3) { hover3 = null; overlay3D(); } });
+}
+export function fit3D(top: boolean): void {
+  if (!T3.ok) return; resize3D(); const S = app.S; const b = bounds(S); const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2; const size = Math.max(3, b.maxx - b.minx, b.maxy - b.miny);
+  const c = T3.controls, cam = T3.camera; c.target.set(cx, top ? 0 : 0.6, cy);
+  const fov = cam.fov * Math.PI / 180; const dist = (size * 0.66) / Math.tan(fov / 2) / Math.min(1, cam.aspect) + 1.5;
+  if (top) cam.position.set(cx, dist * 0.8 + S.H, cy + 0.001);
+  else { const s = new THREE.Spherical(dist * 1.02, 0.72, 0.5); const off = new THREE.Vector3().setFromSpherical(s); cam.position.copy(c.target).add(off); }
+  cam.lookAt(c.target); c.update(); dirty3 = true;
+}
+export function orbit3(dAz: number, dPol: number): void { const c = T3.controls, cam = T3.camera; const off = cam.position.clone().sub(c.target); const s = new THREE.Spherical().setFromVector3(off); s.theta += dAz; s.phi = clamp(s.phi + dPol, 0.02, Math.PI * 0.495); off.setFromSpherical(s); cam.position.copy(c.target).add(off); c.update(); dirty3 = true; }
+export function dolly3(f: number): void { const c = T3.controls, cam = T3.camera; const off = cam.position.clone().sub(c.target); const L = clamp(off.length() / f, c.minDistance, c.maxDistance); off.setLength(L); cam.position.copy(c.target).add(off); c.update(); dirty3 = true; }
+/** Tool switch: the left mouse button and one finger pan with the „Ръка“ tool, rotate otherwise. */
+export function setTool3(pan: boolean): void { if (!T3.ok) return; T3.controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; T3.controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; }
+/** PNG snapshot of the 3D view. */
+export function snapshot3(): string { T3.renderer.render(T3.scene, T3.camera); return T3.el.toDataURL('image/png'); }
