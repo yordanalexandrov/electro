@@ -6,9 +6,8 @@ import { app } from './state.ts';
 import { renderSide } from './panel.ts';
 import { rebuild, toast, updateUI } from './ui.ts';
 
-let _uid = 0;
-export function uid(p: string): string { _uid++; return p + Date.now().toString(36).slice(-4) + _uid.toString(36); }
-export function nextName(P: Project, kind: string, short: string): string { P.seq[kind] = (P.seq[kind] || 0) + 1; return short + P.seq[kind]; }
+import { nextName, uid } from './ids.ts';
+export { nextName, uid };
 
 export const undoStack: string[] = [];
 export const redoStack: string[] = [];

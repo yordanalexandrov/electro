@@ -2,7 +2,7 @@
 import { emptyProject, type CablePoint, type Device, type DeviceType, type Project } from '@electro/shared';
 import { CABLE_TYPES, TYPES, WALL_T } from './constants.ts';
 import { nearestWall, sideOf } from './geometry.ts';
-import { nextName, uid } from './model.ts';
+import { nextName, uid } from './ids.ts';
 
 export function sampleProject(): Project {
   const st = emptyProject(); st.name = 'Апартамент 48 м² · пример'; st.layout.H = 2.6;

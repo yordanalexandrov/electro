@@ -1,5 +1,6 @@
 packages:
   - shared
   - web
+  - server
 allowBuilds:
   esbuild: true
