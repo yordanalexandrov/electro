@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Електро Трасе</title>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><b>Електро Трасе</b><span>POC · ел. инсталация в 3D</span></div>
+    <div class="seg" role="group" aria-label="Изглед">
+      <button id="vm3" title="3D изглед (3)">3D</button><button id="vm2" title="План отгоре (2)">План</button>
+    </div>
+    <input type="text" id="projName" aria-label="Име на проекта" placeholder="Име на проекта">
+    <div class="sep hideM"></div>
+    <div class="group">
+      <button id="btnNew" class="hideM" title="Нов празен проект">Ново</button>
+      <button id="btnRila" class="hideM" title="Зареди апартамента от Rila.sh3d, вариант C">Рила C</button>
+      <button id="btnSample" class="hideM" title="Зареди измисления примерен апартамент">Пример</button>
+      <button id="btnImport" class="hideM" title="Отвори JSON">Отвори</button>
+      <button id="btnExport" class="hideM" title="Запази като JSON">Запази</button>
+      <button id="btnPng" class="hideM" title="Снимка на изгледа (PNG)">PNG</button>
+    </div>
+    <div class="sep hideM"></div>
+    <div class="group">
+      <button id="btnUndo" title="Отмени (Ctrl+Z)" aria-label="Отмени">↶</button>
+      <button id="btnRedo" title="Повтори (Ctrl+Y)" aria-label="Повтори">↷</button>
+      <button id="btnOrtho" class="on hideM" title="Ортогонално чертане (O)">Орто</button>
+    </div>
+    <label class="hideM">Таван <input type="number" id="ceilH" step="5" min="200" max="500"> см</label>
+    <span style="flex:1"></span>
+    <button id="btnSide">Свойства</button>
+  </header>
+
+  <aside class="rail" id="rail"></aside>
+
+  <main class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div id="labels"><div id="tip3" hidden></div></div>
+    <div class="hud" id="hud"></div>
+    <div class="draftbar" id="draftbar" hidden>
+      <button id="btnFinish" class="primary">Готово ⏎</button>
+      <button id="btnUndoPt" title="Махни последната точка">← точка</button>
+      <button id="btnCancel">Отказ Esc</button>
+    </div>
+    <div class="corner">
+      <button id="btnTop" title="Поглед отгоре (Shift+F)">Отгоре</button>
+      <button id="btnFit" title="Побери в екрана (F)">Побери</button>
+      <button id="btnXray" title="Прозрачни стени (X)">Прозрачни</button>
+      <button id="btnLbl" class="on" title="Етикети (N)">Етикети</button>
+      <button id="zoomOut" title="Намали (−)" aria-label="Намали">−</button>
+      <button id="zoomIn" title="Увеличи (+)" aria-label="Увеличи">+</button>
+    </div>
+    <div class="toast" id="toast"></div>
+  </main>
+
+  <aside class="side" id="side">
+    <button class="closer" id="btnSideClose">Затвори</button>
+    <div class="tabs">
+      <button data-tab="props" class="on">Свойства</button>
+      <button data-tab="list">Списък</button>
+      <button data-tab="help">Помощ</button>
+    </div>
+    <div class="tabbody" id="tab-props"></div>
+    <div class="tabbody" id="tab-list" hidden></div>
+    <div class="tabbody help" id="tab-help" hidden>
+      <h3>Клавиатура</h3>
+      <dl>
+        <dt>V W T B K S L C</dt><dd>Избор, стена, табло, кутия, контакт, ключ, лампа, кабел</dd>
+        <dt>3 / 2</dt><dd>3D изглед / план отгоре</dd>
+        <dt>Enter</dt><dd>Завършва стената или кабела</dd>
+        <dt>Esc</dt><dd>Отказ от чертане, после сваля избора</dd>
+        <dt>Backspace</dt><dd>Маха последната точка при чертане</dd>
+        <dt>Delete</dt><dd>Изтрива маркирания елемент</dd>
+        <dt>Tab</dt><dd>При кабел: превключва „по стена“ и „по тавана“</dd>
+        <dt>Ctrl+Z / Ctrl+Y</dt><dd>Отмени / повтори</dd>
+        <dt>← → ↑ ↓</dt><dd>3D: върти камерата. План: мести</dd>
+        <dt>F, Shift+F</dt><dd>Побери в екрана, поглед отгоре</dd>
+        <dt>X N O G</dt><dd>Прозрачни стени, етикети, орто, решетка</dd>
+      </dl>
+      <h3>Мишка в 3D</h3>
+      <dl>
+        <dt>Клик</dt><dd>Поставя точка или елемент. С „Избор“ маркира</dd>
+        <dt>Ляв бутон + влачене</dt><dd>Върти камерата. Маркиран елемент или точка се влачи</dd>
+        <dt>Десен бутон</dt><dd>Мести изгледа</dd>
+        <dt>Колелце</dt><dd>Приближава</dd>
+      </dl>
+      <h3>Таблет и телефон</h3>
+      <dl>
+        <dt>Докосване</dt><dd>Поставя точка или елемент, маркира</dd>
+        <dt>1 пръст</dt><dd>Върти камерата. Маркиран елемент се влачи</dd>
+        <dt>2 пръста</dt><dd>Приближава и мести</dd>
+        <dt>„Готово“</dt><dd>Завършва стена или кабел (горе вдясно)</dd>
+      </dl>
+      <h3>Как се чертае</h3>
+      <p>1. Стени: с инструмента „Стена“ кликнете ъглите по пода. „Отгоре“ и „План“ улесняват това. Клик върху началната точка затваря контура.</p>
+      <p>2. Табло, контакт и ключ се слагат с клик върху лицето на стената, на зададената височина. С отметка „по клика“ височината е там, където кликнете.</p>
+      <p>3. Разклонителна кутия: на тавана или на стена. Лампата е на тавана.</p>
+      <p>4. Кабел: започнете от табло или кутия. В режим „По стена“ кликът по стена дава точка на тази височина. В режим „По тавана“ кликът дава точка на тавана. Клик върху елемент завършва кабела.</p>
+      <p>5. Между точки на различна височина кабелът минава вертикално, после хоризонтално. Дължината включва спусканията.</p>
+      <p>Проектът се пази автоматично в този браузър. „Запази“ дава JSON, който може да се отвори после.</p>
+    </div>
+  </aside>
+
+  <footer class="status">
+    <div class="hint" id="hint"></div>
+    <div class="coords" id="coords"></div>
+  </footer>
+</div>
+
+<div id="modal"><div class="box" id="modalBox"></div></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

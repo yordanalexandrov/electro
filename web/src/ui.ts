@@ -1,0 +1,183 @@
+// Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
+import { emptyProject, readProject } from '@electro/shared';
+import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
+import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
+import { renderSide } from './panel.ts';
+import { rilaProject } from './rila.ts';
+import { sampleProject } from './sample.ts';
+import { app } from './state.ts';
+import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
+import { $, clamp, cm, esc, numIn } from './util.ts';
+import { cv, draw2D, fit2D, resize2D, zoomAt } from './view2d.ts';
+import { clearHover3, dolly3, fit3D, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
+
+// drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
+export function rebuild(): void { if (app.viewMode === '3d' && T3.ok) rebuild3D(); render(); }
+export function render(): void { if (app.viewMode === '3d' && T3.ok) overlay3D(); else draw2D(); }
+
+export function buildRail(): void {
+  const r = $('rail'); r.innerHTML = '';
+  TOOLS.forEach((t) => {
+    if (t.id === 'pan') { const g = document.createElement('div'); g.className = 'gap'; r.appendChild(g); }
+    const b = document.createElement('button'); b.dataset.tool = t.id; b.title = t.label + ' (' + t.key + ')'; b.setAttribute('aria-label', t.label);
+    b.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg><span class="t">${t.label}</span>`; b.onclick = () => setTool(t.id); r.appendChild(b);
+  });
+}
+export function setTool(id: ToolId): void {
+  if (app.draft) app.draft = null; app.tool = id; app.hover = null; clearHover3();
+  setTool3(id === 'pan');
+  updateUI(); render();
+}
+export function updateUI(): void {
+  document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
+  $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
+  $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels);
+  $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
+  $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
+  $('draftbar').hidden = !app.draft;
+  if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(app.S.H));
+  if (document.activeElement !== $('projName')) $<HTMLInputElement>('projName').value = app.S.name;
+  cv.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? 'default' : 'crosshair';
+  renderHud(); setHint();
+}
+function renderHud(): void {
+  const S = app.S, tool = app.tool;
+  const h = $('hud'); const is3 = app.viewMode === '3d'; let html = '';
+  const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(S.H)}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
+  if (tool === 'cable') {
+    html = `<div class="opt"><div class="seg"><button id="cmWall" class="${app.cableMode === 'wall' ? 'on' : ''}">По стена</button><button id="cmCeil" class="${app.cableMode === 'ceiling' ? 'on' : ''}">По тавана</button></div>
+      ${app.cableMode === 'wall' ? (is3 ? `<label><input type="checkbox" id="fixCab" ${app.fixCabH ? 'checked' : ''}> фиксирана h</label> ${hIn('cabH', app.cableH, !app.fixCabH)}` : `<span>h ${hIn('cabH', app.cableH)}</span>`) : ''}
+      <select id="cabType" aria-label="Тип кабел">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === app.cableType ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>`;
+  } else if (tool === 'panel' || tool === 'socket' || tool === 'switch') {
+    html = `<div class="opt"><span>Височина ${hIn('plH', app.placeH[tool]!, is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}</div>`;
+  } else if (tool === 'box') {
+    html = `<div class="opt"><div class="seg"><button id="bpCeil" class="${app.boxPlace === 'ceiling' ? 'on' : ''}">На тавана</button><button id="bpWall" class="${app.boxPlace === 'wall' ? 'on' : ''}">На стена</button></div>
+      ${app.boxPlace === 'wall' ? `<span>h ${hIn('plH', app.placeH.box!, is3 && !app.fixDevH)}</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
+  } else if (tool === 'wall') {
+    html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
+  }
+  h.innerHTML = html;
+  const on = (id: string, ev: 'onclick' | 'onchange', fn: (e: Event) => void) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
+  const checked = (e: Event) => (e.target as HTMLInputElement).checked;
+  const value = (e: Event) => (e.target as HTMLInputElement).value;
+  on('cmWall', 'onclick', () => { app.cableMode = 'wall'; renderHud(); render(); }); on('cmCeil', 'onclick', () => { app.cableMode = 'ceiling'; renderHud(); render(); });
+  on('fixCab', 'onchange', (e) => { app.fixCabH = checked(e); renderHud(); });
+  on('cabH', 'onchange', (e) => { app.cableH = clamp((numIn(value(e)) || 0) / 100, 0, app.S.H); });
+  on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
+  on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, app.S.H); });
+  on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
+  on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
+}
+function setHint(): void {
+  const is3 = app.viewMode === '3d', draft = app.draft;
+  const H: Partial<Record<ToolId, string>> = {
+    select: is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
+    wall: draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
+    panel: 'Кликнете върху лицето на стена, където е таблото.', socket: 'Кликнете върху стена за контакта.', switch: 'Кликнете върху стена за ключа.',
+    box: app.boxPlace === 'wall' ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.', light: 'Кликнете на тавана за лампата.',
+    cable: draft ? (app.cableMode === 'wall' ? 'Следваща точка по стена. Tab превключва към тавана. Клик върху елемент завършва.' : 'Следваща точка по тавана. Tab превключва към стена. Клик върху елемент завършва.') : 'Започнете кабела от табло, кутия или елемент.',
+    pan: 'Влачете, за да местите изгледа.',
+  };
+  $('hint').textContent = H[app.tool] || '';
+}
+let toastT: ReturnType<typeof setTimeout> | undefined;
+export function toast(msg: string): void { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
+
+// view switching
+let fitted2 = false;
+export function markFitted2(): void { fitted2 = true; }
+export function setView(mode: '3d' | '2d'): void {
+  if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
+  const first2D = app.viewMode !== '2d' && mode === '2d' && !fitted2;
+  app.viewMode = mode; cv.hidden = mode !== '2d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
+  app.hover = null; clearHover3(); savePref();
+  if (mode === '2d') { resize2D(); if (first2D) { fit2D(); fitted2 = true; } }
+  else { resize3D(); }
+  rebuild(); updateUI();
+}
+
+export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, cv.clientWidth / 2, cv.clientHeight / 2); }
+export function fitBtn(top: boolean): void { if (app.viewMode === '3d' && T3.ok) fit3D(top); else fit2D(); }
+function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updateUI(); }
+function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
+
+function bindKeyboard(): void {
+  window.addEventListener('keydown', (e) => {
+    const ae = document.activeElement as HTMLElement | null; const inField = !!ae && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ae.tagName);
+    if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (app.draft) cancelDraft(); else { app.sel = null; commit(); } return; }
+    if (inField || $('modal').classList.contains('show')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter') { if (app.draft) { e.preventDefault(); finishDraft(); } return; }
+    if (e.key === 'Tab' && app.tool === 'cable') { e.preventDefault(); app.cableMode = app.cableMode === 'wall' ? 'ceiling' : 'wall'; renderHud(); setHint(); render(); toast(app.cableMode === 'wall' ? 'Кабел по стена' : 'Кабел по тавана'); return; }
+    if (e.key === 'Backspace' && app.draft) { e.preventDefault(); undoPoint(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (app.sel) { e.preventDefault(); deleteSelected(); } return; }
+    if (e.key === ' ') { app.spaceDown = true; e.preventDefault(); return; }
+    if (e.key === '+' || e.key === '=') { zoomBtn(1.2); return; }
+    if (e.key === '-' || e.key === '_') { zoomBtn(1 / 1.2); return; }
+    if (e.key === '3') { setView('3d'); return; } if (e.key === '2') { setView('2d'); return; }
+    if (e.key.startsWith('Arrow')) {
+      e.preventDefault(); const k = e.key.slice(5); const view = app.view;
+      if (app.viewMode === '3d' && T3.ok) { if (k === 'Left') orbit3(-0.2, 0); if (k === 'Right') orbit3(0.2, 0); if (k === 'Up') orbit3(0, -0.12); if (k === 'Down') orbit3(0, 0.12); }
+      else { if (k === 'Left') view.ox += 40; if (k === 'Right') view.ox -= 40; if (k === 'Up') view.oy += 40; if (k === 'Down') view.oy -= 40; draw2D(); }
+      return;
+    }
+    const k = e.key.toUpperCase();
+    if (k === 'F') { fitBtn(e.shiftKey); return; }
+    if (e.shiftKey) return;
+    const t = TOOLS.find((t) => t.key === k); if (t) { setTool(t.id); return; }
+    if (k === 'G') { app.showGrid = !app.showGrid; setGrid3(app.showGrid); draw2D(); }
+    if (k === 'O') { app.ortho = !app.ortho; updateUI(); }
+    if (k === 'X') { toggleXray(); }
+    if (k === 'N') { toggleLabels(); }
+  });
+  window.addEventListener('keyup', (e) => { if (e.key === ' ') app.spaceDown = false; });
+}
+
+function openModal(html: string): void { $('modalBox').innerHTML = html; $('modal').classList.add('show'); }
+function closeModal(): void { $('modal').classList.remove('show'); }
+
+function bindButtons(): void {
+  $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d');
+  $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
+  $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
+  $('btnFit').onclick = () => fitBtn(false); $('btnTop').onclick = () => fitBtn(true);
+  $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels;
+  $('btnOrtho').onclick = () => { app.ortho = !app.ortho; updateUI(); };
+  $('zoomIn').onclick = () => zoomBtn(1.25); $('zoomOut').onclick = () => zoomBtn(1 / 1.25);
+  $('ceilH').onchange = (e) => { pushHistory(); const S = app.S; S.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, S.H); }); commit(); };
+  $('projName').onchange = (e) => { app.S.name = (e.target as HTMLInputElement).value; commit(); };
+  $('modal').addEventListener('click', (e) => { if ((e.target as HTMLElement).id === 'modal') closeModal(); });
+  $('btnNew').onclick = () => {
+    openModal(`<h2>Нов проект</h2><p class="muted">Текущият план ще бъде заменен с празен. Може да го върнете с „Отмени“.</p><div class="row"><button id="mOk" class="primary">Започни на чисто</button><button id="mNo">Отказ</button></div>`);
+    $('mOk').onclick = () => { pushHistory(); app.S = emptyProject(); app.sel = null; app.draft = null; closeModal(); commit(); fitBtn(false); setTool('wall'); }; $('mNo').onclick = closeModal;
+  };
+  $('btnRila').onclick = () => { pushHistory(); app.S = rilaProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е апартаментът Рила, вариант C'); };
+  $('btnSample').onclick = () => { pushHistory(); app.S = sampleProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е примерният апартамент'); };
+  $('btnExport').onclick = () => {
+    const S = app.S; const j = JSON.stringify(S, null, 1);
+    openModal(`<h2>Запази проекта</h2><p class="muted small">Копирайте текста или свалете файла. Същият текст се отваря с „Отвори“.</p><textarea id="mTxt" readonly>${esc(j)}</textarea><div class="row"><button id="mCopy" class="primary">Копирай</button><a id="mDl" download="${esc(S.name || 'proekt')}.json"><button>Свали .json</button></a><button id="mNo">Затвори</button></div>`);
+    $<HTMLAnchorElement>('mDl').href = 'data:application/json;charset=utf-8,' + encodeURIComponent(j);
+    $('mCopy').onclick = () => {
+      const ta = $<HTMLTextAreaElement>('mTxt'); const fb = () => { ta.focus(); ta.select(); toast('Текстът е маркиран. Натиснете Ctrl+C'); };
+      try { navigator.clipboard.writeText(j).then(() => toast('Копирано'), fb); } catch { fb(); }
+    };
+    $('mNo').onclick = closeModal;
+  };
+  $('btnImport').onclick = () => {
+    openModal(`<h2>Отвори проект</h2><p class="muted small">Поставете JSON от „Запази“ или изберете файл.</p><input type="file" id="mFile" accept="application/json,.json"><textarea id="mTxt" placeholder="{ ... }"></textarea><div class="row"><button id="mOk" class="primary">Зареди</button><button id="mNo">Отказ</button></div>`);
+    const apply = (txt: string) => {
+      try { const p = readProject(JSON.parse(txt)); if (!p) throw 0; pushHistory(); app.S = p; app.sel = null; app.draft = null; closeModal(); commit(); fitBtn(false); toast('Проектът е зареден'); }
+      catch { toast('Текстът не е валиден проект'); }
+    };
+    $('mFile').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => apply(r.result as string); r.readAsText(f); };
+    $('mOk').onclick = () => apply($<HTMLTextAreaElement>('mTxt').value); $('mNo').onclick = closeModal;
+  };
+  $('btnPng').onclick = () => {
+    const url = app.viewMode === '3d' && T3.ok ? snapshot3() : cv.toDataURL('image/png');
+    openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><a download="${esc(app.S.name || 'plan')}.png" href="${url}"><button class="primary">Свали .png</button></a><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;
+  };
+}
+
+export function initUI(): void { buildRail(); bindKeyboard(); bindButtons(); }

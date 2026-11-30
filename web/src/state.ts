@@ -1,0 +1,50 @@
+// Shared UI state of the editor. One mutable object, so every module reads and
+// writes the same values the POC kept in globals.
+import { emptyProject, type CablePoint } from '@electro/shared';
+import type { Vector3 } from 'three';
+import type { ToolId } from './constants.ts';
+import type { XY } from './geometry.ts';
+import type { Selection } from './validate.ts';
+
+export type { Selection };
+
+export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[] };
+
+/** A snapped pointer position: a plan point, or a Cable point in the making. */
+export interface Snap {
+  x?: number;
+  y?: number;
+  d?: number;
+  label?: string;
+  close?: boolean;
+  kind?: CablePoint['kind'];
+  deviceId?: string;
+  wallId?: string;
+  t?: number;
+  z?: number;
+  side?: number;
+  pos3?: Vector3;
+}
+
+export const app = {
+  S: emptyProject(),
+  view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets
+  viewMode: '3d' as '3d' | '2d',
+  tool: 'select' as ToolId,
+  sel: null as Selection | null,
+  draft: null as Draft | null,
+  hover: null as { wx: number; wy: number; snap: Snap | null } | null, // 2D
+  showGrid: true,
+  ortho: true,
+  xray: false,
+  showLabels: true,
+  cableMode: 'wall' as 'wall' | 'ceiling',
+  cableH: 2.3, // m, fixed height for wall-run cable points
+  fixCabH: false, // 3D: use cableH instead of the clicked height
+  fixDevH: true, // 3D: use preset device heights instead of the clicked height
+  cableType: '3x2.5',
+  placeH: { panel: 1.5, box: 2.3, socket: 0.3, switch: 1.1 } as Record<string, number>,
+  boxPlace: 'ceiling' as 'ceiling' | 'wall',
+  spaceDown: false,
+  isTouchOnly: false,
+};

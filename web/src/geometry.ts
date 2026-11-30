@@ -1,0 +1,97 @@
+// Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
+import type { Cable, CablePoint, Device, Project, Wall } from '@electro/shared';
+import { CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { clamp, cm } from './util.ts';
+
+export interface XY { x: number; y: number }
+export interface XYZ { x: number; y: number; z: number }
+
+export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.walls.find((w) => w.id === id);
+export const devById = (P: Project, id: string | null | undefined): Device | undefined => P.devices.find((d) => d.id === id);
+export const cableById = (P: Project, id: string | null | undefined): Cable | undefined => P.cables.find((c) => c.id === id);
+
+export function wallLen(w: Wall): number { return Math.hypot(w.x2 - w.x1, w.y2 - w.y1); }
+export function wallPt(w: Wall, t: number): XY { return { x: w.x1 + (w.x2 - w.x1) * t, y: w.y1 + (w.y2 - w.y1) * t }; }
+export function wallN(w: Wall): XY { const L = wallLen(w) || 1; return { x: -(w.y2 - w.y1) / L, y: (w.x2 - w.x1) / L }; }
+export function sideRaw(w: Wall, x: number, y: number): number { const L = wallLen(w) || 1; return ((w.x2 - w.x1) * (y - w.y1) - (w.y2 - w.y1) * (x - w.x1)) / L; }
+export function sideOf(w: Wall, x: number, y: number): 1 | -1 { return sideRaw(w, x, y) < 0 ? -1 : 1; }
+export function wallOff(w: Wall, t: number, side: number | undefined, extra: number): XY {
+  const p = wallPt(w, t), n = wallN(w), k = (side || 1) * ((w.th || WALL_T) / 2 + extra);
+  return { x: p.x + n.x * k, y: p.y + n.y * k };
+}
+export interface WallProjection { t: number; x: number; y: number; d: number }
+export function projWall(w: Wall, x: number, y: number): WallProjection {
+  const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L2 = dx * dx + dy * dy;
+  let t = L2 ? ((x - w.x1) * dx + (y - w.y1) * dy) / L2 : 0; t = clamp(t, 0, 1);
+  const p = wallPt(w, t); return { t, x: p.x, y: p.y, d: Math.hypot(x - p.x, y - p.y) };
+}
+export interface NearWall extends WallProjection { wall: Wall }
+export function nearestWall(P: Project, x: number, y: number, max: number): NearWall | null {
+  let best: NearWall | null = null;
+  for (const w of P.walls) { const p = projWall(w, x, y); if (p.d <= max && (!best || p.d < best.d)) best = { wall: w, ...p }; }
+  return best;
+}
+export function snapGrid(v: number): number { return Math.round(v / GRID) * GRID; }
+
+export function devPos(P: Project, d: Device): XYZ {
+  if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, P.H) }; } }
+  return { x: d.x || 0, y: d.y || 0, z: d.z == null ? P.H : Math.min(d.z, P.H) };
+}
+export function ptPos(P: Project, p: CablePoint): XYZ {
+  if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, P.H) }; } return { x: 0, y: 0, z: 0 }; }
+  return { x: p.x, y: p.y, z: P.H };
+}
+// 2D drawing positions: wall items sit on the face of the wall they are mounted on
+export function devRP(P: Project, d: Device): XYZ {
+  const p = devPos(P, d);
+  if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0.11); return { x: o.x, y: o.y, z: p.z }; } }
+  return p;
+}
+export function ptRP(P: Project, p: CablePoint): XYZ {
+  if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devRP(P, d) : { x: 0, y: 0, z: 0 }; }
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const o = wallOff(w, p.t, p.side, 0.03); return { x: o.x, y: o.y, z: Math.min(p.z, P.H) }; } }
+  return ptPos(P, p);
+}
+export function isCeil(P: Project, z: number): boolean { return z >= P.H - CEIL_EPS; }
+
+/** Length of a Cable: horizontal run plus every vertical drop between its points. */
+export function cableLength(P: Project, c: Cable): number {
+  let L = 0;
+  for (let i = 1; i < c.points.length; i++) { const a = ptPos(P, c.points[i - 1]!), b = ptPos(P, c.points[i]!); L += Math.hypot(b.x - a.x, b.y - a.y) + Math.abs(b.z - a.z); }
+  return L;
+}
+export interface Totals { all: number; by: Record<string, number> }
+export function totalsByType(P: Project): Totals {
+  const t: Totals = { all: 0, by: {} };
+  for (const c of P.cables) { const L = cableLength(P, c); t.all += L; t.by[c.type] = (t.by[c.type] || 0) + L; }
+  return t;
+}
+
+export function polyCentroid(pts: [number, number][]): XY {
+  let A = 0, cx = 0, cy = 0;
+  for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i]!, [x2, y2] = pts[(i + 1) % pts.length]!; const k = x1 * y2 - x2 * y1; A += k; cx += (x1 + x2) * k; cy += (y1 + y2) * k; }
+  if (Math.abs(A) < 1e-9) return { x: pts[0]![0], y: pts[0]![1] };
+  return { x: cx / (3 * A), y: cy / (3 * A) };
+}
+export function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  let t = L2 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0; t = clamp(t, 0, 1);
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+export interface Bounds { minx: number; miny: number; maxx: number; maxy: number; empty?: boolean }
+export function bounds(P: Project): Bounds {
+  const pts: [number, number][] = [];
+  P.walls.forEach((w) => { pts.push([w.x1, w.y1], [w.x2, w.y2]); });
+  P.devices.forEach((d) => { const p = devPos(P, d); pts.push([p.x, p.y]); });
+  if (!pts.length) return { minx: 0, miny: 0, maxx: 6, maxy: 4, empty: true };
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  pts.forEach(([x, y]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); });
+  return { minx, miny, maxx, maxy };
+}
+export function wallPtLabel(P: Project, w: Wall, z: number): string { return isCeil(P, z) ? 'таван до стена ' + w.name : 'стена ' + w.name + ' · h ' + cm(z) + ' см'; }
+
+export const cableDevices = (P: Project, c: Cable): Device[] =>
+  c.points.flatMap((p) => (p.kind === 'device' ? [devById(P, p.deviceId)] : [])).filter((d): d is Device => !!d);
+export const deviceCables = (P: Project, d: Device): Cable[] =>
+  P.cables.filter((c) => c.points.some((p) => p.kind === 'device' && p.deviceId === d.id));

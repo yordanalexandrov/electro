@@ -1,0 +1,28 @@
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
+import './style.css';
+import { load, loadPref } from './model.ts';
+import { initPanel, renderSide } from './panel.ts';
+import { rilaProject } from './rila.ts';
+import { app } from './state.ts';
+import { readColors } from './theme.ts';
+import { fitBtn, initUI, markFitted2, setView, updateUI } from './ui.ts';
+import { cv, draw2D, init2D, resize2D } from './view2d.ts';
+import { applyTheme3, init3D, resize3D, T3 } from './view3d.ts';
+
+init2D();
+initPanel();
+initUI();
+loadPref();
+if (!load()) app.S = rilaProject();
+const has3D = init3D();
+if (!has3D) app.viewMode = '2d';
+new ResizeObserver(() => { if (app.viewMode === '2d') resize2D(); }).observe(cv);
+const onTheme = () => { readColors(); if (T3.ok) applyTheme3(); draw2D(); renderSide(); };
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
+new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+setView(app.viewMode);
+requestAnimationFrame(() => { resize3D(); resize2D(); fitBtn(false); if (app.viewMode === '2d') markFitted2(); renderSide(); updateUI(); });
