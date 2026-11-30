@@ -33,15 +33,15 @@ export function draw2D(): void {
   const W = cv.clientWidth, Hh = cv.clientHeight; ctx.clearRect(0, 0, W, Hh);
   ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, Hh);
   if (app.showGrid) drawGrid(W, Hh);
-  for (const r of S.rooms) {
+  for (const r of S.layout.rooms) {
     ctx.beginPath(); r.pts.forEach(([x, y], i) => { const p = toScreen(x, y); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }); ctx.closePath(); ctx.globalAlpha = .75; ctx.fillStyle = C.floor; ctx.fill(); ctx.globalAlpha = 1;
     if (view.s >= 30 && r.area) { const c = polyCentroid(r.pts), p = toScreen(c.x, c.y); ctx.fillStyle = C.muted; ctx.font = '11px ' + C.mono; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(fmt(r.area) + ' м²', p.x, p.y); }
   }
-  for (const f of S.furniture) {
+  for (const f of S.layout.furniture) {
     const p = toScreen(f.x, f.y); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(f.a || 0); ctx.strokeStyle = C.muted; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.strokeRect(-f.w / 2 * view.s, -f.d / 2 * view.s, f.w * view.s, f.d * view.s); ctx.setLineDash([]); ctx.restore();
     if (view.s >= 55 && app.showLabels) { ctx.fillStyle = C.muted; ctx.font = '10px ' + C.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(f.name, p.x, p.y); }
   }
-  for (const w of S.walls) {
+  for (const w of S.layout.walls) {
     const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2); const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
     ctx.lineCap = 'square'; ctx.lineWidth = Math.max(3, (w.th || WALL_T) * view.s); ctx.strokeStyle = isSel ? C.acc : C.wall; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     if (view.s >= 30 && wallLen(w) > Math.max(0.45, 70 / view.s)) {
@@ -50,7 +50,7 @@ export function draw2D(): void {
     }
     if (isSel) { for (const p of [a, b]) { ctx.fillStyle = C.dev; ctx.strokeStyle = C.acc; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 7); ctx.fill(); ctx.stroke(); } }
   }
-  for (const o of S.doors) {
+  for (const o of S.layout.doors) {
     const w = wallById(S, o.wallId); if (!w) continue; const L = wallLen(w); const a = wallPt(w, clamp(o.t - o.w / 2 / L, 0, 1)), b = wallPt(w, clamp(o.t + o.w / 2 / L, 0, 1)); const sa = toScreen(a.x, a.y), sb = toScreen(b.x, b.y);
     ctx.lineCap = 'butt'; ctx.strokeStyle = C.paper; ctx.lineWidth = Math.max(3, (w.th || WALL_T) * view.s) + 2; ctx.beginPath(); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); ctx.stroke();
     ctx.strokeStyle = C.acc; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); ctx.stroke();

@@ -15,7 +15,7 @@ export function orthoCeil(x: number, y: number) {
 export function snapZ(z: number): number {
   const S = app.S; z = Math.round(z / ZSTEP) * ZSTEP; const lp = lastDraftPt();
   if (lp) { const pz = ptPos(S, lp).z; if (Math.abs(z - pz) < 0.1) z = pz; }
-  if (z > S.H - 0.1) z = S.H; return clamp(z, 0, S.H);
+  if (z > S.layout.H - 0.1) z = S.layout.H; return clamp(z, 0, S.layout.H);
 }
 export function cleanPt(p: Snap): CablePoint {
   if (p.kind === 'device') return { kind: 'device', deviceId: p.deviceId! };
@@ -33,7 +33,7 @@ export function nearestDevice2(x: number, y: number, max: number) {
 }
 export function snapWallPoint(wx: number, wy: number): Snap {
   const S = app.S, draft = app.draft; const t = thr(); let best: Snap & { d: number } | null = null;
-  for (const w of S.walls) { for (const [x, y] of [[w.x1, w.y1], [w.x2, w.y2]] as const) { const d = Math.hypot(x - wx, y - wy); if (d <= t * 1.3 && (!best || d < best.d)) best = { x, y, d, label: 'ъгъл' }; } }
+  for (const w of S.layout.walls) { for (const [x, y] of [[w.x1, w.y1], [w.x2, w.y2]] as const) { const d = Math.hypot(x - wx, y - wy); if (d <= t * 1.3 && (!best || d < best.d)) best = { x, y, d, label: 'ъгъл' }; } }
   if (draft && draft.type === 'wall' && draft.pts.length > 2) { const f = draft.pts[0]!; const d = Math.hypot(f.x - wx, f.y - wy); if (d <= t * 1.5 && (!best || d < best.d)) best = { x: f.x, y: f.y, d, label: 'затваря контура', close: true }; }
   if (best) return best;
   const nw = nearestWall(S, wx, wy, t); if (nw) return { x: nw.x, y: nw.y, label: 'върху стена ' + nw.wall.name };
@@ -58,7 +58,7 @@ export function snapCable(wx: number, wy: number): Snap {
   const nd = nearestDevice2(wx, wy, t * 1.6);
   if (nd) return { kind: 'device', deviceId: nd.dev.id, label: TYPES[nd.dev.type].label + ' ' + nd.dev.name };
   const nw = nearestWall(S, wx, wy, t * 1.3);
-  if (nw) { const z = app.cableMode === 'ceiling' ? S.H : Math.min(app.cableH, S.H); return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) }; }
+  if (nw) { const z = app.cableMode === 'ceiling' ? S.layout.H : Math.min(app.cableH, S.layout.H); return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) }; }
   const c = orthoCeil(wx, wy); return { kind: 'ceiling', x: c.x, y: c.y, label: 'таван' };
 }
 
@@ -79,7 +79,7 @@ export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y
   const S = app.S; const w = wallById(S, d.id); if (!w) return;
   if (d.kind === 'wallEnd') {
     let x = wx, y = wy; const other = d.end === 1 ? { x: w.x2, y: w.y2 } : { x: w.x1, y: w.y1 }; let sn: { x: number; y: number } | null = null;
-    for (const o of S.walls) { if (o.id === w.id) continue; for (const [px, py] of [[o.x1, o.y1], [o.x2, o.y2]] as const) { if (Math.hypot(px - wx, py - wy) <= 0.15) sn = { x: px, y: py }; } }
+    for (const o of S.layout.walls) { if (o.id === w.id) continue; for (const [px, py] of [[o.x1, o.y1], [o.x2, o.y2]] as const) { if (Math.hypot(px - wx, py - wy) <= 0.15) sn = { x: px, y: py }; } }
     if (sn) { x = sn.x; y = sn.y; } else { if (app.ortho) { if (Math.abs(wx - other.x) > Math.abs(wy - other.y)) y = other.y; else x = other.x; } x = snapGrid(x); y = snapGrid(y); }
     if (d.end === 1) { w.x1 = x; w.y1 = y; } else { w.x2 = x; w.y2 = y; }
   } else if (d.kind === 'wallMove') { const dx = snapGrid(wx - start!.x), dy = snapGrid(wy - start!.y); w.x1 = d.x1 + dx; w.y1 = d.y1 + dy; w.x2 = d.x2 + dx; w.y2 = d.y2 + dy; }
@@ -91,6 +91,6 @@ export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; 
   else if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
     if (p.kind === 'wall') { const nw = nearestWall(S, wx, wy, thr() * 2); if (nw) { p.wallId = nw.wall.id; p.t = nw.t; p.side = sideOf(nw.wall, wx, wy); } }
-    else { const nw = nearestWall(S, wx, wy, thr()); if (nw) c.points[d.idx] = { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: S.H, side: sideOf(nw.wall, wx, wy) }; else { p.x = snapGrid(wx); p.y = snapGrid(wy); } }
+    else { const nw = nearestWall(S, wx, wy, thr()); if (nw) c.points[d.idx] = { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: S.layout.H, side: sideOf(nw.wall, wx, wy) }; else { p.x = snapGrid(wx); p.y = snapGrid(wy); } }
   }
 }

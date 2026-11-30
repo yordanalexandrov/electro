@@ -6,7 +6,7 @@ import { clamp, cm } from './util.ts';
 export interface XY { x: number; y: number }
 export interface XYZ { x: number; y: number; z: number }
 
-export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.walls.find((w) => w.id === id);
+export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.layout.walls.find((w) => w.id === id);
 export const devById = (P: Project, id: string | null | undefined): Device | undefined => P.devices.find((d) => d.id === id);
 export const cableById = (P: Project, id: string | null | undefined): Cable | undefined => P.cables.find((c) => c.id === id);
 
@@ -28,19 +28,19 @@ export function projWall(w: Wall, x: number, y: number): WallProjection {
 export interface NearWall extends WallProjection { wall: Wall }
 export function nearestWall(P: Project, x: number, y: number, max: number): NearWall | null {
   let best: NearWall | null = null;
-  for (const w of P.walls) { const p = projWall(w, x, y); if (p.d <= max && (!best || p.d < best.d)) best = { wall: w, ...p }; }
+  for (const w of P.layout.walls) { const p = projWall(w, x, y); if (p.d <= max && (!best || p.d < best.d)) best = { wall: w, ...p }; }
   return best;
 }
 export function snapGrid(v: number): number { return Math.round(v / GRID) * GRID; }
 
 export function devPos(P: Project, d: Device): XYZ {
-  if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, P.H) }; } }
-  return { x: d.x || 0, y: d.y || 0, z: d.z == null ? P.H : Math.min(d.z, P.H) };
+  if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, P.layout.H) }; } }
+  return { x: d.x || 0, y: d.y || 0, z: d.z == null ? P.layout.H : Math.min(d.z, P.layout.H) };
 }
 export function ptPos(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
-  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, P.H) }; } return { x: 0, y: 0, z: 0 }; }
-  return { x: p.x, y: p.y, z: P.H };
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, P.layout.H) }; } return { x: 0, y: 0, z: 0 }; }
+  return { x: p.x, y: p.y, z: P.layout.H };
 }
 // 2D drawing positions: wall items sit on the face of the wall they are mounted on
 export function devRP(P: Project, d: Device): XYZ {
@@ -50,10 +50,10 @@ export function devRP(P: Project, d: Device): XYZ {
 }
 export function ptRP(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devRP(P, d) : { x: 0, y: 0, z: 0 }; }
-  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const o = wallOff(w, p.t, p.side, 0.03); return { x: o.x, y: o.y, z: Math.min(p.z, P.H) }; } }
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const o = wallOff(w, p.t, p.side, 0.03); return { x: o.x, y: o.y, z: Math.min(p.z, P.layout.H) }; } }
   return ptPos(P, p);
 }
-export function isCeil(P: Project, z: number): boolean { return z >= P.H - CEIL_EPS; }
+export function isCeil(P: Project, z: number): boolean { return z >= P.layout.H - CEIL_EPS; }
 
 /** Length of a Cable: horizontal run plus every vertical drop between its points. */
 export function cableLength(P: Project, c: Cable): number {
@@ -82,7 +82,7 @@ export function distSeg(px: number, py: number, ax: number, ay: number, bx: numb
 export interface Bounds { minx: number; miny: number; maxx: number; maxy: number; empty?: boolean }
 export function bounds(P: Project): Bounds {
   const pts: [number, number][] = [];
-  P.walls.forEach((w) => { pts.push([w.x1, w.y1], [w.x2, w.y2]); });
+  P.layout.walls.forEach((w) => { pts.push([w.x1, w.y1], [w.x2, w.y2]); });
   P.devices.forEach((d) => { const p = devPos(P, d); pts.push([p.x, p.y]); });
   if (!pts.length) return { minx: 0, miny: 0, maxx: 6, maxy: 4, empty: true };
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;

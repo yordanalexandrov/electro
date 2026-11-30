@@ -5,7 +5,7 @@ import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, pol
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
   const p = emptyProject();
-  p.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
   return p;
 }
 
@@ -64,7 +64,7 @@ describe('walls', () => {
 
   it('finds the nearest wall within a distance', () => {
     const p = room();
-    p.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 3, x2: 4, y2: 3, th: 0.12 });
+    p.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 3, x2: 4, y2: 3, th: 0.12 });
     expect(nearestWall(p, 1, 2.5, 1)?.wall.id).toBe('w2');
     expect(nearestWall(p, 1, 1.5, 1)).toBeNull();
   });

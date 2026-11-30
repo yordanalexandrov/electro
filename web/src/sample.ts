@@ -5,8 +5,8 @@ import { nearestWall, sideOf } from './geometry.ts';
 import { nextName, uid } from './model.ts';
 
 export function sampleProject(): Project {
-  const st = emptyProject(); st.name = 'Апартамент 48 м² · пример'; st.H = 2.6;
-  const W = (x1: number, y1: number, x2: number, y2: number, name?: string) => { const w = { id: uid('w'), name: name || nextName(st, 'wall', 'С'), x1, y1, x2, y2, th: WALL_T }; st.walls.push(w); return w; };
+  const st = emptyProject(); st.name = 'Апартамент 48 м² · пример'; st.layout.H = 2.6;
+  const W = (x1: number, y1: number, x2: number, y2: number, name?: string) => { const w = { id: uid('w'), name: name || nextName(st, 'wall', 'С'), x1, y1, x2, y2, th: WALL_T }; st.layout.walls.push(w); return w; };
   W(0, 0, 8, 0); W(8, 0, 8, 6); W(8, 6, 0, 6); W(0, 6, 0, 0); // outer shell 8 × 6 m
   W(4.5, 0, 4.5, 6); W(0, 3.2, 4.5, 3.2); W(4.5, 3.5, 8, 3.5); W(6.3, 3.5, 6.3, 6);
   const D = (type: DeviceType, x: number, y: number, z: number | null, name?: string): Device => {

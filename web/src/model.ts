@@ -37,7 +37,7 @@ export function loadPref(): void {
 
 export function addWalls(pts: XY[]): void {
   const S = app.S; pushHistory(); let last = null;
-  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1]!, b = pts[i]!; if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) continue; const w = { id: uid('w'), name: nextName(S, 'wall', 'С'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, th: WALL_T }; S.walls.push(w); last = w; }
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1]!, b = pts[i]!; if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) continue; const w = { id: uid('w'), name: nextName(S, 'wall', 'С'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, th: WALL_T }; S.layout.walls.push(w); last = w; }
   if (last) app.sel = { kind: 'wall', id: last.id };
   commit();
 }
@@ -56,7 +56,7 @@ export function addCable(pts: CablePoint[]) {
 export function deleteSelected(): void {
   const sel = app.sel; if (!sel) return; pushHistory(); const S = app.S;
   if (sel.kind === 'wall') {
-    S.walls = S.walls.filter((w) => w.id !== sel.id); S.doors = S.doors.filter((o) => o.wallId !== sel.id);
+    S.layout.walls = S.layout.walls.filter((w) => w.id !== sel.id); S.layout.doors = S.layout.doors.filter((o) => o.wallId !== sel.id);
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));
     S.devices = S.devices.filter((d) => !gone.has(d.id));
     S.cables.forEach((c) => { c.points = c.points.filter((p) => !(p.kind === 'wall' && p.wallId === sel.id) && !(p.kind === 'device' && gone.has(p.deviceId))); });
