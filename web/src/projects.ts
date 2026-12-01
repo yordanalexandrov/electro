@@ -16,12 +16,14 @@ const SYNC_TEXT: Record<SyncStatus, string> = { saved: 'Записано', savin
 
 /** what was last sent or loaded, so a commit that changed nothing (a selection) writes nothing */
 let lastJson = '';
+/** the open Project, once the server answered a write with 410: what was unsaved is in an Автоматична Версия, so it may be left */
+let goneId: string | null = null;
 
 const sync = createSync({
   read: () => app.S,
   put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive),
   onStatus: showStatus,
-  onRejected: (err) => { if (err instanceof ApiError && err.status === 410) askRestoreDeleted(); else toast(errText(err)); },
+  onRejected: (err) => { if (err instanceof ApiError && err.status === 410) { goneId = app.projectId; askRestoreDeleted(); } else toast(errText(err)); },
 });
 
 /** What to tell the user about a failed request: the server's message, or that it could not be reached. */
@@ -66,6 +68,7 @@ async function openProject(id: string): Promise<void> {
   }
   if (routeId() !== id) return; // the address moved on while this was loading
   app.projectId = p.id;
+  goneId = null;
   app.S = p.data;
   app.sel = null; app.draft = null;
   undoStack.length = 0; redoStack.length = 0;
@@ -111,8 +114,8 @@ function renderItems(): void {
 
 /** The folded „Изтрити“ under the list (§4.4 т. 3); hidden while there are none. */
 function renderDeleted(gone: ProjectMeta[]): void {
-  $('pTrash').hidden = !gone.length;
-  $('pTrashN').textContent = String(gone.length);
+  $('pDeletedBox').hidden = !gone.length;
+  $('pDeletedN').textContent = String(gone.length);
   $('pDeleted').innerHTML = gone.map((p) => `<li data-id="${esc(p.id)}">
       <span class="pName"><b>${esc(p.name)}</b><span class="muted small">изтрит ${fmtDate(p.deletedAt!)} ${fmtTime(p.deletedAt!)}</span></span>
       <button data-act="restore">Възстанови</button><button data-act="forever" class="danger">Изтрий завинаги</button></li>`).join('');
@@ -186,6 +189,7 @@ function askRestoreDeleted(): void {
     await api.restore(id);
     closeModal();
     if (id !== app.projectId) return;
+    goneId = null;
     sync.open(sync.rev); lastJson = ''; noteChange();
     await sync.flush();
   });
@@ -201,7 +205,7 @@ function closeProject(): void {
 /** Writes the open Project now; false (and a toast) when it could not be saved. */
 async function savedNow(): Promise<boolean> {
   await sync.flush();
-  if (sync.status === 'saved') return true;
+  if (sync.status === 'saved' || app.projectId === goneId) return true;
   toast('Отвореният Проект още не е записан. Опитайте пак след малко.');
   return false;
 }

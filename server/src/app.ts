@@ -107,8 +107,9 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     const read = readProject(data);
     if (!read.ok) return invalid(reply, read.errors);
     if (row.deleted_at) {
-      // a write into an Изтрит Проект does not bring it back: what was sent is kept as an Автоматична Версия (§4.4 т. 4)
-      saveAutoVersion(db, row.id, row.rev, read.project, 'запис в Изтрит Проект');
+      // a write into an Изтрит Проект does not bring it back: what was sent is kept as an Автоматична Версия
+      // of the rev it was edited from (§4.4 т. 4)
+      saveAutoVersion(db, row.id, baseRev as number, read.project, 'запис в Изтрит Проект'); // SEAM (#33)
       return deleted(reply);
     }
     const rev = baseRev === row.rev ? write(row.id, read.project, row.rev) : null;
@@ -149,7 +150,14 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     if (req.query.forever === '1') {
       // „Изтрий завинаги“ takes the Версии with it
       db.exec('BEGIN');
-      try { deleteVersions(db, id); sql.hardDelete.run(id); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
+      try {
+        deleteVersions(db, id); // SEAM (#33)
+        sql.hardDelete.run(id);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     } else sql.softDelete.run(now(), id);
     return reply.code(204).send();
   });

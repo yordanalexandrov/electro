@@ -86,6 +86,10 @@ async function put(id: string, payload: object) {
   return { status: res.statusCode, body: res.json() };
 }
 
+async function list() {
+  return (await app.inject({ method: 'GET', url: '/api/projects' })).json();
+}
+
 async function get(id: string) {
   return (await app.inject({ method: 'GET', url: `/api/projects/${id}` })).json();
 }
@@ -165,8 +169,6 @@ describe('PATCH /api/projects/:id', () => {
 });
 
 describe('DELETE /api/projects/:id', () => {
-  const list = async () => (await app.inject({ method: 'GET', url: '/api/projects' })).json();
-
   it('deletes softly: the Project stays in the list as Изтрит and refuses writes with 410', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const data = (await get(p.id)).data;
@@ -197,6 +199,15 @@ describe('DELETE /api/projects/:id', () => {
     const [listed] = await list();
     expect(listed.deletedAt).toEqual(expect.any(String));
     expect(await get(p.id)).toMatchObject({ rev: 1, data: { layout: { walls: [] } } });
+  });
+
+  it('marks that Версия with the rev the changes were made on', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = (await get(p.id)).data;
+    await put(p.id, { data, baseRev: 1 });
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
+    expect((await put(p.id, { data, baseRev: 1 })).status).toBe(410);
+    expect(listVersions(db, p.id)).toMatchObject([{ rev: 1 }]);
   });
 
   it('keeps nothing from an invalid write into an Изтрит Проект', async () => {
@@ -254,7 +265,7 @@ describe('DELETE /api/projects/:id', () => {
 describe('GET /api/projects/:id', () => {
   it('records when the Project was last opened, for the 90-day cleanup of Изтрити', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
-    const listed = async () => (await app.inject({ method: 'GET', url: '/api/projects' })).json()[0];
+    const listed = async () => (await list())[0];
     expect((await listed()).lastOpenedAt).toBeNull();
 
     const before = new Date().toISOString();
