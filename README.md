@@ -36,10 +36,12 @@ scripts/deploy.sh
 Скриптът пуска `master`: `git push`, после на homesrv `git pull` в `~/electro` и `docker compose up -d --build`, накрая проверява `/api/health` през HTTPS. При първото пускане клонира repo-то (то е public). Всеки път пуска и
 
 ```sh
-tailscale serve --bg --https=18097 http://127.0.0.1:18097
+tailscale serve --yes --service=svc:electro --https=443 http://127.0.0.1:18097
 ```
 
-Приложението е на `https://homesrv.<tailnet>.ts.net:18097`, само в Tailscale. Контейнерът е с `network_mode: host` и Node слуша само на `127.0.0.1:18097`, затова портът не е достъпен по HTTP отвън. SQLite базата е в `~/electro/data`. Командата на `tailscale serve` изисква `yordan` да е operator (`sudo tailscale set --operator=yordan`). Serve трябва да е разрешен за tailnet-а веднъж: ако не е, скриптът показва линк към login.tailscale.com.
+Приложението е на `https://electro.<tailnet>.ts.net`, само в Tailscale. Това е [Tailscale Service](https://tailscale.com/docs/features/tailscale-services) `svc:electro` със собствен адрес и име в MagicDNS. Контейнерът е с `network_mode: host` и Node слуша само на `127.0.0.1:18097`, затова портът не е достъпен отвън.
+
+Еднократно в admin конзолата на Tailscale: homesrv е с tag (Services изискват tagged хост), `svc:electro` е дефиниран с порт `tcp:443`, homesrv е одобрен за хост, а grant в ACL дава достъп до service-а. Командата на `tailscale serve` изисква `yordan` да е operator (`sudo tailscale set --operator=yordan`). SQLite базата е в `~/electro/data`.
 
 three.js 0.128 и шрифтовете идват от npm, затова приложението тръгва без интернет. Проектите се пазят на сървъра (SQLite), а не в браузъра.
 

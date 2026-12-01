@@ -19,7 +19,7 @@
 | Фронтенд | Vite + TypeScript, без framework. Сегашният код се разделя на модули с непроменено поведение. |
 | Данни | Fastify + `node:sqlite` на сървъра. JSON експортът и импортът остават. |
 | Repo | Остава public. „Рила“ излиза от кода и живее само в базата на сървъра. Историята на git не се пренаписва. |
-| Хост | homesrv, `https://homesrv.<tailnet>.ts.net:18097` през `tailscale serve`. Node слуша само на `127.0.0.1:18097`. |
+| Хост | homesrv, `https://electro.<tailnet>.ts.net` през Tailscale Service `svc:electro`. Node слуша само на `127.0.0.1:18097`. |
 | Backup | Само локално на homesrv. Резервата е ръчният JSON експорт. |
 
 ## Обхват на MVP
@@ -92,7 +92,7 @@ electro/
 
 - `~/electro` е git clone. Repo-то е public, затова не трябва deploy key.
 - `docker compose` с `network_mode: host`, `HOST=127.0.0.1`, `PORT=18097`, volume `./data` за SQLite.
-- `tailscale serve --bg --https=18097 http://127.0.0.1:18097` дава HTTPS (secure context за service worker, clipboard и `crypto.randomUUID`). Достъпът остава само в Tailscale.
+- `tailscale serve --service=svc:electro --https=443 http://127.0.0.1:18097` дава HTTPS на `https://electro.<tailnet>.ts.net` (secure context за service worker, clipboard и `crypto.randomUUID`). Достъпът остава само в Tailscale.
 - `scripts/deploy.sh`: `git push` локално, после `ssh homesrv 'cd ~/electro && git pull && docker compose up -d --build'`, после проверка на `/api/health`.
 - `scripts/backup.sh`: `sqlite3 .backup` в `~/electro/backups/`, пази последните 14. Пуска се нощем от systemd user timer, извън прозореца 01:00–01:15 UTC, когато рутерът се рестартира.
 - „Рила“ стига до базата чрез еднократното пренасяне от `localStorage` (резервен вариант: импорт на JSON). След като е проверено, че е там, `RILA_C` и бутонът „Рила C“ излизат от кода. Остава измисленият примерен апартамент.
