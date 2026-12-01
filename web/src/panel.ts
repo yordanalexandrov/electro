@@ -1,9 +1,10 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import type { CablePoint, Wall } from '@electro/shared';
-import { CABLE_RESERVE, CABLE_TYPES, TYPES, WALL_T } from './constants.ts';
+import { FRAME_SLOTS_MAX, RoomKindSchema, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type Room, type Wall } from '@electro/shared';
+import { CABLE_RESERVE, CABLE_TYPES, ROOM_KINDS, WALL_MATERIALS, WALL_T } from './constants.ts';
+import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
-import { cableById, devById, devPos, deviceCables, ptPos, wallById, wallLen, ceilH } from './geometry.ts';
+import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
 import { originText } from './origin.ts';
@@ -45,22 +46,27 @@ function renderProps(): void {
   if (sel && sel.kind === 'wall' && !wallById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'device' && !devById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'cable' && !cableById(S, sel.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'room' && !roomById(S, sel.id)) sel = app.sel = null;
   if (!sel) {
     const tot = projectShown(S).total;
     el.innerHTML = `<h3>Проект</h3>
       <div class="props"><label>Стени</label><div class="num">${S.layout.walls.length}</div><label>Елементи</label><div class="num">${S.devices.length}</div><label>Кабели</label><div class="num">${S.cables.length}</div>
       ${calcRow('total', 'Общо кабел', tot.length)}<label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
-      ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}</div>
+      ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}
+      ${S.layout.rooms.length ? `<label>Стаи</label><div>${S.layout.rooms.map((r) => `<button class="pill${r.kind ? '' : ' warn'}" data-room="${esc(r.id)}" title="${r.kind ? esc(ROOM_KINDS[r.kind]) : 'без вид'}">${esc(roomName(S, r))}</button>`).join(' ')}</div>` : ''}</div>
       <h3 class="sec">Как да започнете</h3>
-      <p class="small muted">Маркирайте стена, елемент или кабел, за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Проверки“ показва какво не е наред, а „Списък“ показва метража.</p>`;
+      <p class="small muted">Маркирайте стена, елемент, кабел или Стая (в Плана), за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Проверки“ показва какво не е наред, а „Списък“ показва метража.</p>`;
+    el.querySelectorAll<HTMLElement>('[data-room]').forEach((b) => b.onclick = () => { app.sel = { kind: 'room', id: b.dataset.room! }; commit(); });
     return;
   }
+  if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
   if (sel.kind === 'wall') {
     const w = wallById(S, sel.id)!; const devs = S.devices.filter((d) => d.wallId === w.id);
     el.innerHTML = `<h3>Стена</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(w.name)}">
       <label>Дължина</label><div class="num">${fmt(wallLen(w))} м</div>
       <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}"> см</div>
+      <label for="pMat">Материал</label><select id="pMat">${WallMaterialSchema.options.map((m) => `<option value="${m}" ${m === w.material ? 'selected' : ''}>${WALL_MATERIALS[m]}</option>`).join('')}</select>
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
       <label>Елементи</label><div>${devs.length ? devs.map((d) => `<span class="pill">${esc(d.name)}</span>`).join(' ') : '<span class="muted">няма</span>'}</div>
       <div class="full row"><button id="pDel" class="danger">Изтрий стената</button></div></div>
@@ -68,14 +74,15 @@ function renderProps(): void {
       <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
     $('pTh').onchange = (e) => { pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
+    $('pMat').onchange = (e) => { pushHistory(); w.material = WallMaterialSchema.parse(val(e)); commit(); };
     $('pDel').onclick = deleteSelected;
     $('elevMini').onclick = () => { closeSide(); openElevation(w.id); };
     requestAnimationFrame(() => { const b = document.getElementById('elevMini'); if (b) drawElevationPreview(b, w); });
     return;
   }
   if (sel.kind === 'device') {
-    const d = devById(S, sel.id)!; const T = TYPES[d.type]; const p = devPos(S, d); const w = d.wallId ? wallById(S, d.wallId) : null; const cabs = deviceCables(S, d);
-    el.innerHTML = `<h3>${esc(T.label)}</h3><div class="props">
+    const d = devById(S, sel.id)!; const p = devPos(S, d); const w = d.wallId ? wallById(S, d.wallId) : null; const cabs = deviceCables(S, d);
+    el.innerHTML = `<h3>${esc(deviceLabel(d))}</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(d.name)}">
       <label>Място</label><div>${w ? 'стена ' + esc(w.name) : 'таван'}</div>
       ${w ? `<label for="pZ">Височина</label><div><input type="number" id="pZ" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(p.z)}"> см от пода</div>
@@ -83,6 +90,8 @@ function renderProps(): void {
       <label>Лице</label><div><button id="pFlip">Обърни към другата страна</button></div>`
       : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
       ${d.type === 'box' && w ? `<label>Монтаж</label><div><button id="pToCeil">Премести на тавана</button></div>` : ''}
+      ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>` : ''}
+      ${d.type === 'frame' ? frameProps(d) : ''}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
       <div class="full row"><button id="pCable" class="primary">Нов кабел от тук</button><button id="pDel" class="danger">Изтрий</button></div></div>
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
@@ -92,6 +101,8 @@ function renderProps(): void {
       $('pT').onchange = (e) => { pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
       $('pFlip').onclick = () => { pushHistory(); d.side = -(d.side || 1); commit(); };
     }
+    if (d.type === 'light') $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
+    if (d.type === 'frame') bindFrameProps(el, d);
     if (d.type === 'box' && w) { $('pToCeil').onclick = () => { pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
     $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
     $('pDel').onclick = deleteSelected;
@@ -127,6 +138,64 @@ function renderProps(): void {
     });
   }
 }
+
+/** IP of a Рамка: the choices of §7 т. 2, and the one it has if it is another. */
+const IP_CHOICES = ['IP20', 'IP44'];
+const SOCKET_KINDS: Record<string, string> = { schuko: 'шуко с капачета', 'schuko-ip44': 'шуко IP44', usb: 'USB' };
+
+/** The properties of a Рамка: IP, orientation and the editor of its Модули with the places 1–5 (§7 т. 1). */
+function frameProps(d: Frame): string {
+  const ips = IP_CHOICES.includes(d.ip) ? IP_CHOICES : [...IP_CHOICES, d.ip];
+  const used = d.slots - freeSlots(d);
+  const cells = slotCells(d).map((c, i) => {
+    const n = i + 1;
+    if (c.kind === 'none') return `<button class="slot none" data-slots="${n}" title="Направи Рамката с ${n} места" aria-label="Място ${n} е извън Рамката: направи я с ${n} места">${n}</button>`;
+    if (c.kind === 'free') return `<span class="slot free" title="Място ${n}: свободно">${n}</span>`;
+    const m = d.modules[c.index]!;
+    return `<span class="slot ${m.kind}${c.first ? '' : ' cont'}" title="Място ${n}: ${esc(moduleLabel(m))}">${n}</span>`;
+  }).join('');
+  const rows = d.modules.map((m, i) => `<div class="modrow"><span>${i + 1}. ${m.kind === 'socket' ? 'Гнездо' : 'Ключ'}</span>
+    ${m.kind === 'socket'
+      ? `<select data-sock="${i}" aria-label="Вид на гнездо ${i + 1}">${SocketKindSchema.options.map((v) => `<option value="${v}" ${v === m.socket ? 'selected' : ''}>${SOCKET_KINDS[v]}</option>`).join('')}</select>`
+      : `<select data-keys="${i}" aria-label="Клавиши на ключ ${i + 1}"><option value="1" ${m.keys.length === 1 ? 'selected' : ''}>1 Клавиш</option><option value="2" ${m.keys.length === 2 ? 'selected' : ''}>2 Клавиша</option></select>`}
+    <button data-rm="${i}" class="danger" aria-label="Махни Модул ${i + 1}">✕</button></div>`).join('');
+  const full = freeSlots(d) < 1;
+  return `<label for="pIp">IP</label><select id="pIp">${ips.map((v) => `<option ${v === d.ip ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+    <label for="pOrient">Ориентация</label><select id="pOrient"><option value="h" ${d.orient === 'h' ? 'selected' : ''}>хоризонтална</option><option value="v" ${d.orient === 'v' ? 'selected' : ''}>вертикална</option></select>
+    <label for="pSlots">Места</label><select id="pSlots">${Array.from({ length: FRAME_SLOTS_MAX }, (_, i) => i + 1).map((n) => `<option ${n === d.slots ? 'selected' : ''} ${n < Math.max(1, used) ? 'disabled' : ''}>${n}</option>`).join('')}</select>
+    <div class="full"><h4>Модули</h4><div class="slots" role="group" aria-label="Местата на Рамката">${cells}</div>
+    ${rows || '<p class="small muted">Рамката е празна.</p>'}
+    <div class="row"><button id="pAddSock" ${full ? 'disabled' : ''}>+ Гнездо</button><button id="pAddSw" ${full ? 'disabled' : ''}>+ Ключ</button>${full ? '<span class="small muted">Няма свободно място</span>' : ''}</div></div>`;
+}
+function bindFrameProps(el: HTMLElement, d: Frame): void {
+  const change = (fn: () => unknown) => { pushHistory(); if (fn() === false) toast('Модулите не се побират в толкова места'); commit(); };
+  $('pIp').onchange = (e) => change(() => { d.ip = val(e); });
+  $('pOrient').onchange = (e) => change(() => { d.orient = val(e) === 'v' ? 'v' : 'h'; });
+  $('pSlots').onchange = (e) => change(() => setSlots(d, Number(val(e))));
+  $('pAddSock').onclick = () => change(() => addModule(d, 'socket'));
+  $('pAddSw').onclick = () => change(() => addModule(d, 'switch'));
+  el.querySelectorAll<HTMLElement>('[data-slots]').forEach((b) => b.onclick = () => change(() => setSlots(d, Number(b.dataset.slots))));
+  el.querySelectorAll<HTMLElement>('[data-rm]').forEach((b) => b.onclick = () => change(() => removeModule(d, Number(b.dataset.rm))));
+  el.querySelectorAll<HTMLSelectElement>('[data-sock]').forEach((s) => s.onchange = () => change(() => {
+    const m = d.modules[Number(s.dataset.sock)]; if (m?.kind === 'socket') m.socket = SocketKindSchema.parse(s.value);
+  }));
+  el.querySelectorAll<HTMLSelectElement>('[data-keys]').forEach((s) => s.onchange = () => change(() => {
+    const m = d.modules[Number(s.dataset.keys)]; if (m) setKeys(m, s.value === '2' ? 2 : 1);
+  }));
+}
+
+/** The properties of a Стая: its name and its Вид (§7 т. 6). The polygon comes with the layout. */
+function renderRoom(r: Room): void {
+  const S = app.S, el = $('tab-props');
+  el.innerHTML = `<h3>Стая</h3><div class="props">
+    <label for="pName">Име</label><input type="text" id="pName" value="${esc(r.name)}" placeholder="${esc(roomName(S, r))}">
+    <label for="pKind">Вид</label><select id="pKind"><option value="" ${r.kind ? '' : 'selected'}>без вид (жилищна)</option>${RoomKindSchema.options.map((k) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${ROOM_KINDS[k]}</option>`).join('')}</select>
+    ${r.area ? `<label>Площ</label><div class="num">${fmt(r.area)} м²</div>` : ''}</div>
+    <p class="small muted">Видът решава подразбиранията и Проверките за устройствата в Стаята: гнездо в баня например е IP44. Стая без вид се смята за жилищна и дава Предупреждение Л7.</p>`;
+  $('pName').onchange = (e) => { pushHistory(); r.name = val(e).trim(); commit(); };
+  $('pKind').onchange = (e) => { pushHistory(); const v = val(e); r.kind = v ? RoomKindSchema.parse(v) : null; commit(); };
+}
+
 function renderList(): void {
   const S = app.S;
   const el = $('tab-list'); const shown = projectShown(S); const tot = shown.total;
@@ -140,7 +209,7 @@ function renderList(): void {
     ${shown.cables.map(([c, L]) => { const a = c.points[0]!, b = c.points[c.points.length - 1]!; const n = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отв.</span>'; return `<tr data-sel="cable:${c.id}" class="${selIs('cable', c.id)}"><td><span class="swatch" style="background:${c.color}"></span>${esc(c.name)}</td><td>${n(a)} → ${n(b)}</td>${calcCell('len:' + c.id, L.length)}</tr>${calcDetail(3, [['len:' + c.id, L.length]])}`; }).join('') || '<tr><td colspan="3" class="muted">Няма кабели</td></tr>'}</table>
     <h3 class="sec">Елементи</h3>
     <table class="list"><tr><th>Име</th><th>Вид</th><th>Място</th><th class="num">h см</th></tr>
-    ${S.devices.map((d) => { const p = devPos(S, d); const w = d.wallId ? wallById(S, d.wallId) : null; return `<tr data-sel="device:${d.id}" class="${selIs('device', d.id)}"><td>${esc(d.name)}</td><td>${esc(TYPES[d.type].label)}</td><td>${w ? esc(w.name) : 'таван'}</td><td class="num">${cm(p.z)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Няма елементи</td></tr>'}</table>`;
+    ${S.devices.map((d) => { const p = devPos(S, d); const w = d.wallId ? wallById(S, d.wallId) : null; return `<tr data-sel="device:${d.id}" class="${selIs('device', d.id)}"><td>${esc(d.name)}</td><td>${esc(deviceLabel(d))}</td><td>${w ? esc(w.name) : 'таван'}</td><td class="num">${cm(p.z)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Няма елементи</td></tr>'}</table>`;
   el.querySelectorAll<HTMLElement>('[data-sel]').forEach((tr) => tr.onclick = () => { const [k, id] = tr.dataset.sel!.split(':') as [SelKind, string]; app.sel = { kind: k, id }; showTab('props'); commit(); });
 }
 export function showTab(name: string): void {

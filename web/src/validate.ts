@@ -4,9 +4,9 @@
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
 import { checkById, type AcceptedDeviation, type CheckDef, type Project } from '@electro/shared';
 import { TYPES } from './constants.ts';
-import { devById, deviceCables } from './geometry.ts';
+import { devById, deviceCables, roomName } from './geometry.ts';
 
-export type SelKind = 'wall' | 'device' | 'cable';
+export type SelKind = 'wall' | 'device' | 'cable' | 'room';
 export interface Selection { kind: SelKind; id: string }
 
 /** One place where a Проверка fails: for an object, or for the whole Project (`sel` null). */
@@ -14,7 +14,7 @@ export interface Finding {
   /** the id of the Проверка in the catalog */
   check: string;
   sel: Selection | null;
-  /** the object as the panel names it: „Каб1“, „Контакт К1“ */
+  /** the object as the panel names it: „Каб1“, „Рамка К1“, „Стая Хол“ */
   name: string;
 }
 
@@ -35,6 +35,10 @@ export function validate(P: Project): Finding[] {
     if (n === 0 && d.type !== 'panel') at('Л15', 'device', d.id, name);
     if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
     if (d.type === 'panel' && n === 0 && P.cables.length) at('Л17', 'device', d.id, name);
+  }
+  // a Стая without a Вид counts as „жилищна“ (§7 т. 6)
+  for (const r of P.layout.rooms) {
+    if (r.kind === null) at('Л7', 'room', r.id, r.name.trim() ? `Стая ${r.name.trim()}` : roomName(P, r));
   }
   return out;
 }
@@ -77,7 +81,7 @@ export function checkReport(P: Project): CheckReport {
     else (check.level === 'error' ? r.errors : r.warnings).push(row);
   }
   // an unknown Проверка (renamed, or from a newer catalog) is not known to pass, so its acceptance stays with its object
-  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.devices, ...P.cables].map((o) => o.id));
+  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables].map((o) => o.id));
   r.keep = P.accepted.filter((a) => kept.has(a) || (!checkById(a.check) && objects.has(a.objectId)));
   return r;
 }

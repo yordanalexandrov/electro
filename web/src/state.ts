@@ -1,6 +1,7 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
-import { emptyProject, type CablePoint } from '@electro/shared';
+import { emptyProject, type CablePoint, type DeviceType } from '@electro/shared';
+import type { FrameTemplateId } from './frames.ts';
 import type { ProjectMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
@@ -56,11 +57,12 @@ export const app = {
   xray: false,
   showLabels: true,
   cableMode: 'wall' as 'wall' | 'ceiling',
-  cableH: 2.3, // m, fixed height for wall-run cable points
-  fixCabH: false, // 3D: use cableH instead of the clicked height
   fixDevH: true, // 3D: use preset device heights instead of the clicked height
   cableType: '3x2.5',
-  placeH: { panel: 1.5, box: 2.3, socket: 0.3, switch: 1.1 } as Record<string, number>,
+  /** the heights the HUD sets for a new device, m; a kind not in it takes its default (`placeZ`) */
+  placeH: { panel: 1.5 } as Partial<Record<DeviceType, number>>,
+  /** the template the tool „Рамка“ places (§7 т. 1) */
+  frameTpl: 'socket1' as FrameTemplateId,
   boxPlace: 'ceiling' as 'ceiling' | 'wall',
   spaceDown: false,
   isTouchOnly: false,

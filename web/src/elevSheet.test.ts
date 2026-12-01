@@ -2,15 +2,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
 import { frameOf, type Frame } from './elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
+import { frameFromTemplate } from './frames.ts';
 import { app } from './state.ts';
 
-// Two walls; on С1 (4 m along x, ceiling at 2.5 m) a socket 1 m from its start at 30 cm.
+// Two walls; on С1 (4 m along x, ceiling at 2.5 m) a Рамка with a гнездо 1 m from its start at 30 cm.
 function room(): Project {
   const p = emptyProject();
   p.layout.H = 2.5;
-  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
-  p.layout.walls.push({ id: 'w2', name: 'С2', x1: 4, y1: 0, x2: 4, y2: 3, th: 0.12 });
-  p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3 });
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
+  p.layout.walls.push({ id: 'w2', name: 'С2', x1: 4, y1: 0, x2: 4, y2: 3, th: 0.12, material: 'brick' });
+  p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
   return p;
 }
 const face = (): Frame => frameOf(app.S, 'w1', 1)!;
@@ -21,7 +22,7 @@ beforeEach(() => {
   // 100 px per metre: the pointer's reach is 12 cm
   Object.assign(app, {
     S: room(), viewMode: 'elev', elev: { wallId: 'w1', side: 1, view: { s: 100, ox: 0, oy: 0 } },
-    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, fixCabH: false, cableMode: 'wall',
+    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1',
   });
 });
 
@@ -51,8 +52,8 @@ describe('Разгъвката като лист', () => {
     });
 
     it('with a device places it on the face at the height set, or says why it cannot', () => {
-      app.tool = 'switch';
-      expect(elevSheet(face()).tap(at(3, 1.7))).toMatchObject({ kind: 'place', tool: 'switch', at: { wallId: 'w1', t: 0.75, side: 1, z: app.placeH.switch } });
+      app.tool = 'frame';
+      expect(elevSheet(face()).tap(at(3, 1.7))).toMatchObject({ kind: 'place', tool: 'frame', at: { wallId: 'w1', t: 0.75, side: 1, z: 1 } });
       app.tool = 'light';
       expect(elevSheet(face()).tap(at(3, 1.7))).toMatchObject({ kind: 'say', text: expect.stringContaining('на тавана') });
     });
@@ -79,7 +80,7 @@ describe('Разгъвката като лист', () => {
   });
 
   it('without a wall is empty, but has its view to pan and zoom', () => {
-    app.tool = 'socket';
+    app.tool = 'frame';
     const sh = elevSheet(null);
     expect(sh.view).toBe(app.elev.view);
     expect([sh.fit(500, 400), sh.snap(at(1, 1)), sh.tap(at(1, 1)), sh.pickDrag(at(1, 1))]).toEqual([null, null, null, null]);

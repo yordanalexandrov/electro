@@ -2,21 +2,22 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
 import { planSheet } from './planSheet.ts';
 import type { Drag } from './snap.ts';
+import { frameFromTemplate } from './frames.ts';
 import { app } from './state.ts';
 
-// One 4 m wall along the x axis, a socket on it 1 m from its start, a light in the room.
+// One 4 m wall along the x axis, a Рамка with a гнездо on it 1 m from its start, a light in the room.
 function room(): Project {
   const p = emptyProject();
   p.layout.H = 2.5;
-  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
-  p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3 });
-  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null });
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
+  p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
+  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15 });
   return p;
 }
 
 beforeEach(() => {
   // 100 px per metre: the pointer's reach is 12 cm
-  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', cableH: 2.3 });
+  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1' });
 });
 
 describe('Планът като лист', () => {
@@ -49,8 +50,8 @@ describe('Планът като лист', () => {
     });
 
     it('with a device places it on the wall, at its height, or says why it cannot', () => {
-      app.tool = 'socket';
-      expect(planSheet.tap({ x: 3, y: 0.05 })).toMatchObject({ kind: 'place', tool: 'socket', at: { wallId: 'w1', x: 3, y: 0, z: app.placeH.socket } });
+      app.tool = 'frame';
+      expect(planSheet.tap({ x: 3, y: 0.05 })).toMatchObject({ kind: 'place', tool: 'frame', at: { wallId: 'w1', x: 3, y: 0, z: 0.3 } });
       expect(planSheet.tap({ x: 3, y: 1 })).toEqual({ kind: 'say', text: 'Поставете върху стена' });
     });
 

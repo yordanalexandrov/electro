@@ -3,18 +3,19 @@ import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import {
   dragOnFace, faceOfPoint, frameOf, goToOnFace, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
+import { frameFromTemplate } from './frames.ts';
 
 const colors = {
   paper: '#paper', gm: '#gm', gM: '#gM', fg: '#fg', muted: '#muted', wall: '#wall', wall3: '#wall3',
   acc: '#acc', dev: '#dev', floor: '#floor', bad: '#bad', warn: '#warn', font: '"Sans",sans-serif', mono: 'Mono',
 };
 
-// One 4 m wall along the x axis, ceiling at 2.5 m, with a socket 1 m from its start at 30 cm.
+// One 4 m wall along the x axis, ceiling at 2.5 m, with a Рамка with a гнездо 1 m from its start at 30 cm.
 function room(): Project {
   const p = emptyProject();
   p.layout.H = 2.5;
-  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
-  p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3 });
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
+  p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
   return p;
 }
 const face = (S: Project, side: 1 | -1 = 1): Frame => frameOf(S, 'w1', side)!;
@@ -31,7 +32,7 @@ function tags(svg: string, tag: string): Record<string, string>[] {
     Object.fromEntries([...m[1]!.matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1]!, a[2]!])));
 }
 function texts(svg: string): string[] { return [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!); }
-const opts = (over: Partial<CableOpts> = {}): CableOpts => ({ tol: 0.1, ortho: true, last: null, ceiling: false, fixH: null, ...over });
+const opts = (over: Partial<CableOpts> = {}): CableOpts => ({ tol: 0.1, ortho: true, last: null, ceiling: false, ...over });
 
 describe('Разгъвката като SVG', () => {
   it('draws the face of the wall from floor to ceiling, with its length and height', () => {
@@ -90,10 +91,9 @@ describe('чертане в Разгъвката', () => {
     expect(snapFaceCable(S, face(S), 3, 1.2, opts({ last, ortho: false }))).toMatchObject({ t: 0.75, z: 1.2 });
   });
 
-  it('takes the Cable up to the ceiling „По тавана“, and to the fixed height when there is one', () => {
+  it('takes the Cable up to the ceiling „По тавана“', () => {
     const S = room();
     expect(snapFaceCable(S, face(S), 2, 1, opts({ ceiling: true }))).toMatchObject({ z: 2.5, label: 'таван до стена С1' });
-    expect(snapFaceCable(S, face(S), 2, 1, opts({ fixH: 2.3 }))).toMatchObject({ z: 2.3 });
   });
 
   it('continues a Cable begun on the ceiling in the Plan', () => {
@@ -103,8 +103,8 @@ describe('чертане в Разгъвката', () => {
 
   it('places a wall device at the pointer, at the set height when there is one', () => {
     const S = room();
-    expect(placeOnFace(S, face(S), 'switch', 3, 1.12, null)).toMatchObject({ ok: true, wallId: 'w1', t: 0.75, side: 1, x: 3, y: 0, z: 1.1 });
-    expect(placeOnFace(S, face(S, -1), 'switch', 3, 1.12, 1.2)).toMatchObject({ ok: true, t: 0.25, side: -1, z: 1.2 });
+    expect(placeOnFace(S, face(S), 'frame', 3, 1.12, null)).toMatchObject({ ok: true, wallId: 'w1', t: 0.75, side: 1, x: 3, y: 0, z: 1.1 });
+    expect(placeOnFace(S, face(S, -1), 'frame', 3, 1.12, 1.2)).toMatchObject({ ok: true, t: 0.25, side: -1, z: 1.2 });
   });
 
   it('does not place a ceiling light on a wall', () => {
@@ -140,7 +140,7 @@ describe('чертане в Разгъвката', () => {
 });
 
 describe('другото лице на стената', () => {
-  // the socket К1 is on face 1; a Cable runs on face 1 from it to a point at 3 m, 30 cm
+  // the Рамка К1 is on face 1; a Cable runs on face 1 from it to a point at 3 m, 30 cm
   function cabled(): Project {
     const S = room();
     S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }] });
@@ -218,9 +218,9 @@ describe('отиване до обект от Разгъвката', () => {
   // a second wall С2 along the y axis, a ceiling light and a Cable from К1 over the ceiling to a point on С2
   function flat(): Project {
     const S = room();
-    S.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 0, y2: 3, th: 0.12 });
-    S.devices.push({ id: 'd2', type: 'switch', name: 'Кл1', wallId: 'w2', t: 0.5, side: -1, z: 1.1 });
-    S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5 });
+    S.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 0, y2: 3, th: 0.12, material: 'brick' });
+    S.devices.push({ id: 'd2', type: 'frame', name: 'Кл1', wallId: 'w2', t: 0.5, side: -1, z: 1.1, ...frameFromTemplate('switch1', null) });
+    S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15 });
     S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.5, side: 1 }, { kind: 'ceiling', x: 1, y: 1 }] });
     S.cables.push({ id: 'c2', name: 'Каб2', type: '3x1.5', color: '#cab', points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'wall', wallId: 'w2', t: 0.5, z: 2.5, side: -1 }, { kind: 'device', deviceId: 'd2' }] });
     S.cables.push({ id: 'c3', name: 'Каб3', type: '3x1.5', color: '#cab', points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'device', deviceId: 'l1' }] });
@@ -261,7 +261,7 @@ describe('отиване до обект от Разгъвката', () => {
 describe('стената на точка от Трасето', () => {
   it('is the wall and face of a wall point or of a wall device, and none on the ceiling', () => {
     const S = room();
-    S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5 });
+    S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15 });
     expect(faceOfPoint(S, { kind: 'wall', wallId: 'w1', t: 0.5, z: 1, side: -1 })).toEqual({ wallId: 'w1', side: -1 });
     expect(faceOfPoint(S, { kind: 'device', deviceId: 'd1' })).toEqual({ wallId: 'w1', side: 1 });
     expect(faceOfPoint(S, { kind: 'device', deviceId: 'l1' })).toBeNull();

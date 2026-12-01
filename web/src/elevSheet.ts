@@ -1,10 +1,10 @@
 // The Разгъвка as a sheet on the stage: one face of a wall, world point (u, H − z) in metres,
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
-import { isDeviceTool, TYPES } from './constants.ts';
+import { isDeviceTool } from './constants.ts';
 import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type Face, type FaceDrag, type Frame } from './elevation.ts';
 import type { Sheet } from './sheet.ts';
-import { lastDraftPt } from './snap.ts';
+import { lastDraftPt, placeZ } from './snap.ts';
 import { app, type Selection, type Snap } from './state.ts';
 import { cm, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
@@ -34,10 +34,10 @@ export function elevWall(S: Project, chosen: { wallId: string | null; side: Face
 /** The pointer's reach on the sheet, m: 12 px. */
 const reach = () => 12 / app.elev.view.s;
 /** A device of `tool` at (u, z) on the face: at the height set in the HUD, or „по клика“. */
-const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null);
+const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? placeZ(tool) : null);
 function snap(f: Frame, u: number, z: number): Snap | null {
   const tool = app.tool;
-  if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { tol: reach(), ortho: app.ortho, last: lastDraftPt(), ceiling: app.cableMode === 'ceiling', fixH: app.fixCabH ? app.cableH : null });
+  if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { tol: reach(), ortho: app.ortho, last: lastDraftPt(), ceiling: app.cableMode === 'ceiling' });
   if (isDeviceTool(tool)) {
     const s = place(f, tool, u, z);
     return s.ok ? { kind: 'wall', wallId: s.wallId!, t: s.t!, z: s.z!, side: s.side!, label: s.label } : null;

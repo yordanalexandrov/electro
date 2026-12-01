@@ -21,7 +21,7 @@ describe('/api/health', () => {
   it('reports the schema version the server writes', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true, schema: 5 });
+    expect(res.json()).toEqual({ ok: true, schema: 6 });
   });
 });
 
@@ -40,7 +40,7 @@ describe('POST /api/projects', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
       id: body.id, name: 'Баня', rev: 1,
-      data: { v: 5, name: 'Баня', layout: { walls: [] }, devices: [], cables: [] },
+      data: { v: 6, name: 'Баня', layout: { walls: [] }, devices: [], cables: [] },
     });
   });
 
@@ -49,14 +49,14 @@ describe('POST /api/projects', () => {
     const { status, body } = await create({ from: 'json', data: v3 });
     expect(status).toBe(201);
     expect(body).toMatchObject({ name: 'Стар', rev: 1 });
-    expect(await get(body.id)).toMatchObject({ data: { v: 5, layout: { H: 2.7, walls: [wall] } } });
+    expect(await get(body.id)).toMatchObject({ data: { v: 6, layout: { H: 2.7, walls: [wall] } } });
   });
 
   it('imports the Project the POC kept in localStorage, which has no `v`, as a new Project (#35)', async () => {
     const poc = { name: 'Рила', H: 2.6, walls: [wall], doors: [], rooms: [], furniture: [], devices: [], cables: [], seq: {} };
     const { status, body } = await create({ from: 'json', name: poc.name, data: poc });
     expect(status).toBe(201);
-    expect(await get(body.id)).toMatchObject({ name: 'Рила', rev: 1, data: { v: 5, layout: { H: 2.6, walls: [wall] } } });
+    expect(await get(body.id)).toMatchObject({ name: 'Рила', rev: 1, data: { v: 6, layout: { H: 2.6, walls: [wall] } } });
   });
 
   it('refuses invalid JSON with 400 and the list of errors, and creates nothing', async () => {
@@ -87,7 +87,7 @@ describe('POST /api/projects', () => {
   });
 });
 
-const wall = { id: 'W1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1 };
+const wall = { id: 'W1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' };
 
 async function put(id: string, payload: object) {
   const res = await app.inject({ method: 'PUT', url: `/api/projects/${id}`, payload });
@@ -177,7 +177,7 @@ describe('PUT /api/projects/:id', () => {
 
     const { status, body } = await put(p.id, { data: v3, baseRev: 1 });
     expect(status).toBe(409);
-    expect(body).toMatchObject({ error: 'reload', schema: 5 });
+    expect(body).toMatchObject({ error: 'reload', schema: 6 });
     expect(await get(p.id)).toMatchObject({ rev: 1, data: { layout: { walls: [] } } });
   });
 
@@ -198,7 +198,7 @@ describe('PUT /api/projects/:id', () => {
 
   it('refuses an invalid document with 400 and the list of errors', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
-    const data = { ...(await get(p.id)).data, devices: [{ id: 'D1', type: 'socket', name: 'К1', wallId: 'W9', t: 0.5, z: 0.3 }] };
+    const data = { ...(await get(p.id)).data, devices: [{ id: 'D1', type: 'box', name: 'РК1', wallId: 'W9', t: 0.5, z: 2.4 }] };
 
     const { status, body } = await put(p.id, { data, baseRev: 1 });
     expect(status).toBe(400);
@@ -269,7 +269,7 @@ describe('DELETE /api/projects/:id', () => {
   it('keeps nothing from an invalid write into an Изтрит Проект', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
-    const res = await put(p.id, { data: { v: 5, name: 'Баня', layout: 'нищо' }, baseRev: 1 });
+    const res = await put(p.id, { data: { v: 6, name: 'Баня', layout: 'нищо' }, baseRev: 1 });
     expect(res.status).toBe(400);
     expect(await versionsOf(p.id)).toEqual([]);
   });
@@ -341,7 +341,7 @@ describe('GET /api/projects/:id', () => {
     const v3 = JSON.stringify({ v: 3, name: 'Рила', H: 2.7, walls: [wall], devices: [], cables: [], seq: {} });
     db.prepare('UPDATE projects SET data = ? WHERE id = ?').run(v3, p.id);
 
-    expect(await get(p.id)).toMatchObject({ rev: 1, data: { v: 5, name: 'Рила', layout: { H: 2.7, walls: [wall] } } });
+    expect(await get(p.id)).toMatchObject({ rev: 1, data: { v: 6, name: 'Рила', layout: { H: 2.7, walls: [wall] } } });
     expect((db.prepare('SELECT data FROM projects WHERE id = ?').get(p.id) as { data: string }).data).toBe(v3);
   });
 });

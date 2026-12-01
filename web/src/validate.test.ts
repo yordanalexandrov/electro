@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { checkById, emptyProject, type Device, type Project } from '@electro/shared';
+import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkMarks, checkReport, validate } from './validate.ts';
 
-const dev = (id: string, type: Device['type'], name: string): Device => ({ id, type, name, wallId: null, x: 0, y: 0, z: null });
+/** A device of `type` at the origin; a Рамка holds one гнездо. */
+function dev(id: string, type: Device['type'], name: string): Device {
+  const at = { id, name, wallId: null, x: 0, y: 0, z: null };
+  if (type === 'frame') return { ...at, type, ...frameFromTemplate('socket1', null) };
+  if (type === 'light') return { ...at, type, power: 15 };
+  return { ...at, type };
+}
 const link = (P: Project, id: string, a: string, b: string) =>
   P.cables.push({ id, name: id, type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
 const found = (P: Project) => validate(P).map((f) => `${f.check} ${f.name}`);
 
-/** A panel, a box with one cable (Л16), and a socket without a cable (Л15). */
+/** A panel, a box with one cable (Л16), and a Рамка without a cable (Л15). */
 function twoFindings(): Project {
   const P = emptyProject();
-  P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k', 'socket', 'К1'));
+  P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k', 'frame', 'К1'));
   link(P, 'c1', 't', 'b');
   return P;
 }
@@ -18,7 +25,7 @@ function twoFindings(): Project {
 describe('Проверки', () => {
   it('pass for a panel feeding a box that feeds two sockets', () => {
     const P = emptyProject();
-    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k1', 'socket', 'К1'), dev('k2', 'socket', 'К2'));
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k1', 'frame', 'К1'), dev('k2', 'frame', 'К2'));
     link(P, 'Каб1', 't', 'b'); link(P, 'Каб2', 'b', 'k1'); link(P, 'Каб3', 'b', 'k2');
     expect(validate(P)).toEqual([]);
   });
@@ -36,23 +43,47 @@ describe('Проверки', () => {
 
   it('report a cable where neither end is a panel or a box', () => {
     const P = emptyProject();
-    P.devices.push(dev('t', 'panel', 'Т1'), dev('k', 'socket', 'К1'), dev('s', 'switch', 'Кл1'));
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('k', 'frame', 'К1'), dev('s', 'frame', 'Кл1'));
     link(P, 'c1', 'k', 's');
     expect(found(P)).toContain('Л14 c1');
   });
 
   it('report unconnected devices, a box with a single cable and a panel without outgoing cables', () => {
     const P = emptyProject();
-    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('l', 'light', 'Л1'), dev('k', 'socket', 'К1'));
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('l', 'light', 'Л1'), dev('k', 'frame', 'К1'));
     link(P, 'c1', 'b', 'l');
-    expect(found(P)).toEqual(['Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Контакт К1']);
+    expect(found(P)).toEqual(['Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Рамка К1']);
+  });
+
+  it('report a Стая without a Вид, and point at it', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'));
+    P.layout.rooms.push(
+      { id: 'r1', name: 'Хол', kind: null, pts: [] },
+      { id: 'r2', name: '', kind: null, pts: [] },
+      { id: 'r3', name: 'Баня', kind: 'bathroom', pts: [] },
+    );
+    expect(validate(P)).toEqual([
+      { check: 'Л7', sel: { kind: 'room', id: 'r1' }, name: 'Стая Хол' },
+      { check: 'Л7', sel: { kind: 'room', id: 'r2' }, name: 'Стая 2' },
+    ]);
+  });
+
+  it('keep the acceptance of Л7 while the Стая has no Вид', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'));
+    P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: null, pts: [] });
+    P.accepted.push({ check: 'Л7', objectId: 'r1', reason: '' });
+    expect(checkReport(P)).toMatchObject({ warnings: [], accepted: [{ name: 'Стая Хол' }], keep: P.accepted });
+    P.layout.rooms[0]!.kind = 'living';
+    expect(checkReport(P)).toMatchObject({ accepted: [], keep: [] });
   });
 });
 
 describe('Панел „Проверки“', () => {
   it('groups the findings in Грешки and Предупреждения', () => {
     const r = checkReport(twoFindings());
-    expect(r.errors.map((x) => [x.check.id, x.name])).toEqual([['Л15', 'Контакт К1']]);
+    expect(r.errors.map((x) => [x.check.id, x.name])).toEqual([['Л15', 'Рамка К1']]);
     expect(r.warnings.map((x) => [x.check.id, x.name])).toEqual([['Л16', 'Разклонителна кутия РК1']]);
     expect(r.accepted).toEqual([]);
   });

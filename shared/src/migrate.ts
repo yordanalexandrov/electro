@@ -30,7 +30,46 @@ export const MIGRATIONS: Migrations = {
   },
   // v4 → v5: Приети отклонения and the Настройки на Проекта with the изключени Предупреждения.
   4: (d) => ({ ...d, accepted: d.accepted ?? [], settings: d.settings ?? { disabledWarnings: [] } }),
+  // v5 → v6 (spec #27, §5.3): `socket` and `switch` become Рамки, lamps get 15 W, walls are
+  // brick, and the Стаи get an id, a name and no Вид, which counts as „жилищна“ and gives Л7.
+  // The Cables stay without a Верига.
+  5: (d) => {
+    const layout = isDoc(d.layout) ? d.layout : {};
+    const taken = new Set(allIds(d));
+    const freshId = (base: string) => { let id = base; for (let n = 2; taken.has(id); n++) id = `${base}-${n}`; taken.add(id); return id; };
+    return {
+      ...d,
+      layout: {
+        ...layout,
+        walls: mapDocs(layout.walls, (w) => ({ ...w, material: w.material ?? 'brick' })),
+        rooms: mapDocs(layout.rooms, (r, i) => ({ ...r, id: r.id ?? freshId(`r${i + 1}`), name: r.name ?? '', kind: r.kind ?? null })),
+      },
+      devices: mapDocs(d.devices, toV6Device),
+    };
+  },
 };
+
+/** A device of v5 in v6: a socket or a switch as a Рамка with one Модул, a lamp with 15 W. */
+function toV6Device(dev: Doc): Doc {
+  const frame = (module: Doc): Doc => ({ ...dev, type: 'frame', slots: 1, ip: 'IP20', orient: 'h', modules: [module] });
+  if (dev.type === 'socket') return frame({ kind: 'socket', size: 1, socket: 'schuko' });
+  if (dev.type === 'switch') return frame({ kind: 'switch', size: 1, keys: [{ group: null }] });
+  if (dev.type === 'light') return { ...dev, power: dev.power ?? 15 };
+  return dev;
+}
+
+/** Maps the objects of a list a stored document has; anything else is left for the schema to name. */
+function mapDocs(list: unknown, fn: (o: Doc, i: number) => Doc): unknown {
+  return Array.isArray(list) ? list.map((o, i) => (isDoc(o) ? fn(o, i) : o)) : list;
+}
+
+/** Every id a stored document already uses. */
+function allIds(d: Doc): string[] {
+  const layout = isDoc(d.layout) ? d.layout : {};
+  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables]
+    .flatMap((list) => (Array.isArray(list) ? list : []))
+    .flatMap((o) => (isDoc(o) && typeof o.id === 'string' ? [o.id] : []));
+}
 
 /** Leaves out the fields a stored document lacked, so the schema fills its defaults. */
 function definedOnly(o: Doc): Doc {

@@ -1,4 +1,4 @@
-import type { DeviceType } from '@electro/shared';
+import type { DeviceType, RoomKind, WallMaterial } from '@electro/shared';
 
 export const CEIL_EPS = 0.015;
 export const GRID = 0.1; // m, plan snap step
@@ -10,13 +10,29 @@ export const CABLE_RESERVE = 0.1;
 export type Place = 'wall' | 'any' | 'ceiling';
 export interface DeviceKind { label: string; short: string; z: number | null; place: Place }
 
+/**
+ * The kinds of device and their default heights (§7 т. 2), to the centre from the
+ * finished floor; null is on the ceiling. A Рамка takes its height from its template
+ * (`frames.ts`), and a кутия on a wall goes in the пояс under the ceiling (`TOP_BAND`).
+ */
 export const TYPES: Record<DeviceType, DeviceKind> = {
   panel: { label: 'Табло', short: 'Т', z: 1.5, place: 'wall' },
-  box: { label: 'Разклонителна кутия', short: 'РК', z: 2.3, place: 'any' },
-  socket: { label: 'Контакт', short: 'К', z: 0.3, place: 'wall' },
-  switch: { label: 'Ключ', short: 'Кл', z: 1.1, place: 'wall' },
+  box: { label: 'Разклонителна кутия', short: 'РК', z: null, place: 'any' },
+  frame: { label: 'Рамка', short: 'Р', z: 0.3, place: 'wall' },
   light: { label: 'Лампа', short: 'Л', z: null, place: 'ceiling' },
 };
+/**
+ * The пояс 20 cm under the ceiling (Н3 чл. 1717), m: where a кутия on a wall goes,
+ * and where a Cable drawn along a wall in the Плана runs.
+ */
+export const TOP_BAND = 0.2;
+/** Мощност на лампа (spec #27, §5.1), W. */
+export const LAMP_POWER = 15;
+
+/** Вид на Стая in words, in the order the select offers them. */
+export const ROOM_KINDS: Record<RoomKind, string> = { bathroom: 'баня', kitchen: 'кухня', corridor: 'коридор', living: 'жилищна', other: 'друга' };
+/** Материал на стена in words. */
+export const WALL_MATERIALS: Record<WallMaterial, string> = { brick: 'тухла', drywall: 'гипсокартон', concrete: 'стоманобетон' };
 
 export interface CableType { id: string; label: string; color: string }
 export const CABLE_TYPES: CableType[] = [
@@ -34,8 +50,7 @@ export const TOOLS: Tool[] = [
   { id: 'wall', label: 'Стена', key: 'W', icon: 'M4 19V5h16M4 12h8v7' },
   { id: 'panel', label: 'Табло', key: 'T', icon: 'M6 4h12v16H6zM9 8h6M9 12h6M9 16h3' },
   { id: 'box', label: 'Кутия', key: 'B', icon: 'M12 4l8 8-8 8-8-8zM12 8v8M8 12h8' },
-  { id: 'socket', label: 'Контакт', key: 'K', icon: 'M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16M9 12h6M12 4v4' },
-  { id: 'switch', label: 'Ключ', key: 'S', icon: 'M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16M12 12l6-7' },
+  { id: 'frame', label: 'Рамка', key: 'R', icon: 'M3 7h18v10H3zM8.5 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M15 15l2-6' },
   { id: 'light', label: 'Лампа', key: 'L', icon: 'M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16M7 7l10 10M17 7L7 17' },
   { id: 'cable', label: 'Кабел', key: 'C', icon: 'M4 18h5l3-12 3 12h5' },
   { id: 'pan', label: 'Ръка', key: 'H', icon: 'M8 13V6a1.5 1.5 0 0 1 3 0v6m0-7a1.5 1.5 0 0 1 3 0v7m0-5a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-3-5a1.5 1.5 0 0 1 2.6-1.5L8 13' },

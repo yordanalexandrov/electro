@@ -1,6 +1,6 @@
 // The План as a sheet on the stage: the floor seen from above, world point (x, y) in metres.
 import { isDeviceTool } from './constants.ts';
-import { bounds, cableById, distSeg, nearestWall, ptRP, wallById } from './geometry.ts';
+import { bounds, cableById, distSeg, nearestWall, ptRP, roomAt, wallById } from './geometry.ts';
 import { renderPlan } from './planSvg.ts';
 import type { Sheet } from './sheet.ts';
 import { applyDrag2, nearestDevice2, snapCable, snapDevicePlace, snapWallPoint, thr, type Drag } from './snap.ts';
@@ -8,7 +8,7 @@ import { app, type Selection } from './state.ts';
 import { clamp, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
 
-/** What a click at (wx, wy) selects: a device, else a Cable, else a wall. */
+/** What a click at (wx, wy) selects: a device, else a Cable, else a wall, else the Стая on whose floor it is. */
 function hitTest2(wx: number, wy: number): Selection | null {
   const S = app.S; const t = thr();
   const nd = nearestDevice2(wx, wy, t * 1.6); if (nd) return { kind: 'device', id: nd.dev.id };
@@ -16,6 +16,8 @@ function hitTest2(wx: number, wy: number): Selection | null {
   for (const c of S.cables) { const P = c.points.map((p) => ptRP(S, p)); for (let i = 1; i < P.length; i++) { const d = distSeg(wx, wy, P[i - 1]!.x, P[i - 1]!.y, P[i]!.x, P[i]!.y); if (d <= t && (!best || d < best.d)) best = { id: c.id, d }; } }
   if (best) return { kind: 'cable', id: best.id };
   const nw = nearestWall(S, wx, wy, t * 1.2); if (nw) return { kind: 'wall', id: nw.wall.id };
+  // a click on the floor of a Стая selects it, to give it a name and a Вид
+  const r = roomAt(S, wx, wy); if (r) return { kind: 'room', id: r.id };
   return null;
 }
 

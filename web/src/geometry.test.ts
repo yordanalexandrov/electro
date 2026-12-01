@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Cable, type Project } from '@electro/shared';
-import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve } from './geometry.ts';
+import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
 
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
   const p = emptyProject();
-  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
   return p;
 }
 
@@ -14,7 +14,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15 },
     );
     const c = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '#000', points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
@@ -50,7 +50,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15 },
     );
     const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', points: [
       { kind: 'device', deviceId: 'd1' },
@@ -78,7 +78,7 @@ describe('cable length', () => {
 });
 
 describe('walls', () => {
-  const w = { id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 };
+  const w = { id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' as const };
 
   it('has its normal pointing to the +y side for a wall drawn along +x', () => {
     expect(wallN(w)).toEqual({ x: -0, y: 1 });
@@ -99,7 +99,7 @@ describe('walls', () => {
 
   it('finds the nearest wall within a distance', () => {
     const p = room();
-    p.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 3, x2: 4, y2: 3, th: 0.12 });
+    p.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 3, x2: 4, y2: 3, th: 0.12, material: 'brick' });
     expect(nearestWall(p, 1, 2.5, 1)?.wall.id).toBe('w2');
     expect(nearestWall(p, 1, 1.5, 1)).toBeNull();
   });
@@ -114,11 +114,32 @@ describe('plan helpers', () => {
     expect(isEmptyProject(emptyProject())).toBe(true);
     expect(isEmptyProject(room())).toBe(false);
     const p = emptyProject();
-    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null });
+    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15 });
     expect(isEmptyProject(p)).toBe(false);
   });
 
   it('bounds an empty Project with a default 6 × 4 m area', () => {
     expect(bounds(emptyProject())).toEqual({ minx: 0, miny: 0, maxx: 6, maxy: 4, empty: true });
+  });
+});
+
+describe('Стаи', () => {
+  const flat = () => {
+    const p = emptyProject();
+    p.layout.rooms.push(
+      { id: 'r1', name: 'Баня', kind: 'bathroom', pts: [[0, 0], [2, 0], [2, 2], [0, 2]] },
+      { id: 'r2', name: ' ', kind: null, pts: [[2, 0], [5, 0], [5, 2], [3, 3], [2, 2]] },
+    );
+    return p;
+  };
+
+  it('finds the Стая a point is in', () => {
+    const p = flat();
+    expect([roomAt(p, 1, 1)?.id, roomAt(p, 4, 1)?.id, roomAt(p, 3, 2.5)?.id, roomAt(p, 6, 1)?.id]).toEqual(['r1', 'r2', 'r2', undefined]);
+  });
+
+  it('names a Стая without a name by its place', () => {
+    const p = flat();
+    expect(p.layout.rooms.map((r) => roomName(p, r))).toEqual(['Баня', 'Стая 2']);
   });
 });
