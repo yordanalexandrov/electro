@@ -49,6 +49,13 @@ describe('POST /api/projects', () => {
     expect(await get(body.id)).toMatchObject({ data: { v: 4, layout: { H: 2.7, walls: [wall] } } });
   });
 
+  it('imports the Project the POC kept in localStorage, which has no `v`, as a new Project (#35)', async () => {
+    const poc = { name: 'Рила', H: 2.6, walls: [wall], doors: [], rooms: [], furniture: [], devices: [], cables: [], seq: {} };
+    const { status, body } = await create({ from: 'json', name: poc.name, data: poc });
+    expect(status).toBe(201);
+    expect(await get(body.id)).toMatchObject({ name: 'Рила', rev: 1, data: { v: 4, layout: { H: 2.6, walls: [wall] } } });
+  });
+
   it('refuses invalid JSON with 400 and the list of errors, and creates nothing', async () => {
     const { status, body } = await create({ from: 'json', data: { v: 4, layout: { walls: [{ id: 'W1' }] } } });
     expect(status).toBe(400);
