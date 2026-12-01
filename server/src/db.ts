@@ -9,6 +9,7 @@ export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS projects (
       id             TEXT PRIMARY KEY,
       name           TEXT NOT NULL,

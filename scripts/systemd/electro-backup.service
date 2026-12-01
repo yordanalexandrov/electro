@@ -1,0 +1,12 @@
+# The nightly backup and cleanup on homesrv (spec #27, §4.3 т. 7, §4.6): first
+# scripts/backup.sh on the host, then the cleanup of Версии and Изтрити Проекти
+# in the running container. The backup goes first, so it still holds what the
+# cleanup removes. Started by electro-backup.timer; the README says how to install.
+[Unit]
+Description=electro: backup на базата и нощно чистене
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/electro
+ExecStart=%h/electro/scripts/backup.sh
+ExecStart=/usr/bin/env docker compose exec -T electro node server/src/prune-main.ts
