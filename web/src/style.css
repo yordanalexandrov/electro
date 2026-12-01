@@ -131,10 +131,43 @@ canvas#elev{width:100%;border:1px solid var(--line);border-radius:var(--radius);
 .warnlist li{display:flex;gap:6px;align-items:flex-start;font-size:12px;cursor:pointer}
 .warnlist li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:5px;flex:none}
 .warnlist li.ok::before{background:var(--ok)}
-.help dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:0 0 14px;font-size:12px}
-.help dt{font-family:var(--mono);color:var(--fg);white-space:nowrap}
-.help dd{margin:0;color:var(--muted)}
-.help p{font-size:12px;color:var(--muted);margin:6px 0}
+/* Обяснение (spec #27, §15): ⓘ by a computed value unfolds its derivation under it */
+.props .term{border:0;background:transparent;padding:0;color:var(--muted);font-size:12px;text-align:left;min-height:24px}
+button.info{border:0;background:transparent;padding:0 2px;color:var(--muted);font-size:12px;line-height:1}
+.props .term:hover,button.info:hover,.props .term[aria-expanded="true"],button.info[aria-expanded="true"]{color:var(--accent)}
+.explain{font-size:12px;color:var(--muted);background:var(--paper);border-left:2px solid var(--accent);border-radius:4px;padding:6px 9px}
+.explain[hidden]{display:none}
+.explain .formula{color:var(--fg)}
+.explain a{color:var(--accent)}
+.explain .calc{color:var(--fg);margin:3px 0 6px}
+.explain dl{margin:0 0 6px;display:flex;flex-direction:column;gap:3px}
+.explain dt{color:var(--fg)}
+.explain dd{margin:0 0 0 10px}
+table.list tr.explain td{background:var(--paper);border-left:2px solid var(--accent);font-size:12px;color:var(--muted)}
+/* Ръководство in „Помощ“ */
+.help .gbar{display:flex;gap:6px;align-items:center;position:sticky;top:-12px;background:var(--panel);padding:4px 0 8px;z-index:1}
+.help .gbar input{flex:1;min-width:0}
+.help .gbar button{white-space:nowrap}
+.help .gtoc,.help .ghits{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.help .gtoc ul{padding-left:16px;margin:4px 0 0}
+.help .ghits{list-style:none;padding:0}
+.help a{color:var(--fg)}
+.garticle{font-size:13px}
+.garticle h1{font-size:18px;margin:4px 0 8px}
+.garticle h2{font-size:14px;margin:16px 0 6px}
+.garticle h1,.garticle h2{scroll-margin-top:52px}
+.garticle p,.garticle li{color:var(--fg)}
+.garticle table{border-collapse:collapse;font-size:12px;width:100%}
+.garticle th,.garticle td{text-align:left;padding:3px 5px;border-bottom:1px solid var(--line);vertical-align:top}
+.garticle td:first-child{font-family:var(--mono);white-space:nowrap}
+.garticle code{font-family:var(--mono);font-size:12px}
+.garticle .gmark{color:var(--accent)}
+/* „Първи стъпки“ on an empty Project */
+#firstSteps{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:min(380px,calc(100% - 32px));background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:14px 16px;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+#firstSteps[hidden]{display:none}
+#firstSteps h2{margin:0 0 6px;font-size:16px}
+#firstSteps ol{margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+#firstSteps button{min-height:44px}
 .sec{margin-top:16px}
 
 footer.status{grid-area:status;display:flex;gap:14px;align-items:center;padding-block:4px;padding-left:max(12px, env(safe-area-inset-left, 0px));padding-right:max(12px, env(safe-area-inset-right, 0px));border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--muted);min-height:30px}
@@ -193,6 +226,8 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
   aside.side.open{transform:translateY(0)}
   .side .closer{display:block}
   .tabs{padding-right:90px}
+  /* the whole label of a computed value opens its Обяснение with a touch (§16 т. 11) */
+  .props .term{min-height:44px}
 }
 .side .closer{display:none;position:absolute;right:10px;top:6px;padding:3px 9px;z-index:2}
 @media (prefers-reduced-motion: reduce){ aside.side,.toast{transition:none} }

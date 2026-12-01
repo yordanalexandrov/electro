@@ -12,6 +12,9 @@ COPY web/package.json web/
 RUN pnpm install --frozen-lockfile
 COPY shared shared
 COPY web web
+# the Ръководство is built into the bundle from these (web/vite.config.ts)
+COPY docs/guide docs/guide
+COPY GLOSSARY.md ./
 RUN pnpm build
 
 FROM node:24-slim

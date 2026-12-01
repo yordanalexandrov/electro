@@ -1,0 +1,140 @@
+// The Ръководство is put together at build time (spec #27, §15 т. 5–6): the
+// articles in docs/guide/*.md become HTML in the bundle and the Речник is made
+// from GLOSSARY.md without the _Avoid_ lines. Pure functions, no file access:
+// the Vite plugin in vite.config.ts reads the files and hands them over.
+//
+// The Markdown is the small part the articles need: headings, paragraphs,
+// lists, tables, **bold**, _italic_, `code` and links. A link to `other.md#x`
+// becomes a link inside the Ръководство.
+import { esc } from '../util.ts';
+
+export interface GuideSection {
+  /** anchor inside the article */
+  id: string;
+  title: string;
+  /** plain text, for the search */
+  text: string;
+}
+export interface GuideArticle {
+  /** the file name without its order prefix and `.md`: `parvi-stapki` */
+  id: string;
+  title: string;
+  html: string;
+  /** the text before the first `##` */
+  intro: string;
+  /** one per `##` heading */
+  sections: GuideSection[];
+}
+export interface GuideFile { file: string; md: string }
+
+/** An anchor from heading text: lower case, words joined by `-`, letters and digits only. */
+export function slug(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/[\s-]+/g, '-');
+}
+
+
+function inline(text: string): string {
+  const codes: string[] = [];
+  let s = esc(text).replace(/`([^`]+)`/g, (_, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, href: string) => {
+    const m = /^([\w-]+)\.md(?:#(.+))?$/.exec(href);
+    if (m) return `<a href="#" data-guide="${articleId(m[1]!)}${m[2] ? '#' + m[2] : ''}">${label}</a>`;
+    // only web links leave the Ръководство; anything else stays text
+    return /^https?:\/\//.test(href) ? `<a href="${href}" target="_blank" rel="noopener">${label}</a>` : label;
+  });
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(„])[_*](\S(?:.*?\S)?)[_*](?=$|[\s.,;:!?)“])/g, '$1<em>$2</em>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => `<code>${codes[+i]}</code>`);
+}
+
+const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+
+/** The Markdown of one article as HTML. */
+export function markdown(md: string): string {
+  const out: string[] = [];
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (!line.trim()) { i++; continue; }
+    const h = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (h) { const n = h[1]!.length, t = h[2]!.trim(); out.push(`<h${n} id="${slug(t)}">${inline(t)}</h${n}>`); i++; continue; }
+    if (/^\s*\|/.test(line)) {
+      const rows: string[][] = [];
+      for (; i < lines.length && /^\s*\|/.test(lines[i]!); i++) if (!/^\s*\|[\s|:-]+\|?\s*$/.test(lines[i]!)) rows.push(cells(lines[i]!));
+      const [head = [], ...body] = rows;
+      out.push('<table><tr>' + head.map((c) => `<th>${inline(c)}</th>`).join('') + '</tr>' + body.map((r) => '<tr>' + r.map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</table>');
+      continue;
+    }
+    const list = /^\s*(?:[-*]|\d+\.)\s+/;
+    if (list.test(line)) {
+      const tag = /^\s*\d+\./.test(line) ? 'ol' : 'ul'; const items: string[] = [];
+      for (; i < lines.length && lines[i]!.trim(); i++) {
+        if (list.test(lines[i]!)) items.push(lines[i]!.replace(list, ''));
+        else items[items.length - 1] += '\n' + lines[i]!.trim();
+      }
+      out.push(`<${tag}>` + items.map((t) => `<li>${inline(t)}</li>`).join('') + `</${tag}>`);
+      continue;
+    }
+    const para: string[] = [];
+    for (; i < lines.length && lines[i]!.trim() && !/^(#{1,4}\s|\s*\||\s*(?:[-*]|\d+\.)\s)/.test(lines[i]!); i++) para.push(lines[i]!);
+    out.push(`<p>${inline(para.join('\n'))}</p>`);
+  }
+  return out.join('');
+}
+
+/** The text of Markdown without its marks, for the search. */
+const plain = (md: string) => md.replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_#|]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const articleId = (file: string) => file.replace(/\.md$/, '').replace(/^\d+-/, '');
+
+function article(id: string, md: string): GuideArticle {
+  const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? id;
+  const parts = md.replace(/^#\s+.+$/m, '').split(/^##\s+/m);
+  const sections = parts.slice(1).map((p) => {
+    const [head = '', ...rest] = p.split('\n');
+    return { id: slug(head), title: head.trim(), text: plain(rest.join('\n')) };
+  });
+  return { id, title, html: markdown(md), intro: plain(parts[0] ?? ''), sections };
+}
+
+/** The terms of GLOSSARY.md with their definitions, without the _Avoid_ lines. */
+export function glossaryTerms(md: string): { term: string; definition: string }[] {
+  return md.replace(/\r\n?/g, '\n').split(/\n(?=\*\*[^*\n]+\*\*:\s*\n)/).flatMap((block) => {
+    const m = /^\*\*([^*\n]+)\*\*:\s*\n([\s\S]*)$/.exec(block.trim());
+    if (!m) return [];
+    const definition = m[2]!.split('\n').filter((l) => l.trim() && !/^_Avoid_/.test(l.trim())).join('\n').trim();
+    return [{ term: m[1]!.trim(), definition }];
+  });
+}
+
+/** The Ръководство: the articles in the order of their file names, then the Речник. */
+export function buildGuide(files: GuideFile[], glossary: string): GuideArticle[] {
+  const articles = [...files].sort((a, b) => a.file.localeCompare(b.file)).map((f) => article(articleId(f.file), f.md));
+  const terms = glossaryTerms(glossary).sort((a, b) => a.term.localeCompare(b.term, 'bg'));
+  const rechnik = '# Речник\n\nТермините, с които говорят приложението и Ръководството.\n\n' + terms.map((t) => `## ${t.term}\n\n${t.definition}`).join('\n\n');
+  return [...articles, article('rechnik', rechnik)];
+}
+
+export interface GuideHit {
+  /** `article` or `article#anchor` */
+  place: string;
+  title: string;
+  snippet: string;
+}
+
+/** Sections (and article intros) that contain every word of `query`, ignoring case. */
+export function searchGuide(guide: GuideArticle[], query: string): GuideHit[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const hits: GuideHit[] = [];
+  const snippet = (text: string) => { const at = Math.max(0, text.toLowerCase().indexOf(words[0]!) - 40); return (at ? '…' : '') + text.slice(at, at + 140) + (text.length > at + 140 ? '…' : ''); };
+  for (const a of guide) {
+    const places = [{ place: a.id, title: a.title, hay: a.title + ' ' + a.intro, text: a.intro },
+      ...a.sections.map((s) => ({ place: a.id + '#' + s.id, title: a.title + ' · ' + s.title, hay: s.title + ' ' + s.text, text: s.text }))];
+    for (const p of places) {
+      const hay = p.hay.toLowerCase();
+      if (words.every((w) => hay.includes(w))) hits.push({ place: p.place, title: p.title, snippet: snippet(p.text) });
+    }
+  }
+  return hits;
+}
