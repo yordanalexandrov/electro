@@ -8,6 +8,7 @@ import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
 import { app } from './state.ts';
+import { showPocOffer } from './pocOffer.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitBtn, openModal, rebuild, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
@@ -87,6 +88,7 @@ function showList(on: boolean): void {
 
 async function showProjects(): Promise<void> {
   showList(true);
+  showPocOffer(go);
   const ul = $('pItems');
   try {
     app.projects = await api.list();
