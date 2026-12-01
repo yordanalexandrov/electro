@@ -1,7 +1,7 @@
 // The tree of a Табло (spec #27, §6 т. 1, 6): Апарати under Апарати, Вериги on the
 // автомати and RCBO. The edits of the panel „Табла“ — „+“, „↳“ and „✕“ — as pure
 // functions of the Project; a Cable of a deleted Верига is left without one.
-import { OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Project } from '@electro/shared';
+import { breakerWidth, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Project } from '@electro/shared';
 
 /** A row of the tree: the Табло itself, an Апарат or a Верига. */
 export type BoardNode = { kind: 'panel' | 'breaker' | 'circuit'; id: string };
@@ -43,12 +43,14 @@ function nextName(P: Project, kind: BreakerKind): string {
   return prefix + P.seq[key];
 }
 
-/** Whether „+“ on the row adds something under it: an Апарат under a Табло, главен прекъсвач or ДТЗ, a Верига on an автомат or RCBO. */
+/** Whether „+“ on the row adds something under it: an Апарат under a Табло, главен прекъсвач or ДТЗ, a Верига on an автомат or RCBO without one. */
 export function canHaveChild(P: Project, node: BoardNode): boolean {
   if (node.kind === 'panel') return true;
   if (node.kind === 'circuit') return false;
   const b = breaker(P, node.id);
-  return !!b && (PARENT_KINDS.includes(b.kind) || OVERCURRENT_KINDS.includes(b.kind));
+  if (!b) return false;
+  // one Верига per автомат or RCBO: the Верига reads by the name of its Апарат (Q1)
+  return PARENT_KINDS.includes(b.kind) || (OVERCURRENT_KINDS.includes(b.kind) && !P.circuits.some((c) => c.breakerId === b.id));
 }
 
 /** „+“: an Апарат under the row (the next kind down), or a Верига on an автомат or RCBO; null where nothing goes. */
@@ -64,18 +66,18 @@ export function plus(P: Project, node: BoardNode): Breaker | Circuit | null {
   const small = kind === 'mcb';
   const b: Breaker = {
     id: freshId(P, 'breaker', 'A'), panelId: parent ? parent.panelId : node.id, parentId: parent?.id ?? null,
-    kind, name: nextName(P, kind), In: small ? 16 : 40, curve: 'B', idn: 30, rcdType: 'A', poles: small ? '1P+N' : '2P', width: small ? 1 : 2,
+    kind, name: nextName(P, kind), In: small ? 16 : 40, curve: 'B', idn: 30, rcdType: 'A', poles: small ? '1P+N' : '2P', width: breakerWidth(kind),
   };
   P.breakers.push(b);
   return b;
 }
 
-/** Changes the kind of an Апарат, unless it then cannot hold the Апарати or Вериги under it. */
+/** Changes the kind of an Апарат, with the width of the new kind, unless it then cannot hold the Апарати or Вериги under it. */
 export function setBreakerKind(P: Project, id: string, kind: BreakerKind): boolean {
   const b = breaker(P, id); if (!b) return false;
   if (P.breakers.some((x) => x.parentId === id) && !PARENT_KINDS.includes(kind)) return false;
   if (P.circuits.some((c) => c.breakerId === id) && !OVERCURRENT_KINDS.includes(kind)) return false;
-  b.kind = kind;
+  b.kind = kind; b.width = breakerWidth(kind);
   return true;
 }
 
@@ -91,10 +93,14 @@ function branch(P: Project, id: string): Set<string> {
 
 /**
  * Where „↳“ can move the row: an Апарат under its Табло (null) or under another of its
- * Апарати that takes Апарати, outside its own branch; a Верига onto any автомат or RCBO.
+ * Апарати that takes Апарати, outside its own branch; a Верига onto another автомат or RCBO of its Табло.
  */
 export function moveTargets(P: Project, node: BoardNode): { id: string | null; breaker?: Breaker }[] {
-  if (node.kind === 'circuit') return P.breakers.filter((b) => OVERCURRENT_KINDS.includes(b.kind)).map((b) => ({ id: b.id, breaker: b }));
+  if (node.kind === 'circuit') {
+    // within its Табло: on another one its Cables would not reach their Табло (Л1)
+    const panelId = P.breakers.find((b) => b.id === P.circuits.find((c) => c.id === node.id)?.breakerId)?.panelId;
+    return P.breakers.filter((b) => b.panelId === panelId && OVERCURRENT_KINDS.includes(b.kind)).map((b) => ({ id: b.id, breaker: b }));
+  }
   const b = node.kind === 'breaker' ? breaker(P, node.id) : undefined;
   if (!b) return [];
   const own = branch(P, b.id);

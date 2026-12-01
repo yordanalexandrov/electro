@@ -46,7 +46,23 @@ describe('the tree of a Табло, edited with „+“', () => {
   });
 });
 
+describe('one Верига per автомат', () => {
+  it('„+“ adds no second Верига to an автомат that has one, so its номер stays its own', () => {
+    const { P, mcb } = built();
+    expect(canHaveChild(P, { kind: 'breaker', id: mcb.id })).toBe(false);
+    expect(plus(P, { kind: 'breaker', id: mcb.id })).toBeNull();
+  });
+});
+
 describe('the kind of an Апарат', () => {
+  it('gives it the width of its kind: an автомат 1 DIN модул, the rest 2', () => {
+    const { P, main } = built();
+    const b = plus(P, { kind: 'breaker', id: main.id }) as { id: string; width: number };
+    expect(b.width).toBe(2);
+    setBreakerKind(P, b.id, 'mcb');
+    expect(b.width).toBe(1);
+  });
+
   it('does not change to one that cannot hold what is under it', () => {
     const { P, rcd, mcb } = built();
     expect(setBreakerKind(P, rcd.id, 'mcb')).toBe(false); // an автомат under it
@@ -65,6 +81,13 @@ describe('„↳“ moves', () => {
     moveUnder(P, { kind: 'breaker', id: mcb.id }, main.id);
     expect(lines(P)).toEqual(['Q1 main', '  F1 rcd', '  Q2 mcb', '    Верига ' + P.circuits[0]!.id]);
     valid(P);
+  });
+
+  it('a Верига only onto an автомат or RCBO of its own Табло', () => {
+    const { P, circuit } = built();
+    P.devices.push({ id: 'T2', type: 'panel', name: 'Т2', wallId: null, x: 3, y: 0, z: null });
+    const m2 = plus(P, { kind: 'panel', id: 'T2' })!, r2 = plus(P, { kind: 'breaker', id: m2.id })!; plus(P, { kind: 'breaker', id: r2.id });
+    expect(moveTargets(P, { kind: 'circuit', id: circuit.id }).every((t) => t.breaker?.panelId === 'T')).toBe(true);
   });
 
   it('a Верига onto another автомат or RCBO', () => {

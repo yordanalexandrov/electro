@@ -5,7 +5,7 @@ import { BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, t
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColor, circuitDevices, circuitIB, circuitInBathroom,
-  circuitKind, circuitLabel, deviceCircuits, KC_DEFAULT, rcdOf,
+  circuitKc, circuitKind, circuitLabel, deviceCircuits, rcdOf,
 } from './circuits.ts';
 import { calcRow, textRow } from './explanation.ts';
 import { devById } from './geometry.ts';
@@ -88,7 +88,8 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
   }
   const c = circuitById(S, sel.id)!, b = breakerById(S, c.breakerId);
   const kind = circuitKind(S, c), ib = circuitIB(S, c), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
-  const kcDefault = kind.value ? KC_DEFAULT[kind.value] : 1;
+  // the Kс the Верига takes while none is set on it, as I_B takes it
+  const kcDefault = circuitKc(S, { ...c, kc: null }).value;
   return `<h3><span class="swatch" style="background:${circuitColor(S, c.id)}"></span>Верига ${esc(circuitLabel(S, c))}</h3><div class="props">
     <label for="vName">Име</label><input type="text" id="vName" value="${esc(c.name)}" placeholder="напр. Контакти хол">
     <label>Апарат</label><div>${b ? esc(breakerLabel(b)) : '?'}</div>

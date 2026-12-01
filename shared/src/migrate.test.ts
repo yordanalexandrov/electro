@@ -320,6 +320,11 @@ describe('readProject', () => {
       expect(!r.ok && r.errors.map((e) => e.path)).toEqual(['breakers[1].panelId', 'breakers[2].parentId']);
     });
 
+    it('puts an Апарат only under a главен прекъсвач or a ДТЗ', () => {
+      const r = readProject(board({ breakers: [brk('Q0', 'main', 'T'), brk('F1', 'rcd', 'T', 'Q0'), brk('Q1', 'mcb', 'T', 'F1'), brk('Q2', 'mcb', 'T', 'Q1')] }));
+      expect(!r.ok && r.errors).toEqual([{ path: 'breakers[3].parentId', message: 'Апарат стои само под главен прекъсвач или ДТЗ, а „Q1“ е автомат.' }]);
+    });
+
     it('rejects a loop in the tree of Апарати', () => {
       const r = readProject(board({ breakers: [brk('Q0', 'main', 'T', 'Q1'), brk('F1', 'rcd', 'T', 'Q0'), brk('Q1', 'mcb', 'T', 'F1')] }));
       expect(!r.ok && r.errors.map((e) => e.message)).toContain('Апаратите образуват цикъл.');

@@ -88,7 +88,7 @@ export function renderPlan(sc: PlanScene): string {
   // the selected Верига is in its colour and the rest fades (§6 т. 6)
   const shown = sel?.kind === 'circuit' ? sel.id : null;
   const byCircuit = sc.colorBy === 'circuit' || shown !== null;
-  const onShown = new Set(S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
+  const onShown = new Set(shown === null ? [] : S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
   const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
   for (const c of S.cables) {
     const color = byCircuit ? circuitColor(S, c.circuitId) ?? C.muted : c.color;

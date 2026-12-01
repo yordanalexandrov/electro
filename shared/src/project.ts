@@ -154,6 +154,9 @@ export const PARENT_KINDS: readonly BreakerKind[] = ['main', 'rcd'];
 /** The Апарати with a ДТЗ in them: a Верига under one is protected by a ДТЗ (§6 т. 1). */
 export const RCD_KINDS: readonly BreakerKind[] = ['rcd', 'rcbo'];
 
+/** The width of an Апарат of `kind` by default, in DIN модули: an автомат 1, the rest 2 (§5). */
+export const breakerWidth = (kind: BreakerKind): number => (kind === 'mcb' ? 1 : 2);
+
 /**
  * Апарат in a Табло (spec #27, §5, §6 т. 1). The Апарати of a Табло make a tree:
  * `parentId` is the Апарат it is under, null at the top. Every field is kept for
@@ -177,7 +180,7 @@ export const BreakerSchema = z.object({
   poles: z.enum(['1P', '1P+N', '2P']).default('1P+N'),
   /** ширина в DIN модули; по подразбиране автомат 1, останалите 2 */
   width: z.int().min(1).optional(),
-}).transform((b) => ({ ...b, width: b.width ?? (b.kind === 'mcb' ? 1 : 2) }));
+}).transform((b) => ({ ...b, width: b.width ?? breakerWidth(b.kind) }));
 export type Breaker = z.infer<typeof BreakerSchema>;
 /** Вид на Апарат in words. */
 export const BREAKER_KINDS_BG: Record<BreakerKind, string> = { main: 'главен прекъсвач', mcb: 'автомат', rcd: 'ДТЗ', rcbo: 'RCBO', spd: 'SPD' };
@@ -304,6 +307,7 @@ export const ProjectSchema = z.object({
     if (b.parentId === null) return;
     const parent = breakers.get(b.parentId);
     if (!parent || parent.panelId !== b.panelId) ctx.addIssue({ code: 'custom', path: ['breakers', i, 'parentId'], message: `Няма Апарат „${b.parentId}“ в същото Табло.` });
+    else if (!PARENT_KINDS.includes(parent.kind)) ctx.addIssue({ code: 'custom', path: ['breakers', i, 'parentId'], message: `Апарат стои само под главен прекъсвач или ДТЗ, а „${parent.name || parent.id}“ е ${BREAKER_KINDS_BG[parent.kind]}.` });
   });
   for (const [i, b] of p.breakers.entries()) {
     const seen = new Set<string>();
