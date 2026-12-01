@@ -1,6 +1,6 @@
 // Разгъвка: one face of a wall, unfolded flat, as SVG markup, with the snapping,
-// placing, picking and dragging that make it editable. Pure functions of the Project
-// (and of `app.S` only through the shared snap helpers), so they are tested without a DOM.
+// placing, picking and dragging that make it editable. They take the Project as an argument
+// and need no DOM, so they are tested on their own; only `dragOnFace` changes the Project.
 //
 // On the face, u is metres from the left edge as seen from the face and z is the
 // height from the floor. On the screen, x = ox + u·s and y = oy + (H − z)·s, so the
@@ -109,13 +109,14 @@ export function placeOnFace(S: Project, f: Frame, kind: DeviceType, u: number, z
 export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number): Selection | null {
   const d = nearestDevice(S, f, u, z, tol * 1.6); if (d) return { kind: 'device', id: d.id };
   let best: { id: string; dist: number } | null = null;
+  const near = (id: string, dist: number) => { if (dist <= tol && (!best || dist < best.dist)) best = { id, dist }; };
   for (const c of S.cables) {
-    for (const run of faceCable(S, f, c.points).runs) for (let i = 1; i < run.length; i++) {
-      const a = run[i - 1]!, b = run[i]!; const dist = distSeg(u, z, a.u, a.z, b.u, b.z);
-      if (dist <= tol && (!best || dist < best.dist)) best = { id: c.id, dist };
-    }
+    const fc = faceCable(S, f, c.points);
+    for (const run of [...fc.runs, ...fc.stubs]) for (let i = 1; i < run.length; i++) { const a = run[i - 1]!, b = run[i]!; near(c.id, distSeg(u, z, a.u, a.z, b.u, b.z)); }
+    for (const m of fc.marks) near(c.id, Math.hypot(m.u - u, m.z - z));
   }
-  return best ? { kind: 'cable', id: best.id } : null;
+  const hit = best as { id: string } | null;
+  return hit ? { kind: 'cable', id: hit.id } : null;
 }
 export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number };
 /** What a press at (u, z) drags: a point of the selected Cable on this wall, or a device on it. */
@@ -130,12 +131,12 @@ export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: num
   const d = nearestDevice(S, f, u, z, tol * 1.6);
   return d ? { kind: 'device', id: d.id } : null;
 }
-/** Moves what is dragged to (u, z) on the face; it stays on its wall. */
+/** Moves what is dragged to (u, z) on the face; it stays on its wall and goes to the face it is seen on. */
 export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: number): void {
   const t = tOf(f, snapU(f, u)), Z = snapHeight(z, f.H);
-  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.x = p.x; dev.y = p.y; } return; }
+  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.side = f.side; dev.x = p.x; dev.y = p.y; } return; }
   const p = S.cables.find((c) => c.id === d.id)?.points[d.idx];
-  if (p && p.kind === 'wall' && p.wallId === f.wall.id) { p.t = t; p.z = Z; }
+  if (p && p.kind === 'wall' && p.wallId === f.wall.id) { p.t = t; p.z = Z; p.side = f.side; }
 }
 
 // drawing

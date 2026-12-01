@@ -7,7 +7,7 @@ import { renderSide } from './panel.ts';
 import { app, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
-import { draw2D, elevFrame, fit2D, planEl, planPng, zoomAt } from './view2d.ts';
+import { draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
 import { clearHover3, dolly3, fit3D, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
@@ -81,7 +81,7 @@ function renderHud(): void {
   on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('elevWall', 'onchange', (e) => openElevation(value(e)));
-  on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fit2D(); });
+  on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fittedE = null; setView('elev'); });
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
 function setHint(): void {
@@ -143,7 +143,7 @@ function bindKeyboard(): void {
     if (e.key === '3') { setView('3d'); return; } if (e.key === '2') { setView('2d'); return; }
     if (e.key.toUpperCase() === 'E' && !e.shiftKey) { setView('elev'); return; }
     if (e.key.startsWith('Arrow')) {
-      e.preventDefault(); const k = e.key.slice(5); const view = app.view;
+      e.preventDefault(); const k = e.key.slice(5); const view = sheetView();
       if (app.viewMode === '3d' && T3.ok) { if (k === 'Left') orbit3(-0.2, 0); if (k === 'Right') orbit3(0.2, 0); if (k === 'Up') orbit3(0, -0.12); if (k === 'Down') orbit3(0, 0.12); }
       else { if (k === 'Left') view.ox += 40; if (k === 'Right') view.ox -= 40; if (k === 'Up') view.oy += 40; if (k === 'Down') view.oy -= 40; draw2D(); }
       return;

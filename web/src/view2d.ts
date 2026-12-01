@@ -1,6 +1,7 @@
 // The 2D sheets on the stage: the План (top view, drawn by planSvg.ts) and the Разгъвка
 // (a face of a wall, drawn by elevation.ts), with hit testing and pointer input.
 // Both are SVG with a px-per-metre view; on the Разгъвка the world point is (u, H − z).
+import type { DeviceType } from '@electro/shared';
 import { CABLE_TYPES, isDeviceTool, TYPES } from './constants.ts';
 import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type FaceDrag, type Frame } from './elevation.ts';
 import { bounds, cableById, distSeg, nearestWall, ptRP, wallById } from './geometry.ts';
@@ -19,7 +20,7 @@ let svg: SVGSVGElement;
 
 const isElev = () => app.viewMode === 'elev';
 /** The view of the sheet on the stage. */
-const sheetView = () => (isElev() ? app.elev.view : app.view);
+export const sheetView = () => (isElev() ? app.elev.view : app.view);
 function toWorld(sx: number, sy: number) { const v = sheetView(); return { x: (sx - v.ox) / v.s, y: (sy - v.oy) / v.s }; }
 function evPos(e: { clientX: number; clientY: number }) { const r = planEl.getBoundingClientRect(); return { sx: e.clientX - r.left, sy: e.clientY - r.top }; }
 export function zoomAt(f: number, sx: number, sy: number): void { const view = sheetView(); const w = toWorld(sx, sy); view.s = clamp(view.s * f, 15, 600); view.ox = sx - w.x * view.s; view.oy = sy - w.y * view.s; draw2D(); }
@@ -113,11 +114,13 @@ export function elevFrame(): Frame | null {
 }
 /** The pointer's reach on the sheet, m: 12 px. */
 const reach = () => 12 / sheetView().s;
+/** A device of `tool` at (u, z) on the face: at the height set in the HUD, or „по клика“. */
+const placeElev = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null);
 function snapElev(f: Frame, wx: number, wy: number): Snap | null {
   const tool = app.tool, u = wx, z = f.H - wy;
   if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { tol: reach(), ortho: app.ortho, last: lastDraftPt(), ceiling: app.cableMode === 'ceiling', fixH: app.fixCabH ? app.cableH : null });
   if (isDeviceTool(tool)) {
-    const s = placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null);
+    const s = placeElev(f, tool, u, z);
     return s.ok ? { kind: 'wall', wallId: s.wallId!, t: s.t!, z: s.z!, side: s.side!, label: s.label } : null;
   }
   return null;
@@ -126,7 +129,7 @@ function tapElev(f: Frame, wx: number, wy: number): void {
   const tool = app.tool, u = wx, z = f.H - wy;
   if (tool === 'select') { app.sel = hitFace(app.S, f, u, z, reach()) ?? { kind: 'wall', id: f.wall.id }; commit(); return; }
   if (tool === 'wall') { toast('Стените се чертаят в Плана или в 3D'); return; }
-  if (isDeviceTool(tool)) { const s = placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
+  if (isDeviceTool(tool)) { const s = placeElev(f, tool, u, z); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
   if (tool === 'cable') { const s = snapElev(f, wx, wy); if (s) cableTap(s); }
 }
 

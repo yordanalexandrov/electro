@@ -1,7 +1,7 @@
 // Side panel (bottom sheet on phones): properties, list with Проверки and cable totals, Разгъвка of a wall.
 import type { CablePoint, Wall } from '@electro/shared';
 import { CABLE_RESERVE, CABLE_TYPES, TYPES, WALL_T } from './constants.ts';
-import { fitFace, frameOf, renderElevation } from './elevation.ts';
+import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
@@ -21,7 +21,7 @@ function drawElevationPreview(box: HTMLElement, w: Wall): void {
   const cw = box.clientWidth || 280, pad = 28;
   const s = Math.max(1, Math.min((cw - pad * 2) / Math.max(f.L, 0.1), (260 - pad * 2) / f.H)), ch = Math.round(f.H * s + pad * 2);
   box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" aria-hidden="true">${renderElevation({
-    S: app.S, wallId: w.id, side: 1, view: fitFace(f, cw, ch, pad), W: cw, H: ch, colors: C,
+    S: app.S, wallId: w.id, side: 1, view: { s, ox: (cw - f.L * s) / 2, oy: pad }, W: cw, H: ch, colors: C,
     sel: app.sel, draft: null, snap: null, showGrid: true, showLabels: true, isTouchOnly: false, draftColor: '',
   })}</svg>`;
 }

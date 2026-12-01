@@ -119,6 +119,13 @@ describe('чертане в Разгъвката', () => {
     expect(hitFace(S, face(S), 2, 1.5, 0.1)).toBeNull();
   });
 
+  it('selects a Cable that only touches the face, by its point or where it leaves for the ceiling', () => {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }, { kind: 'ceiling', x: 3, y: 1 }] });
+    expect(hitFace(S, face(S), 3, 1, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
+    expect(hitFace(S, face(S), 3, 2, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
+  });
+
   it('drags a device and a point of the selected Cable over the face', () => {
     const S = room();
     S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
@@ -129,5 +136,7 @@ describe('чертане в Разгъвката', () => {
     const dev = pickFaceDrag(S, face(S), null, 1, 0.3, 0.1)!;
     dragOnFace(S, face(S), dev, 2, 1.1);
     expect(S.devices[0]).toMatchObject({ t: 0.5, z: 1.1, x: 2, y: 0 });
+    dragOnFace(S, face(S, -1), dev, 1, 1.1); // seen from the other face it goes to that face
+    expect(S.devices[0]).toMatchObject({ t: 0.75, side: -1 });
   });
 });
