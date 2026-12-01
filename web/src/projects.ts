@@ -183,15 +183,18 @@ function setReadOnly(on: boolean): void {
   app.readOnly = on;
   $('deletedBar').hidden = !on || !$('projects').hidden;
   for (const id of ['projName', 'ceilH', 'btnRila', 'btnImport']) $<HTMLInputElement>(id).disabled = on;
-  document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = on && b.dataset.tool !== 'select' && b.dataset.tool !== 'pan'; });
+  document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = on && !isViewTool(b.dataset.tool); });
   if (on) {
     undoStack.length = 0; redoStack.length = 0;
     // a wall or a Кабел half drawn is not in the document: it goes with the tool
-    if (app.tool !== 'select' && app.tool !== 'pan') setTool('select');
+    if (!isViewTool(app.tool)) setTool('select');
     app.draft = null;
   }
   renderSide(); updateUI();
 }
+
+/** „Избор“ and „Ръка“ only look: they stay in a read-only Project. */
+const isViewTool = (tool: string | undefined) => tool === 'select' || tool === 'pan';
 
 /** „Възстанови“: the Project takes edits again; what is shown from a 410 is written on top, against the rev it had. */
 async function restoreDeleted(): Promise<void> {
@@ -225,10 +228,11 @@ async function checkRemote(): Promise<void> {
   if (app.projectId !== id) return;
   if (app.readOnly) {
     // brought back from another device: editable again with what the server has, unless what is shown is the user's from a 410
-    if (remote.deletedAt || mineShown) return;
+    // nor while what was unsaved here is still going up: its 410 decides what is shown
+    if (remote.deletedAt || mineShown || sync.status !== 'saved') return;
     let p;
     try { p = await api.get(id); } catch { return; }
-    if (app.projectId !== id || !app.readOnly || mineShown) return;
+    if (app.projectId !== id || !app.readOnly || mineShown || sync.status !== 'saved') return;
     load(p);
     if (!p.deletedAt) toast('Проектът е възстановен от друго устройство');
     return;
@@ -388,6 +392,8 @@ function askForever(p: ProjectMeta): void {
   $('mOk').onclick = () => void guard(async () => {
     await api.remove(p.id, true);
     dropUnsaved(store(), p.id);
+    // the open Project, read-only in Изтрити, has nothing left to show or bring back
+    if (p.id === app.projectId) closeProject();
     closeModal();
     toast(`„${p.name}“ е изтрит завинаги`);
     await showProjects();

@@ -1,6 +1,7 @@
 // The client side of /api/projects (spec #27, §4.2). Thin: every call is one
 // request, and a failed one throws ApiError with the status and the body.
 import type { Project, ProjectError } from '@electro/shared';
+import type { Remote } from './sync.ts';
 
 /** A Project as the list shows it: everything but `data`. */
 export interface ProjectMeta {
@@ -61,7 +62,7 @@ export const api = {
   list: () => call<ProjectMeta[]>('GET', '/api/projects'),
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
   /** the rev of a Project and whether it is deleted: what the open Project polls (§4.3 т. 3) */
-  rev: (id: string) => call<{ rev: number; deletedAt: string | null }>('GET', `/api/projects/${id}/rev`),
+  rev: (id: string) => call<Remote>('GET', `/api/projects/${id}/rev`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
   rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
   /** soft: the Project goes to Изтрити; `forever` deletes it with its Версии */
