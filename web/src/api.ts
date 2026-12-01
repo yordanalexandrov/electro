@@ -14,7 +14,11 @@ export interface ProjectMeta {
   lastOpenedAt: string | null;
 }
 
-export type ProjectWithData = ProjectMeta & { data: Project };
+export type ProjectWithData = ProjectMeta & {
+  data: Project;
+  /** the writeId of the last write the server took; null when that write did not bring one (#82) */
+  writeId?: string | null;
+};
 
 /** A Версия as the history lists it (spec #27, §4.3 т. 5–8). */
 export interface VersionMeta {
@@ -53,8 +57,9 @@ export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { f
  * How a write is told apart in the history (#33): `device` names where it came
  * from, for the Автоматична Версия of a rejected state „преди Конфликт, от <device>“;
  * `keep` keeps the state being overwritten as an Автоматична Версия with that label.
+ * `writeId` names the write, so a client that did not hear back can see it was taken (#82).
  */
-export interface PutMeta { device?: string; keep?: string }
+export interface PutMeta { device?: string; keep?: string; writeId?: string }
 
 export const api = {
   /** `schema` is the schema version the server writes; a client that knows an older one must reload */

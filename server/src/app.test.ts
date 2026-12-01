@@ -131,6 +131,35 @@ describe('PUT /api/projects/:id', () => {
     expect(await get(p.id)).toMatchObject({ rev: 2, name: 'Баня' });
   });
 
+  it('keeps the writeId of the last write it took with the rev, so a client that did not hear back can tell (#82)', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = (await get(p.id)).data;
+    expect(await get(p.id)).toMatchObject({ rev: 1, writeId: null });
+
+    expect((await put(p.id, { data, baseRev: 1, writeId: 'w-1' })).body).toEqual({ rev: 2 });
+    expect(await get(p.id)).toMatchObject({ rev: 2, writeId: 'w-1' });
+
+    // a refused write leaves the last one taken
+    expect((await put(p.id, { data, baseRev: 1, writeId: 'w-2' })).status).toBe(409);
+    expect(await get(p.id)).toMatchObject({ rev: 2, writeId: 'w-1' });
+
+    // a write without one, a rename or a restored Версия is not that client's write
+    await put(p.id, { data, baseRev: 2 });
+    expect(await get(p.id)).toMatchObject({ rev: 3, writeId: null });
+    await put(p.id, { data, baseRev: 3, writeId: 'w-3' });
+    await app.inject({ method: 'PATCH', url: `/api/projects/${p.id}`, payload: { name: 'Голяма баня' } });
+    expect(await get(p.id)).toMatchObject({ rev: 5, writeId: null });
+  });
+
+  it('refuses a writeId that is not a short string with 400', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = (await get(p.id)).data;
+    expect((await put(p.id, { data, baseRev: 1, writeId: 7 })).status).toBe(400);
+    expect((await put(p.id, { data, baseRev: 1, writeId: '' })).status).toBe(400);
+    expect((await put(p.id, { data, baseRev: 1, writeId: 'x'.repeat(101) })).status).toBe(400);
+    expect(await get(p.id)).toMatchObject({ rev: 1 });
+  });
+
   it('answers a write from an older schema with 409 „нужно презареждане“, even with the right baseRev', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const v3 = { v: 3, name: 'Баня', H: 2.6, walls: [wall], devices: [], cables: [], seq: {} };

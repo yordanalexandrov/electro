@@ -1,6 +1,6 @@
 import { emptyProject } from '@electro/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
+import { dropUnsaved, loadUnsaved, saveUnsaved, toSend } from './buffer.ts';
 
 /** localStorage as the browser has it, with a size cap to stand in for the quota */
 function memoryStorage(cap = Infinity): Storage {
@@ -24,6 +24,14 @@ describe('the unsaved buffer', () => {
     saveUnsaved(store, 'a', p, 7);
     expect(loadUnsaved(store, 'a')).toEqual({ data: p, baseRev: 7 });
     expect(loadUnsaved(store, 'b')).toBeNull();
+  });
+
+  it('keeps the writeId of the write that was sent from it, and none when nothing was sent yet (#82)', () => {
+    const p = emptyProject();
+    saveUnsaved(store, 'a', p, 7, 'w-1');
+    expect(loadUnsaved(store, 'a')).toEqual({ data: p, baseRev: 7, writeId: 'w-1' });
+    saveUnsaved(store, 'a', p, 8);
+    expect(loadUnsaved(store, 'a')).toEqual({ data: p, baseRev: 8 });
   });
 
   it('reads a buffer written before a deploy through the migration chain', () => {
@@ -53,5 +61,31 @@ describe('the unsaved buffer', () => {
     expect(store.getItem('electro.unreadable.a')).toBe(bad);
     store.setItem('electro.unsaved.b', '{not json');
     expect(loadUnsaved(store, 'b')).toBe('unreadable');
+  });
+});
+
+describe('what goes up when a Project is opened', () => {
+  const server = { ...emptyProject(), name: 'Баня' };
+  const mine = { ...server, name: 'Моята баня' };
+
+  it('is nothing when there is no buffer, or it holds what the server has', () => {
+    expect(toSend(null, { data: server, rev: 3, writeId: null })).toBeNull();
+    expect(toSend({ data: server, baseRev: 2 }, { data: server, rev: 3, writeId: null })).toBeNull();
+  });
+
+  it('is the buffer against the rev it was based on: a write from elsewhere since then is a Конфликт', () => {
+    expect(toSend({ data: mine, baseRev: 2, writeId: 'w-1' }, { data: server, rev: 3, writeId: 'w-other' }))
+      .toEqual({ data: mine, baseRev: 2, writeId: 'w-1' });
+    expect(toSend({ data: mine, baseRev: 2 }, { data: server, rev: 3, writeId: null })).toEqual({ data: mine, baseRev: 2 });
+  });
+
+  it('is nothing when the write sent from the buffer was taken but the page did not hear back (a reload)', () => {
+    expect(toSend({ data: mine, baseRev: 2, writeId: 'w-1' }, { data: mine, rev: 3, writeId: 'w-1' })).toBeNull();
+  });
+
+  it('is what changed after that write, against the rev the server gave it, so no Конфликт with itself', () => {
+    const more = { ...mine, name: 'Още по-моята баня' };
+    expect(toSend({ data: more, baseRev: 2, writeId: 'w-1' }, { data: mine, rev: 3, writeId: 'w-1' }))
+      .toEqual({ data: more, baseRev: 3 });
   });
 });

@@ -11,11 +11,17 @@ export interface Unsaved {
   data: Project;
   /** the rev the unsaved state was based on: a write of it goes with this baseRev */
   baseRev: number;
+  /**
+   * the writeId of the write last sent from this buffer against `baseRev`
+   * (#82); when the server's last write is this one, the write was taken
+   * even if the page did not hear back
+   */
+  writeId?: string;
 }
 
 /** Keeps `data` as unsaved; false when the browser would not take it (full, private mode). */
-export function saveUnsaved(store: Storage, id: string, data: Project, baseRev: number): boolean {
-  try { store.setItem(key(id), JSON.stringify({ baseRev, data })); return true; } catch { return false; }
+export function saveUnsaved(store: Storage, id: string, data: Project, baseRev: number, writeId?: string): boolean {
+  try { store.setItem(key(id), JSON.stringify({ baseRev, writeId, data })); return true; } catch { return false; }
 }
 
 /**
@@ -29,9 +35,13 @@ export function loadUnsaved(store: Storage, id: string): Unsaved | 'unreadable' 
   try { text = store.getItem(key(id)); } catch { return null; }
   if (text === null) return null;
   try {
-    const raw = JSON.parse(text) as { baseRev?: unknown; data?: unknown };
+    const raw = JSON.parse(text) as { baseRev?: unknown; writeId?: unknown; data?: unknown };
     const read = readProject(raw?.data);
-    if (read.ok && Number.isInteger(raw.baseRev)) return { data: read.project, baseRev: raw.baseRev as number };
+    if (read.ok && Number.isInteger(raw.baseRev)) {
+      const unsaved: Unsaved = { data: read.project, baseRev: raw.baseRev as number };
+      if (typeof raw.writeId === 'string') unsaved.writeId = raw.writeId;
+      return unsaved;
+    }
   } catch { /* set aside below */ }
   try { store.setItem(`electro.unreadable.${id}`, text); store.removeItem(key(id)); } catch { /* stays where it is */ }
   return 'unreadable';
@@ -40,4 +50,18 @@ export function loadUnsaved(store: Storage, id: string): Unsaved | 'unreadable' 
 /** Everything in Project `id` is on the server. */
 export function dropUnsaved(store: Storage, id: string): void {
   try { store.removeItem(key(id)); } catch { /* nothing to drop */ }
+}
+
+/**
+ * What goes up when the Project is opened with `unsaved` left from last time;
+ * null when nothing does. When the server's last write is the one sent from
+ * the buffer, it was taken although the page went before it heard back (a
+ * reload, §4.3 т. 2–4): the buffer is on the server's rev, and only what
+ * changed after it goes up, with no Конфликт against its own write (#82).
+ */
+export function toSend(unsaved: Unsaved | null, server: { data: Project; rev: number; writeId?: string | null }): Unsaved | null {
+  if (!unsaved) return null;
+  const taken = unsaved.writeId !== undefined && unsaved.writeId === server.writeId;
+  const pending: Unsaved = taken ? { data: unsaved.data, baseRev: server.rev } : unsaved;
+  return JSON.stringify(pending.data) === JSON.stringify(server.data) ? null : pending;
 }

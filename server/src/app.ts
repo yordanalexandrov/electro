@@ -25,6 +25,8 @@ interface Row {
   updated_at: string;
   deleted_at: string | null;
   last_opened_at: string | null;
+  /** the writeId of the last write taken (#82); null when the last write did not bring one */
+  write_id: string | null;
 }
 
 type IdParams = { Params: { id: string } };
@@ -43,7 +45,7 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     rev: db.prepare('SELECT rev, deleted_at FROM projects WHERE id = ?'),
     list: db.prepare('SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at FROM projects ORDER BY updated_at DESC'),
     insert: db.prepare('INSERT INTO projects (id, name, data, rev, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)'),
-    write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ? WHERE id = ? AND rev = ?'),
+    write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ?, write_id = ? WHERE id = ? AND rev = ?'),
     opened: db.prepare('UPDATE projects SET last_opened_at = ? WHERE id = ?'),
     softDelete: db.prepare('UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL'),
     restore: db.prepare('UPDATE projects SET deleted_at = NULL WHERE id = ?'),
@@ -55,10 +57,11 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
   /**
    * Writes a whole document as the next rev, only if `rev` is still `baseRev`.
    * `rev` counts writes of the current state; it is not a Версия.
-   * Returns the new rev, or null when another write got there first.
+   * `writeId` is the client's name for this write, kept until the next one
+   * (#82). Returns the new rev, or null when another write got there first.
    */
-  const write = (id: string, data: Project, baseRev: number): number | null => {
-    const { changes } = sql.write.run(data.name, JSON.stringify(data), now(), id, baseRev);
+  const write = (id: string, data: Project, baseRev: number, writeId: string | null = null): number | null => {
+    const { changes } = sql.write.run(data.name, JSON.stringify(data), now(), writeId, id, baseRev);
     return changes ? baseRev + 1 : null;
   };
 
@@ -110,7 +113,8 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     const read = readStored(row);
     if (!read.ok) return storedInvalid(reply, read.errors);
     sql.opened.run(now(), row.id);
-    return { ...meta(row), data: read.project };
+    // writeId: a client that wrote and did not hear back (a reload) sees that its write was taken (#82)
+    return { ...meta(row), writeId: row.write_id, data: read.project };
   });
 
   // what the open Project polls every 30 s and on focus (§4.3 т. 3): its rev and whether it is deleted, not
@@ -121,9 +125,12 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     return { rev: row.rev, deletedAt: row.deleted_at };
   });
 
-  app.put<IdParams & { Body: { data?: unknown; baseRev?: unknown; device?: unknown; keep?: unknown } }>('/api/projects/:id', async (req, reply) => {
-    const { data, baseRev } = req.body ?? {};
+  app.put<IdParams & { Body: { data?: unknown; baseRev?: unknown; writeId?: unknown; device?: unknown; keep?: unknown } }>('/api/projects/:id', async (req, reply) => {
+    const { data, baseRev, writeId = null } = req.body ?? {};
     if (typeof baseRev !== 'number' || !Number.isInteger(baseRev)) return reply.code(400).send({ error: 'baseRev', message: 'Липсва baseRev.' });
+    if (writeId !== null && (typeof writeId !== 'string' || !writeId || writeId.length > 100)) {
+      return reply.code(400).send({ error: 'writeId', message: 'writeId трябва да е непразен низ до 100 знака.' });
+    }
     const row = find(req.params.id);
     if (!row) return notFound(reply);
     if (isOlderSchema(data)) {
@@ -148,7 +155,7 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     const keep = cleanText(req.body.keep);
     if (keep) versions.auto(row.id, row.rev, row.data, keep);
     else versions.autoIfDue(row.id, row.rev, row.data);
-    const rev = write(row.id, read.project, row.rev);
+    const rev = write(row.id, read.project, row.rev, writeId);
     if (rev === null) return conflict(reply, find(row.id)!);
     return { rev };
   });
