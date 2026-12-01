@@ -42,6 +42,22 @@
 .legend .cap{font-weight:700;margin:2.5mm 0 1mm}
 .legend-row{display:flex;align-items:center;gap:2mm;margin:.6mm 0}
 .legend-row svg{flex:none}
+.sheet .swatch{display:inline-block;width:3mm;height:3mm;border-radius:.5mm;vertical-align:-.4mm;margin-right:1mm}
+/* a sheet per Стая: the plan and the devices on the left, the walls unfolded on the right */
+.room-row{display:flex;gap:6mm;align-items:flex-start}
+.room-left{width:135mm;flex:none}
+.room-plan{margin-bottom:3mm}
+.elevs{width:240mm;display:flex;flex-wrap:wrap;gap:6mm;align-content:flex-start}
+.elev .cap{height:6mm;font-size:3mm}
+.elev svg{display:block}
+/* a sheet per Верига: its values in the margin */
+.plan-row.circuit .margin{width:105mm}
+.sheet .nobr{white-space:nowrap}
+.circuit .prov{display:grid;grid-template-columns:22mm 1fr;gap:1mm 3mm;margin:0 0 3mm}
+.circuit .prov dt{color:#555}
+.circuit .prov dd{margin:0}
+.sheet .ok{color:#2e7d32;font-weight:700}
+.sheet .bad{color:#c62828;font-weight:700}
 /* the title block, bottom right on every sheet */
 .stamp{position:absolute;right:5mm;bottom:5mm;width:120mm;display:grid;grid-template-columns:18mm 1fr 14mm 18mm;
   border-top:.5mm solid #111;border-left:.5mm solid #111;background:#fff;font-size:2.8mm}
