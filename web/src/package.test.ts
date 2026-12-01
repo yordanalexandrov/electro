@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkReport } from './validate.ts';
-import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versionText, type PackageInput, type SectionId } from './package.ts';
+import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versionText, type PackageInput, type PrintCircuit, type SectionId } from './package.ts';
 
 /**
  * A 4 m wall along the x axis with a panel (1 m) and a Рамка with a гнездо (3 m, 30 cm)
@@ -55,8 +55,8 @@ describe('Пакет за изпълнение: разделите', () => {
     expect(defaultSections(checkReport(withError())).has('notes')).toBe(true);
   });
 
-  it('prints the title sheet and the two general plans, in that order', () => {
-    expect(titles(input(flat()))).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини']);
+  it('prints the title sheet, the two general plans and a sheet per Стая, in that order', () => {
+    expect(titles(input(flat()))).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Стая Хол']);
   });
 
   it('prints only the sections picked', () => {
@@ -67,17 +67,17 @@ describe('Пакет за изпълнение: разделите', () => {
 
 describe('Пакет за изпълнение: листовете', () => {
   it('puts the drawings on A3 landscape and the title sheet on A4 portrait', () => {
-    expect(packageSheets(input(flat())).map((s) => s.size)).toEqual(['A4', 'A3', 'A3']);
+    expect(packageSheets(input(flat())).map((s) => s.size)).toEqual(['A4', 'A3', 'A3', 'A3']);
     const html = renderPackage(input(flat()));
     expect(html.match(/<section class="sheet a4/g)).toHaveLength(1);
-    expect(html.match(/<section class="sheet a3/g)).toHaveLength(2);
+    expect(html.match(/<section class="sheet a3/g)).toHaveLength(3);
   });
 
   it('has a title block on every sheet: Обект, Част, Чертеж, Мащаб, Лист N/M, Версия, Дата', () => {
     const blocks = renderPackage(input(flat())).split('<section').slice(1).map((s) => s.slice(s.indexOf('class="stamp"')));
-    expect(blocks).toHaveLength(3);
+    expect(blocks).toHaveLength(4);
     blocks.forEach((b, i) => {
-      for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/3`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
+      for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/4`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
     });
     expect(blocks[1]).toContain('План с трасетата');
     expect(blocks[1]).toContain('1:50');
@@ -173,11 +173,11 @@ describe('Пакет за изпълнение: чернова', () => {
   it('with an unresolved Грешка has the watermark and the banner on every sheet, and the section „Нерешени грешки“', () => {
     const inp = input(withError());
     const sheets = packageSheets(inp);
-    expect(sheets.map((s) => s.title)).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Нерешени грешки']);
+    expect(sheets.map((s) => s.title)).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Стая Хол', 'Нерешени грешки']);
     expect(sheets.at(-1)!.size).toBe('A4');
     const html = renderPackage(inp);
-    expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(4);
-    expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(4);
+    expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(5);
+    expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(5);
     const errors = sheets.at(-1)!.html;
     for (const t of ['Г1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
   });
@@ -203,6 +203,159 @@ describe('Пакет за изпълнение: чернова', () => {
   it('marks the object of an unresolved Грешка on the plans', () => {
     const [, routes] = packageSheets(input(withError()));
     expect(routes!.html).toMatch(/<circle[^>]*stroke="#c62828"/);
+  });
+});
+
+/** The flat closed into a 4 × 3 m Стая „Хол“ by three more walls. */
+function closed(): Project {
+  const P = flat();
+  P.layout.walls.push(
+    { id: 'w2', name: 'С2', x1: 4, y1: 0, x2: 4, y2: 3, th: 0.12, material: 'brick' },
+    { id: 'w3', name: 'С3', x1: 4, y1: 3, x2: 0, y2: 3, th: 0.12, material: 'brick' },
+    { id: 'w4', name: 'С4', x1: 0, y1: 3, x2: 0, y2: 0, th: 0.12, material: 'brick' },
+  );
+  return P;
+}
+const only = (...ids: SectionId[]) => new Set<SectionId>(ids);
+/** The unfolded walls on a sheet per Стая, each from its caption on. */
+const elevations = (html: string) => html.split('class="elev"').slice(1);
+
+describe('Пакет за изпълнение: листове по Стаи', () => {
+  it('prints one A3 sheet per Стая, after the general plans', () => {
+    const P = closed();
+    P.layout.rooms.push({ id: 'r2', name: '', kind: null, pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
+    const sheets = packageSheets(input(P, { sections: only('plans', 'rooms') }));
+    expect(sheets.map((s) => s.title)).toEqual(['План с трасетата', 'План с размери и височини', 'Стая Хол', 'Стая 2']);
+    expect(sheets.slice(2).map((s) => s.size)).toEqual(['A3', 'A3']);
+  });
+
+  it('draws the plan of the Стая and its four walls unfolded at М 1:50, with the belts', () => {
+    const [sheet] = packageSheets(input(closed(), { sections: only('rooms') }));
+    expect(sheet!.scale).toBe('1:50');
+    expect(sheet!.html).toContain('class="room-plan"');
+    const elevs = elevations(sheet!.html);
+    expect(elevs.map((e) => e.match(/<b>([^<]*)<\/b>/)![1])).toEqual(['С1 · 4,00 м', 'С2 · 3,00 м', 'С3 · 4,00 м', 'С4 · 3,00 м']);
+    // 4 m long and 2,6 m high at 1:50: 80 by 52 mm on paper, and 4 mm under the floor for the labels
+    expect(elevs[0]).toMatch(/<svg[^>]* width="80mm" height="56mm"/);
+    expect(elevs[0]).toContain('class="belt"');
+    // the Рамка on С1 at 30 cm, the panel at 150 cm; nothing on С2
+    for (const t of ['К1', '30 см', 'Т1', '150 см']) expect(elevs[0]).toContain(t);
+    expect(elevs[1]).not.toContain('К1');
+  });
+
+  it('unfolds only the stretch of a long wall along the Стая', () => {
+    const P = closed();
+    // С1 goes on past the Стая to 8 m
+    P.layout.walls[0]!.x2 = 8;
+    for (const d of P.devices) if (d.wallId === 'w1') d.t = d.t! / 2;
+    for (const c of P.cables) for (const p of c.points) if (p.kind === 'wall') p.t /= 2;
+    const [sheet] = packageSheets(input(P, { sections: only('rooms') }));
+    const c1 = elevations(sheet!.html)[0]!;
+    expect(c1).toContain('С1 · 4,00 м');
+    expect(c1).toMatch(/<svg[^>]* width="80mm" height="56mm"/);
+  });
+
+  it('shows a wall from inside the Стая, whichever way it was drawn', () => {
+    const P = closed();
+    // С1 drawn from right to left: its devices now face away from the Стая unless turned
+    const w = P.layout.walls[0]!;
+    Object.assign(w, { x1: 4, x2: 0 });
+    for (const d of P.devices) if (d.wallId === 'w1') { d.t = 1 - d.t!; d.side = -1; }
+    for (const c of P.cables) for (const p of c.points) if (p.kind === 'wall') { p.t = 1 - p.t; p.side = -1; }
+    const c1 = elevations(packageSheets(input(P, { sections: only('rooms') }))[0]!.html)[0]!;
+    // seen through the wall, a device is faint
+    expect(c1).toContain('К1');
+    expect(c1).not.toContain('opacity="0.4"');
+  });
+
+  it('lists the devices of the Стая with their place, height and Cables', () => {
+    const P = closed();
+    P.layout.rooms.push({ id: 'r2', name: 'Баня', kind: 'bathroom', pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
+    P.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15 });
+    const [hol, banya] = packageSheets(input(P, { sections: only('rooms') }));
+    const table = hol!.html.split('class="devices"')[1]!;
+    for (const t of ['Т1', 'Табло', 'К1', 'Рамка · гнездо', 'Л1', 'Лампа', 'стена С1', 'таван', '30 см', '150 см', 'Каб1', 'Каб2']) expect(table).toContain(t);
+    expect(table).not.toContain('Л2');
+    expect(banya!.title).toBe('Стая Баня');
+    expect(banya!.html.split('class="devices"')[1]).toContain('Л2');
+  });
+
+  it('prints no sheets per Стая when the section is not picked', () => {
+    expect(titles(input(closed(), { sections: only('plans') }))).not.toContain('Стая Хол');
+  });
+});
+
+/** Two Вериги of the flat as #42 will hand them over: the contacts on Каб1 and the light on Каб2. */
+const CIRCUITS: PrintCircuit[] = [
+  { id: 'v1', name: 'В1 Контакти хол', colour: '#00aa00', breaker: 'C16', rcd: 'ДТЗ 40 A / 30 mA', IB: 6.52, In: 16, IZ: 19.5, cableIds: ['c1'] },
+  { id: 'v2', name: 'В2 Осветление', colour: '#aa00aa', breaker: 'B10', rcd: null, IB: 0.07, In: 10, IZ: 8, cableIds: ['c2'] },
+];
+/** The stroke colours of the lines and polylines in `html`. */
+const strokes = (html: string) => new Set([...html.matchAll(/<(?:line|polyline)\b[^>]*stroke="(#[0-9a-f]{6})"/g)].map((m) => m[1]));
+
+describe('Пакет за изпълнение: листове по Вериги', () => {
+  it('is not picked by default, and prints one A3 sheet per Верига after the sheets per Стая when picked', () => {
+    expect(defaultSections(checkReport(flat())).has('circuits')).toBe(false);
+    const sheets = packageSheets(input(flat(), { sections: only('rooms', 'circuits'), circuits: CIRCUITS }));
+    expect(sheets.map((s) => s.title)).toEqual(['Стая Хол', 'Верига В1 Контакти хол', 'Верига В2 Осветление']);
+    expect(sheets.map((s) => s.size)).toEqual(['A3', 'A3', 'A3']);
+    expect(sheets[1]!.scale).toBe('1:50');
+  });
+
+  it('prints nothing while the Project has no Вериги', () => {
+    expect(titles(input(flat(), { sections: only('circuits') }))).toEqual([]);
+  });
+
+  it('draws the plan with only its Верига', () => {
+    const [v1, v2] = packageSheets(input(flat(), { sections: only('circuits'), circuits: CIRCUITS }));
+    expect(strokes(v1!.html).has('#00aa00')).toBe(true);
+    expect(strokes(v1!.html).has('#aa00aa')).toBe(false);
+    expect(v1!.html).toContain('>К1<');
+    expect(v1!.html).not.toContain('>Л1<');
+    expect(strokes(v2!.html).has('#00aa00')).toBe(false);
+  });
+
+  it('gives the Апарат, the ДТЗ and I_B ≤ I_n ≤ I_Z, marked when it does not hold', () => {
+    const [v1, v2] = packageSheets(input(flat(), { sections: only('circuits'), circuits: CIRCUITS }));
+    for (const t of ['C16', 'ДТЗ 40 A / 30 mA', '6,52 A ≤ 16 A ≤ 19,5 A', '✓']) expect(v1!.html).toContain(t);
+    expect(v2!.html).toContain('няма');
+    expect(v2!.html).toContain('0,07 A ≤ 10 A ≤ 8 A');
+    expect(v2!.html).toContain('class="bad"');
+  });
+
+  it('lists its devices and its Cables with their lengths', () => {
+    const [v1] = packageSheets(input(flat(), { sections: only('circuits'), circuits: CIRCUITS }));
+    // Каб1: 1,30 m down from the panel, 2,00 m along the belt, 0,10 m up to the Рамка
+    for (const t of ['Т1', 'К1', 'Каб1', '3×2,5 мм²', '3,40 м']) expect(v1!.html).toContain(t);
+    expect(v1!.html).not.toContain('Каб2');
+  });
+});
+
+describe('Пакет за изпълнение: цветът на Веригата', () => {
+  it('is the same on the general plans, the sheets per Стая and the sheets per Верига', () => {
+    const sheets = packageSheets(input(closed(), { sections: only('plans', 'rooms', 'circuits'), circuits: CIRCUITS }));
+    expect(sheets.map((s) => s.title)).toEqual(['План с трасетата', 'План с размери и височини', 'Стая Хол', 'Верига В1 Контакти хол', 'Верига В2 Осветление']);
+    for (const s of sheets.filter((x) => x.title !== 'Верига В2 Осветление')) {
+      expect(strokes(s.html).has('#00aa00')).toBe(true);
+      // the colour of the Cable gives way to that of its Верига
+      expect(strokes(s.html).has('#2f7fd9')).toBe(false);
+    }
+  });
+
+  it('names the Вериги by colour in the legend and the Верига of each device on the sheet per Стая', () => {
+    const [routes, , hol] = packageSheets(input(closed(), { sections: only('plans', 'rooms'), circuits: CIRCUITS }));
+    expect(routes!.html).toContain('Цветът е на Веригата');
+    for (const t of ['В1 Контакти хол', 'В2 Осветление']) expect(routes!.html.split('class="legend"')[1]).toContain(t);
+    const table = hol!.html.split('class="devices"')[1]!;
+    expect(table).toContain('<th>Верига</th>');
+    expect(table).toContain('В1 Контакти хол');
+  });
+
+  it('is the colour of the Cable while there are no Вериги', () => {
+    const [routes, , hol] = packageSheets(input(closed(), { sections: only('plans', 'rooms') }));
+    expect(routes!.html).toContain('Цветът е на Кабела');
+    expect(strokes(hol!.html).has('#2f7fd9')).toBe(true);
+    expect(hol!.html).not.toContain('<th>Верига</th>');
   });
 });
 

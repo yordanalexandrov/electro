@@ -234,6 +234,8 @@ export interface ElevScene {
   marks?: Map<string, CheckMark>;
   /** the belts of the wall, by the Project's profile, and the verticals of its devices (§9 т. 3) */
   belts?: boolean;
+  /** the length of the wall under it and the heights of the ceiling and floor beside it; on unless false */
+  measures?: boolean;
 }
 
 export function renderElevation(sc: ElevScene): string {
@@ -253,9 +255,11 @@ export function renderElevation(sc: ElevScene): string {
   }
   if (sc.belts) belts();
   out.push(el('rect', { x: X(0), y: Y(f.H), width: f.L * view.s, height: f.H * view.s, fill: 'none', stroke: C.wall, 'stroke-width': 2 }));
-  out.push(text(X(f.L / 2), Y(0) + 6, fmt(f.L) + ' м', { ...small, align: 'center', base: 'top' }));
-  out.push(text(X(0) - 4, Y(f.H), String(cm(f.H)), { ...small, align: 'right', base: 'middle' }));
-  out.push(text(X(0) - 4, Y(0), '0', { ...small, align: 'right', base: 'middle' }));
+  if (sc.measures !== false) {
+    out.push(text(X(f.L / 2), Y(0) + 6, fmt(f.L) + ' м', { ...small, align: 'center', base: 'top' }));
+    out.push(text(X(0) - 4, Y(f.H), String(cm(f.H)), { ...small, align: 'right', base: 'middle' }));
+    out.push(text(X(0) - 4, Y(0), '0', { ...small, align: 'right', base: 'middle' }));
+  }
   const markOf = (id: string) => sc.marks?.get(id);
   for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
   // what is on the other face shows faintly, as seen through the wall

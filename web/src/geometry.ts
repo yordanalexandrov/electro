@@ -153,6 +153,12 @@ export function roomAt(P: Project, x: number, y: number): Room | undefined {
   for (let i = rooms.length - 1; i >= 0; i--) if (inPoly(rooms[i]!.pts, x, y)) return rooms[i];
   return undefined;
 }
+/** The Стая of a device (§5): on a wall, the one in front of the face it is on; on the ceiling, the one under it. */
+export function deviceRoom(P: Project, d: Device): Room | undefined {
+  const w = d.wallId ? wallById(P, d.wallId) : undefined;
+  const p = w ? wallOff(w, d.t ?? 0, d.side, 0.05) : devPos(P, d);
+  return roomAt(P, p.x, p.y);
+}
 export function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
   let t = L2 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0; t = clamp(t, 0, 1);
