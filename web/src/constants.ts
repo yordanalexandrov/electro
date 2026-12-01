@@ -4,6 +4,8 @@ export const CEIL_EPS = 0.015;
 export const GRID = 0.1; // m, plan snap step
 export const ZSTEP = 0.05; // m, height snap step
 export const WALL_T = 0.12; // m, default wall thickness
+/** „Запас за кабел и гофре“: the default of the Project setting (spec #27, §5.1), until settings exist. */
+export const CABLE_RESERVE = 0.1;
 
 export type Place = 'wall' | 'any' | 'ceiling';
 export interface DeviceKind { label: string; short: string; z: number | null; place: Place }

@@ -9,6 +9,7 @@ export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS projects (
       id             TEXT PRIMARY KEY,
       name           TEXT NOT NULL,
@@ -31,4 +32,17 @@ export function openDb(path: string): Db {
     CREATE INDEX IF NOT EXISTS versions_project ON versions (project_id, created_at);
   `);
   return db;
+}
+
+/** runs `fn` in one transaction: all of its writes, or none when it throws */
+export function transaction<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }

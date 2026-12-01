@@ -1,0 +1,12 @@
+# Runs electro-backup.service every night at 03:30 UTC, away from 01:00–01:15 UTC,
+# when the router restarts (spec #27, §4.6). Persistent: a night missed while
+# homesrv was off runs at the next boot.
+[Unit]
+Description=electro: нощен backup и чистене (03:30 UTC)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
