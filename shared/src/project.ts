@@ -151,6 +151,7 @@ export type CablePoint = z.infer<typeof CablePointSchema>;
 
 /** Where a Участък от Кабел is laid (§5.2); the words are in `LAYING_PLACES`. */
 export const LayingPlaceSchema = z.enum(['plaster', 'surface', 'cavity', 'insulation']);
+export type LayingPlace = z.infer<typeof LayingPlaceSchema>;
 
 /**
  * Участък от Кабел (spec #27, §5.2): the part of the Трасе between two of its points. It

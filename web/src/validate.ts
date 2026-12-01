@@ -7,7 +7,7 @@ import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
 import { bathChecks } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
-import { breakerById, circuitById, circuitKind, circuitLabel, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
+import { circuitById, circuitKind, circuitLabel, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
 import { minSection, protection } from './rating.ts';
 import { placementFindings } from './placement.ts';
 
@@ -53,8 +53,7 @@ export function validate(P: Project): Finding[] {
     const name = 'Верига ' + circuitLabel(P, v), sel = { kind: 'circuit' as const, id: v.id };
     const p = protection(P, v);
     if (!p.holds) out.push({ check: 'В2', sel, name, detail: p.detail });
-    const In = breakerById(P, v.breakerId)?.In ?? 0;
-    if (circuitKind(P, v).value === 'lighting' && In > LIGHTING_MAX) out.push({ check: 'В3', sel, name, detail: `${In} A > ${LIGHTING_MAX} A` });
+    if (circuitKind(P, v).value === 'lighting' && p.In > LIGHTING_MAX) out.push({ check: 'В3', sel, name, detail: `${p.In} A > ${LIGHTING_MAX} A` });
   }
   const bath = bathChecks(P);
   for (const d of P.devices) {

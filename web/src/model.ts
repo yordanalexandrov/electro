@@ -6,7 +6,7 @@ import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { deviceRoom, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
-import { dropPoints } from './rating.ts';
+import { dropPoints, newSegments } from './segments.ts';
 import { app } from './state.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropHoles, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
@@ -79,7 +79,7 @@ export function addCable(pts: CablePoint[], circuitId: string | null = null) {
   const S = app.S; pushHistory(); const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
   const c = {
     id: uid('c'), name: nextName(S, 'cable', 'Каб'), kind: CABLE_KIND, cores: ct.cores, section: ct.section,
-    segments: pts.slice(1).map(() => ({ place: 'plaster' as const, conduit: true })), color: sectionColour(ct.section), circuitId, points: pts,
+    segments: newSegments(pts), color: sectionColour(ct.section), circuitId, points: pts,
   };
   S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
 }

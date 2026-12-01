@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Cable, type CableSegment, type Project } from '@electro/shared';
-import { cableIZ, cableSegments, circuitIZ, dropPoints, minSection, protection, reversePoints, wrappedHint } from './rating.ts';
+import { cableIZ, circuitIZ, minSection, protection, wrappedHint } from './rating.ts';
+import { cableSegments, dropPoints, reversePoints } from './segments.ts';
 
 const pt = (x: number) => ({ kind: 'ceiling' as const, x, y: 0 });
 /** A Cable 3 × `section` along `n + 1` points on the ceiling, with the Участъци given. */
@@ -48,10 +49,10 @@ describe('I_Z на Кабел', () => {
     expect(d.calc).toBe('I_Z = min(B2 → 23 A; A1 → 19,5 A) = 19,50 A');
     expect(d.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([
       ['Сечение', '2,5 mm²', 'field'],
-      ['Натоварени проводника', '2', 'field'],
+      ['Натоварени Жила', '2', 'field'],
       ['Участъци 1, 3', 'в мазилка или в стена, в тръба → B2', 'field'],
       ['Участък 2', 'в кухина, в изолацията, без тръба → A1', 'field'],
-      ['Таблица', '2,5 mm², 2 проводника: B2 23 A, A1 19,5 A', 'standard'],
+      ['Таблица', '2,5 mm², 2 натоварени Жила: B2 23 A, A1 19,5 A', 'standard'],
     ]);
     expect(d.guide).toBe('tabla-i-verigi#i_z');
   });

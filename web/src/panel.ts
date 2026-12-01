@@ -19,7 +19,8 @@ import { renderChecks } from './checksPanel.ts';
 import type { SelKind } from './validate.ts';
 import { bindNodeProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, renderBoards } from './boardsPanel.ts';
 import { breakerById, circuitById } from './circuits.ts';
-import { cableIZ, cableSegments, minSection, reversePoints, setSegment, wrappedHint } from './rating.ts';
+import { cableIZ, minSection, wrappedHint } from './rating.ts';
+import { cableSegments, reversePoints, setSegment } from './segments.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {

@@ -1,52 +1,14 @@
-// Участъци от Кабел и I_Z (spec #27, §5.2, §6 т. 6): where each Участък is laid, the
-// Начин на полагане, I_Z by the worst Участък, I_Z of a Верига, the condition
+// I_Z (spec #27, §5.2, §6 т. 6): the
+// Начин на полагане of each Участък, I_Z by the worst Участък, I_Z of a Верига, the condition
 // I_B ≤ I_n ≤ I_Z and the минимално сечение. Each shown value comes with its derivation (ADR 0001).
 import {
-  IZ_SOURCE, izFromTable, LAYING_PLACES, layingMethod, loadedConductors, METHOD_SOURCE, num,
-  type Cable, type CablePoint, type CableSegment, type Circuit, type Derived, type DerivationInput, type LayingMethod, type Project,
+  checkById, IZ_SOURCE, izFromTable, LAYING_PLACES, layingMethod, loadedConductors, METHOD_SOURCE, num,
+  type Cable, type CableSegment, type Circuit, type Derived, type DerivationInput, type LayingMethod, type Project,
 } from '@electro/shared';
-import { breakerById, circuitById, circuitIB, circuitKind } from './circuits.ts';
+import { breakerById, CIRCUIT_KINDS, circuitById, circuitIB, circuitKind, circuitLabel } from './circuits.ts';
+import { cableSegments } from './segments.ts';
 
 const GUIDE = 'tabla-i-verigi';
-/** A Участък nobody has set: „в мазилка“, in a тръба (§5.2). */
-const DEFAULT_SEGMENT: CableSegment = { place: 'plaster', conduit: true };
-
-/** The Участъци of the Cable, one between every two points: a missing one is the default, those past the last point are left out. */
-export function cableSegments(c: Cable): CableSegment[] {
-  return Array.from({ length: Math.max(0, c.points.length - 1) }, (_, i) => c.segments[i] ?? { ...DEFAULT_SEGMENT });
-}
-
-/** Changes the Участък `i` of the Cable, filling the ones before it. */
-export function setSegment(c: Cable, i: number, patch: Partial<CableSegment>): void {
-  const segs = cableSegments(c);
-  if (!segs[i]) return;
-  segs[i] = { ...segs[i], ...patch };
-  c.segments = segs;
-}
-
-/** Turns the Cable over: its points and its Участъци. */
-export function reversePoints(c: Cable): void {
-  c.segments = cableSegments(c).reverse();
-  c.points.reverse();
-}
-
-/**
- * Keeps only the points of the Cable that `keep` says. When an inner point goes, the Участък before it
- * runs on to the next point; when an end goes, so does its Участък.
- */
-export function dropPoints(c: Cable, keep: (p: CablePoint) => boolean): void {
-  const segs = cableSegments(c), points: CablePoint[] = [], out: CableSegment[] = [];
-  // the Участък that started at the last kept point
-  let from: CableSegment | undefined;
-  c.points.forEach((p, i) => {
-    if (!keep(p)) return;
-    if (points.length) out.push(from ?? { ...DEFAULT_SEGMENT });
-    points.push(p);
-    from = segs[i];
-  });
-  c.points = points; c.segments = out;
-}
-
 /** A Участък in words: „в мазилка или в стена, в тръба“. */
 const segmentWords = (s: CableSegment) => `${LAYING_PLACES[s.place]}, ${s.conduit ? 'в тръба' : 'без тръба'}`;
 const amps = (v: number) => num(v, 1).replace(/,0$/, '') + ' A';
@@ -71,17 +33,17 @@ export function cableIZ(c: Cable): Derived<number> {
     value,
     derivation: {
       what: 'I_Z на Кабел ' + c.name,
-      formula: 'I_Z = най-малкото по Участъците от таблицата (сечение, натоварени проводника, начин на полагане)',
+      formula: 'I_Z = най-малкото по Участъците от таблицата (сечение, натоварени Жила, начин на полагане)',
       calc: `I_Z = ${terms.length > 1 ? `min(${terms.join('; ')})` : terms[0]} = ${num(value)} A`,
       inputs: [
         { name: 'Сечение', value: num(c.section, 1).replace(/,0$/, '') + ' mm²', source: { kind: 'field', label: `Сечението на Кабел ${c.name}` } },
-        { name: 'Натоварени проводника', value: String(loaded), source: { kind: 'field', label: `${c.cores} Жила: ${loaded === 2 ? 'фаза и нула на еднофазна Верига' : 'три фази на трифазна Верига'}` } },
+        { name: 'Натоварени Жила', value: String(loaded), source: { kind: 'field', label: `${c.cores} Жила: ${loaded === 2 ? 'фаза и нула на еднофазна Верига' : 'три фази на трифазна Верига'}` } },
         ...[...groups.values()].map((g): DerivationInput => ({
           name: (g.at.length > 1 ? 'Участъци ' : 'Участък ') + g.at.join(', '),
           value: `${segmentWords(g.seg)} → ${g.method}`,
           source: { kind: 'field', label: `Къде е положен и дали е в тръба; начинът по ${METHOD_SOURCE}` },
         })),
-        { name: 'Таблица', value: `${num(c.section, 1).replace(/,0$/, '')} mm², ${loaded} проводника: ${methods.map((m) => `${m} ${amps(iz.get(m)!)}`).join(', ')}`, source: { kind: 'standard', label: IZ_SOURCE } },
+        { name: 'Таблица', value: `${num(c.section, 1).replace(/,0$/, '')} mm², ${loaded} натоварени Жила: ${methods.map((m) => `${m} ${amps(iz.get(m)!)}`).join(', ')}`, source: { kind: 'standard', label: IZ_SOURCE } },
       ],
       guide: GUIDE + '#i_z',
     },
@@ -100,7 +62,7 @@ export function circuitIZ(P: Project, circ: Circuit): Derived<number> | null {
   return {
     value,
     derivation: {
-      what: 'I_Z на Верига ' + (breakerById(P, circ.breakerId)?.name || circ.id),
+      what: 'I_Z на Верига ' + circuitLabel(P, circ),
       formula: 'I_Z на Веригата = най-малкото I_Z на Кабелите ѝ',
       calc: `I_Z = ${terms.length > 1 ? `min(${terms.join('; ')})` : terms[0]} = ${num(value)} A`,
       inputs: list.map((x): DerivationInput => ({ name: x.c.name, value: num(x.iz.value) + ' A', source: { kind: 'calc', label: 'I_Z на Кабел ' + x.c.name } })),
@@ -120,19 +82,21 @@ export function protection(P: Project, circ: Circuit): Protection {
   return { IB, In, IZ, holds: !broken.length, detail: broken.join('; ') };
 }
 
-/** Минимално сечение (В1): 2,5 mm² on a контактна Верига, 1,5 mm² else (Н1 табл. П5.2, Н3 табл. 69). */
+/** Минимално сечение (В1): 2,5 mm² on a контактна Верига, 1,5 mm² else; the source is the one of В1 in the catalog. */
 export function minSection(P: Project, c: Cable): Derived<number> {
   const circ = circuitById(P, c.circuitId), kind = circ ? circuitKind(P, circ).value : null;
   const value = kind === 'socket' ? 2.5 : 1.5;
+  const kindWords = kind ? CIRCUIT_KINDS[kind] : circ ? 'без консуматори' : 'без Верига';
+  const source = checkById('В1')!.source;
   return {
     value,
     derivation: {
       what: 'Минимално сечение на Кабел ' + c.name,
       formula: 'контактна Верига → 2,5 mm²; иначе 1,5 mm²',
-      calc: `${kind === 'socket' ? 'контактна' : kind === 'lighting' ? 'осветителна' : circ ? 'без консуматори' : 'без Верига'} → ${num(value, 1)} mm²`,
+      calc: `${kindWords} → ${num(value, 1)} mm²`,
       inputs: [
-        { name: 'Вид на Верига', value: kind === 'socket' ? 'контактна' : kind === 'lighting' ? 'осветителна' : '—', source: { kind: 'calc', label: circ ? 'Вид на Веригата на Кабела' : 'Кабелът е без Верига' } },
-        { name: 'Минимум', value: '1,5 mm²; 2,5 mm² за контакти', source: { kind: 'standard', label: 'Наредба № 1/2010, табл. П5.2; Наредба № 3/2004, табл. 69' } },
+        { name: 'Вид на Верига', value: kindWords, source: { kind: 'calc', label: circ ? 'Вид на Веригата на Кабела' : 'Кабелът е без Верига' } },
+        { name: 'Минимум', value: '1,5 mm²; 2,5 mm² за контакти', source: { kind: 'standard', label: [source.doc, source.clause].filter(Boolean).join(', ') } },
       ],
       guide: GUIDE + '#минимално-сечение',
     },

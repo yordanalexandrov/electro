@@ -3,9 +3,9 @@
 // where it is laid and whether it is in a тръба gives a method; the method, the
 // сечение and the number of loaded conductors give I_Z.
 
-/** Where a Участък от Кабел is laid (§5.2). */
-export type LayingPlace = 'plaster' | 'surface' | 'cavity' | 'insulation';
-/** The places in words, in the order the select offers them. */
+import type { LayingPlace } from './project.ts';
+
+/** Where a Участък от Кабел is laid (§5.2), in words. */
 export const LAYING_PLACES: Record<LayingPlace, string> = {
   plaster: 'в мазилка или в стена',
   surface: 'открито по стена или таван',
