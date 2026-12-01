@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Device, type Project } from '@electro/shared';
-import { validate } from './validate.ts';
+import { checkById, emptyProject, type Device, type Project } from '@electro/shared';
+import { acceptDeviation, checkMarks, checkReport, validate } from './validate.ts';
 
 const dev = (id: string, type: Device['type'], name: string): Device => ({ id, type, name, wallId: null, x: 0, y: 0, z: null });
 const link = (P: Project, id: string, a: string, b: string) =>
   P.cables.push({ id, name: id, type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
-const msgs = (P: Project) => validate(P).map((w) => w.msg);
+const found = (P: Project) => validate(P).map((f) => `${f.check} ${f.name}`);
+
+/** A panel, a box with one cable (Л16), and a socket without a cable (Л15). */
+function twoFindings(): Project {
+  const P = emptyProject();
+  P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k', 'socket', 'К1'));
+  link(P, 'c1', 't', 'b');
+  return P;
+}
 
 describe('Проверки', () => {
   it('pass for a panel feeding a box that feeds two sockets', () => {
@@ -15,32 +23,132 @@ describe('Проверки', () => {
     expect(validate(P)).toEqual([]);
   });
 
-  it('report a Project without a panel', () => {
-    expect(validate(emptyProject())).toEqual([{ msg: 'Няма електрическо табло.', sel: null }]);
+  it('report a Project without a panel, for no object', () => {
+    expect(validate(emptyProject())).toEqual([{ check: 'Л13', sel: null, name: 'Проект' }]);
   });
 
   it('report a cable with an open end and point at it', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'));
     P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1 }] });
-    expect(validate(P)).toContainEqual({ msg: 'Каб1: има отворен край, не стига до елемент.', sel: { kind: 'cable', id: 'c1' } });
+    expect(validate(P)).toContainEqual({ check: 'Л1', sel: { kind: 'cable', id: 'c1' }, name: 'Каб1' });
   });
 
   it('report a cable where neither end is a panel or a box', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'), dev('k', 'socket', 'К1'), dev('s', 'switch', 'Кл1'));
     link(P, 'c1', 'k', 's');
-    expect(msgs(P)).toContain('c1: нито единият край не е табло или кутия.');
+    expect(found(P)).toContain('Л14 c1');
   });
 
   it('report unconnected devices, a box with a single cable and a panel without outgoing cables', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('l', 'light', 'Л1'), dev('k', 'socket', 'К1'));
     link(P, 'c1', 'b', 'l');
-    expect(msgs(P)).toEqual([
-      'Табло Т1 няма изходящи кабели.',
-      'Кутия РК1 има само един кабел.',
-      'Контакт К1 не е свързан с кабел.',
-    ]);
+    expect(found(P)).toEqual(['Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Контакт К1']);
+  });
+});
+
+describe('Панел „Проверки“', () => {
+  it('groups the findings in Грешки and Предупреждения', () => {
+    const r = checkReport(twoFindings());
+    expect(r.errors.map((x) => [x.check.id, x.name])).toEqual([['Л15', 'Контакт К1']]);
+    expect(r.warnings.map((x) => [x.check.id, x.name])).toEqual([['Л16', 'Разклонителна кутия РК1']]);
+    expect(r.accepted).toEqual([]);
+  });
+
+  it('leaves out a Предупреждение turned off for the Project, accepted or not, and keeps its acceptance', () => {
+    const P = twoFindings();
+    P.settings.disabledWarnings.push('Л16');
+    expect(checkReport(P).warnings).toEqual([]);
+    P.accepted.push({ check: 'Л16', objectId: 'b', reason: '' });
+    expect(checkReport(P)).toMatchObject({ accepted: [], keep: P.accepted });
+  });
+
+  it('never turns off a Грешка', () => {
+    const P = twoFindings();
+    P.settings.disabledWarnings.push('Л15');
+    expect(checkReport(P).errors.map((x) => x.check.id)).toEqual(['Л15']);
+  });
+
+  it('moves an accepted finding to Приети отклонения, with its reason', () => {
+    const P = twoFindings();
+    P.accepted.push({ check: 'Л15', objectId: 'k', reason: 'Захранва се от съседа.' });
+    const r = checkReport(P);
+    expect(r.errors).toEqual([]);
+    expect(r.accepted.map((x) => [x.check.id, x.accepted?.reason])).toEqual([['Л15', 'Захранва се от съседа.']]);
+  });
+
+  it('keeps an acceptance while its Проверка fails and drops it once it passes', () => {
+    const P = twoFindings();
+    P.accepted.push({ check: 'Л15', objectId: 'k', reason: 'по-късно' }, { check: 'Л16', objectId: 'b', reason: '' });
+    expect(checkReport(P).keep).toEqual(P.accepted);
+    link(P, 'c2', 'b', 'k'); // the socket gets its cable and the box a second one
+    expect(checkReport(P).keep).toEqual([]);
+  });
+
+  it('keeps an acceptance of a Проверка it does not know while its object exists', () => {
+    const P = twoFindings();
+    P.accepted.push({ check: 'Х1', objectId: 'k', reason: 'от по-нова версия' }, { check: 'Х1', objectId: 'няма', reason: '' });
+    expect(checkReport(P).keep).toEqual([{ check: 'Х1', objectId: 'k', reason: 'от по-нова версия' }]);
+  });
+
+  it('drops an acceptance whose object is gone', () => {
+    const P = twoFindings();
+    P.accepted.push({ check: 'Л15', objectId: 'k', reason: 'по-късно' });
+    P.devices = P.devices.filter((d) => d.id !== 'k');
+    expect(checkReport(P).keep).toEqual([]);
+  });
+});
+
+describe('Прието отклонение', () => {
+  it('is not kept for a Грешка without a reason', () => {
+    const P = twoFindings();
+    const row = checkReport(P).errors[0]!;
+    expect(acceptDeviation(P, row, '   ')).toBe(false);
+    expect(P.accepted).toEqual([]);
+    expect(acceptDeviation(P, row, ' Захранва се отвън. ')).toBe(true);
+    expect(P.accepted).toEqual([{ check: 'Л15', objectId: 'k', reason: 'Захранва се отвън.' }]);
+  });
+
+  it('is kept for a Предупреждение without a reason', () => {
+    const P = twoFindings();
+    expect(acceptDeviation(P, checkReport(P).warnings[0]!, '')).toBe(true);
+    expect(P.accepted).toEqual([{ check: 'Л16', objectId: 'b', reason: '' }]);
+  });
+
+  it('is not made for a finding without an object', () => {
+    const P = emptyProject();
+    expect(acceptDeviation(P, checkReport(P).errors[0]!, 'няма табло')).toBe(false);
+  });
+});
+
+describe('Значки и контури (§10 т. 6)', () => {
+  /** К1 has a Грешка, РК1 a Предупреждение, Т1 an accepted Предупреждение. */
+  function report() {
+    const P = twoFindings();
+    P.devices.push(dev('t2', 'box', 'РК2'));
+    link(P, 'c2', 't', 't2');
+    P.accepted.push({ check: 'Л16', objectId: 't2', reason: '' });
+    return checkReport(P);
+  }
+
+  it('shows only the Грешки by default', () => {
+    expect(checkMarks(report(), null, false)).toEqual(new Map([['k', 'error']]));
+  });
+
+  it('shows a Предупреждение or an Прието отклонение on the selected object', () => {
+    expect(checkMarks(report(), { kind: 'device', id: 'b' }, false)).toEqual(new Map([['k', 'error'], ['b', 'warning']]));
+    expect(checkMarks(report(), { kind: 'device', id: 't2' }, false)).toEqual(new Map([['k', 'error'], ['t2', 'accepted']]));
+  });
+
+  it('shows all of them with the switch on', () => {
+    expect(checkMarks(report(), null, true)).toEqual(new Map([['k', 'error'], ['b', 'warning'], ['t2', 'accepted']]));
+  });
+
+  it('shows the most severe one an object has', () => {
+    const row = (id: string, level: 'error' | 'warning') => ({ check: { ...checkById(level === 'error' ? 'Л15' : 'Л16')! }, sel: { kind: 'device' as const, id }, name: id });
+    const r = { errors: [row('a', 'error')], warnings: [row('a', 'warning'), row('b', 'warning')], accepted: [row('b', 'error'), row('c', 'error')], keep: [] };
+    expect(checkMarks(r, null, true)).toEqual(new Map([['a', 'error'], ['b', 'warning'], ['c', 'accepted']]));
   });
 });

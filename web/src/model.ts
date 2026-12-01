@@ -4,6 +4,7 @@ import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import type { XY } from './geometry.ts';
 import { app } from './state.ts';
 import { renderSide } from './panel.ts';
+import { scheduleChecks } from './checksPanel.ts';
 import { rebuild, toast, updateUI } from './ui.ts';
 
 let _uid = 0;
@@ -30,11 +31,13 @@ let onCommit: () => void = () => {};
 export function setOnCommit(fn: () => void): void { onCommit = fn; }
 export function commit(): void {
   onCommit();
-  rebuild(); renderSide(); updateUI();
+  rebuild(); renderSide(); updateUI(); scheduleChecks();
 }
-export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels })); } catch { /* ignore */ } }
+/** Saves a change the app made itself, with nothing else to redraw: an Прието отклонение whose Проверка now passes. */
+export function saveChange(): void { onCommit(); }
+export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {

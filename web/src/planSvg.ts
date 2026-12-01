@@ -3,11 +3,12 @@
 import type { CablePoint, Device, Project } from '@electro/shared';
 import { CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import type { Draft, Selection, Snap } from './state.ts';
-import type { C } from './theme.ts';
+import { markColour, type C } from './theme.ts';
 import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { cleanPt } from './snap.ts';
 import { attrs, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
+import { MARK_SIGN, type CheckMark } from './validate.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {
@@ -28,12 +29,17 @@ export interface PlanScene {
   isTouchOnly: boolean;
   /** colour of the Cable being drafted */
   draftColor: string;
+  /** the marks of the Проверки by object id (§10 т. 6) */
+  marks?: Map<string, CheckMark>;
 }
 
 const deg = (rad: number): number => rad * 180 / Math.PI;
 const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) * s);
 /** A plus sign of half-size `h` on (x, y). */
 const cross = (x: number, y: number, h: number): string => `M${num(x - h)} ${num(y)}H${num(x + h)}M${num(x)} ${num(y - h)}V${num(y + h)}`;
+
+/** How a mark of the Проверки is drawn: its colour and the sign in its badge. */
+interface Mark { colour: string; text: string }
 
 export function renderPlan(sc: PlanScene): string {
   const { S, view, colors: C, sel } = sc;
@@ -69,8 +75,9 @@ export function renderPlan(sc: PlanScene): string {
     out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': wallWidth(w.th, view.s) + 2, 'stroke-linecap': 'butt' }));
     out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 2, 'stroke-linecap': 'butt' }));
   }
-  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id);
-  for (const d of S.devices) device(d, !!sel && sel.kind === 'device' && sel.id === d.id);
+  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: MARK_SIGN[m] }; };
+  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
+  for (const d of S.devices) device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id));
   const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
   if (snap && (!sc.isTouchOnly || sc.draft)) snapMark(snap);
@@ -109,8 +116,14 @@ export function renderPlan(sc: PlanScene): string {
     axis(-view.oy / view.s, (sc.H - view.oy) / view.s, (y, major) => { const sy = Math.round(toScreen(0, y).y) + 0.5; out.push(el('line', { x1: 0, y1: sy, x2: sc.W, y2: sy, stroke: major ? C.gM : C.gm, 'stroke-width': 1 })); });
   }
 
+  /** The badge of a Проверка: a dot in its colour with „!“, or „✓“ when accepted. */
+  function badge(x: number, y: number, m: Mark): void {
+    out.push(el('circle', { cx: x, cy: y, r: 7, fill: m.colour, stroke: C.paper, 'stroke-width': 1.5 }));
+    out.push(text(x, y + 0.5, m.text, { fill: C.paper, size: 10, family: C.font, align: 'center', base: 'middle', bold: true }));
+  }
+
   /** A device as its symbol; wall devices are turned to face out of their wall. */
-  function device(d: Device, isSel: boolean): void {
+  function device(d: Device, isSel: boolean, mark?: Mark): void {
     const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
     let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
     const turned = d.type === 'panel' || d.type === 'socket';
@@ -135,6 +148,10 @@ export function renderPlan(sc: PlanScene): string {
       out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
     }
     out.push('</g>');
+    if (mark) {
+      out.push(el('circle', { cx: s.x, cy: s.y, r: r * 1.6, fill: 'none', stroke: mark.colour, 'stroke-width': 2.5 }));
+      badge(s.x + r * 1.2, s.y - r * 1.2, mark);
+    }
     if (view.s >= 35 && sc.showLabels) {
       out.push(text(s.x, s.y + r + 4, d.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'top' }));
       if (view.s >= 70 && d.wallId) out.push(text(s.x, s.y + r + 17, cm(p.z) + ' см', { fill: C.muted, size: 10, family: C.mono, align: 'center', base: 'top' }));
@@ -142,12 +159,14 @@ export function renderPlan(sc: PlanScene): string {
   }
 
   /** A Cable, dashed where it runs on the ceiling, with its points; risers are ringed. */
-  function cable(color: string, pts: CablePoint[], isSel: boolean): void {
+  function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: Mark): void {
     const P = pts.map((p) => ptRP(S, p)); const Z = pts.map((p) => ptPos(S, p).z);
+    let badgeAt: XY | null = null;
     for (let i = 1; i < P.length; i++) {
       const sa = toScreen(P[i - 1]!.x, P[i - 1]!.y), sb = toScreen(P[i]!.x, P[i]!.y);
       if (Math.hypot(sa.x - sb.x, sa.y - sb.y) < 0.5) continue;
       const ceil = isCeil(S, Z[i - 1]!) && isCeil(S, Z[i]!); const seg = { x1: sa.x, y1: sa.y, x2: sb.x, y2: sb.y };
+      if (mark) { out.push(el('line', { ...seg, stroke: mark.colour, 'stroke-width': 10, 'stroke-opacity': 0.4 })); badgeAt ??= { x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2 }; }
       if (isSel) out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
       out.push(el('line', { ...seg, stroke: color, 'stroke-width': isSel ? 3 : 2.2, 'stroke-dasharray': ceil ? '7 5' : undefined }));
     }
@@ -158,5 +177,6 @@ export function renderPlan(sc: PlanScene): string {
       if (riser) out.push(el('circle', { cx: s.x, cy: s.y, r: 1.5, fill: color }));
       if (isSel && view.s >= 45 && !isCeil(S, Z[i]!)) out.push(text(s.x + 6, s.y - 4, String(cm(Z[i]!)), { fill: C.muted, size: 10, family: C.mono, align: 'left', base: 'bottom' }));
     }
+    if (mark && badgeAt) badge(badgeAt.x, badgeAt.y, mark);
   }
 }

@@ -6,7 +6,7 @@ import { readProject } from './migrate.ts';
 import type { Project } from './project.ts';
 
 const SAMPLE = {
-  v: 4,
+  v: 5,
   name: "Апартамент 48 м² · пример",
   layout: {
     H: 2.6,

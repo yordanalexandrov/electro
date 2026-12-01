@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildGuide, glossaryTerms, markdown, searchGuide, slug } from './build.ts';
+import { CHECKS, type CheckDef } from '@electro/shared';
+import { buildGuide, checkPlace, glossaryTerms, markdown, searchGuide, slug } from './build.ts';
 
 describe('markdown', () => {
   it('gives headings an anchor from their text', () => {
@@ -20,6 +21,10 @@ describe('markdown', () => {
     expect(markdown('Вижте [Кабел](rechnik.md#кабел) и [сайта](https://example.org).')).toBe(
       '<p>Вижте <a href="#" data-guide="rechnik#кабел">Кабел</a> и <a href="https://example.org" target="_blank" rel="noopener">сайта</a>.</p>',
     );
+  });
+
+  it('takes an anchor given at the end of a heading', () => {
+    expect(markdown('## В2 · Защита {#В2}')).toBe('<h2 id="В2">В2 · Защита</h2>');
   });
 
   it('makes a table', () => {
@@ -82,11 +87,37 @@ describe('Ръководство', () => {
   });
 });
 
+describe('Страница „Проверки“', () => {
+  const check: CheckDef = {
+    id: 'Р1', title: 'Контакт извън 0,3–1,5 m', level: 'error', kind: 'normative',
+    why: 'Контакт ниско или високо е неудобен.', fix: 'Преместете контакта.',
+    source: { doc: 'Наредба № 3/2004', clause: 'чл. 1', quote: 'на височина от 0,3 до 1,5 m' },
+  };
+  const g = buildGuide([{ file: '01-parvi-stapki.md', md: '# Първи стъпки\n\nТекст.' }], GLOSSARY, [check, { ...check, id: 'Р2', title: 'Ключ над 1 m', level: 'warning', source: { doc: 'DIN 18015-3' } }]);
+  const page = g.find((a) => a.id === 'proverki')!;
+
+  it('is made from the catalog, before the Речник, with an anchor for every Проверка', () => {
+    expect(g.map((a) => a.id)).toEqual(['parvi-stapki', 'proverki', 'rechnik']);
+    expect(page.sections.map((s) => ['proverki#' + s.id, s.title])).toEqual([['proverki#Р1', 'Р1 · Контакт извън 0,3–1,5 m'], ['proverki#Р2', 'Р2 · Ключ над 1 m']]);
+    expect(checkPlace(check)).toBe('proverki#Р1');
+    expect(page.html).toContain('<h2 id="Р1">Р1 · Контакт извън 0,3–1,5 m</h2>');
+  });
+
+  it('has the level, „защо“, the fix and the source of each Проверка', () => {
+    expect(page.sections[0]!.text).toContain('Грешка');
+    expect(page.sections[0]!.text).toContain('Контакт ниско или високо е неудобен.');
+    expect(page.sections[0]!.text).toContain('Преместете контакта.');
+    expect(page.sections[0]!.text).toContain('Наредба № 3/2004, чл. 1: „на височина от 0,3 до 1,5 m“');
+    expect(page.sections[1]!.text).toContain('Предупреждение');
+    expect(page.sections[1]!.text).toContain('DIN 18015-3');
+  });
+});
+
 describe('the Ръководство in docs/guide', () => {
   const root = new URL('../../../', import.meta.url);
   const files = readdirSync(new URL('docs/guide/', root)).filter((f) => f.endsWith('.md'))
     .map((file) => ({ file, md: readFileSync(new URL('docs/guide/' + file, root), 'utf8') }));
-  const g = buildGuide(files, readFileSync(new URL('GLOSSARY.md', root), 'utf8'));
+  const g = buildGuide(files, readFileSync(new URL('GLOSSARY.md', root), 'utf8'), CHECKS);
 
   it('starts with „Първи стъпки“ and ends with the Речник from GLOSSARY.md', () => {
     expect(g[0]!.title).toBe('Първи стъпки');
@@ -97,6 +128,11 @@ describe('the Ръководство in docs/guide', () => {
     const glossary = readFileSync(new URL('GLOSSARY.md', root), 'utf8');
     expect(g.at(-1)!.sections).toHaveLength(glossary.match(/^\*\*[^*\n]+\*\*:\s*$/gm)!.length);
     expect(g.at(-1)!.html).not.toMatch(/_Avoid_|Avoid/);
+  });
+
+  it('has a place on the page „Проверки“ for every Проверка of the catalog', () => {
+    const page = g.find((a) => a.id === 'proverki')!;
+    expect(page.sections.map((s) => 'proverki#' + s.id)).toEqual(CHECKS.map(checkPlace));
   });
 
   it('has every link between its articles lead somewhere', () => {

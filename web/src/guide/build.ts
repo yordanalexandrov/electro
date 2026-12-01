@@ -1,11 +1,13 @@
 // The Ръководство is put together at build time (spec #27, §15 т. 5–6): the
-// articles in docs/guide/*.md become HTML in the bundle and the Речник is made
-// from GLOSSARY.md without the _Avoid_ lines. Pure functions, no file access:
+// articles in docs/guide/*.md become HTML in the bundle, the page „Проверки“ is
+// made from the catalog in shared/ (§10 т. 8) and the Речник from GLOSSARY.md
+// without the _Avoid_ lines. Pure functions, no file access:
 // the Vite plugin in vite.config.ts reads the files and hands them over.
 //
 // The Markdown is the small part the articles need: headings, paragraphs,
 // lists, tables, **bold**, _italic_, `code` and links. A link to `other.md#x`
 // becomes a link inside the Ръководство.
+import { CHECK_DELAY_MS, LEVEL_BG, type CheckDef, type CheckSource } from '@electro/shared';
 import { esc } from '../util.ts';
 
 export interface GuideSection {
@@ -48,6 +50,12 @@ function inline(text: string): string {
 
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
 
+/** A heading's text and anchor: the anchor is `slug(text)`, or given at the end as `{#anchor}`. */
+function heading(text: string): { title: string; id: string } {
+  const m = /^(.*?)\s*\{#([^}\s]+)\}\s*$/.exec(text);
+  return m ? { title: m[1]!.trim(), id: m[2]! } : { title: text.trim(), id: slug(text) };
+}
+
 /** The Markdown of one article as HTML. */
 export function markdown(md: string): string {
   const out: string[] = [];
@@ -57,7 +65,7 @@ export function markdown(md: string): string {
     const line = lines[i]!;
     if (!line.trim()) { i++; continue; }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) { const n = h[1]!.length, t = h[2]!.trim(); out.push(`<h${n} id="${slug(t)}">${inline(t)}</h${n}>`); i++; continue; }
+    if (h) { const n = h[1]!.length, { title: t, id } = heading(h[2]!); out.push(`<h${n} id="${esc(id)}">${inline(t)}</h${n}>`); i++; continue; }
     if (/^\s*\|/.test(line)) {
       const rows: string[][] = [];
       for (; i < lines.length && /^\s*\|/.test(lines[i]!); i++) if (!/^\s*\|[\s|:-]+\|?\s*$/.test(lines[i]!)) rows.push(cells(lines[i]!));
@@ -92,7 +100,7 @@ function article(id: string, md: string): GuideArticle {
   const parts = md.replace(/^#\s+.+$/m, '').split(/^##\s+/m);
   const sections = parts.slice(1).map((p) => {
     const [head = '', ...rest] = p.split('\n');
-    return { id: slug(head), title: head.trim(), text: plain(rest.join('\n')) };
+    return { ...heading(head), text: plain(rest.join('\n')) };
   });
   return { id, title, html: markdown(md), intro: plain(parts[0] ?? ''), sections };
 }
@@ -107,12 +115,35 @@ export function glossaryTerms(md: string): { term: string; definition: string }[
   });
 }
 
-/** The Ръководство: the articles in the order of their file names, then the Речник. */
-export function buildGuide(files: GuideFile[], glossary: string): GuideArticle[] {
+/** The place of a Проверка on the page „Проверки“: its id is the anchor, `proverki#Л1` (§15 т. 5). */
+export function checkPlace(c: Pick<CheckDef, 'id'>): string {
+  return 'proverki#' + c.id;
+}
+
+/** A source as one line: „Наредба № 3/2004, чл. 1: „цитат““. */
+export function sourceText(s: CheckSource): string {
+  return s.doc + (s.clause ? ', ' + s.clause : '') + (s.quote ? `: „${s.quote}“` : '');
+}
+
+/** The page „Проверки“: one section per Проверка of the catalog, in its order. */
+function checksMd(checks: readonly CheckDef[]): string {
+  return '# Проверки\n\n' +
+    `Приложението проверява инсталацията около ${CHECK_DELAY_MS} ms след всяка промяна. ` +
+    'Проверка, която не минава, дава **Грешка** или **Предупреждение** за конкретен обект. ' +
+    'Грешка е нарушение на задължителна норма или логическа невъзможност, а Предупреждение е отклонение от стандарт или добра практика. Нищо от тях не спира редакцията.\n\n' +
+    'Всяка Грешка или Предупреждение може да се приеме за обекта си от панела „Проверки“ с „Приеми…“. При Грешка причината е задължителна. Приемането изчезва само, щом Проверката мине. ' +
+    'Предупреждение може и да се изключи за целия Проект от „Настройки“.\n\n' +
+    checks.map((c) => `## ${c.id} · ${c.title} {#${c.id}}\n\n` +
+      `**Ниво:** ${LEVEL_BG[c.level]} · ${c.kind === 'normative' ? 'нормативна' : 'логическа'} Проверка\n\n` +
+      `**Защо.** ${c.why}\n\n**Как да се поправи.** ${c.fix}\n\n**Източник:** ${sourceText(c.source)}`).join('\n\n');
+}
+
+/** The Ръководство: the articles in the order of their file names, the page „Проверки“ from `checks`, then the Речник. */
+export function buildGuide(files: GuideFile[], glossary: string, checks: readonly CheckDef[] = []): GuideArticle[] {
   const articles = [...files].sort((a, b) => a.file.localeCompare(b.file)).map((f) => article(articleId(f.file), f.md));
   const terms = glossaryTerms(glossary).sort((a, b) => a.term.localeCompare(b.term, 'bg'));
   const rechnik = '# Речник\n\nТермините, с които говорят приложението и Ръководството.\n\n' + terms.map((t) => `## ${t.term}\n\n${t.definition}`).join('\n\n');
-  return [...articles, article('rechnik', rechnik)];
+  return [...articles, ...(checks.length ? [article('proverki', checksMd(checks))] : []), article('rechnik', rechnik)];
 }
 
 export interface GuideHit {

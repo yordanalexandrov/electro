@@ -195,11 +195,11 @@ describe('Възстановяване на Версия', () => {
     const v3 = { v: 3, name: 'Баня', H: 2.7, walls: [wall], devices: [], cables: [], seq: {} };
     const old = createVersions(db, () => new Date(clock)).named(p.id, 1, JSON.stringify(v3), 'в схема v3');
 
-    expect((await req('GET', `/api/projects/${p.id}/versions/${old.id}`)).body.data).toMatchObject({ v: 4, layout: { H: 2.7, walls: [wall] } });
+    expect((await req('GET', `/api/projects/${p.id}/versions/${old.id}`)).body.data).toMatchObject({ v: 5, layout: { H: 2.7, walls: [wall] } });
     const { status, body } = await req('POST', `/api/projects/${p.id}/versions/${old.id}/restore`);
     expect(status).toBe(200);
-    expect(body).toMatchObject({ rev: 2, data: { v: 4, layout: { H: 2.7, walls: [wall] } } });
-    expect((await req('GET', `/api/projects/${p.id}`)).body.data.v).toBe(4);
+    expect(body).toMatchObject({ rev: 2, data: { v: 5, layout: { H: 2.7, walls: [wall] } } });
+    expect((await req('GET', `/api/projects/${p.id}`)).body.data.v).toBe(5);
   });
 
   it('answers 404 for an unknown Версия and 410 in an Изтрит Проект', async () => {

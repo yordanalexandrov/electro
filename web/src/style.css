@@ -131,10 +131,29 @@ table.list td.num,table.list th.num{text-align:right}
 .elevmini{width:100%;padding:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);display:block;cursor:zoom-in;overflow:hidden}
 .elevmini:hover{border-color:var(--accent)}
 .elevmini svg{display:block;width:100%}
-.warnlist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
-.warnlist li{display:flex;gap:6px;align-items:flex-start;font-size:12px;cursor:pointer}
-.warnlist li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:5px;flex:none}
-.warnlist li.ok::before{background:var(--ok)}
+/* Панел „Проверки“ (spec #27, §10 т. 5–6): red Грешка, yellow Предупреждение, grey Прието отклонение */
+.checklist{margin:0 0 6px;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.crow{--mark:var(--muted);font-size:12px}
+.crow.err{--mark:var(--bad)}
+.crow.warn{--mark:var(--warn)}
+.crow .chead{display:flex;gap:6px;align-items:flex-start;cursor:pointer}
+.crow .ctext{flex:1}
+.cdot{flex:none;width:16px;height:16px;border-radius:50%;background:var(--mark);color:var(--paper);font:600 10px/16px var(--font);text-align:center;margin-top:1px}
+.crow .explain{margin-top:4px}
+.crow details.accept{margin:4px 0}
+.crow details.accept summary{cursor:pointer;color:var(--fg)}
+.crow textarea{width:100%;min-height:0;margin:3px 0;font:inherit}
+header button.checks{display:inline-flex;gap:4px;align-items:center}
+.cnt{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;font-size:11px;line-height:16px;text-align:center;color:var(--paper);background:var(--bad)}
+.cnt.warn{background:var(--warn)}
+.cnt.zero{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.lbl.badge{width:18px;height:18px;padding:0;border-radius:50%;border:1.5px solid var(--paper);color:var(--paper);font:600 11px/15px var(--font);text-align:center}
+.lbl.badge.error{background:var(--bad)}
+.lbl.badge.warning{background:var(--warn)}
+.lbl.badge.accepted{background:var(--muted)}
+.setting{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.setting .term{border:0;background:transparent;padding:0;font-weight:600;color:var(--fg);text-align:left}
+.setlist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px}
 /* Обяснение (spec #27, §15): ⓘ by a computed value unfolds its derivation under it */
 .props .term{border:0;background:transparent;padding:0;color:var(--muted);font-size:12px;text-align:left;min-height:24px}
 button.info{border:0;background:transparent;padding:0 2px;color:var(--muted);font-size:12px;line-height:1}

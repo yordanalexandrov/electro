@@ -28,6 +28,8 @@ export const MIGRATIONS: Migrations = {
     const { H, walls, doors, rooms, furniture, ...rest } = d;
     return { ...rest, layout: definedOnly({ H, walls, doors, rooms, furniture }) };
   },
+  // v4 → v5: Приети отклонения and the Настройки на Проекта with the изключени Предупреждения.
+  4: (d) => ({ ...d, accepted: d.accepted ?? [], settings: d.settings ?? { disabledWarnings: [] } }),
 };
 
 /** Leaves out the fields a stored document lacked, so the schema fills its defaults. */
