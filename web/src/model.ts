@@ -1,8 +1,8 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import type { CablePoint, Device, DeviceType, Project, Room } from '@electro/shared';
+import type { CablePoint, Device, DeviceType, Project } from '@electro/shared';
 import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
-import { roomAt, wallById, wallOff, type XY } from './geometry.ts';
+import { deviceRoom, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { app } from './state.ts';
@@ -58,18 +58,12 @@ export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   const d = newDevice(S, kind, snap);
   S.devices.push(d); app.sel = { kind: 'device', id: d.id }; commit(); return d;
 }
-/** The Стая a new device goes into: on a wall, the one in front of the face it is on. */
-function placeRoom(S: Project, snap: Placement): Room | undefined {
-  const w = wallById(S, snap.wallId);
-  const p = w && snap.t !== undefined ? wallOff(w, snap.t, snap.side, 0.05) : snap.x !== undefined && snap.y !== undefined ? { x: snap.x, y: snap.y } : null;
-  return p ? roomAt(S, p.x, p.y) : undefined;
-}
 /** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of the Мощност на лампа of the Project. */
 function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
   const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
   if (kind === 'frame') {
     const tpl = frameTemplate(app.frameTpl);
-    const room = placeRoom(S, snap);
+    const room = deviceRoom(S, snap);
     return { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
   }
   const name = nextName(S, kind, TYPES[kind].short);

@@ -2,11 +2,12 @@
 // Проверка, the report the panel „Проверки“ shows, Приети отклонения, and the
 // marks on the objects. Pure functions of the Project. The title, level,
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
-import { checkById, type AcceptedDeviation, type CheckDef, type Project } from '@electro/shared';
+import { checkById, type AcceptedDeviation, type CheckDef, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
-import { devById, deviceCables, roomName } from './geometry.ts';
+import { devById, deviceCables, roomById, roomName } from './geometry.ts';
 import { circuitById, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
+import { placementFindings } from './placement.ts';
 
 /** What can be selected: an object of the plan, or a row of the tree of a Табло (an Апарат or a Верига). */
 export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit';
@@ -19,7 +20,12 @@ export interface Finding {
   sel: Selection | null;
   /** the object as the panel names it: „Каб1“, „Рамка К1“, „Стая Хол“ */
   name: string;
+  /** the value against the norm, when the Проверка has one: „1,6 m > 1,5 m“ */
+  detail?: string;
 }
+
+/** A Стая as the panel names it: „Стая Хол“, or „Стая 2“ while it has no name. */
+const roomLabel = (P: Project, r: Room) => (r.name.trim() ? `Стая ${r.name.trim()}` : roomName(P, r));
 
 export function validate(P: Project): Finding[] {
   const out: Finding[] = [];
@@ -44,7 +50,12 @@ export function validate(P: Project): Finding[] {
   }
   // a Стая without a Вид counts as „жилищна“ (§7 т. 6)
   for (const r of P.layout.rooms) {
-    if (r.kind === null) at('Л7', 'room', r.id, r.name.trim() ? `Стая ${r.name.trim()}` : roomName(P, r));
+    if (r.kind === null) at('Л7', 'room', r.id, roomLabel(P, r));
+  }
+  for (const f of placementFindings(P)) {
+    const d = f.kind === 'device' ? devById(P, f.id) : undefined, r = f.kind === 'room' ? roomById(P, f.id) : undefined;
+    const name = d ? `${TYPES[d.type].label} ${d.name}` : r ? roomLabel(P, r) : f.id;
+    out.push({ check: f.check, sel: { kind: f.kind, id: f.id }, name, detail: f.detail });
   }
   return out;
 }
