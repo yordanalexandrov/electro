@@ -6,11 +6,14 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
 import type { Db } from './db.ts';
+import { createVersions, type VersionMeta } from './versions.ts';
 
 export interface AppOptions {
   db: Db;
   /** The built frontend (`web/dist`); served next to the API when given. */
   webDist?: string;
+  /** the clock; tests set it to step over the 10 minutes between Автоматични Версии */
+  now?: () => Date;
 }
 
 interface Row {
@@ -25,13 +28,15 @@ interface Row {
 }
 
 type IdParams = { Params: { id: string } };
+type VersionParams = { Params: { id: string; vid: string } };
 
 /** A whole Project is a few MB at most; Fastify's default of 1 MB is too tight. */
 const BODY_LIMIT = 32 * 1024 * 1024;
 
-export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
+export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOptions): FastifyInstance {
   const app = Fastify({ bodyLimit: BODY_LIMIT });
-  const now = () => new Date().toISOString();
+  const now = () => clock().toISOString();
+  const versions = createVersions(db, clock);
 
   const sql = {
     get: db.prepare('SELECT * FROM projects WHERE id = ?'),
@@ -58,14 +63,17 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
   const invalid = (reply: FastifyReply, errors: ProjectError[]) => reply.code(400).send({ error: 'invalid', errors });
   const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'not-found', message: 'Няма такъв Проект.' });
   const deleted = (reply: FastifyReply) => reply.code(410).send({ error: 'deleted', message: 'Проектът е изтрит.' });
+  const noLabel = (reply: FastifyReply) => reply.code(400).send({ error: 'label', message: 'Версията трябва да има име.' });
+  const noVersion = (reply: FastifyReply) => reply.code(404).send({ error: 'not-found', message: 'Няма такава Версия.' });
   const storedInvalid = (reply: FastifyReply, errors: ProjectError[]) => reply.code(500).send({ error: 'stored-invalid', errors });
 
   app.get('/api/health', async () => ({ ok: true, schema: SCHEMA_VERSION }));
 
   app.get('/api/projects', async () => (sql.list.all() as unknown as Row[]).map(meta));
 
-  app.post<{ Body: { name?: string; from?: string; data?: unknown } }>('/api/projects', async (req, reply) => {
+  app.post<{ Body: { name?: string; from?: string; data?: unknown; versionId?: unknown } }>('/api/projects', async (req, reply) => {
     const { name, from } = req.body ?? {};
+    const t = now();
     let data: Project;
     if (from === 'empty') data = emptyProject();
     else if (from === 'sample') data = sampleProject();
@@ -73,12 +81,23 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
       const read = readProject(req.body.data);
       if (!read.ok) return invalid(reply, read.errors);
       data = read.project;
-    } else return reply.code(400).send({ error: 'from', message: `Непознат източник „${from}“: очаква се empty, sample или json.` });
-    const given = cleanName(name);
+    } else if (from === 'version') {
+      // „Нов Вариант от тази Версия“: a separate Project; the one the Версия belongs to is not touched
+      const { versionId } = req.body;
+      if (typeof versionId !== 'string') return reply.code(400).send({ error: 'versionId', message: 'Липсва versionId.' });
+      const v = versions.byId(versionId);
+      const src = v && find(v.projectId);
+      if (!v || !src) return noVersion(reply);
+      if (src.deleted_at) return deleted(reply);
+      const read = readVersion(v);
+      if (!read.ok) return storedInvalid(reply, read.errors);
+      const origin = { projectId: src.id, name: src.name, at: t, versionId: v.id, versionName: versionName(v) };
+      data = { ...read.project, name: `${src.name} (вариант)`, origin };
+    } else return reply.code(400).send({ error: 'from', message: `Непознат източник „${from}“: очаква се empty, sample, json или version.` });
+    const given = cleanText(name);
     if (given) data.name = given;
 
     const id = randomUUID();
-    const t = now();
     sql.insert.run(id, data.name, JSON.stringify(data), t, t);
     return reply.code(201).send(meta(find(id)!));
   });
@@ -92,9 +111,9 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     return { ...meta(row), data: read.project };
   });
 
-  app.put<IdParams & { Body: { data?: unknown; baseRev?: unknown } }>('/api/projects/:id', async (req, reply) => {
+  app.put<IdParams & { Body: { data?: unknown; baseRev?: unknown; device?: unknown; keep?: unknown } }>('/api/projects/:id', async (req, reply) => {
     const { data, baseRev } = req.body ?? {};
-    if (!Number.isInteger(baseRev)) return reply.code(400).send({ error: 'baseRev', message: 'Липсва baseRev.' });
+    if (typeof baseRev !== 'number' || !Number.isInteger(baseRev)) return reply.code(400).send({ error: 'baseRev', message: 'Липсва baseRev.' });
     const row = find(req.params.id);
     if (!row) return notFound(reply);
     if (row.deleted_at) return deleted(reply);
@@ -104,13 +123,23 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     }
     const read = readProject(data);
     if (!read.ok) return invalid(reply, read.errors);
-    const rev = baseRev === row.rev ? write(row.id, read.project, row.rev) : null;
+    if (baseRev !== row.rev) {
+      // a Конфликт: the document turned away is kept, whichever state the user then picks
+      const device = cleanText(req.body.device);
+      versions.auto(row.id, baseRev, JSON.stringify(read.project), `преди Конфликт${device ? `, от ${device}` : ''}`);
+      return conflict(reply, row);
+    }
+    // the state before this write: always when the client asks (`keep`, „Презапиши с моето“), else at most every 10 minutes
+    const keep = cleanText(req.body.keep);
+    if (keep) versions.auto(row.id, row.rev, row.data, keep);
+    else versions.autoIfDue(row.id, row.rev, row.data);
+    const rev = write(row.id, read.project, row.rev);
     if (rev === null) return conflict(reply, find(row.id)!);
     return { rev };
   });
 
   app.patch<IdParams & { Body: { name?: unknown } }>('/api/projects/:id', async (req, reply) => {
-    const name = cleanName(req.body?.name);
+    const name = cleanText(req.body?.name);
     if (!name) return reply.code(400).send({ error: 'name', message: 'Името не може да е празно.' });
     const row = find(req.params.id);
     if (!row) return notFound(reply);
@@ -128,7 +157,7 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     if (row.deleted_at) return deleted(reply);
     const read = readStored(row);
     if (!read.ok) return storedInvalid(reply, read.errors);
-    const name = cleanName(req.body?.name) ?? `${row.name} (вариант)`;
+    const name = cleanText(req.body?.name) ?? `${row.name} (вариант)`;
     const t = now();
     const data: Project = { ...read.project, name, origin: { projectId: row.id, name: row.name, at: t } };
     const id = randomUUID();
@@ -138,9 +167,66 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
 
   app.delete<IdParams & { Querystring: { forever?: string } }>('/api/projects/:id', async (req, reply) => {
     if (!find(req.params.id)) return notFound(reply);
-    if (req.query.forever === '1') sql.hardDelete.run(req.params.id);
+    if (req.query.forever === '1') { sql.hardDelete.run(req.params.id); versions.removeAll(req.params.id); }
     else sql.softDelete.run(now(), req.params.id);
     return reply.code(204).send();
+  });
+
+  // --- Версии (§4.2, §4.3 т. 5–8)
+
+  app.get<IdParams>('/api/projects/:id/versions', async (req, reply) => {
+    if (!find(req.params.id)) return notFound(reply);
+    return versions.list(req.params.id);
+  });
+
+  app.get<VersionParams>('/api/projects/:id/versions/:vid', async (req, reply) => {
+    if (!find(req.params.id)) return notFound(reply);
+    const v = versions.get(req.params.id, req.params.vid);
+    if (!v) return noVersion(reply);
+    const read = readVersion(v);
+    if (!read.ok) return storedInvalid(reply, read.errors);
+    return { ...v, data: read.project };
+  });
+
+  app.post<IdParams & { Body: { label?: unknown } }>('/api/projects/:id/versions', async (req, reply) => {
+    const label = cleanText(req.body?.label);
+    if (!label) return noLabel(reply);
+    const row = find(req.params.id);
+    if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
+    return reply.code(201).send(versions.named(row.id, row.rev, row.data, label));
+  });
+
+  app.patch<VersionParams & { Body: { label?: unknown } }>('/api/projects/:id/versions/:vid', async (req, reply) => {
+    const label = cleanText(req.body?.label);
+    if (!label) return noLabel(reply);
+    const row = find(req.params.id);
+    if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
+    return versions.rename(row.id, req.params.vid, label) ?? noVersion(reply);
+  });
+
+  app.delete<VersionParams>('/api/projects/:id/versions/:vid', async (req, reply) => {
+    const row = find(req.params.id);
+    if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
+    if (!versions.remove(row.id, req.params.vid)) return noVersion(reply);
+    return reply.code(204).send();
+  });
+
+  app.post<VersionParams>('/api/projects/:id/versions/:vid/restore', async (req, reply) => {
+    const row = find(req.params.id);
+    if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
+    const v = versions.get(row.id, req.params.vid);
+    if (!v) return noVersion(reply);
+    const read = readVersion(v);
+    if (!read.ok) return storedInvalid(reply, read.errors);
+    versions.auto(row.id, row.rev, row.data, `преди възстановяване на „${versionName(v)}“`);
+    // the Project keeps its current name: a rename is not undone by a restore
+    const restored = { ...read.project, name: row.name };
+    if (write(row.id, restored, row.rev) === null) return conflict(reply, find(row.id)!);
+    return { ...meta(find(row.id)!), data: restored };
   });
 
   app.all('/api/*', async (_req, reply) => notFound(reply));
@@ -158,6 +244,11 @@ function meta(r: Row) {
   };
 }
 
+/** A Версия kept in an older schema is migrated on read; the Версия itself stays as it was. */
+function readVersion(v: { data: string }) {
+  return readProject(JSON.parse(v.data));
+}
+
 /** Stored documents may be from an older schema; they are migrated on read, never rewritten in place. */
 function readStored(row: Row) {
   return readProject(JSON.parse(row.data));
@@ -168,8 +259,17 @@ function conflict(reply: FastifyReply, row: Row) {
   return reply.code(409).send({ error: 'conflict', rev: row.rev, data: current.ok ? current.project : null });
 }
 
-/** A Project name as given, trimmed; null when it is missing or blank. */
-function cleanName(name: unknown): string | null {
+/** How a Версия is named in a stored label: its own name, or the time it was made, as the user reads clocks (Sofia). */
+function versionName(v: VersionMeta): string {
+  if (v.label) return v.label;
+  const at = new Date(v.createdAt).toLocaleString('bg-BG', {
+    timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  return `Версия от ${at.replace(/\s*г\.,?/, '')}`;
+}
+
+/** A name or label as given, trimmed; null when it is missing or blank. */
+function cleanText(name: unknown): string | null {
   return typeof name === 'string' && name.trim() ? name.trim() : null;
 }
 

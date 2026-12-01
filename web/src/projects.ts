@@ -4,9 +4,10 @@
 // saved to the server by `sync.ts`; what is not on the server yet waits in
 // localStorage (`buffer.ts`) and goes up from there after a reload.
 import { sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
-import { api, ApiError, type NewProject } from './api.ts';
+import { api, ApiError, type NewProject, type ProjectWithData } from './api.ts';
 import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
 import { deviceName } from './device.ts';
+import { initHistory } from './history.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
@@ -113,24 +114,29 @@ async function openProject(id: string): Promise<void> {
     go(null); return;
   }
   if (routeId() !== id) return; // the address moved on while this was loading
-  app.projectId = p.id;
   // what was unsaved here last time (a reload, no connection, a deploy) goes up now, migrated, against the rev it was based on
   const unsaved = loadUnsaved(store(), p.id);
   if (unsaved === 'unreadable') toast('Незаписаните промени от миналия път не се четат. Пазят се в браузъра настрана.');
   const pending = unsaved && unsaved !== 'unreadable' && JSON.stringify(unsaved.data) !== JSON.stringify(p.data) ? unsaved : null;
   if (pending) {
-    show(pending.data, pending.baseRev);
+    load({ ...p, data: pending.data, rev: pending.baseRev });
     sendNow();
     toast('Изпращат се незаписаните промени');
   } else {
     if (unsaved) dropUnsaved(store(), p.id); // the same as on the server: nothing to send
-    show(p.data, p.rev);
+    load(p);
   }
   showList(false);
   fitBtn(false);
   // the list is for the origin of a Вариант in the properties; until it comes, the stored name stands in
   app.projects = null;
   api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });
+}
+
+/** Makes `p` the open Project at its rev: a fresh start for undo and for saving. */
+function load(p: ProjectWithData): void {
+  app.projectId = p.id;
+  show(p.data, p.rev);
 }
 
 /** Shows `data` as the open Project at `rev`, with nothing unsaved and no history. */
@@ -324,6 +330,7 @@ export function initProjects(): void {
   $('pNewJson').onclick = newFromJson;
   $('pBack').onclick = () => go(app.projectId);
   $('btnProjects').onclick = () => go(null);
+  initHistory({ savedNow, load });
   $('syncState').onclick = () => { if (conflict) showConflict(conflict.rev, conflict.theirs); };
   // the buffer keeps what is unsaved, so the reload loses nothing
   $('btnReload').onclick = () => location.reload();
