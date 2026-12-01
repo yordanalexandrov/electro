@@ -16,11 +16,21 @@ export interface SyncOptions<T> {
   onStatus: (s: SyncStatus) => void;
   /** the server refused the write (409, 410, 400 …); autosave stops until the Project is opened again */
   onRejected?: (err: unknown) => void;
+  /** the server took a write and is now at `rev`; `clean` when nothing here is unsaved any more */
+  onSaved?: (rev: number, clean: boolean) => void;
   /** ms after the last change */
   delay?: number;
   /** ms between attempts while there is no connection */
   retry?: number;
 }
+
+/**
+ * What to do about the rev the server has now (§4.3 т. 3): nothing
+ * (`current`), load it quietly (`reload`), or look again later (`wait`: a
+ * write is in flight or the Project was refused). `conflict`: something here
+ * is unsaved, and it has been sent so the server answers with the Конфликт.
+ */
+export type Verdict = 'current' | 'reload' | 'conflict' | 'wait';
 
 export interface Sync {
   /** starts tracking a freshly loaded Project at `rev` */
@@ -29,11 +39,18 @@ export interface Sync {
   changed(): void;
   /** writes what is unsaved now; resolves once nothing is unsaved or a write failed */
   flush(keepalive?: boolean): Promise<void>;
+  /**
+   * The server is at `remoteRev`. When it is ahead and something here is
+   * unsaved, that is a Конфликт: what is unsaved is sent at once, so the
+   * Конфликт comes back as the server's 409 through `onRejected`, the same as
+   * one found by a write.
+   */
+  check(remoteRev: number): Verdict;
   readonly status: SyncStatus;
   readonly rev: number;
 }
 
-export function createSync<T>({ read, put, onStatus, onRejected, delay = 1000, retry = 5000 }: SyncOptions<T>): Sync {
+export function createSync<T>({ read, put, onStatus, onRejected, onSaved, delay = 1000, retry = 5000 }: SyncOptions<T>): Sync {
   let rev = 0;
   let dirty = false;
   let stopped = false;
@@ -59,6 +76,7 @@ export function createSync<T>({ read, put, onStatus, onRejected, delay = 1000, r
         if (mine !== gen) return;
         rev = r;
         if (!dirty) set('saved');
+        onSaved?.(r, !dirty);
       } catch (err) {
         if (mine !== gen) return;
         dirty = true;
@@ -85,6 +103,14 @@ export function createSync<T>({ read, put, onStatus, onRejected, delay = 1000, r
       schedule(status === 'offline' ? retry : delay);
     },
     flush: (keepalive = false) => write(keepalive),
+    check(remoteRev) {
+      if (inFlight || stopped) return 'wait';
+      if (remoteRev <= rev) return 'current';
+      if (!dirty) return 'reload';
+      // sent now, not after the delay: the server answers with its 409 and keeps the state it refuses
+      void write(false);
+      return 'conflict';
+    },
     get status() { return status; },
     get rev() { return rev; },
   };

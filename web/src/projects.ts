@@ -1,9 +1,12 @@
-// The list of Projects and the open Project (spec #27, §4.3 т. 1, §4.4).
+// The list of Projects and the open Project (spec #27, §4.3, §4.4, §4.1 т. 5).
 // The app opens on the list; `#p=<id>` in the address is the open Project, so
 // a reload stays in it and „Назад“ goes back to the list. The open Project is
-// saved to the server by `sync.ts`; localStorage is not where it lives.
-import { sampleProject } from '@electro/shared';
-import { api, ApiError, errText, type NewProject, type ProjectMeta, type ProjectWithData } from './api.ts';
+// saved to the server by `sync.ts`; what is not on the server yet waits in
+// localStorage (`buffer.ts`) and goes up from there after a reload.
+import { sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
+import { api, ApiError, errText, type NewProject, type ProjectMeta } from './api.ts';
+import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
+import { deviceName } from './device.ts';
 import { initHistory } from './history.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
@@ -14,6 +17,9 @@ import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitBtn, openModal, rebuild, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
 
+/** How often the open Project asks the server for its rev while the tab is visible (§4.3 т. 3). */
+const CHECK_MS = 30_000;
+
 const SYNC_TEXT: Record<SyncStatus, string> = { saved: 'Записано', saving: 'Записва…', offline: 'Няма връзка', rejected: 'Не е записано' };
 
 /** what was last sent or loaded, so a commit that changed nothing (a selection) writes nothing */
@@ -21,12 +27,53 @@ let lastJson = '';
 /** the open Project, once the server answered a write with 410: what was unsaved is in an Автоматична Версия, so it may be left */
 let goneId: string | null = null;
 
+/** where this client's writes come from, for the labels of Автоматични Версии */
+const DEVICE = deviceName(navigator.userAgent);
+
+/**
+ * Set by „Презапиши с моето“: the write that overwrites the other device's
+ * state asks the server to keep that state as an Автоматична Версия (#33).
+ * It stays until a write is taken, so a retry after a lost connection asks too.
+ */
+let keepLabel: string | null = null;
+
 const sync = createSync({
   read: () => app.S,
-  put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive),
+  put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive, { device: DEVICE, ...(keepLabel ? { keep: keepLabel } : {}) }),
   onStatus: showStatus,
-  onRejected: (err) => { if (err instanceof ApiError && err.status === 410) { goneId = app.projectId; askRestoreDeleted(); } else toast(errText(err)); },
+  onRejected,
+  // what is still unsaved after a write is now based on the new rev; once nothing is, the buffer goes
+  onSaved: (rev, clean) => { keepLabel = null; if (clean) dropUnsaved(store(), app.projectId!); else keepUnsaved(rev); },
 });
+
+/** localStorage; reading it may throw where the browser blocks it, and then a store that keeps nothing stands in. */
+function store(): Storage {
+  try { return localStorage; } catch { return NO_STORAGE; }
+}
+const NO_STORAGE: Storage = { length: 0, key: () => null, getItem: () => null, setItem: () => { throw new Error('no storage'); }, removeItem: () => {}, clear: () => {} };
+
+/** A write the server refused: a Конфликт (409), a client from before a deploy (409 reload), an Изтрит Проект (410). */
+function onRejected(err: unknown): void {
+  const refused = err instanceof ApiError ? err : null;
+  if (refused?.status === 409 && refused.body.error === 'conflict') showConflict(refused.body.rev as number, (refused.body.data as Project | null) ?? null);
+  else if (refused?.status === 409 && refused.body.error === 'reload') showNewVersion();
+  else if (refused?.status === 410) {
+    // the server kept what was sent as an Автоматична Версия, so the buffer has nothing more to bring back
+    goneId = app.projectId; dropUnsaved(store(), goneId!);
+    askRestoreDeleted();
+  } else toast(errText(err));
+}
+
+/** the browser did not take the buffer once already; said once per page */
+let bufferWarned = false;
+
+/** Keeps what is unsaved in the open Project at `baseRev`; says once when the browser will not keep it. */
+function keepUnsaved(baseRev: number): void {
+  if (saveUnsaved(store(), app.projectId!, app.S, baseRev) || bufferWarned) return;
+  bufferWarned = true;
+  toast('Браузърът не пази незаписаното: не презареждайте, докато няма връзка.');
+}
+
 
 function showStatus(s: SyncStatus): void {
   const el = $('syncState');
@@ -39,7 +86,15 @@ function noteChange(): void {
   const json = JSON.stringify(app.S);
   if (json === lastJson) return;
   lastJson = json;
+  // kept before it is sent, so a reload or a lost connection does not lose it;
+  // not for an Изтрит Проект, whose changes are already in an Автоматична Версия
+  if (app.projectId !== goneId) keepUnsaved(sync.rev);
   sync.changed();
+}
+
+/** Sends the open Project now, even if it is what was last loaded. */
+function sendNow(): void {
+  lastJson = ''; noteChange(); void sync.flush();
 }
 
 // --- routing
@@ -66,7 +121,18 @@ async function openProject(id: string): Promise<void> {
     go(null); return;
   }
   if (routeId() !== id) return; // the address moved on while this was loading
-  load(p);
+  // what was unsaved here last time (a reload, no connection, a deploy) goes up now, migrated, against the rev it was based on
+  const unsaved = loadUnsaved(store(), p.id);
+  if (unsaved === 'unreadable') toast('Незаписаните промени от миналия път не се четат. Пазят се в браузъра настрана.');
+  const pending = unsaved && unsaved !== 'unreadable' && JSON.stringify(unsaved.data) !== JSON.stringify(p.data) ? unsaved : null;
+  if (pending) {
+    load({ ...p, data: pending.data, rev: pending.baseRev });
+    sendNow();
+    toast('Изпращат се незаписаните промени');
+  } else {
+    if (unsaved) dropUnsaved(store(), p.id); // the same as on the server: nothing to send
+    load(p);
+  }
   showList(false);
   fitBtn(false);
   // the list is for the origin of a Вариант in the properties; until it comes, the stored name stands in
@@ -74,8 +140,12 @@ async function openProject(id: string): Promise<void> {
   api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });
 }
 
-/** Makes `p` the open Project at its rev: a fresh start for undo and for saving. */
-function load(p: ProjectWithData): void {
+/**
+ * Makes `p` the open Project at its rev: a fresh start for undo and for
+ * saving, nothing unsaved and no Конфликт waiting. Opening, a restored Версия,
+ * a quiet reload and „Зареди тяхното“ all come through here.
+ */
+function load(p: { id: string; data: Project; rev: number }): void {
   app.projectId = p.id;
   goneId = null;
   app.S = p.data;
@@ -83,8 +153,88 @@ function load(p: ProjectWithData): void {
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
   sync.open(p.rev);
+  setConflict(null);
+  keepLabel = null;
   rebuild(); renderSide(); updateUI();
 }
+
+// --- changes from another device, Конфликт, a new version of the app (§4.3 т. 2–3, §4.1 т. 5)
+
+/**
+ * Asks the server for the rev of the open Project and loads it quietly when it
+ * is ahead. With something unsaved here, `sync.check` sends it instead: the
+ * server keeps it as an Автоматична Версия and its 409 opens the dialog.
+ */
+async function checkRemote(): Promise<void> {
+  const id = app.projectId;
+  // not while the list covers the Project, nor while a Конфликт waits for an answer
+  if (!id || document.visibilityState !== 'visible' || !$('projects').hidden || conflict) return;
+  let list;
+  try { list = await api.list(); } catch { return; /* no connection: the status says so */ }
+  const m = list.find((p) => p.id === id);
+  if (app.projectId !== id || !m) return;
+  const verdict = sync.check(m.rev);
+  // a wall or a Кабел half drawn is not in the document yet; it is not pulled away under the pen
+  if (verdict !== 'reload' || app.draft) return;
+  let p;
+  try { p = await api.get(id); } catch { return; }
+  if (app.projectId !== id) return;
+  // something may have changed here while it was loading
+  if (sync.check(p.rev) === 'reload') { load({ id, data: p.data, rev: p.rev }); toast('Проектът е обновен с промени от друго устройство'); }
+}
+
+/** A Конфликт waiting for an answer: the rev the server had, and its state when the answer had it. */
+interface Conflict { rev: number; theirs: Project | null }
+let conflict: Conflict | null = null;
+
+function setConflict(c: Conflict | null): void {
+  conflict = c;
+  const el = $('syncState');
+  if (!c) { delete el.dataset.conflict; el.title = ''; } else { el.dataset.conflict = ''; el.title = 'Конфликт: изберете кое състояние да остане'; }
+}
+
+/**
+ * „Проектът е променен от друго устройство“. Merge няма: the user keeps one of
+ * the two. Closed without a choice, it comes back from the status in the header.
+ */
+function showConflict(rev: number, theirs: Project | null): void {
+  setConflict({ rev, theirs });
+  openModal(`<h2>Проектът е променен от друго устройство</h2><p>Тук има промени, които не са записани, а на сървъра вече има по-ново състояние. Двете не се сливат: изберете кое да остане. Другото остава във „Версии“.</p><div class="row"><button id="cfTheirs">Зареди тяхното</button><button id="cfMine" class="primary">Презапиши с моето</button></div>`);
+  $('cfTheirs').onclick = () => { closeModal(); void loadTheirs(); };
+  $('cfMine').onclick = () => { closeModal(); overwriteWithMine(); };
+}
+
+async function loadTheirs(): Promise<void> {
+  const id = app.projectId!;
+  let { rev, theirs: data } = conflict!;
+  if (!data) {
+    // the rev goes with the data that came, which may be newer than the one the Конфликт saw
+    try { ({ rev, data } = await api.get(id)); } catch { toast('Няма връзка със сървъра. Опитайте пак.'); return; }
+    if (app.projectId !== id) return;
+  }
+  // mine is the rejected state: the server kept it as an Автоматична Версия „преди Конфликт, от <device>“ on the 409 (#33)
+  dropUnsaved(store(), id);
+  load({ id, data, rev });
+  toast('Заредено е състоянието от другото устройство');
+}
+
+function overwriteWithMine(): void {
+  // theirs is the state rejected here: the write asks the server to keep it as an Автоматична Версия (#33)
+  sync.open(conflict!.rev);
+  setConflict(null);
+  keepLabel = `преди „Презапиши с моето“ от ${DEVICE}`;
+  sendNow();
+}
+
+/** The server writes a newer schema than this client knows: nothing more can be saved until a reload. */
+function showNewVersion(): void {
+  $('newVersion').hidden = false;
+}
+
+async function checkSchema(): Promise<void> {
+  try { if ((await api.health()).schema > SCHEMA_VERSION) showNewVersion(); } catch { /* no connection */ }
+}
+
 
 // --- the list
 
@@ -175,6 +325,7 @@ function askForever(p: ProjectMeta): void {
     <div class="row"><button id="mOk" class="danger">Изтрий завинаги</button><button id="mNo">Отказ</button></div>`);
   $('mOk').onclick = () => void guard(async () => {
     await api.remove(p.id, true);
+    dropUnsaved(store(), p.id);
     closeModal();
     toast(`„${p.name}“ е изтрит завинаги`);
     await showProjects();
@@ -196,6 +347,7 @@ function askRestoreDeleted(): void {
     closeModal();
     if (id !== app.projectId) return;
     goneId = null;
+    // a write from another device meanwhile makes this a Конфликт: its 409 opens the dialog through onRejected
     sync.open(sync.rev); lastJson = ''; noteChange();
     await sync.flush();
   });
@@ -204,8 +356,11 @@ function askRestoreDeleted(): void {
 
 /** Leaves the open Project without saving: it is gone from the server, or deleted. */
 function closeProject(): void {
+  // nothing unsaved of it may come back on the next open: it is on the server or in an Автоматична Версия
+  if (app.projectId) dropUnsaved(store(), app.projectId);
   app.projectId = null;
   sync.open(0);
+  setConflict(null);
 }
 
 /** Writes the open Project now; false (and a toast) when it could not be saved. */
@@ -258,10 +413,19 @@ export function initProjects(): void {
   $('pBack').onclick = () => go(app.projectId);
   $('btnProjects').onclick = () => go(null);
   initHistory({ savedNow, load });
-  // the open Project goes up at once when the tab is hidden or the page is left
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void sync.flush(true); });
+  $('syncState').onclick = () => { if (conflict) showConflict(conflict.rev, conflict.theirs); };
+  // the buffer keeps what is unsaved, so the reload loses nothing
+  $('btnReload').onclick = () => location.reload();
+  // the open Project goes up at once when the tab is hidden or the page is left;
+  // when the tab comes back, it asks whether another device changed it and whether the app is still current
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { void sync.flush(true); return; }
+    void checkRemote(); void checkSchema();
+  });
+  setInterval(() => void checkRemote(), CHECK_MS);
   window.addEventListener('pagehide', () => void sync.flush(true));
   window.addEventListener('hashchange', () => void route());
   showStatus(sync.status);
+  void checkSchema();
   void route();
 }

@@ -48,7 +48,16 @@ export const errText = (err: unknown) => err instanceof ApiError ? err.message :
 
 export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { from: 'json'; data: unknown } | { from: 'version'; versionId: string });
 
+/**
+ * How a write is told apart in the history (#33): `device` names where it came
+ * from, for the Автоматична Версия of a rejected state „преди Конфликт, от <device>“;
+ * `keep` keeps the state being overwritten as an Автоматична Версия with that label.
+ */
+export interface PutMeta { device?: string; keep?: string }
+
 export const api = {
+  /** `schema` is the schema version the server writes; a client that knows an older one must reload */
+  health: () => call<{ ok: boolean; schema: number }>('GET', '/api/health'),
   list: () => call<ProjectMeta[]>('GET', '/api/projects'),
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
@@ -69,8 +78,8 @@ export const api = {
    * (pagehide), but browsers cap such a body at 64 KB, so it is used only
    * for documents that fit.
    */
-  put: (id: string, data: Project, baseRev: number, keepalive = false) => {
-    const body = JSON.stringify({ data, baseRev });
+  put: (id: string, data: Project, baseRev: number, keepalive = false, meta: PutMeta = {}) => {
+    const body = JSON.stringify({ data, baseRev, ...meta });
     return call<{ rev: number }>('PUT', `/api/projects/${id}`, undefined, {
       headers: { 'content-type': 'application/json' }, body, keepalive: keepalive && new TextEncoder().encode(body).length < 60_000,
     });
