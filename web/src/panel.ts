@@ -54,7 +54,11 @@ export function drawElevation(canvas: HTMLCanvasElement, w: Wall): void {
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
-export function renderSide(): void { renderProps(); renderList(); }
+export function renderSide(): void { renderProps(); if (app.readOnly) lockProps(); renderList(); }
+/** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
+function lockProps(): void {
+  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button').forEach((el) => { el.disabled = true; });
+}
 function renderProps(): void {
   const S = app.S;
   const el = $('tab-props');

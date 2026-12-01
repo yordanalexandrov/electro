@@ -7,6 +7,9 @@ let calls: Call[];
 let statuses: SyncStatus[];
 let doc: { name: string };
 
+/** the server's answer to GET /api/projects/:id/rev */
+const at = (rev: number, deletedAt: string | null = null) => ({ rev, deletedAt });
+
 function setup() {
   return createSync({
     read: () => doc,
@@ -175,8 +178,8 @@ describe('sync', () => {
     it('reloads when the server is ahead and nothing here is unsaved', () => {
       const sync = setup();
       sync.open(3);
-      expect(sync.check(3)).toBe('current');
-      expect(sync.check(4)).toBe('reload');
+      expect(sync.check(at(3))).toBe('current');
+      expect(sync.check(at(4))).toBe('reload');
     });
 
     it('sends what is unsaved at once when the server is ahead, so the Конфликт comes from the server with its 409', async () => {
@@ -192,7 +195,7 @@ describe('sync', () => {
       sync.open(3);
       doc = { name: 'моето' };
       sync.changed();
-      expect(sync.check(4)).toBe('conflict');
+      expect(sync.check(at(4))).toBe('conflict');
       // no waiting for the delay: the server keeps mine as an Автоматична Версия and answers with theirs
       expect(calls).toMatchObject([{ data: { name: 'моето' }, baseRev: 3 }]);
       calls[0]!.reject({ status: 409, body: { error: 'conflict', rev: 4 } });
@@ -210,7 +213,7 @@ describe('sync', () => {
       await vi.advanceTimersByTimeAsync(1000);
       calls[0]!.reject(new TypeError('Failed to fetch'));
       await vi.advanceTimersByTimeAsync(0);
-      expect(sync.check(4)).toBe('conflict');
+      expect(sync.check(at(4))).toBe('conflict');
     });
 
     it('waits while a write is in flight, since the newer rev may be its own', async () => {
@@ -218,10 +221,10 @@ describe('sync', () => {
       sync.open(3);
       sync.changed();
       await vi.advanceTimersByTimeAsync(1000);
-      expect(sync.check(4)).toBe('wait');
+      expect(sync.check(at(4))).toBe('wait');
       calls[0]!.resolve(4);
       await vi.advanceTimersByTimeAsync(0);
-      expect(sync.check(4)).toBe('current');
+      expect(sync.check(at(4))).toBe('current');
     });
 
     it('does nothing more once the Project was refused', async () => {
@@ -229,7 +232,48 @@ describe('sync', () => {
       sync.open(3);
       sync.changed();
       await vi.advanceTimersByTimeAsync(1000);
-      expect(sync.check(9)).toBe('wait');
+      expect(sync.check(at(9))).toBe('wait');
+    });
+  });
+
+  describe('a Project deleted from another device (check)', () => {
+    const DEL = '2026-12-01T10:00:00.000Z';
+
+    it('is deleted when nothing here is unsaved', () => {
+      const sync = setup();
+      sync.open(3);
+      expect(sync.check(at(3, DEL))).toBe('deleted');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('sends what is unsaved at once, so the server keeps it as an Автоматична Версия and answers 410', async () => {
+      const rejected: unknown[] = [];
+      const sync = createSync({
+        read: () => doc,
+        put: (data, baseRev, keepalive) => new Promise<{ rev: number }>((res, reject) => {
+          calls.push({ data, baseRev, keepalive, resolve: (rev) => res({ rev }), reject });
+        }),
+        onStatus: () => {},
+        onRejected: (e) => rejected.push(e),
+      });
+      sync.open(3);
+      doc = { name: 'моето' };
+      sync.changed();
+      expect(sync.check(at(3, DEL))).toBe('wait');
+      expect(calls).toMatchObject([{ data: { name: 'моето' }, baseRev: 3 }]);
+      calls[0]!.reject({ status: 410, body: { error: 'deleted' } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rejected).toEqual([{ status: 410, body: { error: 'deleted' } }]);
+      expect(sync.check(at(3, DEL))).toBe('wait');
+    });
+
+    it('waits while a write is in flight: its 410 tells', async () => {
+      const sync = setup();
+      sync.open(3);
+      sync.changed();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sync.check(at(3, DEL))).toBe('wait');
+      expect(calls).toHaveLength(1);
     });
   });
 });

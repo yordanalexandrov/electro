@@ -359,7 +359,8 @@ function bindPointer3(el: HTMLCanvasElement): void {
     if (down.size > 1) { if (p3 && p3.pushed) commit(); p3 = null; T3.controls.enabled = true; return; }
     if (e.pointerType === 'mouse' && e.button !== 0) { p3 = null; return; }
     cast3(e);
-    const drag = (app.tool === 'select' && !app.spaceDown) ? pickDrag3() : null;
+    // an Изтрит Проект is only read: a drag over it turns the camera, not the element
+    const drag = (app.tool === 'select' && !app.spaceDown && !app.readOnly) ? pickDrag3() : null;
     p3 = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), drag, moved: false, pushed: false };
     if (drag) { T3.controls.enabled = false; try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
   });

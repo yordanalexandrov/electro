@@ -60,6 +60,8 @@ export const api = {
   health: () => call<{ ok: boolean; schema: number }>('GET', '/api/health'),
   list: () => call<ProjectMeta[]>('GET', '/api/projects'),
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
+  /** the rev of a Project and whether it is deleted: what the open Project polls (§4.3 т. 3) */
+  rev: (id: string) => call<{ rev: number; deletedAt: string | null }>('GET', `/api/projects/${id}/rev`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
   rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
   /** soft: the Project goes to Изтрити; `forever` deletes it with its Версии */
