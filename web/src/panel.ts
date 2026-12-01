@@ -1,6 +1,6 @@
 // Side panel (bottom sheet on phones): properties, list with Проверки and cable totals, Разгъвка of a wall.
 import type { CablePoint, Wall } from '@electro/shared';
-import { CABLE_TYPES, CEIL_EPS, TYPES, WALL_T } from './constants.ts';
+import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, TYPES, WALL_T } from './constants.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, isCeil, projWall, ptPos, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
@@ -132,8 +132,8 @@ function renderProps(): void {
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pType">Тип</label><select id="pType">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === c.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
-      ${calcRow('cable:length', 'Дължина', L.length)}
-      ${calcRow('cable:reserve', 'Със запас', L.withReserve)}
+      ${calcRow('cable:' + c.id, 'Дължина', L.length)}
+      ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
       <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см"><button id="pAllHBtn">Приложи</button></div>
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger">Изтрий</button></div></div>
@@ -161,7 +161,7 @@ function renderList(): void {
   el.innerHTML = `<h3>Проверки</h3>
     <ul class="warnlist">${warns.length ? warns.map((w, i) => `<li data-w="${i}">${esc(w.msg)}</li>`).join('') : '<li class="ok">Всички елементи са свързани, кабелите имат два края.</li>'}</ul>
     <h3 class="sec">Кабели по тип</h3>
-    <table class="list"><tr><th>Тип</th><th class="num">м</th><th class="num">+10 %</th></tr>
+    <table class="list"><tr><th>Тип</th><th class="num">м</th><th class="num">+${CABLE_RESERVE * 100} %</th></tr>
     ${shown.byType.map(([k, L]) => { const t = CABLE_TYPES.find((x) => x.id === k) || { label: k, color: '#888888' }; return `<tr><td><span class="swatch" style="background:${t.color}"></span>${esc(t.label)}</td>${calcCell('type:' + k, L.length)}${calcCell('type+:' + k, L.withReserve)}</tr>${calcDetail(3, [['type:' + k, L.length], ['type+:' + k, L.withReserve]])}`; }).join('')}
     <tr><td><b>Общо</b></td>${calcCell('all', tot.length, true)}${calcCell('all+', tot.withReserve, true)}</tr>${calcDetail(3, [['all', tot.length], ['all+', tot.withReserve]])}</table>
     <h3 class="sec">Кабели</h3>

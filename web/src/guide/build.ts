@@ -6,6 +6,7 @@
 // The Markdown is the small part the articles need: headings, paragraphs,
 // lists, tables, **bold**, _italic_, `code` and links. A link to `other.md#x`
 // becomes a link inside the Ръководство.
+import { esc } from '../util.ts';
 
 export interface GuideSection {
   /** anchor inside the article */
@@ -31,15 +32,15 @@ export function slug(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/[\s-]+/g, '-');
 }
 
-const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 function inline(text: string): string {
   const codes: string[] = [];
-  let s = escHtml(text).replace(/`([^`]+)`/g, (_, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
+  let s = esc(text).replace(/`([^`]+)`/g, (_, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, href: string) => {
     const m = /^([\w-]+)\.md(?:#(.+))?$/.exec(href);
     if (m) return `<a href="#" data-guide="${articleId(m[1]!)}${m[2] ? '#' + m[2] : ''}">${label}</a>`;
-    return `<a href="${href}" target="_blank" rel="noopener">${label}</a>`;
+    // only web links leave the Ръководство; anything else stays text
+    return /^https?:\/\//.test(href) ? `<a href="${href}" target="_blank" rel="noopener">${label}</a>` : label;
   });
   s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(„])[_*](\S(?:.*?\S)?)[_*](?=$|[\s.,;:!?)“])/g, '$1<em>$2</em>');
   return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => `<code>${codes[+i]}</code>`);

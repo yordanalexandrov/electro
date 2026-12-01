@@ -41,9 +41,9 @@ describe('cable length', () => {
     const t = totalsByType(p);
     expect(t.all.value).toBe(6);
     expect(Object.fromEntries(Object.entries(t.by).map(([k, d]) => [k, d.value]))).toEqual({ '3x1.5': 3, '3x2.5': 3 });
-    expect(t.by['3x1.5']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 m');
-    expect(t.by['3x1.5']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 m', 'calc'], ['c', '1,00 m', 'calc']]);
-    expect(t.all.derivation.calc).toBe('Σ L = 2,00 + 3,00 + 1,00 = 6,00 m');
+    expect(t.by['3x1.5']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 м');
+    expect(t.by['3x1.5']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 м', 'calc'], ['c', '1,00 м', 'calc']]);
+    expect(t.all.derivation.calc).toBe('Σ L = 2,00 + 3,00 + 1,00 = 6,00 м');
   });
 
   it('explains its length with the formula, the numbers of every segment and where they come from', () => {
@@ -58,11 +58,11 @@ describe('cable length', () => {
       { kind: 'ceiling', x: 1, y: 2 },
       { kind: 'device', deviceId: 'd2' },
     ] });
-    expect(derivation.calc).toBe('L = 1,10 + 2,00 + 2,00 = 5,10 m');
+    expect(derivation.calc).toBe('L = 1,10 + 2,00 + 2,00 = 5,10 м');
     expect(derivation.inputs.map((i) => [i.name, i.value])).toEqual([
-      ['Т1 → таван до стена С1', '0,00 + 1,10 m'],
-      ['таван до стена С1 → таван', '2,00 + 0,00 m'],
-      ['таван → Л1', '2,00 + 0,00 m'],
+      ['Т1 → таван до стена С1', '0,00 + 1,10 м'],
+      ['таван до стена С1 → таван', '2,00 + 0,00 м'],
+      ['таван → Л1', '2,00 + 0,00 м'],
     ]);
     expect(derivation.inputs[0]!.source).toEqual({ kind: 'field', label: 'Трасето на Кабел Каб1 и мястото на Т1' });
   });
@@ -72,7 +72,7 @@ describe('cable length', () => {
     const c = { id: 'c', name: 'К', type: '3x1.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
     const r = withReserve(cableLength(p, c));
     expect(r.value).toBeCloseTo(2.2, 9);
-    expect(r.derivation.calc).toBe('Lз = 2,00 m × 1,10 = 2,20 m');
+    expect(r.derivation.calc).toBe('Lз = 2,00 м × 1,10 = 2,20 м');
     expect(r.derivation.inputs.map((i) => i.source.kind)).toEqual(['calc', 'setting']);
   });
 });

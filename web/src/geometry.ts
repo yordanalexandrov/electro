@@ -73,7 +73,7 @@ export function cableLength(P: Project, c: Cable): Derived<number> {
     const devs = [pa, pb].flatMap((p) => (p.kind === 'device' ? [ptLabel(P, p)] : []));
     inputs.push({
       name: ptLabel(P, pa) + ' → ' + ptLabel(P, pb),
-      value: num(h) + ' + ' + num(v) + ' m',
+      value: num(h) + ' + ' + num(v) + ' м',
       source: { kind: 'field', label: 'Трасето на Кабел ' + c.name + (devs.length ? ' и мястото на ' + devs.join(' и ') : '') },
     });
   }
@@ -82,7 +82,7 @@ export function cableLength(P: Project, c: Cable): Derived<number> {
     derivation: {
       what: 'Дължина на Кабел',
       formula: 'L = Σ (хоризонтално + вертикално) по отсечките на Трасето',
-      calc: 'L = ' + (runs.length ? runs.map((r) => num(r)).join(' + ') : '0') + ' = ' + num(L) + ' m',
+      calc: 'L = ' + (runs.length ? runs.map((r) => num(r)).join(' + ') : '0') + ' = ' + num(L) + ' м',
       inputs,
       guide: 'chertane#дължина-на-кабел',
     },
@@ -96,9 +96,9 @@ export function withReserve(L: Derived<number>): Derived<number> {
     derivation: {
       what: L.derivation.what + ' със запас',
       formula: 'Lз = L × (1 + запас)',
-      calc: 'Lз = ' + num(L.value) + ' m × ' + num(k) + ' = ' + num(value) + ' m',
+      calc: 'Lз = ' + num(L.value) + ' м × ' + num(k) + ' = ' + num(value) + ' м',
       inputs: [
-        { name: 'L', value: num(L.value) + ' m', source: { kind: 'calc', label: L.derivation.what } },
+        { name: 'L', value: num(L.value) + ' м', source: { kind: 'calc', label: L.derivation.what } },
         { name: 'запас', value: num(CABLE_RESERVE * 100, 0) + ' %', source: { kind: 'setting', label: 'Запас за кабел и гофре (подразбиране)' } },
       ],
       guide: 'chertane#запас',
@@ -113,8 +113,8 @@ function sumOfCables(P: Project, cables: Cable[], what: string): Derived<number>
     derivation: {
       what,
       formula: 'Σ L = сборът от дължините на Кабелите',
-      calc: 'Σ L = ' + (Ls.length ? Ls.map((L) => num(L)).join(' + ') : '0') + ' = ' + num(value) + ' m',
-      inputs: cables.map((c, i) => ({ name: c.name, value: num(Ls[i]!) + ' m', source: { kind: 'calc', label: 'Дължина на Кабел' } })),
+      calc: 'Σ L = ' + (Ls.length ? Ls.map((L) => num(L)).join(' + ') : '0') + ' = ' + num(value) + ' м',
+      inputs: cables.map((c, i) => ({ name: c.name, value: num(Ls[i]!) + ' м', source: { kind: 'calc', label: 'Дължина на Кабел' } })),
       guide: 'chertane#общо-кабел',
     },
   };

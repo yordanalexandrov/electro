@@ -93,6 +93,12 @@ describe('the Ръководство in docs/guide', () => {
     expect(g.at(-1)!.sections.map((s) => s.title)).toContain('Обяснение');
   });
 
+  it('has every term of GLOSSARY.md in the Речник and none of the _Avoid_ lines', () => {
+    const glossary = readFileSync(new URL('GLOSSARY.md', root), 'utf8');
+    expect(g.at(-1)!.sections).toHaveLength(glossary.match(/^\*\*[^*\n]+\*\*:\s*$/gm)!.length);
+    expect(g.at(-1)!.html).not.toMatch(/_Avoid_|Avoid/);
+  });
+
   it('has every link between its articles lead somewhere', () => {
     const places = new Set(g.flatMap((a) => [a.id, ...a.sections.map((s) => a.id + '#' + s.id)]));
     const links = g.flatMap((a) => [...a.html.matchAll(/data-guide="([^"]+)"/g)].map((m) => m[1]!));

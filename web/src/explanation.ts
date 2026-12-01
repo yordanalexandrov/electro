@@ -1,8 +1,8 @@
 // Обяснение next to a computed value (spec #27, §15 т. 1–3): ⓘ by the value,
 // a click or tap unfolds the derivation under it in the current panel, and
 // „Повече…“ leads to the place in the Ръководство. Hovering shows only `title`.
-import type { Derivation, Derived, Source } from '@electro/shared';
-import { esc, fmt } from './util.ts';
+import { num, type Derivation, type Derived, type Source } from '@electro/shared';
+import { esc } from './util.ts';
 
 const SOURCE_KIND: Record<Source['kind'], string> = { field: 'поле', setting: 'настройка', standard: 'стандарт', calc: 'изчислено' };
 
@@ -22,13 +22,13 @@ const body = (key: string) => `data-explain-for="${esc(key)}"${open.has(key) ? '
 
 /** A row of a `.props` grid: the label with ⓘ, the value, and the Обяснение under them. */
 export function calcRow(key: string, label: string, v: Derived<number>, unit = 'м'): string {
-  return `<div>${info(key, v.derivation, label)}</div><div class="num">${fmt(v.value)} ${unit}</div>
+  return `<div>${info(key, v.derivation, label)}</div><div class="num">${num(v.value)} ${unit}</div>
     <div class="explain full" ${body(key)}>${explanationHtml(v.derivation)}</div>`;
 }
 
 /** A table cell: the value with ⓘ. Its Обяснение goes in `calcDetail` after the row. */
 export function calcCell(key: string, v: Derived<number>, bold = false): string {
-  const n = fmt(v.value);
+  const n = num(v.value);
   return `<td class="num">${bold ? `<b>${n}</b>` : n} ${info(key, v.derivation)}</td>`;
 }
 /** The row under a table row that holds the Обяснения of its cells. */

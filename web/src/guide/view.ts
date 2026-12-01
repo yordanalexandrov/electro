@@ -6,7 +6,7 @@ import { $, esc } from '../util.ts';
 import { searchGuide } from './build.ts';
 
 /** Where „Назад“ returns to: a place in the Ръководство (`null` is the contents) or another tab. */
-type Back = { kind: 'guide'; place: string | null } | { kind: 'tab'; tab: string };
+type Back = { kind: 'guide'; place: string | null } | { kind: 'tab'; tab: string; scroll: number };
 
 const back: Back[] = [];
 let current: string | null = null;
@@ -34,7 +34,7 @@ function go(place: string | null, from: Back): void {
 }
 
 /** Opens `place` (`article` or `article#anchor`) in the Ръководство; „Назад“ returns to the tab `fromTab`. */
-export function openGuide(place: string, fromTab: string): void { go(place, fromTab === 'help' ? { kind: 'guide', place: current } : { kind: 'tab', tab: fromTab }); }
+export function openGuide(place: string, fromTab: string): void { go(place, fromTab === 'help' ? { kind: 'guide', place: current } : { kind: 'tab', tab: fromTab, scroll: $('tab-' + fromTab).scrollTop }); }
 
 function search(q: string): void {
   if (!q.trim()) { render(); return; }
@@ -53,7 +53,7 @@ export function initGuide(): void {
   $('gBack').onclick = () => {
     const b = back.pop();
     if (!b) return;
-    if (b.kind === 'tab') { render(); showTab(b.tab); return; }
+    if (b.kind === 'tab') { render(); showTab(b.tab); $('tab-' + b.tab).scrollTop = b.scroll; return; }
     current = b.place; render();
   };
   $('gToc').onclick = () => { if (current !== null) go(null, { kind: 'guide', place: current }); else { $<HTMLInputElement>('gSearch').value = ''; render(); } };

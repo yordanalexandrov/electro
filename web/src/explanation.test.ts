@@ -32,7 +32,7 @@ describe('the computed values the panel shows', () => {
       const { value, derivation: d } = s as Derived<number>;
       expect(d.what).not.toBe('');
       expect(d.formula).not.toBe('');
-      expect(d.calc.endsWith('= ' + num(value) + ' m')).toBe(true);
+      expect(d.calc.endsWith('= ' + num(value) + ' м')).toBe(true);
       expect(d.inputs.length).toBeGreaterThan(0);
       for (const i of d.inputs) expect(i.source.label).not.toBe('');
       expect(places).toContain(d.guide);
@@ -40,15 +40,25 @@ describe('the computed values the panel shows', () => {
   });
 });
 
+describe('the panel', () => {
+  it('takes its computed lengths only from shown.ts, so none is shown without a derivation', () => {
+    const src = readFileSync(new URL('panel.ts', import.meta.url), 'utf8');
+    const geometry = /import \{([^}]*)\} from '\.\/geometry\.ts'/.exec(src)?.[1] ?? '';
+    expect(geometry).not.toMatch(/\b(cableLength|totalsByType|withReserve)\b/);
+    // a Derived is shown through calcRow or calcCell, never by its bare value
+    expect(src).not.toMatch(/\.(length|withReserve)\.value\b/);
+  });
+});
+
 describe('Обяснение', () => {
   it('shows the formula, the current numbers, the source of each input and „Повече…“ into the Ръководство', () => {
     const html = explanationHtml({
-      what: 'Дължина на Кабел', formula: 'L = Σ (хоризонтално + вертикално)', calc: 'L = 1,10 + 2,00 = 3,10 m',
-      inputs: [{ name: 'Т1 → таван', value: '0,00 + 1,10 m', source: { kind: 'field', label: 'Трасето на Кабел <Каб1>' } }],
+      what: 'Дължина на Кабел', formula: 'L = Σ (хоризонтално + вертикално)', calc: 'L = 1,10 + 2,00 = 3,10 м',
+      inputs: [{ name: 'Т1 → таван', value: '0,00 + 1,10 м', source: { kind: 'field', label: 'Трасето на Кабел <Каб1>' } }],
       guide: 'chertane#дължина-на-кабел',
     });
     expect(html).toContain('L = Σ (хоризонтално + вертикално)');
-    expect(html).toContain('L = 1,10 + 2,00 = 3,10 m');
+    expect(html).toContain('L = 1,10 + 2,00 = 3,10 м');
     expect(html).toContain('Т1 → таван');
     expect(html).toContain('поле: Трасето на Кабел &lt;Каб1&gt;');
     expect(html).toContain('data-guide="chertane#дължина-на-кабел">Повече…</a>');
