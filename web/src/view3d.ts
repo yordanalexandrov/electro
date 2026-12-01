@@ -6,8 +6,9 @@ import { CABLE_TYPES, CEIL_EPS, isDeviceTool, TYPES, WALL_T, ZSTEP } from './con
 import {
   bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
 import { addDevice, commit, pushHistory } from './model.ts';
-import { cleanPt, dragWall, lastDraftPt, orthoCeil, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
-import { app, type Snap } from './state.ts';
+import { levelSurface, wallZones } from './belts.ts';
+import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { app, beltsShown, snapOn, type Snap } from './state.ts';
 import { C, markColour, readColors } from './theme.ts';
 import { cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
@@ -23,7 +24,7 @@ interface T3State {
   camera: THREE.PerspectiveCamera;
   el: HTMLCanvasElement;
   controls: OrbitControls;
-  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
+  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gBelts: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
   ray: THREE.Raycaster;
   ndc: THREE.Vector2;
   occ?: THREE.Raycaster;
@@ -59,8 +60,8 @@ export function init3D(): boolean {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.8));
   const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(6, 14, 9); scene.add(sun);
   const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-8, 6, -5); scene.add(fill);
-  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
-  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
+  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gBelts = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
+  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gBelts, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
   T3.ray = new THREE.Raycaster(); T3.ndc = new THREE.Vector2();
   T3.G = { cyl: new THREE.CylinderGeometry(1, 1, 1, 10, 1), sph: new THREE.SphereGeometry(1, 16, 12), box: new THREE.BoxGeometry(1, 1, 1) };
   T3.mats = {}; T3.disp = []; T3.labels = []; T3.tip = null;
@@ -98,7 +99,8 @@ function devFrame3(d: Device) {
 function pt3(p: CablePoint): THREE.Vector3 {
   const S = app.S;
   if (p.kind === 'device') { const d = devById(S, p.deviceId); if (!d) return V3(0, 0, 0); const f = devFrame3(d); return f.wall ? f.pos.clone().addScaledVector(f.n, 0.012) : f.pos.clone().setY(ceilH(S) - 0.012); }
-  if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, Math.min(p.z, ceilH(S) - 0.012), o.y); }
+  if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, clamp(p.z, 0.012, ceilH(S) - 0.012), o.y); }
+  if (p.kind === 'floor') return V3(p.x, 0.012, p.y);
   return V3(p.x, ceilH(S) - 0.012, p.y);
 }
 // cables run vertically first when climbing, horizontally first when descending (the length model is horizontal + vertical)
@@ -121,7 +123,7 @@ export function rebuild3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, sel = app.sel, xray = app.xray;
   T3.disp.forEach((g) => g.dispose()); T3.disp = [];
-  [T3.gFloor, T3.gWalls, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
+  [T3.gFloor, T3.gWalls, T3.gBelts, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
   T3.labels = []; document.querySelectorAll('#labels .lbl').forEach((e) => e.remove());
   const H = ceilH(S);
   const wallMat = lambert(C.wall3, xray ? { transparent: true, opacity: 0.28, depthWrite: false } : {});
@@ -141,6 +143,18 @@ export function rebuild3D(): void {
       const m = new THREE.Mesh(geo, isSel ? wallSel : wallMat); m.position.set(w.x1 + ux * mid, (z0 + z1) / 2, w.y1 + uy * mid); m.rotation.y = rot;
       m.userData = { kind: 'wall', id: w.id }; T3.gWalls.add(m);
       const eg = new THREE.EdgesGeometry(geo); T3.disp.push(eg); const e = new THREE.LineSegments(eg, edgeMat); e.position.copy(m.position); e.rotation.copy(m.rotation); T3.gWalls.add(e);
+    }
+  }
+  // the belts on both faces of every wall (§9 т. 3, §10 т. 7): shown by overlay3D
+  const beltMat = mat3('belt', () => new THREE.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
+  for (const w of S.layout.walls) {
+    const L = wallLen(w); if (L < 0.02) continue; const th = w.th || WALL_T, n = wallN(w), rot = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    for (const z of wallZones(S, w, S.settings.beltProfile)) {
+      const geo = new THREE.PlaneGeometry(z.u1 - z.u0, z.z1 - z.z0); T3.disp.push(geo); const mid = (z.u0 + z.u1) / 2 / L;
+      for (const side of [1, -1]) {
+        const p = { x: w.x1 + (w.x2 - w.x1) * mid + n.x * side * (th / 2 + 0.004), y: w.y1 + (w.y2 - w.y1) * mid + n.y * side * (th / 2 + 0.004) };
+        const m = new THREE.Mesh(geo, beltMat); m.position.set(p.x, (z.z0 + z.z1) / 2, p.y); m.rotation.y = rot; T3.gBelts.add(m);
+      }
     }
   }
   // room floors and furniture (not pickable)
@@ -254,6 +268,7 @@ export function overlay3D(): void {
   const S = app.S, draft = app.draft;
   const g = T3.gOver; g.children.slice().forEach((o) => { g.remove(o); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
   if (T3.ceilGrid) { T3.ceilGrid.visible = ['cable', 'light', 'box'].includes(app.tool); T3.ceilGrid.position.y = ceilH(S); }
+  T3.gBelts.visible = beltsShown();
   T3.tip = null;
   const acc = mat3('accT', () => new THREE.MeshLambertMaterial({ color: C.acc, transparent: true, opacity: 0.45, depthWrite: false }));
   const mk = mat3('mk', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false }));
@@ -308,34 +323,39 @@ function snapPlace3(kind: Device['type']) {
   const x = snapGrid(c.x), y = snapGrid(c.y);
   return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, ceilH(S) - 0.02, y) };
 }
+/**
+ * The next point of a Cable under the pointer in 3D: a device, a point on the wall at the pointer's
+ * height pulled onto its belts (§9 t. 3), or by the level a point on the ceiling or in the floor.
+ */
 function snapCable3(): Snap | null {
   const S = app.S;
   const dh = hits3([T3.gDev])[0];
   if (dh) { const d = devById(S, dh.object.userData.id); if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name }; }
-  if (app.cableMode === 'ceiling') {
-    const c = ceilPt();
-    if (c) {
-      const nw = nearestWall(S, c.x, c.y, 0.15); if (nw) return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: ceilH(S), side: sideOf(nw.wall, c.x, c.y), label: wallPtLabel(S, nw.wall, ceilH(S)) };
-      const q = orthoCeil(c.x, c.y); return { kind: 'ceiling', x: q.x, y: q.y, label: 'таван' };
-    }
-    const wi = firstWallHit(); if (wi) return { kind: 'wall', wallId: wi.wall.id, t: wi.t, z: ceilH(S), side: wi.side, label: wallPtLabel(S, wi.wall, ceilH(S)) };
-    return null;
-  }
-  const wi = firstWallHit();
+  const wi = firstWallHit(), tol = 12 / dist3PxScale();
   if (wi) {
-    let t = wi.t, z = snapZ(wi.hz);
+    const raw = snapOn() ? snapZ(wi.hz) : Math.round(wi.hz * 100) / 100;
+    // the belts pull from the pointer's own height; the 5 cm step is for the rest
+    const b = beltPoint(wi.wall, wi.t, wi.hz, tol * 1.5);
+    let t = b.t, z = b.z !== wi.hz ? b.z : raw;
     const lp = lastDraftPt();
-    if (app.ortho && lp) { // keep runs on the same wall horizontal or vertical
+    if (snapOn() && app.ortho && lp) { // keep runs on the same wall horizontal or vertical
       const lw = lp.kind === 'wall' ? lp.wallId : (lp.kind === 'device' ? (devById(S, lp.deviceId) || { wallId: null }).wallId : null);
       if (lw === wi.wall.id) {
         const q = ptPos(S, lp); const lt = projWall(wi.wall, q.x, q.y).t; const L = wallLen(wi.wall);
         if (Math.abs(t - lt) * L < Math.abs(z - q.z)) t = lt; else z = q.z;
       }
     }
-    return { kind: 'wall', wallId: wi.wall.id, t, z, side: wi.side, label: wallPtLabel(S, wi.wall, z) };
+    return { kind: 'wall', wallId: wi.wall.id, t, z, side: wi.side, label: wallPtLabel(S, wi.wall, z) + (b.label ? ' · ' + b.label : '') };
   }
-  const c = ceilPt(); if (c) { const q = orthoCeil(c.x, c.y); return { kind: 'ceiling', x: q.x, y: q.y, label: 'таван' }; }
-  return null;
+  if (levelSurface(S, app.cableLevel, lastDraftZ()) === 'floor') {
+    const f = floorPt(); if (!f) return null;
+    const q = floorPoint(f.x, f.y, tol * 1.5); return { kind: 'floor', x: q.x, y: q.y, label: q.label };
+  }
+  const c = ceilPt(); if (!c) return null;
+  // the edge of the ceiling and the wall
+  const nw = snapOn() ? nearestWall(S, c.x, c.y, 0.15) : null;
+  if (nw) return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: ceilH(S), side: sideOf(nw.wall, c.x, c.y), label: wallPtLabel(S, nw.wall, ceilH(S)) };
+  const q = ceilingPoint(c.x, c.y); return { kind: 'ceiling', x: q.x, y: q.y, label: 'таван' };
 }
 function computeSnap3(): Snap | null {
   const tool = app.tool;
@@ -377,7 +397,14 @@ function applyDrag3(d: Drag): void {
   }
   if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
-    if (p.kind === 'wall') { const wi = firstWallHit(); if (!wi) return; p.wallId = wi.wall.id; p.t = wi.t; p.side = wi.side; if (!isCeil(S, p.z)) p.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
+    // a dragged point snaps as a drawn one does (§9 т. 3)
+    const tol = 12 / dist3PxScale() * 1.5;
+    if (p.kind === 'wall') {
+      const wi = firstWallHit(); if (!wi) return;
+      const ceil = isCeil(S, p.z), b = beltPoint(wi.wall, wi.t, ceil ? p.z : wi.hz, tol, ceil);
+      p.wallId = wi.wall.id; p.t = b.t; p.side = wi.side;
+      if (!ceil) p.z = b.z !== wi.hz ? b.z : snapOn() ? clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) : Math.round(wi.hz * 100) / 100;
+    } else if (p.kind === 'floor') { const f = floorPt(); if (f) { const q = floorPoint(f.x, f.y, tol); p.x = q.x; p.y = q.y; } }
     else { const cp = ceilPt(); if (cp) { p.x = snapGrid(cp.x); p.y = snapGrid(cp.y); } }
   }
 }

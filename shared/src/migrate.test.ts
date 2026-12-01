@@ -9,7 +9,7 @@ const oldWall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th:
 const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 6, layout, ...rest });
 /** A Рамка with one гнездо, as a socket of v5 becomes. */
 const socketFrame = { type: 'frame', slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko' }] };
-const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [] } };
+const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3' } };
 
 describe('readProject', () => {
   it('fills the fields a stored Project lacks with the empty defaults', () => {
@@ -191,6 +191,11 @@ describe('readProject', () => {
     };
     const read = () => { const r = readProject(v5); if (!r.ok) throw new Error(JSON.stringify(r.errors)); return r.project; };
 
+    it('gives a v5 document the Профил на поясите of Наредба № 3 and keeps its изключени Предупреждения', () => {
+      const r = readProject({ ...v5, settings: { disabledWarnings: ['Л14'] } });
+      expect(r.ok && r.project.settings).toEqual({ disabledWarnings: ['Л14'], beltProfile: 'n3' });
+    });
+
     it('turns a socket into a Рамка with one гнездо', () => {
       expect(read().devices[0]).toEqual({ id: 'd1', name: 'К1', wallId: 'w1', t: 0.5, side: 1, z: 0.3, ...socketFrame });
     });
@@ -287,6 +292,20 @@ describe('readProject', () => {
 
     it('reads a Проверка that is not in the catalog, or a Грешка turned off, without an error', () => {
       expect(withChecks([{ check: 'Х1', objectId: 'd1' }], ['Х2', 'Л15']).ok).toBe(true);
+    });
+
+    it('reads the Профил на поясите, Наредба № 3 when a document has none, and rejects an unknown one', () => {
+      const r = withChecks([]);
+      expect(r.ok && r.project.settings).toEqual({ disabledWarnings: [], beltProfile: 'n3' });
+      const din = readProject(doc({ walls: [] }, { settings: { disabledWarnings: [], beltProfile: 'din' } }));
+      expect(din.ok && din.project.settings.beltProfile).toBe('din');
+      expect(readProject(doc({ walls: [] }, { settings: { beltProfile: 'bs' } })).ok).toBe(false);
+    });
+
+    it('reads a Cable with a point in the floor', () => {
+      const cables = [{ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'floor', x: 1, y: 0.2 }] }];
+      const r = readProject(doc({ walls: [] }, { cables }));
+      expect(r.ok && r.project.cables[0]!.points[1]).toEqual({ kind: 'floor', x: 1, y: 0.2 });
     });
 
     it('gives every empty Project its own settings', () => {

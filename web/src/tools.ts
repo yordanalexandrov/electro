@@ -1,7 +1,8 @@
 // Drawing actions shared by 2D and 3D: walls and cables are drafted point by point.
+import { cornerPoints } from './belts.ts';
 import { addCable, addWalls, editable } from './model.ts';
 import { cleanPt, samePt } from './snap.ts';
-import { app, type Snap } from './state.ts';
+import { app, snapOn, type Snap } from './state.ts';
 import { render, toast, updateUI } from './ui.ts';
 
 export function wallTap(p: Snap): void {
@@ -20,7 +21,8 @@ export function cableTap(p: Snap): void {
   if (!draft || draft.type !== 'cable') { app.draft = { type: 'cable', pts: [pt] }; if (p.kind !== 'device') toast('Кабелът не започва от елемент. Може да го свържете после.'); }
   else {
     const last = draft.pts[draft.pts.length - 1]!; if (samePt(last, pt)) { finishDraft(); return; }
-    draft.pts.push(pt); if (p.kind === 'device') { finishDraft(); return; }
+    // the corner points go in by themselves (§9 т. 3)
+    draft.pts.push(...cornerPoints(app.S, last, pt, snapOn()), pt); if (p.kind === 'device') { finishDraft(); return; }
   }
   updateUI(); render();
 }

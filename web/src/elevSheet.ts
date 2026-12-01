@@ -2,10 +2,10 @@
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
-import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type Face, type FaceDrag, type Frame } from './elevation.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
 import type { Sheet } from './sheet.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, type Selection, type Snap } from './state.ts';
+import { app, beltsShown, snapOn, type Selection, type Snap } from './state.ts';
 import { cm, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
 
@@ -35,9 +35,11 @@ export function elevWall(S: Project, chosen: { wallId: string | null; side: Face
 const reach = () => 12 / app.elev.view.s;
 /** A device of `tool` at (u, z) on the face: at the height set in the HUD, or „по клика“. */
 const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? placeZ(tool) : null);
+/** How a Cable point snaps on the face now: to the belts of the Project's profile, unless Shift is held (§9 т. 3). */
+const faceSnap = (): SnapOpts => ({ tol: reach(), profile: app.S.settings.beltProfile, snap: snapOn() });
 function snap(f: Frame, u: number, z: number): Snap | null {
   const tool = app.tool;
-  if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { tol: reach(), ortho: app.ortho, last: lastDraftPt(), ceiling: app.cableMode === 'ceiling' });
+  if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { ...faceSnap(), ortho: app.ortho, last: lastDraftPt() });
   if (isDeviceTool(tool)) {
     const s = place(f, tool, u, z);
     return s.ok ? { kind: 'wall', wallId: s.wallId!, t: s.t!, z: s.z!, side: s.side!, label: s.label } : null;
@@ -64,9 +66,9 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
     pickDrag: (w) => (f ? pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach()) : null),
     drag(d, w) {
       if (!f) return;
-      dragOnFace(app.S, f, d, w.x, f.H - w.y);
+      dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
       if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
     },
-    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings) }) : ''),
+    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), belts: beltsShown() }) : ''),
   };
 }

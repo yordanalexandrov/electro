@@ -80,6 +80,35 @@ describe('Проверки', () => {
   });
 });
 
+describe('Проверки на Трасето', () => {
+  /** A panel at 1.5 m and a box at 2.3 m on one 4 m wall, joined by `points` between them. */
+  function onWall(points: Project['cables'][number]['points']): Project {
+    const P = emptyProject();
+    P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
+    P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'w1', t: 0.25, side: 1, z: 1.5 }, { ...dev('b', 'box', 'РК1'), wallId: 'w1', t: 0.75, side: 1, z: 2.3 });
+    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: 't' }, ...points, { kind: 'device', deviceId: 'b' }] });
+    return P;
+  }
+  // the box has one Cable (Л16): only the Проверки of the Трасе are looked at here
+  const route = (P: Project) => found(P).filter((f) => f.startsWith('Т'));
+
+  it('pass a Cable up from the panel to the belt and along it to the box', () => {
+    expect(route(onWall([{ kind: 'wall', wallId: 'w1', t: 0.25, z: 2.3, side: 1 }]))).toEqual([]);
+  });
+
+  it('report a slanting run on the wall as Т1, for the Cable', () => {
+    expect(validate(onWall([])).filter((f) => f.check.startsWith('Т'))).toEqual([{ check: 'Т1', sel: { kind: 'cable', id: 'c1' }, name: 'Каб1' }]);
+  });
+
+  it('report a run outside the belts as Т2 by Наредба № 3 and as Т4 by DIN 18015-3', () => {
+    const P = onWall([{ kind: 'wall', wallId: 'w1', t: 0.25, z: 1.5, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 1.5, side: 1 }]);
+    expect(route(P)).toEqual(['Т2 Каб1']);
+    P.settings.beltProfile = 'din';
+    expect(route(P)).toEqual(['Т4 Каб1']);
+    expect(checkReport(P).warnings.map((r) => r.check.id)).toContain('Т4');
+  });
+});
+
 describe('Панел „Проверки“', () => {
   it('groups the findings in Грешки and Предупреждения', () => {
     const r = checkReport(twoFindings());

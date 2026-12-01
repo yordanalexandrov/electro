@@ -5,7 +5,8 @@
 // On the face, u is metres from the left edge as seen from the face and z is the
 // height from the floor. On the screen, x = ox + u·s and y = oy + (H − z)·s, so the
 // stage treats (u, H − z) as its world point, as the Plan treats (x, y).
-import type { CablePoint, Device, DeviceType, Project, Wall } from '@electro/shared';
+import type { BeltProfile, CablePoint, Device, DeviceType, Project, Wall } from '@electro/shared';
+import { deviceLines, snapToBelts, wallZones } from './belts.ts';
 import { CEIL_EPS, GRID, TYPES, ZSTEP } from './constants.ts';
 import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wallLen, wallPt, wallPtLabel } from './geometry.ts';
 import type { PlanView } from './planSvg.ts';
@@ -63,7 +64,8 @@ export function faceCable(S: Project, f: Frame, pts: CablePoint[]): FaceCable {
       const b = at[j];
       if (b) { if (j > i) out.runs.push({ pts: Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b], back: a.back && b.back }); continue; }
       const q = ptPos(S, pts[j]!);
-      if (q.z > a.z + CEIL_EPS || isCeil(S, q.z)) out.stubs.push({ pts: [a, { u: a.u, z: f.H }], back: a.back });
+      if (pts[j]!.kind === 'floor') out.stubs.push({ pts: [a, { u: a.u, z: 0 }], back: a.back });
+      else if (q.z > a.z + CEIL_EPS || isCeil(S, q.z)) out.stubs.push({ pts: [a, { u: a.u, z: f.H }], back: a.back });
       else out.stubs.push({ pts: [a, { u: uOf(f, projWall(f.wall, q.x, q.y).t), z: a.z }], back: a.back });
     }
   }
@@ -112,14 +114,29 @@ export function fitFace(f: Frame, W: number, H: number, pad: number): PlanView {
 
 // editing on the face
 
-export interface CableOpts {
+/** How a point on the face snaps: to the belts of `profile` and the grid, or (`snap` false) to nothing. */
+export interface SnapOpts {
   /** the pointer's reach, m */
   tol: number;
+  profile: BeltProfile;
+  /** off while Shift is held or „Прилепване“ is off (§9 т. 3) */
+  snap: boolean;
+}
+export interface CableOpts extends SnapOpts {
   ortho: boolean;
   /** the last point of the Cable being drawn, wherever it was set */
   last: CablePoint | null;
-  /** „По тавана“: the point goes up to the ceiling */
-  ceiling: boolean;
+}
+/**
+ * (u, z) on the face as a point of a Трасе: on the line of a belt or the vertical of a device
+ * within reach, else on the grid of 10 cm along the wall and 5 cm in height; to the centimetre without snapping.
+ */
+function snapOnFace(S: Project, f: Frame, u: number, z: number, o: SnapOpts): UZ & { label?: string } {
+  const cmOf = (v: number) => Math.round(v * 100) / 100;
+  if (!o.snap) return { u: clamp(cmOf(u), 0, f.L), z: clamp(cmOf(z), 0, f.H) };
+  const t = tOf(f, u), b = snapToBelts(S, f.wall, t * f.L, z, o.profile, o.tol * 1.5);
+  const U = b.u !== t * f.L ? uOf(f, b.u / f.L) : snapU(f, u), Z = b.z !== z ? b.z : snapHeight(z, f.H);
+  return b.label ? { u: U, z: Z, label: b.label } : { u: U, z: Z };
 }
 /** The device on the wall nearest to (u, z) within `max`; with `front`, only one on this face. */
 function nearestDevice(S: Project, f: Frame, u: number, z: number, max: number, front: boolean): Device | null {
@@ -132,12 +149,11 @@ export function snapFaceCable(S: Project, f: Frame, u: number, z: number, o: Cab
   // the Cable runs on this face: a device on the other one is seen, not reached
   const d = nearestDevice(S, f, u, z, o.tol * 1.6, true);
   if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name };
-  let U = snapU(f, u), Z = o.ceiling ? f.H : snapHeight(z, f.H);
+  const s = snapOnFace(S, f, u, z, o); let U = s.u, Z = s.z;
   const last = o.last && onFace(S, f, o.last);
   // along a wall a Трасе runs only across or up and down (§9 т. 3)
-  // (a fixed height leaves only the run across)
-  if (o.ortho && last && !o.ceiling) { if (Math.abs(U - last.u) < Math.abs(Z - last.z)) U = last.u; else Z = last.z; }
-  return { kind: 'wall', wallId: f.wall.id, t: tOf(f, U), z: Z, side: f.side, label: wallPtLabel(S, f.wall, Z) };
+  if (o.snap && o.ortho && last) { if (Math.abs(U - last.u) < Math.abs(Z - last.z)) U = last.u; else Z = last.z; }
+  return { kind: 'wall', wallId: f.wall.id, t: tOf(f, U), z: Z, side: f.side, label: wallPtLabel(S, f.wall, Z) + (s.label ? ' · ' + s.label : '') };
 }
 /** Where a new device of `kind` goes when placed at (u, z): on this face, at `fixH` or the pointer's height. */
 export function placeOnFace(S: Project, f: Frame, kind: DeviceType, u: number, z: number, fixH: number | null): PlaceSnap {
@@ -174,12 +190,19 @@ export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: num
   const d = nearestDevice(S, f, u, z, tol * 1.6, true);
   return d ? { kind: 'device', id: d.id } : null;
 }
-/** Moves what is dragged to (u, z) on the face. It stays on its wall and on its face. */
-export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: number): void {
-  const t = tOf(f, snapU(f, u)), Z = snapHeight(z, f.H);
-  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id && !isBack(f, dev.side)) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.x = p.x; dev.y = p.y; } return; }
+/**
+ * Moves what is dragged to (u, z) on the face. It stays on its wall and on its face. A point of
+ * a Cable snaps as a drawn one does (§9 т. 3), when `o` is given.
+ */
+export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: number, o?: SnapOpts): void {
+  if (d.kind === 'device') {
+    const t = tOf(f, snapU(f, u)), Z = snapHeight(z, f.H);
+    const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id && !isBack(f, dev.side)) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.x = p.x; dev.y = p.y; }
+    return;
+  }
+  const s = o ? snapOnFace(S, f, u, z, o) : { u: snapU(f, u), z: snapHeight(z, f.H) };
   const p = S.cables.find((c) => c.id === d.id)?.points[d.idx];
-  if (p && p.kind === 'wall' && p.wallId === f.wall.id && !isBack(f, p.side)) { p.t = t; p.z = Z; }
+  if (p && p.kind === 'wall' && p.wallId === f.wall.id && !isBack(f, p.side)) { p.t = tOf(f, s.u); p.z = s.z; }
 }
 
 // drawing
@@ -209,6 +232,8 @@ export interface ElevScene {
   draftColor: string;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
+  /** the belts of the wall, by the Project's profile, and the verticals of its devices (§9 т. 3) */
+  belts?: boolean;
 }
 
 export function renderElevation(sc: ElevScene): string {
@@ -226,6 +251,7 @@ export function renderElevation(sc: ElevScene): string {
     if (o.wallId !== f.wall.id) continue; const a = uOf(f, clamp(o.t - o.w / 2 / f.L, 0, 1)), b = uOf(f, clamp(o.t + o.w / 2 / f.L, 0, 1)); const h = Math.min(o.h, f.H);
     out.push(el('rect', { x: X(Math.min(a, b)), y: Y(h), width: Math.abs(b - a) * view.s, height: h * view.s, fill: C.dev, stroke: C.acc, 'stroke-width': 1.5 }));
   }
+  if (sc.belts) belts();
   out.push(el('rect', { x: X(0), y: Y(f.H), width: f.L * view.s, height: f.H * view.s, fill: 'none', stroke: C.wall, 'stroke-width': 2 }));
   out.push(text(X(f.L / 2), Y(0) + 6, fmt(f.L) + ' м', { ...small, align: 'center', base: 'top' }));
   out.push(text(X(0) - 4, Y(f.H), String(cm(f.H)), { ...small, align: 'right', base: 'middle' }));
@@ -270,6 +296,16 @@ export function renderElevation(sc: ElevScene): string {
       out.push(text(x, y + below + 12, cm(z) + ' см', { ...small, align: 'center', base: 'top' }));
     }
     if (at.back) out.push('</g>');
+  }
+  /** The belts as see-through bands with their line, the verticals of the devices dashed. */
+  function belts(): void {
+    for (const z of wallZones(S, f!.wall, S.settings.beltProfile)) {
+      const a = uOf(f!, z.u0 / f!.L), b = uOf(f!, z.u1 / f!.L);
+      out.push(el('rect', { x: X(Math.min(a, b)), y: Y(z.z1), width: Math.abs(b - a) * view.s, height: (z.z1 - z.z0) * view.s, fill: C.acc, 'fill-opacity': 0.1, class: 'belt' }));
+      const at = z.dir === 'h' ? { x1: X(Math.min(a, b)), y1: Y(z.at), x2: X(Math.max(a, b)), y2: Y(z.at) } : { x1: X(uOf(f!, z.at / f!.L)), y1: Y(z.z0), x2: X(uOf(f!, z.at / f!.L)), y2: Y(z.z1) };
+      out.push(el('line', { ...at, stroke: C.acc, 'stroke-width': 1, 'stroke-opacity': 0.5, 'stroke-dasharray': '6 4' }));
+    }
+    for (const l of deviceLines(S, f!.wall)) { const x = X(uOf(f!, l.u / f!.L)); out.push(el('line', { x1: x, y1: Y(0), x2: x, y2: Y(f!.H), stroke: C.acc, 'stroke-width': 1, 'stroke-opacity': 0.35, 'stroke-dasharray': '2 4' })); }
   }
   /** A crosshair on the snapped point, with what it snapped to. */
   function snapMark(sn: Snap): void {

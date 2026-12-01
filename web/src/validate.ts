@@ -4,6 +4,7 @@
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
 import { checkById, type AcceptedDeviation, type CheckDef, type Project } from '@electro/shared';
 import { TYPES } from './constants.ts';
+import { routeFindings } from './belts.ts';
 import { devById, deviceCables, roomName } from './geometry.ts';
 
 export type SelKind = 'wall' | 'device' | 'cable' | 'room';
@@ -29,6 +30,7 @@ export function validate(P: Project): Finding[] {
       const da = devById(P, a.deviceId), db = devById(P, b.deviceId);
       if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type)) at('Л14', 'cable', c.id, c.name);
     }
+    for (const check of routeFindings(P, c)) at(check, 'cable', c.id, c.name);
   }
   for (const d of P.devices) {
     const n = deviceCables(P, d).length, name = `${TYPES[d.type].label} ${d.name}`;

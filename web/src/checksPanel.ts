@@ -1,8 +1,8 @@
 // Панел „Проверки“ (spec #27, §10 т. 2–6): the Проверки run ~300 ms after the
 // last change, their rows in Грешки, Предупреждения and Приети отклонения, the
 // counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
-// where a Предупреждение is turned off for the whole Project.
-import { CHECK_DELAY_MS, CHECKS, LEVEL_BG } from '@electro/shared';
+// where a Предупреждение is turned off for the whole Project and the Профил на поясите is chosen.
+import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
 import { checkPlace, sourceText } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
@@ -125,7 +125,20 @@ const SETTINGS: Setting[] = [{
   source: 'Решението „Кои проверки и колко строги“ (§5.1 и §10 т. 3 на спецификацията): Предупреждение може да се изключи за целия Проект, Грешка не може.',
   affects: 'Панелът „Проверки“, броячът в горната лента и значките по обектите.',
   guide: 'proverki',
+}, {
+  id: 'beltProfile',
+  label: 'Профил на поясите',
+  what: 'Поясите в стените, по които минават Кабелите: по Наредба № 3, чл. 1717 (200 mm под тавана и над пода, до 200 mm покрай вратите) или зоните на DIN 18015-3 (15–45 cm под тавана и над пода, 10–30 cm до врати и ъгли).',
+  byDefault: 'Наредба № 3: тя е задължителна в България, а DIN 18015-3 е германска практика.',
+  source: 'Решението „Автоматично трасиране: подход и правила“ (§5.1 и §9 т. 3 на спецификацията).',
+  affects: 'Линиите, към които прилепва Кабел по стена, нивата „под тавана“ и „над пода“ в Плана, слоят с поясите и Проверката: Т2 (Грешка) по Наредба № 3 или Т4 (Предупреждение) по DIN 18015-3. Смяната на профила не мести Трасетата, а само преизчислява Проверките.',
+  guide: 'chertane#пояси',
 }];
+
+const PROFILES: { id: BeltProfile; label: string }[] = [
+  { id: 'n3', label: 'Наредба № 3 (Т2, Грешка)' },
+  { id: 'din', label: 'DIN 18015-3 (Т4, Предупреждение)' },
+];
 
 function settingHtml(s: Setting, control: string): string {
   const key = 'set:' + s.id;
@@ -141,7 +154,9 @@ function settingHtml(s: Setting, control: string): string {
 export function openSettings(): void {
   const off = new Set(app.S.settings.disabledWarnings), ro = app.readOnly ? ' disabled' : '';
   const warnings = CHECKS.filter((c) => c.level === 'warning');
+  const profile = app.S.settings.beltProfile;
   openModal(`<h2>Настройки на Проекта</h2>
+    ${settingHtml(SETTINGS[1]!, `<div class="setlist">${PROFILES.map((p) => `<label><input type="radio" name="beltProfile" value="${p.id}"${p.id === profile ? ' checked' : ''}${ro}> ${esc(p.label)}</label>`).join('<br>')}</div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -154,6 +169,11 @@ export function openSettings(): void {
     const list = app.S.settings.disabledWarnings.filter((id) => id !== cb.dataset.off);
     app.S.settings.disabledWarnings = cb.checked ? [...list, cb.dataset.off!] : list;
     commit(); runChecks();
+  });
+  box.querySelectorAll<HTMLInputElement>('[name="beltProfile"]').forEach((r) => r.onchange = () => {
+    if (!editable()) { openSettings(); return; }
+    // the Трасета stay as they are: only the Проверки are run again (§9 т. 5)
+    pushHistory(); app.S.settings.beltProfile = r.value as BeltProfile; commit(); runChecks();
   });
   $('mNo').onclick = closeModal;
 }

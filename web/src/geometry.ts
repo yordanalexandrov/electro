@@ -45,7 +45,7 @@ export function devPos(P: Project, d: Device): XYZ {
 export function ptPos(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
   if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, ceilH(P)) }; } return { x: 0, y: 0, z: 0 }; }
-  return { x: p.x, y: p.y, z: ceilH(P) };
+  return { x: p.x, y: p.y, z: p.kind === 'floor' ? 0 : ceilH(P) };
 }
 // 2D drawing positions: wall items sit on the face of the wall they are mounted on
 export function devRP(P: Project, d: Device): XYZ {
@@ -64,7 +64,7 @@ export function isCeil(P: Project, z: number): boolean { return z >= ceilH(P) - 
 function ptLabel(P: Project, p: CablePoint): string {
   if (p.kind === 'device') return devById(P, p.deviceId)?.name ?? '?';
   if (p.kind === 'wall') { const w = wallById(P, p.wallId); return w ? wallPtLabel(P, w, Math.min(p.z, ceilH(P))) : 'стена ?'; }
-  return 'таван';
+  return p.kind === 'floor' ? 'под' : 'таван';
 }
 /** Length of a Cable: horizontal run plus every vertical drop between its points, with its derivation. */
 export function cableLength(P: Project, c: Cable): Derived<number> {
