@@ -1,0 +1,85 @@
+// The dialog „Пакет за изпълнение“ and the print (spec #27, §13 т. 1–2, 5–6):
+// the sections are picked with checkboxes; „Печат“ writes what is unsaved,
+// has the server keep the state as an Автоматична Версия if it changed, puts
+// the sheets into #printRoot and calls `window.print()`. Chrome's „Запази като
+// PDF“ makes one vector PDF of it, A3 and A4 mixed, with Noto Sans embedded.
+import { api, errText } from './api.ts';
+import { fmtDate, originText } from './origin.ts';
+import { defaultSections, errorsText, PACKAGE_SECTIONS, renderPackage, unresolvedText, versionText, type SectionId } from './package.ts';
+import { app } from './state.ts';
+import { closeModal, openModal, toast } from './ui.ts';
+import { $, esc } from './util.ts';
+import { checkReport } from './validate.ts';
+
+export interface PackageHooks {
+  /** writes what is unsaved in the open Project; false when it could not */
+  savedNow: () => Promise<boolean>;
+}
+
+let hooks: PackageHooks;
+
+/** Нерешени стойности (§11) are not in the model yet (#47): until then there are none. */
+const unresolvedCount = (): number => 0;
+
+export function initPackage(h: PackageHooks): void {
+  hooks = h;
+  $('btnPackage').onclick = openPackage;
+  // the sheets are only for the print; they go once it is done
+  window.addEventListener('afterprint', () => { $('printRoot').innerHTML = ''; });
+}
+
+function openPackage(): void {
+  if (!app.projectId) return;
+  if (app.readOnly) { toast('Изтрит Проект не се печата. Първо го възстановете.'); return; }
+  const checks = checkReport(app.S), errors = checks.errors.length, unresolved = unresolvedCount();
+  const picked = defaultSections(checks, unresolved);
+  const row = (s: (typeof PACKAGE_SECTIONS)[number], i: number) => {
+    // with unresolved Грешки the last section is always printed (§13 т. 5)
+    const forced = s.id === 'notes' && errors > 0;
+    const on = s.ready && (picked.has(s.id) || forced);
+    return `<li><label><input type="checkbox" data-section="${s.id}"${on ? ' checked' : ''}${!s.ready || forced ? ' disabled' : ''}>
+      <b>${i + 1}. ${esc(s.title)}</b>${s.ready ? '' : ' <span class="muted small">(предстои)</span>'}</label>
+      <div class="muted small">${esc(s.what)}</div></li>`;
+  };
+  openModal(`<h2>Пакет за изпълнение</h2>
+    <p class="small muted">Изберете разделите. „Печат“ отваря печата на браузъра: изберете „Запази като PDF“. Ако има промени след последната Версия, печатът прави Автоматична Версия, а заглавният лист я назовава.</p>
+    ${errors ? `<p class="perr small">${errorsText(errors)}: Пакетът ще е ЧЕРНОВА.</p>` : ''}
+    ${unresolved ? `<p class="small">${unresolvedText(unresolved)}</p>` : ''}
+    <ul class="pkglist">${PACKAGE_SECTIONS.map(row).join('')}</ul>
+    <div class="row"><button id="pkgPrint" class="primary">Печат</button><button id="mNo">Отказ</button></div>`);
+  $('mNo').onclick = closeModal;
+  $('pkgPrint').onclick = () => {
+    const sections = new Set([...$('modalBox').querySelectorAll<HTMLInputElement>('[data-section]:checked')].map((c) => c.dataset.section as SectionId));
+    if (!sections.size) { toast('Изберете поне един раздел.'); return; }
+    void print(sections);
+  };
+}
+
+async function print(sections: Set<SectionId>): Promise<void> {
+  const btn = $<HTMLButtonElement>('pkgPrint');
+  btn.disabled = true;
+  try {
+    if (!(await hooks.savedNow())) return;
+    let version;
+    try { version = await api.printVersion(app.projectId!); } catch (err) { toast(errText(err)); return; }
+    const S = app.S;
+    $('printRoot').innerHTML = renderPackage({
+      S, checks: checkReport(S), sections,
+      version: versionText(version),
+      date: fmtDate(new Date().toISOString()),
+      origin: S.origin && originText(S.origin, app.projects),
+      unresolved: unresolvedCount(),
+    });
+    closeModal();
+    await fontsLoaded();
+    window.print();
+  } finally { btn.disabled = false; }
+}
+
+/** The fonts of the sheets load only when used; the print must not start before they have. */
+async function fontsLoaded(): Promise<void> {
+  try {
+    await Promise.all(['400', '700'].map((w) => document.fonts.load(`${w} 12px "Noto Sans"`, 'АаБбZz0')));
+    await document.fonts.ready;
+  } catch { /* print with what there is */ }
+}

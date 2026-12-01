@@ -245,3 +245,42 @@ describe('Нов Вариант от тази Версия', () => {
     expect((await req('POST', '/api/projects', { from: 'version', versionId: 'nope' })).status).toBe(404);
   });
 });
+
+describe('Автоматична Версия при печат на Пакета', () => {
+  it('keeps the state as an Автоматична Версия when it changed since the newest Версия, and answers with it', async () => {
+    const p = await project();
+    await req('POST', `/api/projects/${p.id}/versions`, { label: 'празна' });
+    await req('PUT', `/api/projects/${p.id}`, { data: withWalls(p.data, [wall]), baseRev: 1 });
+
+    const { status, body } = await req('POST', `/api/projects/${p.id}/print`);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ kind: 'auto', label: 'печат на Пакет за изпълнение', rev: 2 });
+    expect((await versions(p.id))[0].id).toBe(body.id);
+    const { body: kept } = await req('GET', `/api/projects/${p.id}/versions/${body.id}`);
+    expect(kept.data.layout.walls).toEqual([wall]);
+  });
+
+  it('makes nothing when nothing changed since the newest Версия, and answers with that one', async () => {
+    const p = await project();
+    const { body: named } = await req('POST', `/api/projects/${p.id}/versions`, { label: 'за оферта' });
+
+    const { status, body } = await req('POST', `/api/projects/${p.id}/print`);
+    expect(status).toBe(200);
+    expect(body).toEqual(named);
+    expect(await versions(p.id)).toHaveLength(1);
+  });
+
+  it('makes one for a Project with no Версии yet', async () => {
+    const p = await project();
+    const { body } = await req('POST', `/api/projects/${p.id}/print`);
+    expect(body).toMatchObject({ kind: 'auto', rev: 1 });
+    expect(await versions(p.id)).toHaveLength(1);
+  });
+
+  it('answers 404 for an unknown Project and 410 for an Изтрит Проект', async () => {
+    expect((await req('POST', '/api/projects/nope/print')).status).toBe(404);
+    const p = await project();
+    await req('DELETE', `/api/projects/${p.id}`);
+    expect((await req('POST', `/api/projects/${p.id}/print`)).status).toBe(410);
+  });
+});

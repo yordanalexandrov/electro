@@ -8,6 +8,7 @@ import { api, ApiError, errText, type NewProject, type ProjectMeta } from './api
 import { dropUnsaved, loadUnsaved, saveUnsaved, toSend } from './buffer.ts';
 import { deviceName } from './device.ts';
 import { initHistory } from './history.ts';
+import { initPackage } from './packageDialog.ts';
 import { runChecks } from './checksPanel.ts';
 import { READ_ONLY_TEXT, redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
@@ -493,6 +494,7 @@ export function initProjects(): void {
   $('pBack').onclick = () => go(app.projectId);
   $('btnProjects').onclick = () => go(null);
   initHistory({ savedNow, load });
+  initPackage({ savedNow });
   $('btnRestoreDeleted').onclick = () => void restoreDeleted();
   $('syncState').onclick = () => { if (conflict) showConflict(conflict.rev, conflict.theirs); };
   // the buffer keeps what is unsaved, so the reload loses nothing

@@ -267,6 +267,18 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     return { ...meta(after), writeId: after.write_id, data: restored };
   });
 
+  /**
+   * The Версия a printed Пакет за изпълнение names (§13 т. 6): the state on the
+   * server, kept as an Автоматична Версия when it changed since the newest
+   * Версия, or else that newest Версия.
+   */
+  app.post<IdParams>('/api/projects/:id/print', async (req, reply) => {
+    const row = find(req.params.id);
+    if (!row) return notFound(reply);
+    if (row.deleted_at) return deleted(reply);
+    return versions.auto(row.id, row.rev, row.data, 'печат на Пакет за изпълнение') ?? versions.list(row.id)[0]!;
+  });
+
   app.all('/api/*', async (_req, reply) => notFound(reply));
 
   if (webDist) app.register(fastifyStatic, { root: webDist });

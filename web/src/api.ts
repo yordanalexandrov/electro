@@ -80,6 +80,8 @@ export const api = {
   deleteVersion: (id: string, vid: string) => call<void>('DELETE', `/api/projects/${id}/versions/${vid}`),
   /** the Версия becomes the next rev; the state it replaces is kept as an Автоматична Версия */
   restoreVersion: (id: string, vid: string) => call<ProjectWithData>('POST', `/api/projects/${id}/versions/${vid}/restore`),
+  /** the Версия a printed Пакет за изпълнение names: the state on the server, kept as an Автоматична Версия if it changed since the newest one */
+  printVersion: (id: string) => call<VersionMeta>('POST', `/api/projects/${id}/print`),
   duplicate: (id: string, name?: string) => call<ProjectMeta>('POST', `/api/projects/${id}/duplicate`, name ? { name } : {}),
   /**
    * Writes the whole document. `keepalive` lets the request outlive the page

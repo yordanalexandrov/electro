@@ -3,7 +3,11 @@ import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
+// the Пакет за изпълнение is printed in Noto Sans, embedded in the PDF (spec #27, §13 т. 1)
+import '@fontsource/noto-sans/400.css';
+import '@fontsource/noto-sans/700.css';
 import './style.css';
+import './package.css';
 import { initChecks } from './checksPanel.ts';
 import { loadPref } from './model.ts';
 import { initGuide, openGuide } from './guide/view.ts';
