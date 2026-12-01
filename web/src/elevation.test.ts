@@ -136,7 +136,44 @@ describe('чертане в Разгъвката', () => {
     const dev = pickFaceDrag(S, face(S), null, 1, 0.3, 0.1)!;
     dragOnFace(S, face(S), dev, 2, 1.1);
     expect(S.devices[0]).toMatchObject({ t: 0.5, z: 1.1, x: 2, y: 0 });
-    dragOnFace(S, face(S, -1), dev, 1, 1.1); // seen from the other face it goes to that face
-    expect(S.devices[0]).toMatchObject({ t: 0.75, side: -1 });
+  });
+});
+
+describe('другото лице на стената', () => {
+  // the socket К1 is on face 1; a Cable runs on face 1 from it to a point at 3 m, 30 cm
+  function cabled(): Project {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }] });
+    return S;
+  }
+
+  it('shows faintly and dashed what is on the other face, and plainly what is on this one', () => {
+    const back = renderElevation(scene(cabled(), { side: -1 }));
+    expect(tags(back, 'g').find((g) => g.opacity === '0.4')).toMatchObject({ 'stroke-dasharray': '2 2' });
+    expect(tags(back, 'polyline').find((l) => l.stroke === '#cab')).toMatchObject({ 'stroke-opacity': '0.4', 'stroke-dasharray': '2 2' });
+    expect(tags(back, 'circle').filter((c) => c.stroke === '#cab').every((c) => c.opacity === '0.4')).toBe(true);
+    const front = renderElevation(scene(cabled()));
+    expect(tags(front, 'g').find((g) => g.opacity)).toBeUndefined();
+    expect(tags(front, 'polyline').find((l) => l.stroke === '#cab')!['stroke-opacity']).toBeUndefined();
+  });
+
+  it('does not end a Cable on a device of the other face', () => {
+    const S = cabled();
+    expect(snapFaceCable(S, face(S, -1), 3, 0.35, opts())).toMatchObject({ kind: 'wall', side: -1 });
+  });
+
+  it('does not drag a device or a Cable point of the other face, but still selects them', () => {
+    const S = cabled(), back = face(S, -1);
+    expect(pickFaceDrag(S, back, { kind: 'cable', id: 'c1' }, 1, 0.3, 0.1)).toBeNull(); // К1 at 3 m from this side
+    expect(pickFaceDrag(S, back, null, 3, 0.3, 0.1)).toBeNull();
+    expect(hitFace(S, back, 3, 0.3, 0.1)).toEqual({ kind: 'device', id: 'd1' });
+  });
+
+  it('keeps what is dragged on its own face', () => {
+    const S = cabled();
+    dragOnFace(S, face(S, -1), { kind: 'device', id: 'd1' }, 1, 1.1);
+    expect(S.devices[0]).toMatchObject({ t: 0.25, z: 0.3, side: 1 });
+    dragOnFace(S, face(S), { kind: 'device', id: 'd1' }, 2, 1.1);
+    expect(S.devices[0]).toMatchObject({ t: 0.5, z: 1.1, side: 1 });
   });
 });

@@ -18,6 +18,9 @@ import { clamp, cm, fmt } from './util.ts';
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
 export type Face = 1 | -1;
 export interface UZ { u: number; z: number }
+/** A point on the wall, and whether it is on the other face (`back`): seen through the wall, not edited from here. */
+export interface FacePt extends UZ { back: boolean }
+const isBack = (f: Frame, side: number | undefined): boolean => (side || 1) !== f.side;
 /** A face of a wall as the Разгъвка lays it out. */
 export interface Frame { wall: Wall; side: Face; /** length, m */ L: number; /** ceiling height, m */ H: number }
 
@@ -31,22 +34,24 @@ export const tOf = (f: Frame, u: number): number => { const k = f.L ? clamp(u / 
 export function snapHeight(z: number, H: number): number { z = Math.round(Math.round(z / ZSTEP) * ZSTEP * 1000) / 1000; return z > H - 0.1 ? H : clamp(z, 0, H); }
 const snapU = (f: Frame, u: number): number => clamp(Math.round(Math.round(u / GRID) * GRID * 1000) / 1000, 0, f.L);
 
-/** Where a point of a Трасе lies on the face, or null when it is not on this wall. */
-export function onFace(S: Project, f: Frame, p: CablePoint): UZ | null {
-  if (p.kind === 'wall') return p.wallId === f.wall.id ? { u: uOf(f, p.t), z: Math.min(p.z, f.H) } : null;
-  if (p.kind === 'device') { const d = devById(S, p.deviceId); return d && d.wallId === f.wall.id ? { u: uOf(f, d.t!), z: devPos(S, d).z } : null; }
+/** Where a point of a Трасе lies on the wall, or null when it is not on this wall. */
+export function onFace(S: Project, f: Frame, p: CablePoint): FacePt | null {
+  if (p.kind === 'wall') return p.wallId === f.wall.id ? { u: uOf(f, p.t), z: Math.min(p.z, f.H), back: isBack(f, p.side) } : null;
+  if (p.kind === 'device') { const d = devById(S, p.deviceId); return d && d.wallId === f.wall.id ? { u: uOf(f, d.t!), z: devPos(S, d).z, back: isBack(f, d.side) } : null; }
   return null;
 }
 /** The devices mounted on this wall, on either face. */
-export function faceDevices(S: Project, f: Frame): { d: Device; u: number; z: number }[] {
-  return S.devices.filter((d) => d.wallId === f.wall.id).map((d) => ({ d, u: uOf(f, d.t!), z: devPos(S, d).z }));
+export function faceDevices(S: Project, f: Frame): (FacePt & { d: Device })[] {
+  return S.devices.filter((d) => d.wallId === f.wall.id).map((d) => ({ d, u: uOf(f, d.t!), z: devPos(S, d).z, back: isBack(f, d.side) }));
 }
 /**
- * A Трасе as it shows on the face: `runs` between neighbouring points on the face (with
- * the corner where the height changes), dashed `stubs` where it leaves the face (up to the
- * ceiling, or along the wall towards another wall), and a `mark` on each point.
+ * A Трасе as it shows on the wall: `runs` between neighbouring points on the wall (with
+ * the corner where the height changes), dashed `stubs` where it leaves the wall (up to the
+ * ceiling, or along the wall towards another wall), and a `mark` on each point. A run or
+ * stub is `back` when it lies wholly on the other face.
  */
-export interface FaceCable { runs: UZ[][]; stubs: UZ[][]; marks: (UZ & { i: number })[] }
+export interface FaceLine { pts: UZ[]; back: boolean }
+export interface FaceCable { runs: FaceLine[]; stubs: FaceLine[]; marks: (FacePt & { i: number })[] }
 export function faceCable(S: Project, f: Frame, pts: CablePoint[]): FaceCable {
   const at = pts.map((p) => onFace(S, f, p)); const out: FaceCable = { runs: [], stubs: [], marks: [] };
   for (let i = 0; i < pts.length; i++) {
@@ -55,10 +60,10 @@ export function faceCable(S: Project, f: Frame, pts: CablePoint[]): FaceCable {
     for (const j of [i - 1, i + 1]) {
       if (j < 0 || j >= pts.length) continue;
       const b = at[j];
-      if (b) { if (j > i) out.runs.push(Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b]); continue; }
+      if (b) { if (j > i) out.runs.push({ pts: Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b], back: a.back && b.back }); continue; }
       const q = ptPos(S, pts[j]!);
-      if (q.z > a.z + CEIL_EPS || isCeil(S, q.z)) out.stubs.push([a, { u: a.u, z: f.H }]);
-      else out.stubs.push([a, { u: uOf(f, projWall(f.wall, q.x, q.y).t), z: a.z }]);
+      if (q.z > a.z + CEIL_EPS || isCeil(S, q.z)) out.stubs.push({ pts: [a, { u: a.u, z: f.H }], back: a.back });
+      else out.stubs.push({ pts: [a, { u: uOf(f, projWall(f.wall, q.x, q.y).t), z: a.z }], back: a.back });
     }
   }
   return out;
@@ -83,14 +88,16 @@ export interface CableOpts {
   /** a fixed height for the point, or null for the height of the pointer */
   fixH: number | null;
 }
-function nearestDevice(S: Project, f: Frame, u: number, z: number, max: number): Device | null {
+/** The device on the wall nearest to (u, z) within `max`; with `front`, only one on this face. */
+function nearestDevice(S: Project, f: Frame, u: number, z: number, max: number, front: boolean): Device | null {
   let best: { d: Device; dist: number } | null = null;
-  for (const o of faceDevices(S, f)) { const dist = Math.hypot(o.u - u, o.z - z); if (dist <= max && (!best || dist < best.dist)) best = { d: o.d, dist }; }
+  for (const o of faceDevices(S, f)) { if (front && o.back) continue; const dist = Math.hypot(o.u - u, o.z - z); if (dist <= max && (!best || dist < best.dist)) best = { d: o.d, dist }; }
   return best?.d ?? null;
 }
-/** The next point of a Cable at (u, z) on the face: a device on it, or a point on the wall. */
+/** The next point of a Cable at (u, z) on the face: a device on this face, or a point on it. */
 export function snapFaceCable(S: Project, f: Frame, u: number, z: number, o: CableOpts): Snap {
-  const d = nearestDevice(S, f, u, z, o.tol * 1.6);
+  // the Cable runs on this face: a device on the other one is seen, not reached
+  const d = nearestDevice(S, f, u, z, o.tol * 1.6, true);
   if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name };
   let U = snapU(f, u), Z = o.ceiling ? f.H : o.fixH != null ? Math.min(o.fixH, f.H) : snapHeight(z, f.H);
   const last = o.last && onFace(S, f, o.last);
@@ -105,41 +112,47 @@ export function placeOnFace(S: Project, f: Frame, kind: DeviceType, u: number, z
   const t = tOf(f, snapU(f, u)), p = wallPt(f.wall, t), Z = fixH != null ? Math.min(fixH, f.H) : snapHeight(z, f.H);
   return { ok: true, wallId: f.wall.id, t, side: f.side, x: p.x, y: p.y, z: Z, label: 'стена ' + f.wall.name + ' · h ' + cm(Z) + ' см' };
 }
-/** What a click at (u, z) selects: a device on the wall, else a Cable that runs on the face. */
+/** What a click at (u, z) selects: a device on the wall (either face), else a Cable that runs on it. */
 export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number): Selection | null {
-  const d = nearestDevice(S, f, u, z, tol * 1.6); if (d) return { kind: 'device', id: d.id };
+  const d = nearestDevice(S, f, u, z, tol * 1.6, false); if (d) return { kind: 'device', id: d.id };
   let best: { id: string; dist: number } | null = null;
   const near = (id: string, dist: number) => { if (dist <= tol && (!best || dist < best.dist)) best = { id, dist }; };
   for (const c of S.cables) {
     const fc = faceCable(S, f, c.points);
-    for (const run of [...fc.runs, ...fc.stubs]) for (let i = 1; i < run.length; i++) { const a = run[i - 1]!, b = run[i]!; near(c.id, distSeg(u, z, a.u, a.z, b.u, b.z)); }
+    for (const { pts: run } of [...fc.runs, ...fc.stubs]) for (let i = 1; i < run.length; i++) { const a = run[i - 1]!, b = run[i]!; near(c.id, distSeg(u, z, a.u, a.z, b.u, b.z)); }
     for (const m of fc.marks) near(c.id, Math.hypot(m.u - u, m.z - z));
   }
   const hit = best as { id: string } | null;
   return hit ? { kind: 'cable', id: hit.id } : null;
 }
 export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number };
-/** What a press at (u, z) drags: a point of the selected Cable on this wall, or a device on it. */
+/**
+ * What a press at (u, z) drags: a point of the selected Cable on this face, or a device on it.
+ * What is on the other face is not dragged from here: „Другото лице“ shows it to edit.
+ */
 export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: number, z: number, tol: number): FaceDrag | null {
   if (sel?.kind === 'cable') {
     const c = S.cables.find((x) => x.id === sel.id);
     if (c) for (let i = 0; i < c.points.length; i++) {
       const p = c.points[i]!; const q = p.kind === 'wall' ? onFace(S, f, p) : null;
-      if (q && Math.hypot(q.u - u, q.z - z) <= tol * 1.4) return { kind: 'cablePt', id: c.id, idx: i };
+      if (q && !q.back && Math.hypot(q.u - u, q.z - z) <= tol * 1.4) return { kind: 'cablePt', id: c.id, idx: i };
     }
   }
-  const d = nearestDevice(S, f, u, z, tol * 1.6);
+  const d = nearestDevice(S, f, u, z, tol * 1.6, true);
   return d ? { kind: 'device', id: d.id } : null;
 }
-/** Moves what is dragged to (u, z) on the face; it stays on its wall and goes to the face it is seen on. */
+/** Moves what is dragged to (u, z) on the face. It stays on its wall and on its face. */
 export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: number): void {
   const t = tOf(f, snapU(f, u)), Z = snapHeight(z, f.H);
-  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.side = f.side; dev.x = p.x; dev.y = p.y; } return; }
+  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id && !isBack(f, dev.side)) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.x = p.x; dev.y = p.y; } return; }
   const p = S.cables.find((c) => c.id === d.id)?.points[d.idx];
-  if (p && p.kind === 'wall' && p.wallId === f.wall.id) { p.t = t; p.z = Z; p.side = f.side; }
+  if (p && p.kind === 'wall' && p.wallId === f.wall.id && !isBack(f, p.side)) { p.t = t; p.z = Z; }
 }
 
 // drawing
+
+/** How the other face shows through the wall. */
+const BACK_OPACITY = 0.4, BACK_DASH = '2 2';
 
 export interface ElevScene {
   S: Project;
@@ -183,7 +196,8 @@ export function renderElevation(sc: ElevScene): string {
   out.push(text(X(0) - 4, Y(f.H), String(cm(f.H)), { ...small, align: 'right', base: 'middle' }));
   out.push(text(X(0) - 4, Y(0), '0', { ...small, align: 'right', base: 'middle' }));
   for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id);
-  for (const o of faceDevices(S, f)) device(o.d, o.u, o.z, !!sel && sel.kind === 'device' && sel.id === o.d.id);
+  // what is on the other face shows faintly, as seen through the wall
+  for (const o of faceDevices(S, f)) device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id);
   if (sc.draft?.type === 'cable') cable(sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
   if (sc.snap?.kind && (!sc.isTouchOnly || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
@@ -191,22 +205,27 @@ export function renderElevation(sc: ElevScene): string {
   function cable(color: string, pts: CablePoint[], isSel: boolean): void {
     const fc = faceCable(S, f!, pts);
     for (const r of fc.runs) {
-      if (isSel) out.push(el('polyline', { points: points(r), fill: 'none', stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
-      out.push(el('polyline', { points: points(r), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2 }));
+      const faint = r.back ? BACK_OPACITY : undefined;
+      if (isSel) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
+      out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': r.back ? BACK_DASH : undefined }));
     }
-    for (const r of fc.stubs) out.push(el('polyline', { points: points(r), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
-    for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: 3, fill: C.dev, stroke: color, 'stroke-width': 2 }));
+    for (const r of fc.stubs) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-opacity': r.back ? BACK_OPACITY : undefined }));
+    for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));
   }
-  function device(d: Device, u: number, z: number, isSel: boolean): void {
-    const x = X(u), y = Y(z); const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.5 };
+  function device(d: Device, at: FacePt, isSel: boolean): void {
+    const x = X(at.u), y = Y(at.z), z = at.z;
+    if (at.back) out.push(`<g opacity="${BACK_OPACITY}" stroke-dasharray="${BACK_DASH}">`);
+    const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.5 };
     if (isSel) out.push(el('circle', { cx: x, cy: y, r: 13, fill: C.acc, 'fill-opacity': 0.3 }));
     if (d.type === 'panel') out.push(el('rect', { x: x - 9, y: y - 12, width: 18, height: 24, fill: C.fg }));
     else if (d.type === 'box') out.push(el('rect', { x: x - 5, y: y - 5, width: 10, height: 10, transform: `rotate(45 ${num(x)} ${num(y)})`, ...sym }));
     else out.push(el('circle', { cx: x, cy: y, r: 6, ...sym }));
-    if (!sc.showLabels) return;
-    const below = d.type === 'panel' ? 14 : 8;
-    out.push(text(x, y + below, d.name, { fill: C.fg, size: 10, family: C.mono, align: 'center', base: 'top' }));
-    out.push(text(x, y + below + 12, cm(z) + ' см', { ...small, align: 'center', base: 'top' }));
+    if (sc.showLabels) {
+      const below = d.type === 'panel' ? 14 : 8;
+      out.push(text(x, y + below, d.name, { fill: C.fg, size: 10, family: C.mono, align: 'center', base: 'top' }));
+      out.push(text(x, y + below + 12, cm(z) + ' см', { ...small, align: 'center', base: 'top' }));
+    }
+    if (at.back) out.push('</g>');
   }
   /** A crosshair on the snapped point, with what it snapped to. */
   function snapMark(sn: Snap): void {

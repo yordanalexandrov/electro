@@ -121,7 +121,12 @@ export function openElevation(wallId: string): void {
 }
 
 export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
-export function fitBtn(top: boolean): void { if (app.viewMode === '3d' && T3.ok) fit3D(top); else fit2D(); }
+export function fitBtn(top: boolean): void {
+  if (app.viewMode === '3d' && T3.ok) { fit3D(top); return; }
+  fit2D();
+  // a Project that came after a reload in the Разгъвка is fitted here: the view remembers it
+  if (app.viewMode === 'elev') { const f = elevFrame(); fittedE = f ? f.wall.id + f.side : null; }
+}
 function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updateUI(); }
 function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
 
