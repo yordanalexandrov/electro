@@ -17,14 +17,18 @@ export interface ElevWall { wallId: string | null; side: Face; /** said once, wh
  * (the Разгъвка opened for the first time), the selected wall, else the first, without a word.
  * When the chosen wall is gone (deleted, undone, another Project opened), the same fallback,
  * on its front face, and the user is told: the Разгъвка does not change walls silently.
+ * `deleted`: the user has just deleted it here, so the notice is also the „Изтрито“ of the delete.
  * Null wallId when there are no walls.
  */
-export function elevWall(S: Project, chosen: { wallId: string | null; side: Face }, sel: Selection | null): ElevWall {
+export function elevWall(S: Project, chosen: { wallId: string | null; side: Face }, sel: Selection | null, deleted = false): ElevWall {
   if (frameOf(S, chosen.wallId, chosen.side)) return { wallId: chosen.wallId, side: chosen.side, notice: null };
   const next = (sel?.kind === 'wall' && frameOf(S, sel.id, 1) ? sel.id : S.layout.walls[0]?.id) ?? null;
   if (chosen.wallId == null) return { wallId: next, side: chosen.side, notice: null };
   const name = next && S.layout.walls.find((w) => w.id === next)!.name;
-  return { wallId: next, side: 1, notice: name ? `Стената на Разгъвката я няма. Показана е стена ${name}.` : 'Стената на Разгъвката я няма, а други стени няма.' };
+  const notice = deleted
+    ? (name ? `Изтрито. Показана е стена ${name}.` : 'Изтрито. Други стени няма.')
+    : (name ? `Стената на Разгъвката я няма. Показана е стена ${name}.` : 'Стената на Разгъвката я няма, а други стени няма.');
+  return { wallId: next, side: 1, notice };
 }
 
 /** The pointer's reach on the sheet, m: 12 px. */

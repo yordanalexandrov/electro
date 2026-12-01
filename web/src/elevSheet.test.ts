@@ -101,6 +101,13 @@ describe('Стената на Разгъвката', () => {
     expect(elevWall(app.S, { wallId: 'w1', side: -1 }, null)).toEqual({ wallId: 'w2', side: 1, notice: 'Стената на Разгъвката я няма. Показана е стена С2.' });
   });
 
+  it('deleted by the user from the Разгъвка, says „Изтрито“ with where it went', () => {
+    app.S.layout.walls.shift();
+    expect(elevWall(app.S, { wallId: 'w1', side: -1 }, null, true)).toEqual({ wallId: 'w2', side: 1, notice: 'Изтрито. Показана е стена С2.' });
+    app.S.layout.walls = [];
+    expect(elevWall(app.S, { wallId: 'w1', side: 1 }, null, true)).toEqual({ wallId: null, side: 1, notice: 'Изтрито. Други стени няма.' });
+  });
+
   it('when deleted with no wall left, is none, and the user is told once', () => {
     app.S.layout.walls = [];
     const gone = elevWall(app.S, { wallId: 'w1', side: 1 }, null);
