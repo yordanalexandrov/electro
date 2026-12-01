@@ -2,7 +2,7 @@
 import { readProject, type Project, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { ceilH } from './geometry.ts';
-import { commit, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
+import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { rilaProject } from './rila.ts';
 import { app } from './state.ts';
@@ -23,7 +23,11 @@ export function buildRail(): void {
     b.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg><span class="t">${t.label}</span>`; b.onclick = () => setTool(t.id); r.appendChild(b);
   });
 }
+/** „Избор“ and „Ръка“ only look: they are the tools of a read-only Project. */
+export const isViewTool = (tool: string | undefined) => tool === 'select' || tool === 'pan';
 export function setTool(id: ToolId): void {
+  // a drawing tool is not taken up in an Изтрит Проект, whether from the rail or a key
+  if (!isViewTool(id) && !editable()) return;
   if (app.draft) app.draft = null; app.tool = id; app.hover = null; clearHover3();
   setTool3(id === 'pan');
   updateUI(); render();
@@ -34,6 +38,10 @@ export function updateUI(): void {
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels);
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
+  // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
+  const ro = app.readOnly;
+  document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = ro && !isViewTool(b.dataset.tool); });
+  for (const id of ['projName', 'ceilH', 'btnRila', 'btnImport']) $<HTMLInputElement>(id).disabled = ro;
   $('draftbar').hidden = !app.draft;
   if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(ceilH(app.S)));
   if (document.activeElement !== $('projName')) $<HTMLInputElement>('projName').value = app.S.name;
@@ -171,10 +179,10 @@ function bindButtons(): void {
   $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels;
   $('btnOrtho').onclick = () => { app.ortho = !app.ortho; updateUI(); };
   $('zoomIn').onclick = () => zoomBtn(1.25); $('zoomOut').onclick = () => zoomBtn(1 / 1.25);
-  $('ceilH').onchange = (e) => { pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };
-  $('projName').onchange = (e) => { app.S.name = (e.target as HTMLInputElement).value; commit(); };
+  $('ceilH').onchange = (e) => { if (!editable()) { updateUI(); return; } pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };
+  $('projName').onchange = (e) => { if (!editable()) { updateUI(); return; } app.S.name = (e.target as HTMLInputElement).value; commit(); };
   $('modal').addEventListener('click', (e) => { if ((e.target as HTMLElement).id === 'modal') closeModal(); });
-  $('btnRila').onclick = () => { pushHistory(); app.S = rilaProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е апартаментът Рила, вариант C'); };
+  $('btnRila').onclick = () => { if (!editable()) return; pushHistory(); app.S = rilaProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е апартаментът Рила, вариант C'); };
   $('btnExport').onclick = () => {
     const S = app.S; const j = JSON.stringify(S, null, 1);
     openModal(`<h2>Запази проекта</h2><p class="muted small">Копирайте текста или свалете файла. Същият текст се отваря с „Отвори“.</p><textarea id="mTxt" readonly>${esc(j)}</textarea><div class="row"><button id="mCopy" class="primary">Копирай</button><button id="mDl">Свали .json</button><button id="mNo">Затвори</button></div>`);
@@ -185,7 +193,8 @@ function bindButtons(): void {
     };
     $('mNo').onclick = closeModal;
   };
-  $('btnImport').onclick = () => askJson('Отвори проект', 'Зареди', (p) => {
+  $('btnImport').onclick = () => editable() && askJson('Отвори проект', 'Зареди', (p) => {
+    if (!editable()) return;
     pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Проектът е зареден');
   });
   $('btnPng').onclick = () => {

@@ -14,7 +14,7 @@ import { renderSide } from './panel.ts';
 import { showPocOffer } from './pocOffer.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
-import { askJson, closeModal, fitBtn, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
+import { askJson, closeModal, fitBtn, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
 
 /** How often the open Project asks the server for its rev while the tab is visible (§4.3 т. 3). */
@@ -175,15 +175,12 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
 
 /**
  * An Изтрит Проект is shown with the bar „Проектът е изтрит“ and „Възстанови“,
- * and nothing in it is edited (§4.4 т. 3–4): the tools that change the
- * document are off, the model refuses changes (`editable`), and the fields
- * that write it are disabled.
+ * and nothing in it is edited (§4.4 т. 3–4): the model refuses changes
+ * (`editable`), and `updateUI` turns off the tools and fields that write it.
  */
 function setReadOnly(on: boolean): void {
   app.readOnly = on;
   $('deletedBar').hidden = !on || !$('projects').hidden;
-  for (const id of ['projName', 'ceilH', 'btnRila', 'btnImport']) $<HTMLInputElement>(id).disabled = on;
-  document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = on && !isViewTool(b.dataset.tool); });
   if (on) {
     undoStack.length = 0; redoStack.length = 0;
     // a wall or a Кабел half drawn is not in the document: it goes with the tool
@@ -192,9 +189,6 @@ function setReadOnly(on: boolean): void {
   }
   renderSide(); updateUI();
 }
-
-/** „Избор“ and „Ръка“ only look: they stay in a read-only Project. */
-const isViewTool = (tool: string | undefined) => tool === 'select' || tool === 'pan';
 
 /** „Възстанови“: the Project takes edits again; what is shown from a 410 is written on top, against the rev it had. */
 async function restoreDeleted(): Promise<void> {
@@ -281,6 +275,8 @@ async function loadTheirs(): Promise<void> {
   dropUnsaved(store(), id);
   load({ id, data, rev });
   toast('Заредено е състоянието от другото устройство');
+  // the other device may have deleted it meanwhile: asked at once, so it goes read-only before an edit makes a 410
+  void checkRemote();
 }
 
 function overwriteWithMine(): void {
