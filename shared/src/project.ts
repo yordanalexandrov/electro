@@ -248,6 +248,12 @@ export type AcceptedDeviation = z.infer<typeof AcceptedDeviationSchema>;
 export const BeltProfileSchema = z.enum(['n3', 'din']);
 export type BeltProfile = z.infer<typeof BeltProfileSchema>;
 
+/**
+ * The default of Праг Р5, m. No norm gives the distance of a контакт from a мивка or
+ * котлон (research #8), so it is the usual practice of 60 cm, and a setting (#9).
+ */
+export const WET_DISTANCE = 0.6;
+
 /** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */
 export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
@@ -263,8 +269,15 @@ export const ProjectSettingsSchema = z.object({
     socket: z.number().min(0).max(1).default(0.6),
     special: z.number().min(0).max(1).default(1),
   }).default(() => ({ lighting: 1, socket: 0.6, special: 1 })),
+  /** Профил „Достъпна среда“ (Р6): контакти и ключове на 40–120 cm. Off by default. */
+  accessible: z.boolean().default(false),
+  /** Праг Р5: how near a мивка or котлон a контакт gives a Предупреждение, m */
+  wetDistance: z.number().positive().default(WET_DISTANCE),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
+
+/** The settings of a new Project, every one at its default. */
+export const defaultSettings = (): ProjectSettings => ProjectSettingsSchema.parse({});
 
 export const ProjectSchema = z.object({
   v: z.literal(SCHEMA_VERSION),
@@ -278,7 +291,7 @@ export const ProjectSchema = z.object({
   breakers: z.array(BreakerSchema).default([]),
   circuits: z.array(CircuitSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
-  settings: ProjectSettingsSchema.default(() => ProjectSettingsSchema.parse({})),
+  settings: ProjectSettingsSchema.default(defaultSettings),
   accepted: z.array(AcceptedDeviationSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections

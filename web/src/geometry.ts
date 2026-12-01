@@ -153,11 +153,24 @@ export function roomAt(P: Project, x: number, y: number): Room | undefined {
   for (let i = rooms.length - 1; i >= 0; i--) if (inPoly(rooms[i]!.pts, x, y)) return rooms[i];
   return undefined;
 }
-/** The Стая of a device (§5): on a wall, the one in front of the face it is on; on the ceiling, the one under it. */
-export function deviceRoom(P: Project, d: Device): Room | undefined {
-  const w = d.wallId ? wallById(P, d.wallId) : undefined;
-  const p = w ? wallOff(w, d.t ?? 0, d.side, 0.05) : devPos(P, d);
+/** Where a device or a new one is: on a wall at `t` on the face `side`, or at (x, y). */
+export type Place = Pick<Device, 'wallId' | 't' | 'side' | 'x' | 'y'>;
+/** The plan point of `p` in front of the wall, `out` m from its face; (x, y) off a wall. */
+export function placeFace(P: Project, p: Place, out = 0): XY {
+  const w = wallById(P, p.wallId);
+  return w ? wallOff(w, p.t ?? 0, p.side, out) : { x: p.x ?? 0, y: p.y ?? 0 };
+}
+/** The Стая of a device or of a new one (§5): on a wall, the one in front of the face it is on; on the ceiling, the one under it. */
+export function deviceRoom(P: Project, d: Place): Room | undefined {
+  const p = placeFace(P, d, 0.05);
   return roomAt(P, p.x, p.y);
+}
+/** The area of a Стая, m²: from the layout when it has one, else of its polygon. */
+export function roomArea(r: Room): number {
+  if (r.area !== undefined) return r.area;
+  let A = 0;
+  for (let i = 0; i < r.pts.length; i++) { const [x1, y1] = r.pts[i]!, [x2, y2] = r.pts[(i + 1) % r.pts.length]!; A += x1 * y2 - x2 * y1; }
+  return Math.abs(A) / 2;
 }
 export function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;

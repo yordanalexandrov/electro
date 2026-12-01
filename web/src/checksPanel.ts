@@ -1,8 +1,9 @@
 // Панел „Проверки“ (spec #27, §10 т. 2–6): the Проверки run ~300 ms after the
 // last change, their rows in Грешки, Предупреждения and Приети отклонения, the
 // counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
-// where a Предупреждение is turned off for the whole Project and the Профил на поясите is chosen.
-import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, type BeltProfile } from '@electro/shared';
+// where a Предупреждение is turned off for the whole Project, the Профил на поясите is chosen,
+// and the profile „Достъпна среда“ (Р6) and the Праг Р5 are set.
+import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, WET_DISTANCE, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
 import { checkPlace, sourceText } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
@@ -10,14 +11,14 @@ import { commit, editable, pushHistory, saveChange, savePref } from './model.ts'
 import { currentTab, showTab } from './panel.ts';
 import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
-import { $, debounce, esc } from './util.ts';
+import { $, cm, debounce, esc } from './util.ts';
 import { acceptDeviation, canAccept, checkReport, MARK_SIGN, type CheckReport, type CheckRow } from './validate.ts';
 
 /** Runs the Проверки ~300 ms after the last call (§10 т. 4). */
 export const scheduleChecks: () => void = debounce(runChecks, CHECK_DELAY_MS);
 
 /** What the panel and the marks show of a report, to tell whether it changed. */
-const shownOf = (r: CheckReport) => JSON.stringify([r.errors, r.warnings, r.accepted].map((g) => g.map((x) => [x.check.id, x.sel?.id, x.name, x.accepted?.reason])));
+const shownOf = (r: CheckReport) => JSON.stringify([r.errors, r.warnings, r.accepted].map((g) => g.map((x) => [x.check.id, x.sel?.id, x.name, x.detail, x.accepted?.reason])));
 
 /**
  * Runs the Проверки now and shows them: the panel, the counter and the marks,
@@ -56,7 +57,7 @@ function rowHtml(row: CheckRow, ref: string, cls: string): string {
     <div class="chead"><span class="cdot" aria-hidden="true">${MARK_SIGN[row.accepted ? 'accepted' : c.level]}</span><span class="ctext"><b>${esc(row.name)}</b> · ${esc(c.title)}</span>${infoButton(key, c.title)}</div>
     <div class="explain" ${explainAttrs(key)}>
       <div class="formula">${esc(c.id)} · ${esc(LEVEL_BG[c.level])}</div>
-      <dl><dt>Защо</dt><dd>${esc(c.why)}</dd><dt>Как да се поправи</dt><dd>${esc(c.fix)}</dd><dt>Източник</dt><dd>${esc(sourceText(c.source))}</dd>
+      <dl>${row.detail ? `<dt>Стойност спрямо нормата</dt><dd class="num">${esc(row.detail)}</dd>` : ''}<dt>Защо</dt><dd>${esc(c.why)}</dd><dt>Как да се поправи</dt><dd>${esc(c.fix)}</dd><dt>Източник</dt><dd>${esc(sourceText(c.source))}</dd>
       ${accept}
       <a href="#" data-guide="${esc(checkPlace(c))}">Повече…</a>
     </div></li>`;
@@ -157,6 +158,22 @@ const SETTINGS: Setting[] = [{
   source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията): лампите и директно захранените Уреди светят и работят заедно, а от гнездата се ползват само някои.',
   affects: 'I_B = ΣP × Kс / 230 V на всяка Верига без собствен Kс и Обяснението на I_B.',
   guide: 'tabla-i-verigi#i_b',
+}, {
+  id: 'accessible',
+  label: 'Профил „Достъпна среда“',
+  what: 'Контактите и ключовете се проверяват и за височина между 40 и 120 cm от пода, за да се стигат от инвалидна количка (Р6).',
+  byDefault: 'изключен: правилото е задължително за достъпните маршрути в обществени сгради, не за обикновено жилище.',
+  source: 'Наредба № РД-02-20-2/2021, чл. 64, и решението „Кои проверки и колко строги“ (§5.1 на спецификацията).',
+  affects: 'Предупреждението Р6 за всяка Рамка с гнездо или ключ извън 40–120 cm. Р1 и Р2 по Наредба № 3 остават.',
+  guide: checkPlace({ id: 'Р6' }),
+}, {
+  id: 'wetDistance',
+  label: 'Праг Р5: контакт до мивка или котлон',
+  what: 'Контакт по-близо от това разстояние (в плана) до мебел мивка или котлон дава Предупреждение Р5.',
+  byDefault: `${cm(WET_DISTANCE)} cm: норма за това разстояние няма, а 60 cm е обичайната практика.`,
+  source: 'Проучването „Норми за нормативните проверки“ не намери норма, затова решението „Кои проверки и колко строги“ (§5.1 на спецификацията) прави прага настройка.',
+  affects: 'Предупреждението Р5 за всяка Рамка с гнездо.',
+  guide: checkPlace({ id: 'Р5' }),
 }];
 
 const PROFILES: { id: BeltProfile; label: string }[] = [
@@ -186,6 +203,8 @@ export function openSettings(): void {
     ${settingHtml(SETTINGS[2]!, numIn('lampPower', set.lampPower, 'W', 1))}
     ${settingHtml(SETTINGS[3]!, numIn('socketPower', set.socketPower, 'W', 10))}
     ${settingHtml(SETTINGS[4]!, `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
+    ${settingHtml(SETTINGS[5]!, `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
+    ${settingHtml(SETTINGS[6]!, `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -213,6 +232,16 @@ export function openSettings(): void {
     else { const k = key.slice(3) as keyof typeof set.kc; set.kc[k] = Math.min(1, v); }
     commit();
   });
+  $<HTMLInputElement>('setAccessible').onchange = (e) => {
+    if (!editable()) { openSettings(); return; }
+    pushHistory(); app.S.settings.accessible = (e.target as HTMLInputElement).checked; commit(); runChecks();
+  };
+  $<HTMLInputElement>('setWet').onchange = (e) => {
+    const input = e.target as HTMLInputElement, v = parseFloat(input.value.replace(',', '.')) / 100;
+    if (!(v > 0)) { input.value = String(cm(app.S.settings.wetDistance)); toast('Прагът трябва да е повече от 0 cm.'); return; }
+    if (!editable()) { openSettings(); return; }
+    pushHistory(); app.S.settings.wetDistance = v; commit(); runChecks();
+  };
   $('mNo').onclick = closeModal;
 }
 

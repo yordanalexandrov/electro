@@ -3,10 +3,10 @@ import { checkById, emptyProject as newProject, sampleProject, type Device, type
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkMarks, checkReport, validate } from './validate.ts';
 
-/** A device of `type` at the origin; a Рамка holds one гнездо, or a ключ with `tpl` 'switch1'. */
+/** A device of `type` at the origin; a Рамка holds one гнездо, or a ключ with `tpl` 'switch1', 30 cm high. */
 function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 'switch1' = 'socket1'): Device {
   const at = { id, name, wallId: null, x: 0, y: 0, z: null };
-  if (type === 'frame') return { ...at, type, ...frameFromTemplate(tpl, null) };
+  if (type === 'frame') return { ...at, z: 0.3, type, ...frameFromTemplate(tpl, null) };
   if (type === 'light') return { ...at, type, power: 15 };
   return { ...at, type };
 }
@@ -248,5 +248,100 @@ describe('Значки и контури (§10 т. 6)', () => {
     const row = (id: string, level: 'error' | 'warning') => ({ check: { ...checkById(level === 'error' ? 'Л15' : 'Л16')! }, sel: { kind: 'device' as const, id }, name: id });
     const r = { errors: [row('a', 'error')], warnings: [row('a', 'warning'), row('b', 'warning')], accepted: [row('b', 'error'), row('c', 'error')], keep: [] };
     expect(checkMarks(r, null, true)).toEqual(new Map([['a', 'error'], ['b', 'warning'], ['c', 'accepted']]));
+  });
+});
+
+describe('Проверки за разположение', () => {
+  /** A 4 × 3 m Стая of `kind` with a panel, and the wall С1 along its top side. A Стая „друга“ asks no контакти (Р4). */
+  function room(kind: Project['layout']['rooms'][number]['kind'] = 'other'): Project {
+    const P = emptyProject();
+    P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
+    P.layout.rooms.push({ id: 'r1', name: 'Хол', kind, pts: [[0, 0], [4, 0], [4, 3], [0, 3]] });
+    P.devices.push(dev('t', 'panel', 'Т1'));
+    return P;
+  }
+  /** A Рамка from `tpl` on С1 at `t` along it and `z` high, on the side of the Стая. */
+  function frame(P: Project, id: string, tpl: Parameters<typeof frameFromTemplate>[0], t: number, z: number): void {
+    P.devices.push({ id, name: id, wallId: 'w1', t, side: 1, z, type: 'frame', ...frameFromTemplate(tpl, null) });
+  }
+  const placement = (P: Project) => validate(P).filter((f) => f.check.startsWith('Р')).map((f) => `${f.check} ${f.sel?.id} ${f.detail ?? ''}`.trim());
+
+  it('report a контакт below 0,3 m or above 1,5 m as Р1, with its height against the norm', () => {
+    const P = room();
+    frame(P, 'k1', 'socket2', 0.2, 0.3); frame(P, 'k2', 'socket1', 0.4, 0.2); frame(P, 'k3', 'socket1', 0.6, 1.6);
+    expect(placement(P)).toEqual(['Р1 k2 0,2 m < 0,3 m', 'Р1 k3 1,6 m > 1,5 m']);
+  });
+
+  it('report a ключ above 1 m as Р2, and pass a ключ + гнездо at 1 m', () => {
+    const P = room();
+    frame(P, 'k1', 'switch1', 0.2, 1.1); frame(P, 'k2', 'switchSocket', 0.4, 1.0); frame(P, 'k3', 'switch2', 0.6, 0.9);
+    expect(placement(P)).toEqual(['Р2 k1 1,1 m > 1 m']);
+  });
+
+  it('report Р6 outside 40–120 cm only with the profile „Достъпна среда“ on', () => {
+    const P = room();
+    frame(P, 'k1', 'socket1', 0.2, 0.3); frame(P, 'k2', 'switch1', 0.4, 1.0); frame(P, 'k3', 'socket2', 0.6, 0.4);
+    expect(P.settings.accessible).toBe(false);
+    expect(placement(P)).toEqual([]);
+    P.settings.accessible = true;
+    expect(placement(P)).toEqual(['Р6 k1 0,3 m < 0,4 m']);
+  });
+
+  it('report Р4 for a Стая with fewer гнезда than its area and Вид ask, for the Стая', () => {
+    // 12 m²: 3 гнезда in a жилищна Стая or one without a Вид, 6 in a кухня, 2 in a коридор
+    const P = room('living');
+    frame(P, 'k1', 'socket2', 0.2, 0.3); frame(P, 'k2', 'switch1', 0.4, 1.0);
+    expect(validate(P).filter((f) => f.check === 'Р4')).toEqual([{ check: 'Р4', sel: { kind: 'room', id: 'r1' }, name: 'Стая Хол', detail: '2 < 3 (12 m² / 4 m²)' }]);
+    P.layout.rooms[0]!.kind = null;
+    expect(placement(P)).toEqual(['Р4 r1 2 < 3 (12 m² / 4 m²)']);
+    P.layout.rooms[0]!.kind = 'kitchen';
+    expect(placement(P)).toEqual(['Р4 r1 2 < 6 (12 m² / 2 m²)']);
+    P.layout.rooms[0]!.kind = 'corridor';
+    expect(placement(P)).toEqual([]);
+    P.layout.rooms[0]!.kind = 'bathroom';
+    expect(placement(P)).toEqual([]);
+  });
+
+  it('take the area of the Стая from the layout when it has one, and count only the гнезда in the Стая', () => {
+    const P = room('living');
+    P.layout.rooms[0]!.area = 7.5;
+    frame(P, 'k1', 'socket1', 0.2, 0.3);
+    P.devices.push({ id: 'k2', name: 'k2', wallId: 'w1', t: 0.4, side: -1, z: 0.3, type: 'frame', ...frameFromTemplate('socket2', null) });
+    expect(placement(P)).toEqual(['Р4 r1 1 < 2 (7,5 m² / 4 m²)']);
+  });
+
+  it('report a контакт nearer a мивка or котлон than the Праг Р5, by the face of the wall', () => {
+    const P = room('kitchen');
+    P.layout.rooms[0]!.area = 2; // enough гнезда for Р4
+    P.layout.furniture.push({ name: 'Мивка', x: 1, y: 0.35, w: 0.8, d: 0.6, h: 0.9 }, { name: 'Шкаф', x: 3, y: 0.35, w: 0.8, d: 0.6, h: 0.9 });
+    frame(P, 'k1', 'socket1', 0.4, 1.1); // 1,6 m: 0,2 m from the мивка
+    frame(P, 'k2', 'socket1', 0.75, 1.1); // 3 m: by the шкаф
+    frame(P, 'k3', 'switch1', 0.3, 1.0);
+    expect(placement(P)).toEqual(['Р5 k1 0,2 m < 0,6 m (Мивка)']);
+    P.settings.wetDistance = 0.15;
+    expect(placement(P)).toEqual([]);
+  });
+
+  it('report a ключ by a door on the side of the hinges as Р3', () => {
+    // a 0,8 m door at 2–2,8 m on the 4 m wall: the hinges by the nearer end (4 m), the handle at 2 m
+    const P = room();
+    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 2 });
+    frame(P, 'k1', 'switch1', 0.75, 1.0); // 3 m: on the side of the hinges
+    frame(P, 'k2', 'socket2', 0.8, 0.3);
+    expect(placement(P)).toEqual(['Р3 k1 0,2 m от вратата, откъм пантите']);
+    const move = (t: number) => { P.devices[1] = { ...P.devices[1]!, t } as Device; };
+    move(0.45); // 1,8 m: on the side of the handle
+    expect(placement(P)).toEqual([]);
+    move(0.975); // 3,9 m: more than 1 m from the door
+    expect(placement(P)).toEqual([]);
+  });
+
+  it('take an opening lower than 1,8 m for a window, not a door, in Р3', () => {
+    const P = room();
+    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 1.4 });
+    frame(P, 'k1', 'switch1', 0.75, 1.0); // 3 m: on the side of the „hinges“ of the window
+    expect(placement(P)).toEqual([]);
+    P.layout.doors[0]!.h = 2.0;
+    expect(placement(P)).toEqual(['Р3 k1 0,2 m от вратата, откъм пантите']);
   });
 });

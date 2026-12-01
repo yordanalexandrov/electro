@@ -10,13 +10,13 @@ import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versio
 /**
  * A 4 m wall along the x axis with a panel (1 m) and a Рамка with a гнездо (3 m, 30 cm)
  * on it, a lamp on the ceiling, a wall Cable panel → Рамка in the belt over the floor and a ceiling Cable
- * panel → lamp, each on its Верига. Every Проверка passes.
+ * panel → lamp, each on its Верига. The Стая is 4 m² by the layout, so its one гнездо is enough (Р4). Every Проверка passes.
  */
 function flat(): Project {
   const P = emptyProject();
   P.name = 'Апартамент 48 м²';
   P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
-  P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: 'living', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], area: 12 });
+  P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: 'living', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], area: 4 });
   P.devices.push(
     { id: 't', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
     { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
@@ -226,7 +226,8 @@ const elevations = (html: string) => html.split('class="elev"').slice(1);
 describe('Пакет за изпълнение: листове по Стаи', () => {
   it('prints one A3 sheet per Стая, after the general plans', () => {
     const P = closed();
-    P.layout.rooms.push({ id: 'r2', name: '', kind: null, pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
+    // a Стая „друга“ asks no гнезда (Р4)
+    P.layout.rooms.push({ id: 'r2', name: '', kind: 'other', pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
     const sheets = packageSheets(input(P, { sections: only('plans', 'rooms') }));
     expect(sheets.map((s) => s.title)).toEqual(['План с трасетата', 'План с размери и височини', 'Стая Хол', 'Стая 2']);
     expect(sheets.slice(2).map((s) => s.size)).toEqual(['A3', 'A3']);

@@ -9,7 +9,7 @@ const oldWall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th:
 const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 7, layout, ...rest });
 /** A Рамка with one гнездо, as a socket of v5 becomes. */
 const socketFrame = { type: 'frame', slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko' }] };
-const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3', lampPower: 15, socketPower: 300, kc: { lighting: 1, socket: 0.6, special: 1 } } };
+const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3', lampPower: 15, socketPower: 300, kc: { lighting: 1, socket: 0.6, special: 1 }, accessible: false, wetDistance: 0.6 } };
 /** No Апарати and no Вериги, as every schema before v7. */
 const NO_BOARDS = { breakers: [], circuits: [] };
 /** The Cables of an older schema as v7 reads them: without a Верига. */
@@ -367,6 +367,12 @@ describe('readProject', () => {
       const din = readProject(doc({ walls: [] }, { settings: { disabledWarnings: [], beltProfile: 'din' } }));
       expect(din.ok && din.project.settings.beltProfile).toBe('din');
       expect(readProject(doc({ walls: [] }, { settings: { beltProfile: 'bs' } })).ok).toBe(false);
+    });
+
+    it('reads the profile „Достъпна среда“ and the Праг Р5, off and 0,6 m when a document has none, and rejects a Праг that is not positive', () => {
+      const r = readProject(doc({ walls: [] }, { settings: { accessible: true, wetDistance: 0.3 } }));
+      expect(r.ok && r.project.settings).toMatchObject({ accessible: true, wetDistance: 0.3 });
+      expect(readProject(doc({ walls: [] }, { settings: { wetDistance: 0 } })).ok).toBe(false);
     });
 
     it('reads a Cable with a point in the floor', () => {
