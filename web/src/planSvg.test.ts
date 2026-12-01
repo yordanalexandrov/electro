@@ -18,7 +18,7 @@ function room(): Project {
 function scene(S: Project, over: Partial<PlanScene> = {}): PlanScene {
   return {
     S, view: { s: 50, ox: 10, oy: 20 }, W: 400, H: 300, colors,
-    sel: null, draft: null, hover: null, showGrid: false, showLabels: true, isTouchOnly: false, draftColor: '#draft',
+    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, isTouchOnly: false, draftColor: '#draft',
     ...over,
   };
 }
@@ -159,28 +159,28 @@ describe('Планът като SVG', () => {
 
   describe('drafting', () => {
     it('draws the wall being drawn up to the pointer, with the length of its last stretch', () => {
-      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'wall', pts: [{ x: 0, y: 0 }, { x: 2, y: 0 }] }, hover: { snap: { x: 2, y: 1.5, label: '' } } }));
+      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'wall', pts: [{ x: 0, y: 0 }, { x: 2, y: 0 }] }, snap: { x: 2, y: 1.5, label: '' } }));
       expect(tags(svg, 'polyline')[0]).toMatchObject({ points: '10,20 110,20 110,95', stroke: '#acc', 'stroke-opacity': '0.7', 'stroke-width': '6' });
       expect(texts(svg)).toContain('1,50 м');
       expect(tags(svg, 'circle').filter((c) => c.r === '4')).toHaveLength(2); // the corners set so far
     });
 
     it('draws the Cable being drawn in the colour of its type, up to the pointer', () => {
-      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'cable', pts: [{ kind: 'ceiling', x: 0, y: 0 }] }, hover: { snap: { kind: 'ceiling', x: 2, y: 0, label: 'таван' } } }));
+      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'cable', pts: [{ kind: 'ceiling', x: 0, y: 0 }] }, snap: { kind: 'ceiling', x: 2, y: 0, label: 'таван' } }));
       expect(tags(svg, 'line').find((l) => l.stroke === '#draft')).toMatchObject({ x1: '10', x2: '110', 'stroke-width': '3' });
     });
 
     it('marks the snapped point with a crosshair and what it snapped to', () => {
-      const hover = { snap: { x: 1, y: 1, label: 'ъгъл' } };
-      const svg = renderPlan(scene(emptyProject(), { hover }));
+      const snap = { x: 1, y: 1, label: 'ъгъл' };
+      const svg = renderPlan(scene(emptyProject(), { snap }));
       expect(tags(svg, 'circle').find((c) => c.r === '8')).toMatchObject({ cx: '60', cy: '70', stroke: '#acc' });
       expect(texts(svg)).toContain('ъгъл');
     });
 
     it('shows no snap mark under a finger unless something is being drawn', () => {
-      const hover = { snap: { x: 1, y: 1, label: 'ъгъл' } };
-      expect(texts(renderPlan(scene(emptyProject(), { hover, isTouchOnly: true })))).not.toContain('ъгъл');
-      expect(texts(renderPlan(scene(emptyProject(), { hover, isTouchOnly: true, draft: { type: 'wall', pts: [{ x: 0, y: 0 }] } })))).toContain('ъгъл');
+      const snap = { x: 1, y: 1, label: 'ъгъл' };
+      expect(texts(renderPlan(scene(emptyProject(), { snap, isTouchOnly: true })))).not.toContain('ъгъл');
+      expect(texts(renderPlan(scene(emptyProject(), { snap, isTouchOnly: true, draft: { type: 'wall', pts: [{ x: 0, y: 0 }] } })))).toContain('ъгъл');
     });
   });
 });

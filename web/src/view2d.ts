@@ -29,18 +29,41 @@ export function draw2D(): void {
   const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
   svg.innerHTML = renderPlan({
     S: app.S, view: app.view, W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
-    sel: app.sel, draft: app.draft, hover: app.hover, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
+    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */
 export async function planPng(): Promise<string> {
-  const W = planEl.clientWidth, H = planEl.clientHeight, r = planEl.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const { width: W, height: H } = planEl.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   const copy = svg.cloneNode(true) as SVGSVGElement; copy.setAttribute('width', String(W)); copy.setAttribute('height', String(H));
+  const style = document.createElementNS(svg.namespaceURI, 'style'); style.textContent = await planFonts(); copy.prepend(style);
   const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
   await img.decode();
-  const out = document.createElement('canvas'); out.width = Math.round(r.width * dpr); out.height = Math.round(r.height * dpr);
-  out.getContext('2d')!.drawImage(img, 0, 0, out.width, out.height);
+  const out = document.createElement('canvas'); out.width = Math.round(W * dpr); out.height = Math.round(H * dpr);
+  out.getContext('2d')!.drawImage(img, 0, 0, W * dpr, H * dpr); // at exactly dpr, as the canvas was drawn
   return out.toDataURL('image/png');
+}
+
+let fontCss: Promise<string> | undefined;
+/**
+ * The page's @font-face rules for the weights the Plan uses, with the font files inlined:
+ * an SVG drawn as an image loads nothing, so without them the PNG falls back to other fonts.
+ */
+function planFonts(): Promise<string> {
+  const inline = async (url: string) => { const b = await (await fetch(url)).blob(); return new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = no; r.readAsDataURL(b); }); };
+  return fontCss ??= (async () => {
+    const rules: string[] = [];
+    for (const sheet of document.styleSheets) {
+      let list: CSSRuleList; try { list = sheet.cssRules; } catch { continue; } // another origin's sheet
+      for (const rule of list) {
+        if (!(rule instanceof CSSFontFaceRule) || !['400', '600', 'normal'].includes(rule.style.getPropertyValue('font-weight'))) continue;
+        let css = rule.cssText;
+        for (const m of css.matchAll(/url\("?([^")]+)"?\)/g)) css = css.replace(m[0], `url("${await inline(new URL(m[1]!, sheet.href ?? location.href).href)}")`);
+        rules.push(css);
+      }
+    }
+    return rules.join('\n');
+  })().catch(() => { fontCss = undefined; return ''; });
 }
 
 // 2D hit testing and dragging

@@ -19,7 +19,8 @@ export interface PlanScene {
   colors: typeof C;
   sel: Selection | null;
   draft: Draft | null;
-  hover: { snap: Snap | null } | null;
+  /** the pointer, snapped */
+  snap: Snap | null;
   showGrid: boolean;
   showLabels: boolean;
   /** the last pointer was a finger: the snap mark shows only while drafting */
@@ -29,11 +30,11 @@ export interface PlanScene {
 }
 
 /** A number for an attribute: at most two decimals, no trailing zeros. */
-const n = (v: number): string => String(Math.round(v * 100) / 100);
+const num = (v: number): string => String(Math.round(v * 100) / 100);
 type Attrs = Record<string, string | number | undefined>;
 function attrs(a: Attrs): string {
   let s = '';
-  for (const [k, v] of Object.entries(a)) if (v !== undefined) s += ` ${k}="${typeof v === 'number' ? n(v) : esc(v)}"`;
+  for (const [k, v] of Object.entries(a)) if (v !== undefined) s += ` ${k}="${typeof v === 'number' ? num(v) : esc(v)}"`;
   return s;
 }
 const el = (tag: string, a: Attrs): string => `<${tag}${attrs(a)}/>`;
@@ -46,30 +47,34 @@ function text(x: number, y: number, str: string, t: TextStyle): string {
   return `<text${attrs({ x, y, fill: t.fill, 'font-size': t.size, 'font-family': t.family, 'font-weight': t.bold ? 'bold' : undefined, 'text-anchor': ANCHOR[t.align], 'dominant-baseline': BASELINE[t.base], transform: t.transform })}>${esc(str)}</text>`;
 }
 const deg = (rad: number): number => rad * 180 / Math.PI;
+const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) * s);
+/** A plus sign of half-size `h` on (x, y). */
+const cross = (x: number, y: number, h: number): string => `M${num(x - h)} ${num(y)}H${num(x + h)}M${num(x)} ${num(y - h)}V${num(y + h)}`;
 
 export function renderPlan(sc: PlanScene): string {
   const { S, view, colors: C, sel } = sc;
   const toScreen = (x: number, y: number) => ({ x: view.ox + x * view.s, y: view.oy + y * view.s });
+  const points = (pts: XY[]) => pts.map((p) => { const q = toScreen(p.x, p.y); return num(q.x) + ',' + num(q.y); }).join(' ');
   const out: string[] = [el('rect', { width: sc.W, height: sc.H, fill: C.paper })];
   if (sc.showGrid) grid();
   for (const r of S.layout.rooms) {
-    out.push(el('polygon', { points: r.pts.map(([x, y]) => { const p = toScreen(x, y); return n(p.x) + ',' + n(p.y); }).join(' '), fill: C.floor, 'fill-opacity': 0.75 }));
+    out.push(el('polygon', { points: points(r.pts.map(([x, y]) => ({ x, y }))), fill: C.floor, 'fill-opacity': 0.75 }));
     if (view.s >= 30 && r.area) { const c = polyCentroid(r.pts), p = toScreen(c.x, c.y); out.push(text(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
   }
   for (const f of S.layout.furniture) {
     const p = toScreen(f.x, f.y);
-    out.push(el('rect', { x: -f.w / 2 * view.s, y: -f.d / 2 * view.s, width: f.w * view.s, height: f.d * view.s, transform: `translate(${n(p.x)} ${n(p.y)}) rotate(${n(deg(f.a || 0))})`, fill: 'none', stroke: C.muted, 'stroke-width': 1, 'stroke-dasharray': '3 3', 'stroke-linecap': 'butt' }));
+    out.push(el('rect', { x: -f.w / 2 * view.s, y: -f.d / 2 * view.s, width: f.w * view.s, height: f.d * view.s, transform: `translate(${num(p.x)} ${num(p.y)}) rotate(${num(deg(f.a || 0))})`, fill: 'none', stroke: C.muted, 'stroke-width': 1, 'stroke-dasharray': '3 3', 'stroke-linecap': 'butt' }));
     if (view.s >= 55 && sc.showLabels) out.push(text(p.x, p.y, f.name, { fill: C.muted, size: 10, family: C.font, align: 'center', base: 'middle' }));
   }
   for (const w of S.layout.walls) {
     const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2); const isSel = !!sel && sel.kind === 'wall' && sel.id === w.id;
-    const lw = Math.max(3, (w.th || WALL_T) * view.s);
+    const lw = wallWidth(w.th, view.s);
     out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: isSel ? C.acc : C.wall, 'stroke-width': lw, 'stroke-linecap': 'square' }));
     if (view.s >= 30 && wallLen(w) > Math.max(0.45, 70 / view.s)) { // name and length beside the wall, upright
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const ang = Math.atan2(b.y - a.y, b.x - a.x); const off = lw / 2 + 10;
       const px = m.x - Math.sin(ang) * off, py = m.y + Math.cos(ang) * off;
       let ra = ang; if (ra > Math.PI / 2 || ra < -Math.PI / 2) ra += Math.PI;
-      out.push(text(px, py, w.name + ' · ' + fmt(wallLen(w)) + ' м', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle', transform: `rotate(${n(deg(ra))} ${n(px)} ${n(py)})` }));
+      out.push(text(px, py, w.name + ' · ' + fmt(wallLen(w)) + ' м', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle', transform: `rotate(${num(deg(ra))} ${num(px)} ${num(py)})` }));
     }
     if (isSel) for (const p of [a, b]) out.push(el('circle', { cx: p.x, cy: p.y, r: 6, fill: C.dev, stroke: C.acc, 'stroke-width': 2 }));
   }
@@ -77,24 +82,24 @@ export function renderPlan(sc: PlanScene): string {
     const w = wallById(S, o.wallId); if (!w) continue; const L = wallLen(w);
     const pa = wallPt(w, clamp(o.t - o.w / 2 / L, 0, 1)), pb = wallPt(w, clamp(o.t + o.w / 2 / L, 0, 1)); const a = toScreen(pa.x, pa.y), b = toScreen(pb.x, pb.y);
     const seg = { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
-    out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': Math.max(3, (w.th || WALL_T) * view.s) + 2, 'stroke-linecap': 'butt' }));
+    out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': wallWidth(w.th, view.s) + 2, 'stroke-linecap': 'butt' }));
     out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 2, 'stroke-linecap': 'butt' }));
   }
   for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id);
   for (const d of S.devices) device(d, !!sel && sel.kind === 'device' && sel.id === d.id);
-  const snap = sc.hover?.snap;
+  const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
   if (snap && (!sc.isTouchOnly || sc.draft)) snapMark(snap);
   const o = toScreen(0, 0);
-  out.push(el('path', { d: `M${n(o.x - 8)} ${n(o.y)}H${n(o.x + 8)}M${n(o.x)} ${n(o.y - 8)}V${n(o.y + 8)}`, stroke: C.gM, 'stroke-width': 1 }));
+  out.push(el('path', { d: cross(o.x, o.y, 8), stroke: C.gM, 'stroke-width': 1 }));
   // lines end and join round unless they say otherwise, as the canvas Plan drew them
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** What is being drawn, up to the snapped pointer. */
-  function draft(dr: Draft, snap: Snap | null | undefined): void {
+  function draft(dr: Draft, snap: Snap | null): void {
     if (dr.type === 'wall') {
       const pts = dr.pts.slice(); if (snap) pts.push(snap as XY);
-      out.push(el('polyline', { points: pts.map((p) => { const q = toScreen(p.x, p.y); return n(q.x) + ',' + n(q.y); }).join(' '), fill: 'none', stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': Math.max(3, WALL_T * view.s), 'stroke-linecap': 'square', 'stroke-linejoin': 'miter' }));
+      out.push(el('polyline', { points: points(pts), fill: 'none', stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': wallWidth(WALL_T, view.s), 'stroke-linecap': 'square' }));
       if (pts.length >= 2) { const a = pts[pts.length - 2]!, b = pts[pts.length - 1]!; const m = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2); out.push(text(m.x, m.y - 12, fmt(Math.hypot(a.x - b.x, a.y - b.y)) + ' м', { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' })); }
       for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
     } else {
@@ -106,7 +111,7 @@ export function renderPlan(sc: PlanScene): string {
   function snapMark(sn: Snap): void {
     const p = sn.kind ? ptRP(S, cleanPt(sn)) : sn as XY; const s = toScreen(p.x, p.y);
     out.push(el('circle', { cx: s.x, cy: s.y, r: 8, fill: 'none', stroke: C.acc, 'stroke-width': 1.5 }));
-    out.push(el('path', { d: `M${n(s.x - 12)} ${n(s.y)}H${n(s.x + 12)}M${n(s.x)} ${n(s.y - 12)}V${n(s.y + 12)}`, stroke: C.acc, 'stroke-width': 1.5 }));
+    out.push(el('path', { d: cross(s.x, s.y, 12), stroke: C.acc, 'stroke-width': 1.5 }));
     if (sn.label) out.push(text(s.x + 12, s.y - 8, sn.label, { fill: C.fg, size: 11, family: C.font, align: 'left', base: 'bottom' }));
   }
   /** Lines every 10 cm (every 50 cm when zoomed out), whole metres stronger, on whole pixels. */
@@ -125,7 +130,7 @@ export function renderPlan(sc: PlanScene): string {
     const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
     let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
     const turned = d.type === 'panel' || d.type === 'socket';
-    out.push(`<g${attrs({ transform: `translate(${n(s.x)} ${n(s.y)}) rotate(${turned ? n(deg(ang)) : 0})` })}>`);
+    out.push(`<g${attrs({ transform: `translate(${num(s.x)} ${num(s.y)}) rotate(${turned ? num(deg(ang)) : 0})` })}>`);
     const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.8 }, line = { fill: 'none', stroke: C.fg, 'stroke-width': 1.8 };
     if (isSel) out.push(el('circle', { r: r * 1.9, fill: C.acc, 'fill-opacity': 0.3 }));
     if (d.type === 'panel') {
@@ -136,14 +141,14 @@ export function renderPlan(sc: PlanScene): string {
       out.push(el('circle', { r: r * 0.25, fill: C.fg }));
     } else if (d.type === 'socket') {
       out.push(el('circle', { r, ...sym }));
-      out.push(el('path', { d: `M${n(-r * 0.5)} 0H${n(r * 0.5)}M0 ${n(-r)}V${n(-r * 1.7)}`, ...line }));
+      out.push(el('path', { d: `M${num(-r * 0.5)} 0H${num(r * 0.5)}M0 ${num(-r)}V${num(-r * 1.7)}`, ...line }));
     } else if (d.type === 'switch') {
       out.push(el('circle', { r: r * 0.8, ...sym }));
-      out.push(el('path', { d: `M0 0L${n(r * 1.1)} ${n(-r * 1.4)}L${n(r * 1.5)} ${n(-r * 1.2)}`, ...line }));
+      out.push(el('path', { d: `M0 0L${num(r * 1.1)} ${num(-r * 1.4)}L${num(r * 1.5)} ${num(-r * 1.2)}`, ...line }));
     } else if (d.type === 'light') {
       const k = r * 0.6;
       out.push(el('circle', { r: r * 0.85, ...sym }));
-      out.push(el('path', { d: `M${n(-k)} ${n(-k)}L${n(k)} ${n(k)}M${n(k)} ${n(-k)}L${n(-k)} ${n(k)}`, ...line }));
+      out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
     }
     out.push('</g>');
     if (view.s >= 35 && sc.showLabels) {

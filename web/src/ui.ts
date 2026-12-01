@@ -198,7 +198,7 @@ function bindButtons(): void {
     pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Проектът е зареден');
   });
   $('btnPng').onclick = async () => {
-    const url = app.viewMode === '3d' && T3.ok ? snapshot3() : await planPng();
+    let url: string; try { url = app.viewMode === '3d' && T3.ok ? snapshot3() : await planPng(); } catch { toast('Снимката не се получи'); return; }
     openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><button id="mDl" class="primary">Свали .png</button><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;
     $('mDl').onclick = () => downloadFile(dataUrlToBlob(url), `${app.S.name || 'plan'}.png`);
   };
