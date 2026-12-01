@@ -33,6 +33,9 @@ async function call<T>(method: string, url: string, body?: unknown, init?: Reque
   return json as T;
 }
 
+/** What to tell the user about a failed request: the server's message, or that it could not be reached. */
+export const errText = (err: unknown) => err instanceof ApiError ? err.message : 'Няма връзка със сървъра.';
+
 export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { from: 'json'; data: unknown });
 
 export const api = {

@@ -15,13 +15,14 @@ function storage(init: Record<string, string> = {}): Storage {
   };
 }
 
+// the key the POC wrote, spelled out so that a change to LS_KEY shows here
 const POC_KEY = 'electro.poc.v3';
 
 describe('the POC Project in localStorage', () => {
   it('is offered when the browser has one', () => {
     const doc = { ...sampleProject(), name: 'Рила' };
     const s = storage({ [POC_KEY]: JSON.stringify(doc) });
-    expect(pocProject(s)).toEqual({ name: 'Рила', data: doc });
+    expect(pocProject(s)).toEqual({ name: 'Рила', data: doc, json: JSON.stringify(doc) });
   });
 
   it('is not offered when there is none, or it is not JSON', () => {
@@ -33,8 +34,8 @@ describe('the POC Project in localStorage', () => {
     const doc = { ...sampleProject(), name: 'Рила' };
     const s = storage({ [POC_KEY]: JSON.stringify(doc) });
     const sent: unknown[] = [];
-    const m = await uploadPoc(s, async (p) => { sent.push(p); return { id: 'n1' }; });
-    expect(m).toEqual({ id: 'n1' });
+    const created = await uploadPoc(s, async (p) => { sent.push(p); return { id: 'n1' }; });
+    expect(created).toEqual({ id: 'n1' });
     expect(sent).toEqual([{ from: 'json', name: 'Рила', data: doc }]);
     expect(pocProject(s)).toBeNull();
   });
