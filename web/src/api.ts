@@ -53,6 +53,9 @@ export const api = {
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
   rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
+  /** soft: the Project goes to Изтрити; `forever` deletes it with its Версии */
+  remove: (id: string, forever = false) => call<void>('DELETE', `/api/projects/${id}${forever ? '?forever=1' : ''}`),
+  restore: (id: string) => call<ProjectMeta>('POST', `/api/projects/${id}/restore`),
   versions: (id: string) => call<VersionMeta[]>('GET', `/api/projects/${id}/versions`),
   /** „Запази версия“: an Именувана Версия of the state on the server */
   saveVersion: (id: string, label: string) => call<VersionMeta>('POST', `/api/projects/${id}/versions`, { label }),

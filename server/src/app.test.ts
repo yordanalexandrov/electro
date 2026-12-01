@@ -4,12 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
-import { openDb } from './db.ts';
+import { openDb, type Db } from './db.ts';
+import { createVersions } from './versions.ts';
 
 let app: FastifyInstance;
+let db: Db;
 
 beforeEach(async () => {
-  app = buildApp({ db: openDb(':memory:') });
+  db = openDb(':memory:');
+  app = buildApp({ db });
   await app.ready();
 });
 afterEach(() => app.close());
@@ -91,6 +94,17 @@ async function put(id: string, payload: object) {
   return { status: res.statusCode, body: res.json() };
 }
 
+async function list() {
+  return (await app.inject({ method: 'GET', url: '/api/projects' })).json();
+}
+
+/** the Версии of a Project through the API, newest first */
+async function versionsOf(id: string) {
+  const res = await app.inject({ method: 'GET', url: `/api/projects/${id}/versions` });
+  expect(res.statusCode).toBe(200);
+  return res.json();
+}
+
 async function get(id: string) {
   return (await app.inject({ method: 'GET', url: `/api/projects/${id}` })).json();
 }
@@ -170,8 +184,6 @@ describe('PATCH /api/projects/:id', () => {
 });
 
 describe('DELETE /api/projects/:id', () => {
-  const list = async () => (await app.inject({ method: 'GET', url: '/api/projects' })).json();
-
   it('deletes softly: the Project stays in the list as Изтрит and refuses writes with 410', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const data = (await get(p.id)).data;
@@ -186,12 +198,101 @@ describe('DELETE /api/projects/:id', () => {
     expect((await app.inject({ method: 'PATCH', url: `/api/projects/${p.id}`, payload: { name: 'Друга' } })).statusCode).toBe(410);
   });
 
+  it('keeps a write into an Изтрит Проект as an Автоматична Версия and answers 410, without bringing it back', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = { ...(await get(p.id)).data, layout: { H: 2.5, walls: [wall] } };
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
+
+    const res = await put(p.id, { data, baseRev: 1 });
+    expect(res.status).toBe(410);
+    expect(res.body).toMatchObject({ error: 'deleted' });
+
+    const versions = await versionsOf(p.id);
+    expect(versions).toMatchObject([{ kind: 'auto', rev: 1, label: 'запис в Изтрит Проект' }]);
+    const kept = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/versions/${versions[0].id}` })).json();
+    expect(kept.data).toMatchObject({ layout: { H: 2.5, walls: [wall] } });
+    const [listed] = await list();
+    expect(listed.deletedAt).toEqual(expect.any(String));
+    expect(await get(p.id)).toMatchObject({ rev: 1, data: { layout: { walls: [] } } });
+  });
+
+  it('marks that Версия with the rev the changes were made on', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = (await get(p.id)).data;
+    await put(p.id, { data, baseRev: 1 });
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
+    const mine = { ...data, layout: { H: 2.5, walls: [wall] } };
+    expect((await put(p.id, { data: mine, baseRev: 1 })).status).toBe(410);
+    expect((await versionsOf(p.id))[0]).toMatchObject({ rev: 1, label: 'запис в Изтрит Проект' });
+  });
+
+  it('keeps nothing from an invalid write into an Изтрит Проект', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
+    const res = await put(p.id, { data: { v: 4, name: 'Баня', layout: 'нищо' }, baseRev: 1 });
+    expect(res.status).toBe(400);
+    expect(await versionsOf(p.id)).toEqual([]);
+  });
+
+  it('restores an Изтрит Проект together with its Версии, and it takes writes again', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = { ...(await get(p.id)).data, layout: { H: 2.5, walls: [wall] } };
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
+    await put(p.id, { data, baseRev: 1 });
+
+    const res = await app.inject({ method: 'POST', url: `/api/projects/${p.id}/restore` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: p.id, name: 'Баня', rev: 1, deletedAt: null });
+    expect((await list())[0].deletedAt).toBeNull();
+    expect(await versionsOf(p.id)).toMatchObject([{ kind: 'auto', label: 'запис в Изтрит Проект' }]);
+    expect(await put(p.id, { data, baseRev: 1 })).toEqual({ status: 200, body: { rev: 2 } });
+  });
+
+  it('answers a restore of an unknown Project with 404, and of a live one with the Project as it is', async () => {
+    expect((await app.inject({ method: 'POST', url: '/api/projects/няма/restore' })).statusCode).toBe(404);
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const res = await app.inject({ method: 'POST', url: `/api/projects/${p.id}/restore` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: p.id, deletedAt: null });
+  });
+
+  it('deletes forever together with the Версии', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const { body: other } = await create({ name: 'Кухня', from: 'empty' });
+    for (const id of [p.id, other.id]) {
+      const data = { ...(await get(id)).data, layout: { H: 2.5, walls: [wall] } };
+      await app.inject({ method: 'DELETE', url: `/api/projects/${id}` });
+      await put(id, { data, baseRev: 1 });
+    }
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}?forever=1` });
+    // the Проект is gone, so its Версии can only be looked for in the store
+    const store = createVersions(db, () => new Date());
+    expect(store.list(p.id)).toEqual([]);
+    expect(store.list(other.id)).toHaveLength(1);
+  });
+
   it('deletes forever with ?forever=1', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const res = await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}?forever=1` });
     expect(res.statusCode).toBe(204);
     expect(await list()).toEqual([]);
     expect((await app.inject({ method: 'GET', url: `/api/projects/${p.id}` })).statusCode).toBe(404);
+  });
+});
+
+describe('GET /api/projects/:id', () => {
+  it('records when the Project was last opened, for the 90-day cleanup of Изтрити', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const listed = async () => (await list())[0];
+    expect((await listed()).lastOpenedAt).toBeNull();
+
+    const before = new Date().toISOString();
+    await get(p.id);
+    const first = (await listed()).lastOpenedAt;
+    expect(first >= before).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    await get(p.id);
+    expect((await listed()).lastOpenedAt > first).toBe(true);
   });
 });
 
