@@ -5,7 +5,7 @@
 // localStorage (`buffer.ts`) and goes up from there after a reload.
 import { sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
 import { api, ApiError, errText, type NewProject, type ProjectMeta } from './api.ts';
-import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
+import { dropUnsaved, loadUnsaved, saveUnsaved, toSend } from './buffer.ts';
 import { deviceName } from './device.ts';
 import { initHistory } from './history.ts';
 import { READ_ONLY_TEXT, redoStack, setOnCommit, undoStack } from './model.ts';
@@ -41,9 +41,23 @@ const DEVICE = deviceName(navigator.userAgent);
  */
 let keepLabel: string | null = null;
 
+/**
+ * The write last sent and the rev it was sent against (#82). The buffer keeps
+ * its writeId while it is still on that rev, so after a reload it can tell
+ * whether the server took the write the page did not hear back from.
+ */
+let sent: { writeId: string; baseRev: number } | null = null;
+
 const sync = createSync({
   read: () => app.S,
-  put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive, { device: DEVICE, ...(keepLabel ? { keep: keepLabel } : {}) }),
+  put: (data, baseRev, keepalive) => {
+    // a retry against the same rev is the same write: if the first one was taken and its answer lost, the server
+    // takes the retry on top of it, and after a reload the buffer still names the write that was taken
+    if (sent?.baseRev !== baseRev) sent = { writeId: newWriteId(), baseRev };
+    // in the buffer before it goes out, so a reload while it is on its way can tell whether it was taken
+    keepUnsaved(baseRev);
+    return api.put(app.projectId!, data, baseRev, keepalive, { device: DEVICE, writeId: sent.writeId, ...(keepLabel ? { keep: keepLabel } : {}) });
+  },
   onStatus: showStatus,
   onRejected,
   // what is still unsaved after a write is now based on the new rev; once nothing is, the buffer goes
@@ -77,11 +91,16 @@ let bufferWarned = false;
 
 /** Keeps what is unsaved in the open Project at `baseRev`; says once when the browser will not keep it. */
 function keepUnsaved(baseRev: number): void {
-  if (saveUnsaved(store(), app.projectId!, app.S, baseRev) || bufferWarned) return;
+  const writeId = sent?.baseRev === baseRev ? sent.writeId : undefined;
+  if (saveUnsaved(store(), app.projectId!, app.S, baseRev, writeId) || bufferWarned) return;
   bufferWarned = true;
   toast('Браузърът не пази незаписаното: не презареждайте, докато няма връзка.');
 }
 
+/** A name for one write, unique enough that the server's last one is told from any other (#82). */
+function newWriteId(): string {
+  try { return crypto.randomUUID(); } catch { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
+}
 
 function showStatus(s: SyncStatus): void {
   const el = $('syncState');
@@ -137,7 +156,8 @@ async function openProject(id: string): Promise<void> {
   // what was unsaved here last time (a reload, no connection, a deploy) goes up now, migrated, against the rev it was based on
   const unsaved = loadUnsaved(store(), p.id);
   if (unsaved === 'unreadable') toast('Незаписаните промени от миналия път не се четат. Пазят се в браузъра настрана.');
-  const pending = unsaved && unsaved !== 'unreadable' && JSON.stringify(unsaved.data) !== JSON.stringify(p.data) ? unsaved : null;
+  // a write from it the server took before the reload is not a Конфликт with itself (#82)
+  const pending = toSend(unsaved === 'unreadable' ? null : unsaved, p);
   if (pending) {
     // into an Изтрит Проект too: it opens read-only, and the server keeps what was unsaved as an Автоматична Версия (410)
     load({ ...p, data: pending.data, rev: pending.baseRev });
@@ -167,6 +187,7 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
   app.sel = null; app.draft = null;
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
+  sent = null;
   sync.open(p.rev);
   setConflict(null);
   keepLabel = null;

@@ -66,10 +66,12 @@ electro/
 
 ### Данни (SQLite)
 
-- `projects(id, name, data JSON, rev, created_at, updated_at, deleted_at)`
+- `projects(id, name, data JSON, rev, write_id, created_at, updated_at, deleted_at)`
 - `versions(id, project_id, rev, label, data JSON, created_at)`
 
 `rev` се вдига при всеки запис. Клиентът праща `rev`, на който е базирал промяната. Ако не съвпада с текущия, сървърът връща 409 заедно с текущата версия.
+
+Всеки запис носи и `writeId`, а сървърът пази този на последния приет (`write_id`). Буферът в `localStorage` помни `writeId` на изпратения запис. Ако страницата се презареди, докато запис е на път, и при отваряне последният приет `writeId` е този от буфера, записът е приет: буферът минава върху новия `rev` и Конфликт няма (#82). Повторен опит след загубена връзка носи същия `writeId`, затова сървърът го приема върху приетия запис вместо 409.
 
 ### API
 
@@ -77,13 +79,13 @@ electro/
 |---|---|---|
 | GET | `/api/projects` | списък (без `data`) |
 | POST | `/api/projects` | нов: `{name, from: "empty" \| "sample" \| "json", data?}` |
-| GET | `/api/projects/:id` | проект с `data` и `rev` |
-| PUT | `/api/projects/:id` | `{data, baseRev}` → 200 `{rev}` или 409 `{rev, data}` |
+| GET | `/api/projects/:id` | проект с `data`, `rev` и `writeId` на последния приет запис (`null`, ако е без такъв) |
+| PUT | `/api/projects/:id` | `{data, baseRev, writeId?}` → 200 `{rev}` или 409 `{rev, data}`; невалиден `writeId` → 400; `writeId`, равен на последния приет, се приема върху него вместо 409 |
 | PATCH | `/api/projects/:id` | преименуване |
 | DELETE | `/api/projects/:id` | меко изтриване |
 | GET | `/api/projects/:id/versions` | история |
 | POST | `/api/projects/:id/versions` | „Запази версия“ с име |
-| POST | `/api/projects/:id/versions/:vid/restore` | възстановяване (става нов `rev`, нищо не се губи) |
+| POST | `/api/projects/:id/versions/:vid/restore` | възстановяване (става нов `rev`, нищо не се губи); връща проекта с `data` и `writeId` |
 | GET | `/api/health` | |
 
 Сървърът валидира `data` срещу схемата от `shared/` и отказва повреден проект.
