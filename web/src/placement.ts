@@ -20,11 +20,16 @@ export interface PlacementFinding {
 const SOCKET_MIN = 0.3, SOCKET_MAX = 1.5, SWITCH_MAX = 1.0, ACCESS_MIN = 0.4, ACCESS_MAX = 1.2;
 /** within a millimetre counts as on the limit */
 const EPS = 1e-3;
+/** A height to the centimetre, as the Обяснение shows it, so a value shown on the limit passes. */
+const toCm = (v: number) => Math.round(v * 100) / 100;
 
-/** A length as the Обяснение writes it: „0,3 m“, „1,25 m“. */
-const m = (v: number) => num(v).replace(/,?0+$/, '') + ' m';
+/** A value as the Обяснение writes it, without trailing zeros: „0,3 m“, „7,5 m²“. */
+const val = (v: number, unit: string) => num(v).replace(/,?0+$/, '') + ' ' + unit;
+const m = (v: number) => val(v, 'm');
+const sq = (v: number) => val(v, 'm²');
 /** `v` against the range [lo, hi]: „0,2 m < 0,3 m“, or null when it is inside. */
-function outside(v: number, lo: number, hi: number): string | null {
+function outside(raw: number, lo: number, hi: number): string | null {
+  const v = toCm(raw);
   if (v < lo - EPS) return `${m(v)} < ${m(lo)}`;
   if (v > hi + EPS) return `${m(v)} > ${m(hi)}`;
   return null;
@@ -64,10 +69,9 @@ function fewOutlets(P: Project, r: Room): string | null {
   const have = frames(P).filter((f) => deviceRoom(P, f)?.id === r.id).reduce((n, f) => n + f.modules.filter(isOutlet).length, 0);
   return have < need ? `${have} < ${need} (${sq(area)} / ${sq(per)})` : null;
 }
-const sq = (v: number) => num(v).replace(/,?0+$/, '') + ' m²';
 
 /** A мивка or котлон by the name of the мебел in the layout. */
-const WET = /мивк|котлон|sink|hob|cooktop|cooker|stove/i;
+const WET = /мивк|котлон|печк|sink|hob|cooktop|cooker|stove/i;
 
 /** Р5: the nearest мивка or котлон nearer the face of the wall at the Рамка than the Праг Р5. */
 function nearWet(P: Project, f: Frame): string | null {
