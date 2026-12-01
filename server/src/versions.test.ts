@@ -203,11 +203,11 @@ describe('Възстановяване на Версия', () => {
     5: { v: 5, name: 'Баня', layout: { H: 2.7, walls: [oldWall] }, devices: oldDevices, cables: [], seq: {}, accepted: [], settings: { disabledWarnings: [] } },
   };
   const migrated = {
-    v: 8, layout: { H: 2.7, walls: [wall] },
+    v: 9, layout: { H: 2.7, walls: [wall] },
     devices: [
       { id: 'D1', type: 'frame', modules: [{ kind: 'socket' }] },
       { id: 'D2', type: 'frame', modules: [{ kind: 'switch', keys: [{ group: null }] }] },
-      { id: 'D3', type: 'light', power: 15 },
+      { id: 'D3', type: 'light', power: 15, ip: 'IP20' },
     ],
   };
 

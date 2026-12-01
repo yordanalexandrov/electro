@@ -109,7 +109,7 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
 
   const rooms: Room[] = children(home, 'room').filter((r) => onLevel(attr(r, 'level'))).map((r, i) => {
     const id = attr(r, 'id');
-    return { id: `r${i + 1}`, name: attr(r, 'name') ?? '', kind: null, pts: children(r, 'point').map((pt): [number, number] => [m((num(pt, 'x') ?? 0) - ox), m((num(pt, 'y') ?? 0) - oy)]), ...(id ? { sh3dId: id } : {}) };
+    return { id: `r${i + 1}`, name: attr(r, 'name') ?? '', kind: null, bonding: false, pts: children(r, 'point').map((pt): [number, number] => [m((num(pt, 'x') ?? 0) - ox), m((num(pt, 'y') ?? 0) - oy)]), ...(id ? { sh3dId: id } : {}) };
   });
 
   P.layout.walls = walls; P.layout.doors = doors; P.layout.rooms = rooms; P.layout.furniture = furniture;

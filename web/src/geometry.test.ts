@@ -14,7 +14,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15 },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20' },
     );
     const c = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '#000', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
@@ -50,7 +50,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15 },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20' },
     );
     const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },
@@ -114,7 +114,7 @@ describe('plan helpers', () => {
     expect(isEmptyProject(emptyProject())).toBe(true);
     expect(isEmptyProject(room())).toBe(false);
     const p = emptyProject();
-    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15 });
+    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20' });
     expect(isEmptyProject(p)).toBe(false);
   });
 
@@ -127,8 +127,8 @@ describe('Стаи', () => {
   const flat = () => {
     const p = emptyProject();
     p.layout.rooms.push(
-      { id: 'r1', name: 'Баня', kind: 'bathroom', pts: [[0, 0], [2, 0], [2, 2], [0, 2]] },
-      { id: 'r2', name: ' ', kind: null, pts: [[2, 0], [5, 0], [5, 2], [3, 3], [2, 2]] },
+      { id: 'r1', name: 'Баня', kind: 'bathroom', bonding: false, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] },
+      { id: 'r2', name: ' ', kind: null, bonding: false, pts: [[2, 0], [5, 0], [5, 2], [3, 3], [2, 2]] },
     );
     return p;
   };

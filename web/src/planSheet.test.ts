@@ -11,7 +11,7 @@ function room(): Project {
   p.layout.H = 2.5;
   p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
   p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
-  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15 });
+  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15, ip: 'IP20' });
   return p;
 }
 

@@ -6,6 +6,7 @@ import type { Draft, Selection, Snap } from './state.ts';
 import { markColour, type C } from './theme.ts';
 import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { cleanPt } from './snap.ts';
+import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
@@ -34,6 +35,8 @@ export interface PlanScene {
   marks?: Map<string, CheckMark>;
   /** „Цвят на плана“ (§6 т. 6): by the type of the Cable (its сечение), or by its Верига */
   colorBy?: 'type' | 'circuit';
+  /** the layer of the zones 0/1/2 in the баня (§10 т. 7) */
+  bathZones?: boolean;
 }
 
 const deg = (rad: number): number => rad * 180 / Math.PI;
@@ -60,6 +63,11 @@ export function renderPlan(sc: PlanScene): string {
     if (view.s >= 30 && r.area) out.push(text(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' }));
     if (view.s >= 30 && sc.showLabels && r.name.trim()) out.push(text(p.x, p.y - 14, r.name.trim(), { fill: C.fg, size: 12, family: C.font, align: 'center', base: 'middle' }));
     if (mark) badge(p.x, p.y + 16, mark);
+  }
+  // zone 0 is under zone 1 in the plan, so the plan shows zones 2 and 1
+  if (sc.bathZones) for (const z of zoneShapes(S)) {
+    if (z.zone === 0) continue;
+    out.push(el('polygon', { points: points(z.pts), fill: ZONE_COLOURS[z.zone], 'fill-opacity': ZONE_OPACITY[z.zone], stroke: ZONE_COLOURS[z.zone], 'stroke-width': 1, 'data-zone': z.zone }));
   }
   for (const f of S.layout.furniture) {
     const p = toScreen(f.x, f.y);

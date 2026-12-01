@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkById, emptyProject as newProject, sampleProject, type Device, type Project } from '@electro/shared';
+import { checkById, emptyProject as newProject, readProject, sampleProject, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkMarks, checkReport, validate } from './validate.ts';
 
@@ -7,7 +7,7 @@ import { acceptDeviation, checkMarks, checkReport, validate } from './validate.t
 function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 'switch1' = 'socket1'): Device {
   const at = { id, name, wallId: null, x: 0, y: 0, z: null };
   if (type === 'frame') return { ...at, z: 0.3, type, ...frameFromTemplate(tpl, null) };
-  if (type === 'light') return { ...at, type, power: 15 };
+  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20' };
   return { ...at, type };
 }
 /** An empty Project whose Табло `t` (not placed yet) has the автомати Q1 and Q2 with the Вериги V and V2. */
@@ -97,9 +97,9 @@ describe('Проверки', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'));
     P.layout.rooms.push(
-      { id: 'r1', name: 'Хол', kind: null, pts: [] },
-      { id: 'r2', name: '', kind: null, pts: [] },
-      { id: 'r3', name: 'Баня', kind: 'bathroom', pts: [] },
+      { id: 'r1', name: 'Хол', kind: null, bonding: false, pts: [] },
+      { id: 'r2', name: '', kind: null, bonding: false, pts: [] },
+      { id: 'r3', name: 'Баня', kind: 'bathroom', bonding: true, pts: [] },
     );
     expect(validate(P)).toEqual([
       { check: 'Л7', sel: { kind: 'room', id: 'r1' }, name: 'Стая Хол' },
@@ -110,11 +110,114 @@ describe('Проверки', () => {
   it('keep the acceptance of Л7 while the Стая has no Вид', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'));
-    P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: null, pts: [] });
+    P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: null, bonding: false, pts: [] });
     P.accepted.push({ check: 'Л7', objectId: 'r1', reason: '' });
     expect(checkReport(P)).toMatchObject({ warnings: [], accepted: [{ name: 'Стая Хол' }], keep: P.accepted });
     P.layout.rooms[0]!.kind = 'living';
     expect(checkReport(P)).toMatchObject({ accepted: [], keep: [] });
+  });
+});
+
+describe('Проверки за банята (Б1–Б6)', () => {
+  /**
+   * A баня 3 × 2,5 m with the additional bonding, a вана against the wall W1 from x = 0,15 to 1,85,
+   * and a panel in the hall behind W1. Only the Проверки Б are looked at.
+   */
+  function bathroom(): Project {
+    const P = emptyProject();
+    P.layout.walls.push({ id: 'W1', name: 'W1', x1: 0, y1: 0, x2: 3, y2: 0, th: 0.12, material: 'brick' });
+    P.layout.rooms.push(
+      { id: 'r1', name: 'Баня', kind: 'bathroom', bonding: true, pts: [[0, 0.06], [3, 0.06], [3, 2.5], [0, 2.5]] },
+      { id: 'r2', name: 'Коридор', kind: 'corridor', bonding: false, pts: [[0, -2], [3, -2], [3, -0.06], [0, -0.06]] },
+    );
+    P.layout.furniture.push({ name: 'Вана', x: 1, y: 0.41, w: 1.7, d: 0.7, h: 0.55 });
+    P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'W1', t: 0.5, side: -1, z: 1.5 });
+    return P;
+  }
+  /** A device on W1 in the баня, `x` m from the start of the wall, at the height `z`. */
+  const onW1 = (d: Device, x: number, z: number): Device => ({ ...d, wallId: 'W1', t: x / 3, side: 1, z });
+  const frame = (id: string, tpl: Parameters<typeof frameFromTemplate>[0], ip: string): Device =>
+    ({ id, name: id, wallId: null, z: null, type: 'frame', ...frameFromTemplate(tpl, 'bathroom'), ip });
+  const bath = (P: Project) => found(P).filter((f) => f.startsWith('Б'));
+  /** A лампа on the ceiling at (x, y). */
+  const lamp = (id: string, x: number, y: number, ip = 'IP20'): Device => ({ id, name: id, wallId: null, x, y, z: null, type: 'light', power: 15, ip });
+
+  it('pass a баня with the bonding and nothing in its zones', () => {
+    expect(bath(bathroom())).toEqual([]);
+  });
+
+  it('report a device in zone 0 as Б1, and its IP under IPX7 as Б2', () => {
+    const P = bathroom();
+    P.devices.push(onW1(dev('b', 'box', 'РК1'), 1, 0.3), onW1(frame('К1', 'switch1', 'IPX7'), 1.2, 0.3));
+    expect(bath(P)).toEqual(['Б1 Разклонителна кутия РК1', 'Б1 Рамка К1']);
+    P.devices.push({ ...onW1(frame('К2', 'switch1', 'IP44'), 1.4, 0.3) });
+    expect(bath(P)).toContain('Б2 Рамка К2');
+  });
+
+  it('report a лампа under IPX4 in zones 1 and 2 as Б2, and pass it with IP44', () => {
+    const P = bathroom();
+    P.layout.H = 2.2;
+    P.devices.push(lamp('Л1', 1, 0.5), lamp('Л2', 2.2, 0.5), lamp('Л3', 1, 0.5, 'IP44'));
+    expect(bath(P)).toEqual(['Б2 Лампа Л1', 'Б2 Лампа Л2']);
+  });
+
+  it('report a ключ or a контакт in zone 1 as Б3, and an IP44 лампа there not', () => {
+    const P = bathroom();
+    P.layout.H = 2.2;
+    P.devices.push(onW1(frame('К1', 'socket1', 'IP44'), 1, 1.2), onW1(frame('Кл1', 'switch1', 'IP44'), 0.5, 1.2), lamp('Л1', 1, 0.5, 'IP44'));
+    expect(bath(P)).toEqual(['Б3 Рамка К1', 'Б3 Рамка Кл1']);
+  });
+
+  it('report a кутия in zone 1 as Б3 unless it feeds a лампа in the zone', () => {
+    const P = bathroom();
+    P.layout.H = 2.2;
+    P.devices.push(onW1(dev('b', 'box', 'РК1'), 1, 2.0), lamp('l', 1, 0.5, 'IP44'));
+    expect(bath(P)).toEqual(['Б3 Разклонителна кутия РК1']);
+    link(P, 'c1', 'b', 'l');
+    expect(bath(P)).toEqual([]);
+  });
+
+  it('report a контакт 230 V in zone 2 as Б4, and pass a ключ and an USB гнездо there', () => {
+    const P = bathroom();
+    const usb = frame('U1', 'socket1', 'IP44');
+    if (usb.type === 'frame') usb.modules = [{ kind: 'socket', size: 1, socket: 'usb' }];
+    P.devices.push(onW1(frame('К1', 'socket1', 'IP44'), 2.2, 1.2), onW1(frame('Кл1', 'switch1', 'IP44'), 2.3, 1.2), onW1(usb, 2.4, 1.2));
+    expect(bath(P)).toEqual(['Б4 Рамка К1']);
+  });
+
+  it('report a panel in a баня as Б5', () => {
+    const P = bathroom();
+    P.devices.push(onW1(dev('t2', 'panel', 'Т2'), 2.8, 1.5));
+    expect(bath(P)).toEqual(['Б5 Табло Т2']);
+  });
+
+  it('report a баня without the additional bonding as Б6, for the Стая', () => {
+    const P = bathroom();
+    P.layout.rooms[0]!.bonding = false;
+    expect(validate(P).filter((f) => f.check === 'Б6')).toEqual([{ check: 'Б6', sel: { kind: 'room', id: 'r1' }, name: 'Стая Баня' }]);
+  });
+
+  it('report Б2 for a Рамка migrated from v5 (an IP20 гнездо) in zone 1 or 2 of a баня', () => {
+    // v5 had no Вид and no IP: the migration to v6 gives the socket IP20 whatever its Стая (#41)
+    const v5 = {
+      v: 5, name: 'Баня', seq: {}, cables: [], accepted: [], settings: { disabledWarnings: [] },
+      layout: {
+        H: 2.6,
+        walls: [{ id: 'W1', name: 'W1', x1: 0, y1: 0, x2: 3, y2: 0, th: 0.12 }],
+        rooms: [{ name: 'Баня', pts: [[0, 0.06], [3, 0.06], [3, 2.5], [0, 2.5]] }],
+        furniture: [{ name: 'Вана', x: 1, y: 0.41, w: 1.7, d: 0.7, h: 0.55 }],
+      },
+      devices: [
+        { id: 'k1', type: 'socket', name: 'К1', wallId: 'W1', t: 1 / 3, side: 1, z: 1.2 },
+        { id: 'k2', type: 'socket', name: 'К2', wallId: 'W1', t: 2.2 / 3, side: 1, z: 1.2 },
+      ],
+    };
+    const read = readProject(v5);
+    if (!read.ok) throw new Error(JSON.stringify(read.errors));
+    const P = read.project;
+    expect(P.devices.map((d) => d.type === 'frame' && d.ip)).toEqual(['IP20', 'IP20']);
+    P.layout.rooms[0]!.kind = 'bathroom';
+    expect(bath(P)).toEqual(expect.arrayContaining(['Б2 Рамка К1', 'Б2 Рамка К2']));
   });
 });
 
@@ -256,7 +359,7 @@ describe('Проверки за разположение', () => {
   function room(kind: Project['layout']['rooms'][number]['kind'] = 'other'): Project {
     const P = emptyProject();
     P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
-    P.layout.rooms.push({ id: 'r1', name: 'Хол', kind, pts: [[0, 0], [4, 0], [4, 3], [0, 3]] });
+    P.layout.rooms.push({ id: 'r1', name: 'Хол', kind, bonding: false, pts: [[0, 0], [4, 0], [4, 3], [0, 3]] });
     P.devices.push(dev('t', 'panel', 'Т1'));
     return P;
   }

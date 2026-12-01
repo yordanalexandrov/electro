@@ -1,6 +1,7 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
 import type { CablePoint, Device, DeviceType, Project } from '@electro/shared';
 import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
+import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { deviceRoom, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
@@ -38,9 +39,9 @@ export function commit(): void {
 }
 /** Saves a change the app made itself, with nothing else to redraw: an Прието отклонение whose Проверка now passes. */
 export function saveChange(): void { onCommit(); }
-export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, planColor: app.planColor })); } catch { /* ignore */ } }
+export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, planColor: app.planColor })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'type'; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'type'; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {
@@ -58,7 +59,7 @@ export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   const d = newDevice(S, kind, snap);
   S.devices.push(d); app.sel = { kind: 'device', id: d.id }; commit(); return d;
 }
-/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of the Мощност на лампа of the Project. */
+/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of the Мощност на лампа of the Project, IP44 in a баня. */
 function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
   const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
   if (kind === 'frame') {
@@ -67,7 +68,7 @@ function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
     return { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
   }
   const name = nextName(S, kind, TYPES[kind].short);
-  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower };
+  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower, ip: lampIp(deviceRoom(S, snap)?.kind ?? null) };
   return { ...at, type: kind, name };
 }
 /** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */

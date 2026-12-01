@@ -126,7 +126,7 @@ describe('importSh3d', () => {
       + '<furnitureGroup id="g"><light id="l-1" name="Лампа" x="200" y="250" width="30" depth="30" height="20" power="0.5"/></furnitureGroup>'
       + '<pieceOfFurniture id="hidden" name="Скрит" x="1" y="1" width="1" depth="1" height="1" visible="false"/>';
     const r = read(sh3d(BOX + room + furn));
-    expect(r.project.layout.rooms).toEqual([{ id: 'r1', name: 'Спалня', kind: null, pts: [[0, 0], [4, 0], [4, 3]], sh3dId: 'room-1' }]);
+    expect(r.project.layout.rooms).toEqual([{ id: 'r1', name: 'Спалня', kind: null, bonding: false, pts: [[0, 0], [4, 0], [4, 3]], sh3dId: 'room-1' }]);
     expect(r.project.layout.furniture).toEqual([
       { name: 'Легло', x: 2, y: 1, w: 1.6, d: 2, h: 0.5, a: 1.5708, sh3dId: 'pf-1' },
       { name: 'Лампа', x: 1, y: 0.5, w: 0.3, d: 0.3, h: 0.2, a: 0, sh3dId: 'l-1' },
@@ -138,7 +138,7 @@ describe('importSh3d', () => {
     const { readProject } = await import('@electro/shared');
     const r = read(sh3d(BOX + '<doorOrWindow id="d" x="300" y="200" width="90" depth="10" height="210"/><doorOrWindow id="far" x="0" y="0" width="90" depth="10" height="210"/>'));
     expect(readProject(r.project)).toEqual({ ok: true, project: r.project });
-    expect(r.project).toMatchObject({ v: 8, breakers: [], circuits: [], devices: [], cables: [] });
+    expect(r.project).toMatchObject({ v: 9, breakers: [], circuits: [], devices: [], cables: [] });
   });
 
   it('says what is wrong with a file it cannot read', () => {

@@ -8,7 +8,7 @@ import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, new
 function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2' | 'switch1' = 'socket1'): Device {
   const at = { id, name: id, wallId: null, x, y: 0.5, z: null };
   if (type === 'frame') return { ...at, type, ...frameFromTemplate(tpl, null) };
-  if (type === 'light') return { ...at, type, power: 15 };
+  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20' };
   return { ...at, type };
 }
 const link = (P: Project, id: string, a: string, b: string, circuitId: string | null) =>
@@ -159,8 +159,8 @@ describe('the name of a Верига', () => {
   function withRooms(): Project {
     const P = board();
     P.layout.rooms.push(
-      { id: 'r1', name: 'Хол', kind: 'living', pts: [[0, 0], [2.5, 0], [2.5, 1], [0, 1]] },
-      { id: 'r2', name: 'Кухня', kind: 'kitchen', pts: [[2.5, 0], [5, 0], [5, 1], [2.5, 1]] },
+      { id: 'r1', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0], [2.5, 0], [2.5, 1], [0, 1]] },
+      { id: 'r2', name: 'Кухня', kind: 'kitchen', bonding: false, pts: [[2.5, 0], [5, 0], [5, 1], [2.5, 1]] },
     );
     P.circuits.forEach((c) => { c.name = ''; });
     return P;

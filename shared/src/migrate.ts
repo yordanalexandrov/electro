@@ -52,6 +52,17 @@ export const MIGRATIONS: Migrations = {
   // v7 → v8 (#63): doors get a kind and the height of their bottom, both filled by the schema,
   // and the layout may keep the ids of Sweet Home 3D. Nothing to move.
   7: (d) => d,
+  // v8 → v9 (spec #27, §5, §7 т. 2): the Стаи get the flag „допълнително изравняване на
+  // потенциалите“, off, and the lamps an IP, IP20. Neither looks at the Вид на Стая: a баня
+  // without the flag gives Б6, and a lamp under IPX4 in its zones gives Б2.
+  8: (d) => {
+    const layout = isDoc(d.layout) ? d.layout : {};
+    return {
+      ...d,
+      layout: { ...layout, rooms: mapDocs(layout.rooms, (r) => ({ ...r, bonding: r.bonding ?? false })) },
+      devices: mapDocs(d.devices, (dev) => (dev.type === 'light' ? { ...dev, ip: dev.ip ?? 'IP20' } : dev)),
+    };
+  },
 };
 
 /** A device of v5 in v6: a socket or a switch as a Рамка with one Модул, a lamp with 15 W. */

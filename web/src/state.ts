@@ -69,6 +69,8 @@ export const app = {
   shiftDown: false,
   /** the layer of the belts, on its own; it shows anyway while the tool „Кабел“ is active */
   showBelts: false,
+  /** the layer of the zones 0/1/2 in the баня (§10 т. 7) */
+  showBathZones: false,
   fixDevH: true, // 3D: use preset device heights instead of the clicked height
   cableType: '3x2.5',
   /** the heights the HUD sets for a new device, m; a kind not in it takes its default (`placeZ`) */

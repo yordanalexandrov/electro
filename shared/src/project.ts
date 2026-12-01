@@ -1,4 +1,4 @@
-// Project document, schema v8. Plan coordinates in metres:
+// Project document, schema v9. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { checkById } from './checks.ts';
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
@@ -67,6 +67,8 @@ export const RoomSchema = z.object({
   id: z.string(),
   name: z.string().default(''),
   kind: RoomKindSchema.nullable().default(null),
+  /** „допълнително изравняване на потенциалите“ (spec #27, §5): a баня without it gives Б6 */
+  bonding: z.boolean().default(false),
   area: z.number().optional(),
   pts: z.array(z.tuple([z.number(), z.number()])),
   sh3dId: z.string().optional(),
@@ -131,8 +133,8 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     orient: z.enum(['h', 'v']).default('h'),
     modules: z.array(ModuleSchema),
   }),
-  /** Лампа, with its power in W */
-  PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative() }),
+  /** Лампа, with its power in W and its IP: IP20, IP44 in a баня (§7 т. 2) */
+  PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative(), ip: z.string().default('IP20') }),
 ]);
 export type Device = z.infer<typeof DeviceSchema>;
 export type Frame = Extract<Device, { type: 'frame' }>;

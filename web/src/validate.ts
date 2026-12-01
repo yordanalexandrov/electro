@@ -5,6 +5,7 @@
 import { checkById, type AcceptedDeviation, type CheckDef, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
+import { bathChecks } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
 import { circuitById, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
 import { placementFindings } from './placement.ts';
@@ -41,8 +42,10 @@ export function validate(P: Project): Finding[] {
     }
     for (const check of routeFindings(P, c)) at(check, 'cable', c.id, c.name);
   }
+  const bath = bathChecks(P);
   for (const d of P.devices) {
     const n = deviceCables(P, d).length, name = `${TYPES[d.type].label} ${d.name}`;
+    for (const check of bath.device(d)) at(check, 'device', d.id, name);
     if (n === 0 && d.type !== 'panel') at('Л15', 'device', d.id, name);
     if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
     if (d.type === 'panel' && n === 0 && P.cables.length) at('Л17', 'device', d.id, name);
@@ -51,6 +54,7 @@ export function validate(P: Project): Finding[] {
   // a Стая without a Вид counts as „жилищна“ (§7 т. 6)
   for (const r of P.layout.rooms) {
     if (r.kind === null) at('Л7', 'room', r.id, roomLabel(P, r));
+    for (const check of bath.room(r)) at(check, 'room', r.id, roomLabel(P, r));
   }
   for (const f of placementFindings(P)) {
     const d = f.kind === 'device' ? devById(P, f.id) : undefined, r = f.kind === 'room' ? roomById(P, f.id) : undefined;
