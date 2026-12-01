@@ -296,6 +296,32 @@ describe('GET /api/projects/:id', () => {
   });
 });
 
+describe('GET /api/projects/:id/rev', () => {
+  it('answers with the rev and whether the Project is deleted, without the document (§4.3 т. 3)', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    await put(p.id, { data: { ...(await get(p.id)).data, name: 'Баня 2' }, baseRev: 1 });
+
+    const res = await app.inject({ method: 'GET', url: `/api/projects/${p.id}/rev` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ rev: 2, deletedAt: null });
+
+    await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
+    const gone = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/rev` })).json();
+    expect(gone.rev).toBe(2);
+    expect(typeof gone.deletedAt).toBe('string');
+  });
+
+  it('answers an unknown Project with 404', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/projects/няма/rev' })).statusCode).toBe(404);
+  });
+
+  it('is not an opening: the 90-day clock of an Изтрит Проект keeps running', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    await app.inject({ method: 'GET', url: `/api/projects/${p.id}/rev` });
+    expect((await list())[0].lastOpenedAt).toBeNull();
+  });
+});
+
 describe('POST /api/projects/:id/duplicate', () => {
   const duplicate = async (id: string, payload: object = {}) => {
     const res = await app.inject({ method: 'POST', url: `/api/projects/${id}/duplicate`, payload });
