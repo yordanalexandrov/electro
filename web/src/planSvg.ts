@@ -1,0 +1,178 @@
+// План: the 2D top view as SVG markup. A pure function of the Project and the view,
+// so the same drawing serves the screen and, later, print.
+import type { CablePoint, Device, Project } from '@electro/shared';
+import { CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import type { Draft, Selection, Snap } from './state.ts';
+import type { C } from './theme.ts';
+import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
+import { cleanPt } from './snap.ts';
+import { clamp, cm, esc, fmt } from './util.ts';
+
+export interface PlanView { s: number; ox: number; oy: number }
+export interface PlanScene {
+  S: Project;
+  /** px per metre and the screen position of the origin */
+  view: PlanView;
+  /** size of the drawing in px */
+  W: number;
+  H: number;
+  colors: typeof C;
+  sel: Selection | null;
+  draft: Draft | null;
+  /** the pointer, snapped */
+  snap: Snap | null;
+  showGrid: boolean;
+  showLabels: boolean;
+  /** the last pointer was a finger: the snap mark shows only while drafting */
+  isTouchOnly: boolean;
+  /** colour of the Cable being drafted */
+  draftColor: string;
+}
+
+/** A number for an attribute: at most two decimals, no trailing zeros. */
+const num = (v: number): string => String(Math.round(v * 100) / 100);
+type Attrs = Record<string, string | number | undefined>;
+function attrs(a: Attrs): string {
+  let s = '';
+  for (const [k, v] of Object.entries(a)) if (v !== undefined) s += ` ${k}="${typeof v === 'number' ? num(v) : esc(v)}"`;
+  return s;
+}
+const el = (tag: string, a: Attrs): string => `<${tag}${attrs(a)}/>`;
+/** Where a text sits on its point, as canvas `textAlign` and `textBaseline` named it. */
+const ANCHOR = { center: 'middle', left: 'start' } as const;
+// the SVG baselines that put the text where the canvas ones did, measured in Chrome to within ~0.5 px
+const BASELINE = { middle: 'middle', top: 'hanging', bottom: 'text-after-edge' } as const;
+interface TextStyle { fill: string; size: number; family: string; align: keyof typeof ANCHOR; base: keyof typeof BASELINE; bold?: boolean; transform?: string }
+function text(x: number, y: number, str: string, t: TextStyle): string {
+  return `<text${attrs({ x, y, fill: t.fill, 'font-size': t.size, 'font-family': t.family, 'font-weight': t.bold ? 'bold' : undefined, 'text-anchor': ANCHOR[t.align], 'dominant-baseline': BASELINE[t.base], transform: t.transform })}>${esc(str)}</text>`;
+}
+const deg = (rad: number): number => rad * 180 / Math.PI;
+const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) * s);
+/** A plus sign of half-size `h` on (x, y). */
+const cross = (x: number, y: number, h: number): string => `M${num(x - h)} ${num(y)}H${num(x + h)}M${num(x)} ${num(y - h)}V${num(y + h)}`;
+
+export function renderPlan(sc: PlanScene): string {
+  const { S, view, colors: C, sel } = sc;
+  const toScreen = (x: number, y: number) => ({ x: view.ox + x * view.s, y: view.oy + y * view.s });
+  const points = (pts: XY[]) => pts.map((p) => { const q = toScreen(p.x, p.y); return num(q.x) + ',' + num(q.y); }).join(' ');
+  const out: string[] = [el('rect', { width: sc.W, height: sc.H, fill: C.paper })];
+  if (sc.showGrid) grid();
+  for (const r of S.layout.rooms) {
+    out.push(el('polygon', { points: points(r.pts.map(([x, y]) => ({ x, y }))), fill: C.floor, 'fill-opacity': 0.75 }));
+    if (view.s >= 30 && r.area) { const c = polyCentroid(r.pts), p = toScreen(c.x, c.y); out.push(text(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
+  }
+  for (const f of S.layout.furniture) {
+    const p = toScreen(f.x, f.y);
+    out.push(el('rect', { x: -f.w / 2 * view.s, y: -f.d / 2 * view.s, width: f.w * view.s, height: f.d * view.s, transform: `translate(${num(p.x)} ${num(p.y)}) rotate(${num(deg(f.a || 0))})`, fill: 'none', stroke: C.muted, 'stroke-width': 1, 'stroke-dasharray': '3 3', 'stroke-linecap': 'butt' }));
+    if (view.s >= 55 && sc.showLabels) out.push(text(p.x, p.y, f.name, { fill: C.muted, size: 10, family: C.font, align: 'center', base: 'middle' }));
+  }
+  for (const w of S.layout.walls) {
+    const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2); const isSel = !!sel && sel.kind === 'wall' && sel.id === w.id;
+    const lw = wallWidth(w.th, view.s);
+    out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: isSel ? C.acc : C.wall, 'stroke-width': lw, 'stroke-linecap': 'square' }));
+    if (view.s >= 30 && wallLen(w) > Math.max(0.45, 70 / view.s)) { // name and length beside the wall, upright
+      const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const ang = Math.atan2(b.y - a.y, b.x - a.x); const off = lw / 2 + 10;
+      const px = m.x - Math.sin(ang) * off, py = m.y + Math.cos(ang) * off;
+      let ra = ang; if (ra > Math.PI / 2 || ra < -Math.PI / 2) ra += Math.PI;
+      out.push(text(px, py, w.name + ' · ' + fmt(wallLen(w)) + ' м', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle', transform: `rotate(${num(deg(ra))} ${num(px)} ${num(py)})` }));
+    }
+    if (isSel) for (const p of [a, b]) out.push(el('circle', { cx: p.x, cy: p.y, r: 6, fill: C.dev, stroke: C.acc, 'stroke-width': 2 }));
+  }
+  for (const o of S.layout.doors) { // a gap in the wall, crossed by an accent line
+    const w = wallById(S, o.wallId); if (!w) continue; const L = wallLen(w);
+    const pa = wallPt(w, clamp(o.t - o.w / 2 / L, 0, 1)), pb = wallPt(w, clamp(o.t + o.w / 2 / L, 0, 1)); const a = toScreen(pa.x, pa.y), b = toScreen(pb.x, pb.y);
+    const seg = { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+    out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': wallWidth(w.th, view.s) + 2, 'stroke-linecap': 'butt' }));
+    out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 2, 'stroke-linecap': 'butt' }));
+  }
+  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id);
+  for (const d of S.devices) device(d, !!sel && sel.kind === 'device' && sel.id === d.id);
+  const snap = sc.snap;
+  if (sc.draft) draft(sc.draft, snap);
+  if (snap && (!sc.isTouchOnly || sc.draft)) snapMark(snap);
+  const o = toScreen(0, 0);
+  out.push(el('path', { d: cross(o.x, o.y, 8), stroke: C.gM, 'stroke-width': 1 }));
+  // lines end and join round unless they say otherwise, as the canvas Plan drew them
+  return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
+
+  /** What is being drawn, up to the snapped pointer. */
+  function draft(dr: Draft, snap: Snap | null): void {
+    if (dr.type === 'wall') {
+      const pts = dr.pts.slice(); if (snap) pts.push(snap as XY);
+      out.push(el('polyline', { points: points(pts), fill: 'none', stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': wallWidth(WALL_T, view.s), 'stroke-linecap': 'square' }));
+      if (pts.length >= 2) { const a = pts[pts.length - 2]!, b = pts[pts.length - 1]!; const m = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2); out.push(text(m.x, m.y - 12, fmt(Math.hypot(a.x - b.x, a.y - b.y)) + ' м', { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' })); }
+      for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
+    } else {
+      const pts = dr.pts.slice(); if (snap) pts.push(snap.kind ? cleanPt(snap) : snap as CablePoint);
+      cable(sc.draftColor, pts, true);
+    }
+  }
+  /** A crosshair on the snapped point, with what it snapped to. */
+  function snapMark(sn: Snap): void {
+    const p = sn.kind ? ptRP(S, cleanPt(sn)) : sn as XY; const s = toScreen(p.x, p.y);
+    out.push(el('circle', { cx: s.x, cy: s.y, r: 8, fill: 'none', stroke: C.acc, 'stroke-width': 1.5 }));
+    out.push(el('path', { d: cross(s.x, s.y, 12), stroke: C.acc, 'stroke-width': 1.5 }));
+    if (sn.label) out.push(text(s.x + 12, s.y - 8, sn.label, { fill: C.fg, size: 11, family: C.font, align: 'left', base: 'bottom' }));
+  }
+  /** Lines every 10 cm (every 50 cm when zoomed out), whole metres stronger, on whole pixels. */
+  function grid(): void {
+    const step = view.s >= 40 ? GRID : 0.5;
+    const axis = (from: number, to: number, line: (v: number, major: boolean) => void) => {
+      // stepped by adding, as the canvas Plan did, so every line lands on the same pixel
+      for (let v = Math.floor(from / step) * step; v <= to; v += step) line(v, Math.abs(v - Math.round(v)) < 1e-6);
+    };
+    axis(-view.ox / view.s, (sc.W - view.ox) / view.s, (x, major) => { const sx = Math.round(toScreen(x, 0).x) + 0.5; out.push(el('line', { x1: sx, y1: 0, x2: sx, y2: sc.H, stroke: major ? C.gM : C.gm, 'stroke-width': 1 })); });
+    axis(-view.oy / view.s, (sc.H - view.oy) / view.s, (y, major) => { const sy = Math.round(toScreen(0, y).y) + 0.5; out.push(el('line', { x1: 0, y1: sy, x2: sc.W, y2: sy, stroke: major ? C.gM : C.gm, 'stroke-width': 1 })); });
+  }
+
+  /** A device as its symbol; wall devices are turned to face out of their wall. */
+  function device(d: Device, isSel: boolean): void {
+    const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
+    let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
+    const turned = d.type === 'panel' || d.type === 'socket';
+    out.push(`<g${attrs({ transform: `translate(${num(s.x)} ${num(s.y)}) rotate(${turned ? num(deg(ang)) : 0})` })}>`);
+    const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.8 }, line = { fill: 'none', stroke: C.fg, 'stroke-width': 1.8 };
+    if (isSel) out.push(el('circle', { r: r * 1.9, fill: C.acc, 'fill-opacity': 0.3 }));
+    if (d.type === 'panel') {
+      out.push(el('rect', { x: -r * 1.3, y: -r * 0.8, width: r * 2.6, height: r * 1.6, fill: C.fg }));
+      out.push(text(0, 1, 'Т', { fill: C.dev, size: Math.round(r * 1.1), family: C.font, align: 'center', base: 'middle', bold: true }));
+    } else if (d.type === 'box') {
+      out.push(el('rect', { x: -r * 0.75, y: -r * 0.75, width: r * 1.5, height: r * 1.5, transform: 'rotate(45)', ...sym }));
+      out.push(el('circle', { r: r * 0.25, fill: C.fg }));
+    } else if (d.type === 'socket') {
+      out.push(el('circle', { r, ...sym }));
+      out.push(el('path', { d: `M${num(-r * 0.5)} 0H${num(r * 0.5)}M0 ${num(-r)}V${num(-r * 1.7)}`, ...line }));
+    } else if (d.type === 'switch') {
+      out.push(el('circle', { r: r * 0.8, ...sym }));
+      out.push(el('path', { d: `M0 0L${num(r * 1.1)} ${num(-r * 1.4)}L${num(r * 1.5)} ${num(-r * 1.2)}`, ...line }));
+    } else if (d.type === 'light') {
+      const k = r * 0.6;
+      out.push(el('circle', { r: r * 0.85, ...sym }));
+      out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
+    }
+    out.push('</g>');
+    if (view.s >= 35 && sc.showLabels) {
+      out.push(text(s.x, s.y + r + 4, d.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'top' }));
+      if (view.s >= 70 && d.wallId) out.push(text(s.x, s.y + r + 17, cm(p.z) + ' см', { fill: C.muted, size: 10, family: C.mono, align: 'center', base: 'top' }));
+    }
+  }
+
+  /** A Cable, dashed where it runs on the ceiling, with its points; risers are ringed. */
+  function cable(color: string, pts: CablePoint[], isSel: boolean): void {
+    const P = pts.map((p) => ptRP(S, p)); const Z = pts.map((p) => ptPos(S, p).z);
+    for (let i = 1; i < P.length; i++) {
+      const sa = toScreen(P[i - 1]!.x, P[i - 1]!.y), sb = toScreen(P[i]!.x, P[i]!.y);
+      if (Math.hypot(sa.x - sb.x, sa.y - sb.y) < 0.5) continue;
+      const ceil = isCeil(S, Z[i - 1]!) && isCeil(S, Z[i]!); const seg = { x1: sa.x, y1: sa.y, x2: sb.x, y2: sb.y };
+      if (isSel) out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
+      out.push(el('line', { ...seg, stroke: color, 'stroke-width': isSel ? 3 : 2.2, 'stroke-dasharray': ceil ? '7 5' : undefined }));
+    }
+    for (let i = 0; i < P.length; i++) {
+      if (pts[i]!.kind === 'device') continue; const s = toScreen(P[i]!.x, P[i]!.y);
+      const riser = (i > 0 && Math.abs(Z[i - 1]! - Z[i]!) > CEIL_EPS) || (i < P.length - 1 && Math.abs(Z[i + 1]! - Z[i]!) > CEIL_EPS);
+      out.push(el('circle', { cx: s.x, cy: s.y, r: riser ? 5 : 3, fill: C.dev, stroke: color, 'stroke-width': riser ? 2 : 1.5 }));
+      if (riser) out.push(el('circle', { cx: s.x, cy: s.y, r: 1.5, fill: color }));
+      if (isSel && view.s >= 45 && !isCeil(S, Z[i]!)) out.push(text(s.x + 6, s.y - 4, String(cm(Z[i]!)), { fill: C.muted, size: 10, family: C.mono, align: 'left', base: 'bottom' }));
+    }
+  }
+}

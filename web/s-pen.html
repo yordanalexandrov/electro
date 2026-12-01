@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>S Pen: тестова страница</title>
+<style>
+  :root { --bg:#eef0f3; --panel:#fff; --line:#cfd4dc; --fg:#1d232c; --muted:#5f6977; --accent:#f08a24; --pen:#2563eb; --touch:#c23b3b; --mouse:#2e8b57; color-scheme:light; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#15181d; --panel:#20252d; --line:#363d48; --fg:#e6e9ee; --muted:#9aa3b0; color-scheme:dark; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:2; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0 8px 0 0; }
+  button, select { font:inherit; min-height:40px; padding:4px 12px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--fg); }
+  button.on { background:var(--accent); color:#1d232c; border-color:var(--accent); }
+  main { padding:12px; display:grid; gap:12px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+  h2 { font-size:14px; margin:0 0 8px; }
+  #status { font:12px/1.5 ui-monospace, monospace; color:var(--muted); }
+  .surface { position:relative; height:60vh; min-height:320px; border:1px solid var(--line); border-radius:6px; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; background:var(--bg); }
+  .surface canvas { display:block; width:100%; height:100%; }
+  #hoverBox { position:absolute; left:24px; top:24px; width:120px; height:120px; border-radius:6px; background:#9aa3b0; display:grid; place-items:center; color:#1d232c; font-size:12px; text-align:center; }
+  #hoverBox:hover { background:var(--accent); }
+  #surface3d[hidden], #surface2d[hidden] { display:none; }
+  .surface:fullscreen { height:100%; border:0; border-radius:0; }
+  .fsExit { display:none; position:absolute; left:50%; top:72px; transform:translateX(-50%); }
+  .surface:fullscreen .fsExit { display:block; }
+  #surface3d canvas { position:absolute; inset:0; }
+  table { border-collapse:collapse; font:12px ui-monospace, monospace; }
+  td, th { border:1px solid var(--line); padding:2px 8px; text-align:left; }
+  .yes { color:var(--mouse); font-weight:600; }
+  .points { display:grid; gap:10px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); }
+  .point { border:1px solid var(--line); border-radius:6px; padding:8px 10px; display:grid; gap:6px; }
+  .point h3 { font-size:14px; margin:0; }
+  .point p { margin:0; }
+  .point .exp { color:var(--muted); font-size:12px; }
+  .point textarea { font:inherit; min-height:48px; width:100%; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--fg); padding:4px 6px; }
+  .point pre, #log { margin:0; font:11px/1.4 ui-monospace, monospace; white-space:pre-wrap; word-break:break-all; color:var(--muted); }
+  #log { max-height:40vh; overflow:auto; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:8px 14px; border-radius:6px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>S Pen: тестова страница</h1>
+  <label>Устройство <select id="device"></select></label>
+  <label>Браузър <select id="browser"></select></label>
+  <span role="group" aria-label="Платно"><button id="show2d" class="on">2D</button><button id="show3d">3D</button></span>
+  <button id="fullscreen">Цял екран</button>
+  <button id="copy">Копирай JSON</button>
+  <button id="download">Свали JSON</button>
+  <button id="clear" title="Нулира наблюденията и лога; отговорите остават">Изчисти записа</button>
+</header>
+<main>
+  <section>
+    <div id="status"></div>
+  </section>
+  <section>
+    <div id="surface2d" class="surface"><canvas id="cv"></canvas><div id="hoverBox">CSS :hover<br>(оранжево при hover)</div><button class="fsExit">Изход от цял екран</button></div>
+    <div id="surface3d" class="surface" hidden><button class="fsExit">Изход от цял екран</button></div>
+  </section>
+  <section>
+    <h2>Десетте точки</h2>
+    <p>Отбележете за всяка точка какво се вижда на това устройство и в този браузър. Под всяка точка е това, което страницата е записала сама от отварянето ѝ (или от „Изчисти записа“). Отговорите се пазят в браузъра, отделно за всяко устройство.</p>
+    <div id="points" class="points"></div>
+  </section>
+  <section>
+    <h2>matchMedia</h2>
+    <table id="media"></table>
+  </section>
+  <section>
+    <h2>Последни събития</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/src/spen.ts"></script>
+</body>
+</html>

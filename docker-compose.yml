@@ -9,6 +9,9 @@ services:
     container_name: electro
     network_mode: host
     restart: unless-stopped
+    # Node as PID 1 ignores SIGTERM, so `docker compose up` would wait 10 s and SIGKILL it;
+    # tini passes the signal on and the server stops at once
+    init: true
     environment:
       HOST: 127.0.0.1
       PORT: 18097
