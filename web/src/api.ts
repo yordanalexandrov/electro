@@ -15,6 +15,16 @@ export interface ProjectMeta {
 
 export type ProjectWithData = ProjectMeta & { data: Project };
 
+/** A Версия as the history lists it (spec #27, §4.3 т. 5–8). */
+export interface VersionMeta {
+  id: string;
+  kind: 'auto' | 'named';
+  /** the user's name, or why an Автоматична Версия was made; null for the plain one every 10 minutes */
+  label: string | null;
+  rev: number;
+  createdAt: string;
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: { error?: string; message?: string; errors?: ProjectError[]; [k: string]: unknown }) {
     super(body.message || `HTTP ${status}`);
@@ -36,13 +46,20 @@ async function call<T>(method: string, url: string, body?: unknown, init?: Reque
 /** What to tell the user about a failed request: the server's message, or that it could not be reached. */
 export const errText = (err: unknown) => err instanceof ApiError ? err.message : 'Няма връзка със сървъра.';
 
-export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { from: 'json'; data: unknown });
+export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { from: 'json'; data: unknown } | { from: 'version'; versionId: string });
 
 export const api = {
   list: () => call<ProjectMeta[]>('GET', '/api/projects'),
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
   rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
+  versions: (id: string) => call<VersionMeta[]>('GET', `/api/projects/${id}/versions`),
+  /** „Запази версия“: an Именувана Версия of the state on the server */
+  saveVersion: (id: string, label: string) => call<VersionMeta>('POST', `/api/projects/${id}/versions`, { label }),
+  renameVersion: (id: string, vid: string, label: string) => call<VersionMeta>('PATCH', `/api/projects/${id}/versions/${vid}`, { label }),
+  deleteVersion: (id: string, vid: string) => call<void>('DELETE', `/api/projects/${id}/versions/${vid}`),
+  /** the Версия becomes the next rev; the state it replaces is kept as an Автоматична Версия */
+  restoreVersion: (id: string, vid: string) => call<ProjectWithData>('POST', `/api/projects/${id}/versions/${vid}/restore`),
   duplicate: (id: string, name?: string) => call<ProjectMeta>('POST', `/api/projects/${id}/duplicate`, name ? { name } : {}),
   /**
    * Writes the whole document. `keepalive` lets the request outlive the page
