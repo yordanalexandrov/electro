@@ -19,8 +19,8 @@
       <button id="btnProjects" title="Списък с Проекти">Проекти</button>
       <button id="btnVersions" title="Версии на Проекта: „Запази версия“, възстановяване, Нов Вариант">Версии</button>
       <button id="btnRila" class="hideM" title="Зареди апартамента от Rila.sh3d, вариант C">Рила C</button>
-      <button id="btnImport" class="hideM" title="Отвори JSON">Отвори</button>
-      <button id="btnExport" class="hideM" title="Запази като JSON">Запази</button>
+      <button id="btnImport" title="Отвори JSON">Отвори</button>
+      <button id="btnExport" title="Запази като JSON">Запази</button>
       <button id="btnPng" class="hideM" title="Снимка на изгледа (PNG)">PNG</button>
     </div>
     <div class="sep hideM"></div>
@@ -113,6 +113,7 @@
 <div id="projects" hidden>
   <div class="plist">
     <div class="phead"><b>Проекти</b><span style="flex:1"></span><button id="pBack" hidden>Към отворения</button></div>
+    <div id="pPoc" class="ppoc" role="region" aria-label="Проект от POC-а" hidden></div>
     <div class="row"><button id="pNewEmpty" class="primary">Нов празен</button><button id="pNewSample">Примерен</button><button id="pNewJson">От JSON</button></div>
     <ul id="pItems"></ul>
     <details id="pDeletedBox" hidden><summary>Изтрити (<span id="pDeletedN">0</span>)</summary><ul id="pDeleted"></ul></details>

@@ -3,11 +3,12 @@
 // a reload stays in it and „Назад“ goes back to the list. The open Project is
 // saved to the server by `sync.ts`; localStorage is not where it lives.
 import { sampleProject } from '@electro/shared';
-import { api, ApiError, type NewProject, type ProjectMeta, type ProjectWithData } from './api.ts';
+import { api, ApiError, errText, type NewProject, type ProjectMeta, type ProjectWithData } from './api.ts';
 import { initHistory } from './history.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
+import { showPocOffer } from './pocOffer.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitBtn, openModal, rebuild, toast, updateUI } from './ui.ts';
@@ -26,9 +27,6 @@ const sync = createSync({
   onStatus: showStatus,
   onRejected: (err) => { if (err instanceof ApiError && err.status === 410) { goneId = app.projectId; askRestoreDeleted(); } else toast(errText(err)); },
 });
-
-/** What to tell the user about a failed request: the server's message, or that it could not be reached. */
-const errText = (err: unknown) => err instanceof ApiError ? err.message : 'Няма връзка със сървъра.';
 
 function showStatus(s: SyncStatus): void {
   const el = $('syncState');
@@ -97,6 +95,7 @@ function showList(on: boolean): void {
 
 async function showProjects(): Promise<void> {
   showList(true);
+  showPocOffer(go);
   const ul = $('pItems');
   try {
     app.projects = await api.list();

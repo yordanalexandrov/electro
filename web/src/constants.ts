@@ -42,6 +42,6 @@ export const TOOLS: Tool[] = [
 export const isDeviceTool = (t: ToolId): t is DeviceType => t in TYPES;
 
 // The POC kept its Project under this key. It is no longer written; the key stays
-// so that the transfer to the server (#35) finds the POC's Project.
+// so that the transfer to the server (`poc.ts`) finds the POC's Project.
 export const LS_KEY = 'electro.poc.v3';
 export const LS_PREF = 'electro.poc.pref';

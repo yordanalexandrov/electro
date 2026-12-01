@@ -154,9 +154,13 @@ export function askJson(title: string, ok: string, use: (p: Project) => void | P
 }
 /** The import modal lists what is wrong with the document; the current Project stays as it is. */
 function showImportErrors(errors: ProjectError[]): void {
-  const MAX = 50, more = errors.length - MAX;
-  $('mErr').innerHTML = `<p><b>Проектът не е зареден</b> · ${errors.length} ${errors.length === 1 ? 'несъответствие' : 'несъответствия'} със схемата</p><ul>${errors.slice(0, MAX).map((e) => `<li>${e.path ? `<code>${esc(e.path)}</code> ` : ''}${esc(e.message)}</li>`).join('')}${more > 0 ? `<li>… и още ${more}</li>` : ''}</ul>`;
+  $('mErr').innerHTML = schemaErrorsHtml('Проектът не е зареден', errors);
   $('mErr').hidden = false;
+}
+/** What is wrong with a document against the schema, for the `.errs` box of a modal: `title`, the count and the first 50. */
+export function schemaErrorsHtml(title: string, errors: ProjectError[]): string {
+  const MAX = 50, more = errors.length - MAX;
+  return `<p><b>${esc(title)}</b> · ${errors.length} ${errors.length === 1 ? 'несъответствие' : 'несъответствия'} със схемата</p><ul>${errors.slice(0, MAX).map((e) => `<li>${e.path ? `<code>${esc(e.path)}</code> ` : ''}${esc(e.message)}</li>`).join('')}${more > 0 ? `<li>… и още ${more}</li>` : ''}</ul>`;
 }
 
 function bindButtons(): void {
