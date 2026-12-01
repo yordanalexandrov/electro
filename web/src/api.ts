@@ -40,6 +40,9 @@ export const api = {
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
   rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
+  /** soft: the Project goes to Изтрити; `forever` deletes it with its Версии */
+  remove: (id: string, forever = false) => call<void>('DELETE', `/api/projects/${id}${forever ? '?forever=1' : ''}`),
+  restore: (id: string) => call<ProjectMeta>('POST', `/api/projects/${id}/restore`),
   duplicate: (id: string, name?: string) => call<ProjectMeta>('POST', `/api/projects/${id}/duplicate`, name ? { name } : {}),
   /**
    * Writes the whole document. `keepalive` lets the request outlive the page

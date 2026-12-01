@@ -3,7 +3,7 @@
 // a reload stays in it and „Назад“ goes back to the list. The open Project is
 // saved to the server by `sync.ts`; localStorage is not where it lives.
 import { sampleProject } from '@electro/shared';
-import { api, ApiError, type NewProject } from './api.ts';
+import { api, ApiError, type NewProject, type ProjectMeta } from './api.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
@@ -21,7 +21,7 @@ const sync = createSync({
   read: () => app.S,
   put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive),
   onStatus: showStatus,
-  onRejected: (err) => toast(errText(err)),
+  onRejected: (err) => { if (err instanceof ApiError && err.status === 410) askRestoreDeleted(); else toast(errText(err)); },
 });
 
 /** What to tell the user about a failed request: the server's message, or that it could not be reached. */
@@ -100,12 +100,22 @@ async function showProjects(): Promise<void> {
 
 function renderItems(): void {
   const live = (app.projects ?? []).filter((p) => !p.deletedAt);
+  renderDeleted((app.projects ?? []).filter((p) => p.deletedAt));
   const ul = $('pItems');
   ul.innerHTML = live.length
     ? live.map((p) => `<li data-id="${esc(p.id)}"${p.id === app.projectId ? ' class="cur"' : ''}>
         <button class="pOpen" data-act="open"><b>${esc(p.name)}</b><span class="muted small">променен ${fmtDate(p.updatedAt)} ${fmtTime(p.updatedAt)}</span></button>
-        <button data-act="rename">Преименувай</button><button data-act="duplicate" title="Нов Вариант от текущото състояние">Дублирай</button></li>`).join('')
+        <button data-act="rename">Преименувай</button><button data-act="duplicate" title="Нов Вариант от текущото състояние">Дублирай</button><button data-act="delete" class="danger">Изтрий</button></li>`).join('')
     : `<li class="muted">Няма Проекти. Създайте първия отгоре.</li>`;
+}
+
+/** The folded „Изтрити“ under the list (§4.4 т. 3); hidden while there are none. */
+function renderDeleted(gone: ProjectMeta[]): void {
+  $('pTrash').hidden = !gone.length;
+  $('pTrashN').textContent = String(gone.length);
+  $('pDeleted').innerHTML = gone.map((p) => `<li data-id="${esc(p.id)}">
+      <span class="pName"><b>${esc(p.name)}</b><span class="muted small">изтрит ${fmtDate(p.deletedAt!)} ${fmtTime(p.deletedAt!)}</span></span>
+      <button data-act="restore">Възстанови</button><button data-act="forever" class="danger">Изтрий завинаги</button></li>`).join('');
 }
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
@@ -131,7 +141,61 @@ async function onItem(e: MouseEvent): Promise<void> {
   if (btn.dataset.act === 'duplicate') {
     if (id === app.projectId && !(await savedNow())) return;
     await guard(async () => { const v = await api.duplicate(id); toast(`Направен е Вариант „${v.name}“`); await showProjects(); });
+    return;
   }
+  if (btn.dataset.act === 'delete') {
+    if (id === app.projectId && !(await savedNow())) return;
+    await guard(async () => {
+      await api.remove(id);
+      if (id === app.projectId) closeProject();
+      toast(`„${p.name}“ е в Изтрити`);
+      await showProjects();
+    });
+    return;
+  }
+  if (btn.dataset.act === 'restore') {
+    await guard(async () => { await api.restore(id); toast(`„${p.name}“ е възстановен`); await showProjects(); });
+    return;
+  }
+  if (btn.dataset.act === 'forever') askForever(p);
+}
+
+/** „Изтрий завинаги“ asks first: the Project and all its Версии go and cannot be brought back. */
+function askForever(p: ProjectMeta): void {
+  openModal(`<h2>Изтрий завинаги</h2><p>„${esc(p.name)}“ ще бъде изтрит заедно с всичките си Версии. Това не може да се отмени.</p>
+    <div class="row"><button id="mOk" class="danger">Изтрий завинаги</button><button id="mNo">Отказ</button></div>`);
+  $('mOk').onclick = () => void guard(async () => {
+    await api.remove(p.id, true);
+    closeModal();
+    toast(`„${p.name}“ е изтрит завинаги`);
+    await showProjects();
+  });
+  $('mNo').onclick = closeModal;
+}
+
+/**
+ * The open Project was deleted (410, §4.4 т. 4). The server kept what
+ * was sent as an Автоматична Версия; bringing the Project back writes it again
+ * on top, against the rev it had.
+ */
+function askRestoreDeleted(): void {
+  const id = app.projectId!;
+  openModal(`<h2>Проектът е изтрит</h2><p>„${esc(app.S.name)}“ е изтрит. Промените ви са запазени като Автоматична Версия.</p>
+    <div class="row"><button id="mOk" class="primary">Възстанови го с моите промени</button><button id="mNo">Затвори</button></div>`);
+  $('mOk').onclick = () => void guard(async () => {
+    await api.restore(id);
+    closeModal();
+    if (id !== app.projectId) return;
+    sync.open(sync.rev); lastJson = ''; noteChange();
+    await sync.flush();
+  });
+  $('mNo').onclick = () => { closeModal(); if (id === app.projectId) { closeProject(); go(null); } };
+}
+
+/** Leaves the open Project without saving: it is gone from the server, or deleted. */
+function closeProject(): void {
+  app.projectId = null;
+  sync.open(0);
 }
 
 /** Writes the open Project now; false (and a toast) when it could not be saved. */
@@ -177,6 +241,7 @@ function newFromJson(): void {
 export function initProjects(): void {
   setOnCommit(noteChange);
   $('pItems').onclick = (e) => void onItem(e);
+  $('pDeleted').onclick = (e) => void onItem(e);
   $('pNewEmpty').onclick = () => askName('Нов празен проект', 'Нов проект', 'Създай', (name) => createAndOpen({ from: 'empty', name }));
   $('pNewSample').onclick = () => askName('Нов примерен проект', sampleProject().name, 'Създай', (name) => createAndOpen({ from: 'sample', name }));
   $('pNewJson').onclick = newFromJson;

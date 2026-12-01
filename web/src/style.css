@@ -147,10 +147,14 @@ header .sync[data-state="offline"],header .sync[data-state="rejected"]{color:var
 #projects .plist{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 #projects .phead{display:flex;align-items:center;gap:8px}
 #projects .phead b{font-size:18px}
-#pItems{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-#pItems li{display:flex;gap:6px;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:6px}
+#pItems,#pDeleted{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#pItems li,#pDeleted li{display:flex;gap:6px;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:6px}
 #pItems li.cur{border-color:var(--accent)}
 #pItems li.muted,#pItems li.perr{padding:12px;align-items:center;gap:10px}
+#pDeleted{margin-top:6px}
+#pTrash[hidden]{display:none}
+#pTrash summary{cursor:pointer;color:var(--muted);min-height:44px;display:flex;align-items:center}
+#pDeleted .pName{flex:1;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 8px;min-height:44px}
 #pItems .pOpen{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;text-align:left;min-height:44px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
 #modal.show{display:flex}

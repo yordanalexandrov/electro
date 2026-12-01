@@ -1,6 +1,8 @@
 // The server's SQLite database (spec #27, §4.1). One row per Project; `data`
-// is the whole document as JSON and `rev` goes up on every write.
+// is the whole document as JSON and `rev` goes up on every write. Версии
+// live in `versions`, made by `versions-seam.ts` until #33 lands.
 import { DatabaseSync } from 'node:sqlite';
+import { createVersionsTable } from './versions-seam.ts';
 
 export type Db = DatabaseSync;
 
@@ -19,5 +21,6 @@ export function openDb(path: string): Db {
       last_opened_at TEXT
     );
   `);
+  createVersionsTable(db); // SEAM (#33 owns `versions`)
   return db;
 }

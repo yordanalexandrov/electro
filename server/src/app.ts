@@ -6,6 +6,8 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
 import type { Db } from './db.ts';
+// SEAM: Версии are #33's; see versions-seam.ts
+import { deleteVersions, saveAutoVersion } from './versions-seam.ts';
 
 export interface AppOptions {
   db: Db;
@@ -40,6 +42,7 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ? WHERE id = ? AND rev = ?'),
     opened: db.prepare('UPDATE projects SET last_opened_at = ? WHERE id = ?'),
     softDelete: db.prepare('UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL'),
+    restore: db.prepare('UPDATE projects SET deleted_at = NULL WHERE id = ?'),
     hardDelete: db.prepare('DELETE FROM projects WHERE id = ?'),
   };
 
@@ -97,13 +100,17 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
     if (!Number.isInteger(baseRev)) return reply.code(400).send({ error: 'baseRev', message: 'Липсва baseRev.' });
     const row = find(req.params.id);
     if (!row) return notFound(reply);
-    if (row.deleted_at) return deleted(reply);
     if (isOlderSchema(data)) {
       // a client from before a deploy: it reloads, migrates its buffer and sends again
       return reply.code(409).send({ error: 'reload', schema: SCHEMA_VERSION, message: `Нужно презареждане: сървърът пише схема v${SCHEMA_VERSION}. Презаредете страницата.` });
     }
     const read = readProject(data);
     if (!read.ok) return invalid(reply, read.errors);
+    if (row.deleted_at) {
+      // a write into an Изтрит Проект does not bring it back: what was sent is kept as an Автоматична Версия (§4.4 т. 4)
+      saveAutoVersion(db, row.id, row.rev, read.project, 'запис в Изтрит Проект');
+      return deleted(reply);
+    }
     const rev = baseRev === row.rev ? write(row.id, read.project, row.rev) : null;
     if (rev === null) return conflict(reply, find(row.id)!);
     return { rev };
@@ -137,10 +144,21 @@ export function buildApp({ db, webDist }: AppOptions): FastifyInstance {
   });
 
   app.delete<IdParams & { Querystring: { forever?: string } }>('/api/projects/:id', async (req, reply) => {
-    if (!find(req.params.id)) return notFound(reply);
-    if (req.query.forever === '1') sql.hardDelete.run(req.params.id);
-    else sql.softDelete.run(now(), req.params.id);
+    const { id } = req.params;
+    if (!find(id)) return notFound(reply);
+    if (req.query.forever === '1') {
+      // „Изтрий завинаги“ takes the Версии with it
+      db.exec('BEGIN');
+      try { deleteVersions(db, id); sql.hardDelete.run(id); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
+    } else sql.softDelete.run(now(), id);
     return reply.code(204).send();
+  });
+
+  // brings an Изтрит Проект back as it was; its Версии were never touched by the soft delete
+  app.post<IdParams>('/api/projects/:id/restore', async (req, reply) => {
+    if (!find(req.params.id)) return notFound(reply);
+    sql.restore.run(req.params.id);
+    return meta(find(req.params.id)!);
   });
 
   app.all('/api/*', async (_req, reply) => notFound(reply));
