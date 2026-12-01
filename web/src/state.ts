@@ -8,6 +8,7 @@ import type { ToolId } from './constants.ts';
 import type { XY } from './geometry.ts';
 import type { CheckReport, Selection } from './validate.ts';
 import type { Face } from './elevation.ts';
+import type { CableLevel } from './belts.ts';
 
 export type { Selection };
 
@@ -56,7 +57,14 @@ export const app = {
   ortho: true,
   xray: false,
   showLabels: true,
-  cableMode: 'wall' as 'wall' | 'ceiling',
+  /** „Под тавана | над пода | при Рамката“ (§9 т. 3): the height of a Cable point on a wall in the Plan, and where a click in a Room goes; Tab changes it */
+  cableLevel: 'ceiling' as CableLevel,
+  /** „Прилепване“ turned off from the HUD, until it is turned on again */
+  snapOff: false,
+  /** Shift is held: no snapping while it is (§9 т. 3) */
+  shiftDown: false,
+  /** the layer of the belts, on its own; it shows anyway while the tool „Кабел“ is active */
+  showBelts: false,
   fixDevH: true, // 3D: use preset device heights instead of the clicked height
   cableType: '3x2.5',
   /** the heights the HUD sets for a new device, m; a kind not in it takes its default (`placeZ`) */
@@ -67,3 +75,8 @@ export const app = {
   spaceDown: false,
   isTouchOnly: false,
 };
+
+/** Snapping is on: not turned off in the HUD and Shift is not held (§9 т. 3). */
+export const snapOn = (): boolean => !app.snapOff && !app.shiftDown;
+/** The belts glow while the tool „Кабел“ is active, and show with their layer on. */
+export const beltsShown = (): boolean => app.showBelts || app.tool === 'cable';

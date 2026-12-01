@@ -32,7 +32,7 @@ function tags(svg: string, tag: string): Record<string, string>[] {
     Object.fromEntries([...m[1]!.matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1]!, a[2]!])));
 }
 function texts(svg: string): string[] { return [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!); }
-const opts = (over: Partial<CableOpts> = {}): CableOpts => ({ tol: 0.1, ortho: true, last: null, ceiling: false, ...over });
+const opts = (over: Partial<CableOpts> = {}): CableOpts => ({ tol: 0.1, ortho: true, last: null, profile: 'n3', snap: true, ...over });
 
 describe('Разгъвката като SVG', () => {
   it('draws the face of the wall from floor to ceiling, with its length and height', () => {
@@ -91,9 +91,23 @@ describe('чертане в Разгъвката', () => {
     expect(snapFaceCable(S, face(S), 3, 1.2, opts({ last, ortho: false }))).toMatchObject({ t: 0.75, z: 1.2 });
   });
 
-  it('takes the Cable up to the ceiling „По тавана“', () => {
+  it('snaps a Cable point to the belt under the ceiling and to the vertical over a Рамка (§9 т. 3)', () => {
     const S = room();
-    expect(snapFaceCable(S, face(S), 2, 1, opts({ ceiling: true }))).toMatchObject({ z: 2.5, label: 'таван до стена С1' });
+    expect(snapFaceCable(S, face(S), 2, 2.21, opts())).toMatchObject({ t: 0.5, z: 2.3, label: 'стена С1 · h 230 см · пояс под тавана' });
+    expect(snapFaceCable(S, face(S), 1.12, 1.6, opts())).toMatchObject({ t: 0.25, z: 1.6, label: 'стена С1 · h 160 см · вертикала на К1' });
+    expect(snapFaceCable(S, face(S), 2, 2.21, opts({ profile: 'din' }))).toMatchObject({ z: 2.2 });
+  });
+
+  it('puts the point where the pointer is, to the centimetre and off the straight line, without snapping (Shift)', () => {
+    const S = room(); const last: CablePoint = { kind: 'wall', wallId: 'w1', t: 0.5, z: 1 };
+    expect(snapFaceCable(S, face(S), 2.04, 2.214, opts({ snap: false, last }))).toMatchObject({ t: 0.51, z: 2.21 });
+  });
+
+  it('snaps a dragged Cable point as a drawn one', () => {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    dragOnFace(S, face(S), { kind: 'cablePt', id: 'c1', idx: 1 }, 1.1, 2.25, opts());
+    expect(S.cables[0]!.points[1]).toMatchObject({ t: 0.25, z: 2.3 });
   });
 
   it('continues a Cable begun on the ceiling in the Plan', () => {
@@ -267,5 +281,19 @@ describe('стената на точка от Трасето', () => {
     expect(faceOfPoint(S, { kind: 'device', deviceId: 'l1' })).toBeNull();
     expect(faceOfPoint(S, { kind: 'ceiling', x: 1, y: 1 })).toBeNull();
     expect(faceOfPoint(S, null)).toBeNull();
+  });
+});
+
+describe('поясите в Разгъвката', () => {
+  it('shows the belts of the wall and the vertical of its devices while asked to, and nothing of them otherwise', () => {
+    const S = room();
+    expect(tags(renderElevation(scene(S)), 'rect').filter((r) => r.class === 'belt')).toEqual([]);
+    const svg = renderElevation(scene(S, { belts: true }));
+    // Наредба № 3 on a wall without doors: the belt over the floor (0–30 cm) and under the ceiling (220–250 cm)
+    expect(tags(svg, 'rect').filter((r) => r.class === 'belt')).toEqual([
+      expect.objectContaining({ x: '10', y: '240', width: '400', height: '30' }),
+      expect.objectContaining({ x: '10', y: '20', width: '400', height: '30' }),
+    ]);
+    expect(tags(svg, 'line').some((l) => l['stroke-dasharray'] === '2 4' && l.x1 === '110')).toBe(true);
   });
 });

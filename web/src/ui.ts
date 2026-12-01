@@ -1,6 +1,7 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
 import { readProject, type Project, type ProjectError } from '@electro/shared';
-import { CABLE_TYPES, GRID, isDeviceTool, TOOLS, TOP_BAND, type ToolId } from './constants.ts';
+import { LEVELS } from './belts.ts';
+import { CABLE_TYPES, GRID, isDeviceTool, TOOLS, type ToolId } from './constants.ts';
 import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from './frames.ts';
 import { cableById, ceilH, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from './geometry.ts';
@@ -37,7 +38,7 @@ export function setTool(id: ToolId): void {
 export function updateUI(): void {
   document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
   $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
-  $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels);
+  $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts);
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
@@ -57,8 +58,9 @@ function renderHud(): void {
   const h = $('hud'); const is3 = app.viewMode !== '2d'; let html = '';
   const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
   if (tool === 'cable') {
-    html = `<div class="opt"><div class="seg"><button id="cmWall" class="${app.cableMode === 'wall' ? 'on' : ''}">По стена</button><button id="cmCeil" class="${app.cableMode === 'ceiling' ? 'on' : ''}">По тавана</button></div>
-      ${app.cableMode === 'wall' && !is3 ? `<span class="muted">по стена: ${cm(TOP_BAND)} см под тавана</span>` : ''}
+    // the level is for the Plan and for a click off the walls in 3D; on the Разгъвка the pointer has a height of its own (§9 т. 3)
+    const level = app.viewMode !== 'elev' ? `<div class="seg" title="Ниво (Tab)">${LEVELS.map((l) => `<button data-level="${l.id}" class="${app.cableLevel === l.id ? 'on' : ''}">${l.label}</button>`).join('')}</div>` : '';
+    html = `<div class="opt">${level}<button id="snapTgl" class="${app.snapOff ? '' : 'on'}" title="Прилепване към поясите. Shift го изключва временно.">Прилепване</button>
       <select id="cabType" aria-label="Тип кабел">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === app.cableType ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
       ${app.viewMode === '3d' ? '<button id="toElev" title="Разгъвката на стената на последната точка или под показалеца">Към Разгъвката</button>' : ''}</div>`;
   } else if (tool === 'panel' || tool === 'frame') {
@@ -79,7 +81,8 @@ function renderHud(): void {
   const on = (id: string, ev: 'onclick' | 'onchange', fn: (e: Event) => void) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => (e.target as HTMLInputElement).value;
-  on('cmWall', 'onclick', () => { app.cableMode = 'wall'; renderHud(); render(); }); on('cmCeil', 'onclick', () => { app.cableMode = 'ceiling'; renderHud(); render(); });
+  h.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.onclick = () => { app.cableLevel = b.dataset.level as typeof app.cableLevel; renderHud(); setHint(); render(); });
+  on('snapTgl', 'onclick', () => { app.snapOff = !app.snapOff; renderHud(); render(); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
   on('toElev', 'onclick', toElevation);
   on('plH', 'onchange', (e) => { const k = app.tool; if (isDeviceTool(k)) app.placeH[k] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
@@ -97,7 +100,9 @@ function setHint(): void {
     wall: isE ? 'Стените се чертаят в Плана или в 3D.' : draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
     panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', frame: 'Изберете шаблон и кликнете върху стена за Рамката.',
     box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.', light: isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : 'Кликнете на тавана за лампата.',
-    cable: draft ? (app.cableMode === 'wall' ? 'Следваща точка по стена. Tab превключва към тавана. Клик върху елемент завършва.' : 'Следваща точка по тавана. Tab превключва към стена. Клик върху елемент завършва.') : 'Започнете кабела от табло, кутия или елемент.',
+    cable: draft ? (isE ? 'Следваща точка по стената: прилепва към поясите, Shift изключва прилепването. Клик върху елемент завършва.'
+      : `Следваща точка: ${LEVELS.find((l) => l.id === app.cableLevel)!.label.toLowerCase()}, Tab сменя нивото. Shift изключва прилепването. Клик върху елемент завършва.`)
+      : 'Започнете кабела от табло, кутия или елемент.',
     pan: 'Влачете, за да местите изгледа.',
   };
   $('hint').textContent = H[app.tool] || '';
@@ -164,17 +169,23 @@ export function fitBtn(top: boolean): void {
 }
 function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updateUI(); }
 function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
+/** The layer of the belts (§10 т. 7); they show anyway while the tool „Кабел“ is active. */
+function toggleBelts(): void { app.showBelts = !app.showBelts; savePref(); render(); updateUI(); }
 
 function bindKeyboard(): void {
   window.addEventListener('keydown', (e) => {
     const ae = document.activeElement as HTMLElement | null; const inField = !!ae && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ae.tagName);
+    if (e.key === 'Shift' && !app.shiftDown) { app.shiftDown = true; render(); }
     if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (app.draft) cancelDraft(); else { app.sel = null; commit(); } return; }
     if (inField || $('modal').classList.contains('show')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Enter') { if (app.draft) { e.preventDefault(); finishDraft(); } return; }
-    if (e.key === 'Tab' && app.tool === 'cable') { e.preventDefault(); app.cableMode = app.cableMode === 'wall' ? 'ceiling' : 'wall'; renderHud(); setHint(); render(); toast(app.cableMode === 'wall' ? 'Кабел по стена' : 'Кабел по тавана'); return; }
+    if (e.key === 'Tab' && app.tool === 'cable') {
+      e.preventDefault(); const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
+      app.cableLevel = next.id; renderHud(); setHint(); render(); toast('Ниво: ' + next.label.toLowerCase()); return;
+    }
     if (e.key === 'Backspace' && app.draft) { e.preventDefault(); undoPoint(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { if (app.sel) { e.preventDefault(); deleteSelected(); } return; }
     if (e.key === ' ') { app.spaceDown = true; e.preventDefault(); return; }
@@ -196,8 +207,10 @@ function bindKeyboard(): void {
     if (k === 'O') { app.ortho = !app.ortho; updateUI(); }
     if (k === 'X') { toggleXray(); }
     if (k === 'N') { toggleLabels(); }
+    if (k === 'P') { toggleBelts(); }
   });
-  window.addEventListener('keyup', (e) => { if (e.key === ' ') app.spaceDown = false; });
+  window.addEventListener('keyup', (e) => { if (e.key === ' ') app.spaceDown = false; if (e.key === 'Shift' && app.shiftDown) { app.shiftDown = false; render(); } });
+  window.addEventListener('blur', () => { app.shiftDown = false; });
 }
 
 export function openModal(html: string): void { $('modalBox').innerHTML = html; $('modal').classList.add('show'); }
@@ -233,7 +246,7 @@ function bindButtons(): void {
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
   $('btnFit').onclick = () => fitBtn(false); $('btnTop').onclick = () => fitBtn(true);
-  $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels;
+  $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels; $('btnBelts').onclick = toggleBelts;
   $('btnOrtho').onclick = () => { app.ortho = !app.ortho; updateUI(); };
   $('zoomIn').onclick = () => zoomBtn(1.25); $('zoomOut').onclick = () => zoomBtn(1 / 1.25);
   $('ceilH').onchange = (e) => { if (!editable()) { updateUI(); return; } pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };

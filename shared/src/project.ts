@@ -128,6 +128,8 @@ export const CablePointSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('device'), deviceId: z.string() }),
   z.object({ kind: z.literal('wall'), wallId: z.string(), t: z.number(), z: z.number(), side: z.number().optional() }),
   z.object({ kind: z.literal('ceiling'), x: z.number(), y: z.number() }),
+  /** in the floor screed (spec #27, §9 т. 3): along the walls, 150 mm from them */
+  z.object({ kind: z.literal('floor'), x: z.number(), y: z.number() }),
 ]);
 export type CablePoint = z.infer<typeof CablePointSchema>;
 
@@ -181,10 +183,19 @@ export const AcceptedDeviationSchema = z.object({
 });
 export type AcceptedDeviation = z.infer<typeof AcceptedDeviationSchema>;
 
+/**
+ * Профил на поясите (spec #27, §5.1, §9 т. 3): the belts of Наредба № 3, чл. 1717
+ * (`n3`, the default) or the installation zones of DIN 18015-3 (`din`). It sets
+ * both the lines a Cable on a wall snaps to and the Проверка of the Трасе.
+ */
+export const BeltProfileSchema = z.enum(['n3', 'din']);
+export type BeltProfile = z.infer<typeof BeltProfileSchema>;
+
 /** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */
 export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
   disabledWarnings: z.array(z.string()).default([]),
+  beltProfile: BeltProfileSchema.default('n3'),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -197,7 +208,7 @@ export const ProjectSchema = z.object({
   devices: z.array(DeviceSchema).default([]),
   cables: z.array(CableSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
-  settings: ProjectSettingsSchema.default(() => ({ disabledWarnings: [] })),
+  settings: ProjectSettingsSchema.default(() => ({ disabledWarnings: [], beltProfile: 'n3' as const })),
   accepted: z.array(AcceptedDeviationSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections

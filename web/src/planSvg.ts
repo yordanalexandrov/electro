@@ -169,17 +169,17 @@ export function renderPlan(sc: PlanScene): string {
     }
   }
 
-  /** A Cable, dashed where it runs on the ceiling, with its points; risers are ringed. */
+  /** A Cable, dashed where it runs on the ceiling and dotted in the floor, with its points; risers are ringed. */
   function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: Mark): void {
     const P = pts.map((p) => ptRP(S, p)); const Z = pts.map((p) => ptPos(S, p).z);
     let badgeAt: XY | null = null;
     for (let i = 1; i < P.length; i++) {
       const sa = toScreen(P[i - 1]!.x, P[i - 1]!.y), sb = toScreen(P[i]!.x, P[i]!.y);
       if (Math.hypot(sa.x - sb.x, sa.y - sb.y) < 0.5) continue;
-      const ceil = isCeil(S, Z[i - 1]!) && isCeil(S, Z[i]!); const seg = { x1: sa.x, y1: sa.y, x2: sb.x, y2: sb.y };
+      const ceil = isCeil(S, Z[i - 1]!) && isCeil(S, Z[i]!), floor = pts[i - 1]!.kind === 'floor' || pts[i]!.kind === 'floor'; const seg = { x1: sa.x, y1: sa.y, x2: sb.x, y2: sb.y };
       if (mark) { out.push(el('line', { ...seg, stroke: mark.colour, 'stroke-width': 10, 'stroke-opacity': 0.4 })); badgeAt ??= { x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2 }; }
       if (isSel) out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
-      out.push(el('line', { ...seg, stroke: color, 'stroke-width': isSel ? 3 : 2.2, 'stroke-dasharray': ceil ? '7 5' : undefined }));
+      out.push(el('line', { ...seg, stroke: color, 'stroke-width': isSel ? 3 : 2.2, 'stroke-dasharray': ceil ? '7 5' : floor ? '2 4' : undefined }));
     }
     for (let i = 0; i < P.length; i++) {
       if (pts[i]!.kind === 'device') continue; const s = toScreen(P[i]!.x, P[i]!.y);

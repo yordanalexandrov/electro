@@ -6,7 +6,7 @@ import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versio
 
 /**
  * A 4 m wall along the x axis with a panel (1 m) and a Рамка with a гнездо (3 m, 30 cm)
- * on it, a lamp on the ceiling, a wall Cable panel → Рамка and a ceiling Cable
+ * on it, a lamp on the ceiling, a wall Cable panel → Рамка in the belt over the floor and a ceiling Cable
  * panel → lamp. Every Проверка passes.
  */
 function flat(): Project {
@@ -20,7 +20,8 @@ function flat(): Project {
     { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15 },
   );
   P.cables.push(
-    { id: 'c1', name: 'Каб1', type: '3x2.5', color: '#2f7fd9', points: [{ kind: 'device', deviceId: 't' }, { kind: 'device', deviceId: 'k' }] },
+    // down from the panel, along the belt over the floor and up to the Рамка (Т1, Т2)
+    { id: 'c1', name: 'Каб1', type: '3x2.5', color: '#2f7fd9', points: [{ kind: 'device', deviceId: 't' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 0.2, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.2, side: 1 }, { kind: 'device', deviceId: 'k' }] },
     { id: 'c2', name: 'Каб2', type: '3x1.5', color: '#d98a2b', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1.5 }, { kind: 'device', deviceId: 'l' }] },
   );
   return P;
@@ -144,6 +145,20 @@ describe('Пакет за изпълнение: заглавният лист', 
     expect(html).toMatch(/<span class="unresolved">3 стойности за уточняване<\/span>/);
     expect(packageSheets(input(flat(), { unresolved: 1 }))[0]!.html).toContain('1 стойност за уточняване');
     expect(packageSheets(input(flat()))[0]!.html).toContain('0 стойности за уточняване');
+  });
+});
+
+describe('Пакет за изпълнение: Кабел в пода', () => {
+  const routes = (S: Project) => packageSheets(input(S)).find((x) => x.title === 'План с трасетата')!.html;
+
+  it('adds the dotted line „Кабел в пода“ to the legend and the note only when a Cable runs in the floor', () => {
+    expect(routes(flat())).not.toContain('Кабел в пода');
+    const S = flat();
+    S.cables[0]!.points.splice(1, 2, { kind: 'wall', wallId: 'w1', t: 0.25, z: 0, side: 1 }, { kind: 'floor', x: 1, y: 0.21 }, { kind: 'floor', x: 3, y: 0.21 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0, side: 1 });
+    const html = routes(S);
+    expect(html).toContain('Кабел в пода');
+    expect(html).toContain('stroke-dasharray="2 4"');
+    expect(html).toContain('в пода с точки');
   });
 });
 

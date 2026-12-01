@@ -182,9 +182,12 @@ function symbol(d: Device): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="6mm" viewBox="0 0 ${W} ${H}">${plan}</svg>`;
 }
 
-function line(dashed: boolean, colour = INK.fg): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="3mm" viewBox="0 0 34 12"><line x1="0" y1="6" x2="34" y2="6" stroke="${colour}" stroke-width="2.2"${dashed ? ' stroke-dasharray="7 5"' : ''}/></svg>`;
+/** A line of the legend, as the Plan draws the run: plain on a wall, `7 5` on the ceiling, dotted `2 4` in the floor. */
+function line(dash: '' | '7 5' | '2 4', colour = INK.fg): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="3mm" viewBox="0 0 34 12"><line x1="0" y1="6" x2="34" y2="6" stroke="${colour}" stroke-width="2.2"${dash ? ` stroke-dasharray="${dash}"` : ''}/></svg>`;
 }
+/** Some Cable of the Project runs in the floor: only then the legend and the note speak of it. */
+const inFloor = (S: Project) => S.cables.some((c) => c.points.some((p) => p.kind === 'floor'));
 
 /** The legend in the margin of a plan: the symbols, the lines and the Cables by type and colour. */
 function legend(S: Project, checks: CheckReport): string {
@@ -195,8 +198,8 @@ function legend(S: Project, checks: CheckReport): string {
   const row = (sym: string, label: string) => `<div class="legend-row">${sym}<span>${esc(label)}</span></div>`;
   return `<div class="legend">
     ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d))).join('')}` : ''}
-    <div class="cap">Линии</div>${row(line(false), 'Кабел по стена')}${row(line(true), 'Кабел по таван')}
-    ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line(false, c.color || INK.fg), typeLabel(c.type))).join('')}` : ''}
+    <div class="cap">Линии</div>${row(line(''), 'Кабел по стена')}${row(line('7 5'), 'Кабел по таван')}${inFloor(S) ? row(line('2 4'), 'Кабел в пода') : ''}
+    ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', c.color || INK.fg), typeLabel(c.type))).join('')}` : ''}
     ${checks.errors.length ? `<div class="cap">Маркери</div>${row('<span class="mark-g">!</span>', 'Нерешена Грешка')}` : ''}
   </div>`;
 }
@@ -215,7 +218,7 @@ function plans(inp: PackageInput): Sheet[] {
       <div class="margin">${note ? `<p class="note">${esc(note)}</p>` : ''}${legend(S, checks)}</div></div>`,
   });
   return [
-    sheet('План с трасетата', false, 'Кабелите по стена са с плътна линия, а по таван с пунктир. Цветът е на Кабела.'),
+    sheet('План с трасетата', false, `Кабелите по стена са с плътна линия, а по таван с пунктир${inFloor(S) ? ', в пода с точки' : ''}. Цветът е на Кабела.`),
     sheet('План с размери и височини', true, 'Размерите са в m по стената, от началото ѝ до оста на устройството. Височините са от готов под.'),
   ];
 }
