@@ -14,6 +14,12 @@ describe('originText', () => {
     expect(originText(origin, [])).toBe('от изтрит Проект „Рила“, 30.11.2026');
   });
 
+  it('names the Версия a Вариант was made from', () => {
+    const fromVersion = { ...origin, versionId: 'v1', versionName: 'преди ремонта' };
+    expect(originText(fromVersion, [meta({ id: 'p1', name: 'Рила' })])).toBe('Вариант на „Рила“ (Версия „преди ремонта“), 30.11.2026');
+    expect(originText(fromVersion, [])).toBe('от изтрит Проект „Рила“ (Версия „преди ремонта“), 30.11.2026');
+  });
+
   it('names the source by its stored name while the list is not known yet', () => {
     expect(originText(origin, null)).toBe('Вариант на „Рила“, 30.11.2026');
   });
