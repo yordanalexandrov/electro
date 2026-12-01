@@ -294,6 +294,16 @@ describe('GET /api/projects/:id', () => {
     await get(p.id);
     expect((await listed()).lastOpenedAt > first).toBe(true);
   });
+
+  it('migrates a Project stored in an older schema on read and leaves the stored row as it was', async () => {
+    // a Project written before the v4 deploy is still v3 in the database
+    const { body: p } = await create({ name: 'Рила', from: 'empty' });
+    const v3 = JSON.stringify({ v: 3, name: 'Рила', H: 2.7, walls: [wall], devices: [], cables: [], seq: {} });
+    db.prepare('UPDATE projects SET data = ? WHERE id = ?').run(v3, p.id);
+
+    expect(await get(p.id)).toMatchObject({ rev: 1, data: { v: 4, name: 'Рила', layout: { H: 2.7, walls: [wall] } } });
+    expect((db.prepare('SELECT data FROM projects WHERE id = ?').get(p.id) as { data: string }).data).toBe(v3);
+  });
 });
 
 describe('GET /api/projects/:id/rev', () => {
