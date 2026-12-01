@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
+import { frameFromTemplate, type FrameTemplateId } from './frames.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 
 const colors = {
@@ -10,7 +11,7 @@ const colors = {
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
   const p = emptyProject();
-  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
   return p;
 }
 
@@ -51,11 +52,20 @@ describe('Планът като SVG', () => {
 
   describe('the layout', () => {
     it('fills a Room on the floor and writes its area in the middle', () => {
-      const p = room(); p.layout.rooms.push({ area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
+      const p = room(); p.layout.rooms.push({ id: 'r1', name: '', kind: null, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
       const svg = renderPlan(scene(p));
       expect(tags(svg, 'polygon')[0]).toMatchObject({ points: '10,20 110,20 110,120 10,120', fill: '#floor', 'fill-opacity': '0.75' });
       expect(tags(svg, 'text').find((t) => t.x === '60' && t.y === '70')).toBeDefined();
       expect(texts(svg)).toContain('4,00 м²');
+    });
+
+    it('names a Стая over its area, and outlines it when selected or marked', () => {
+      const p = room(); p.layout.rooms.push({ id: 'r1', name: 'Баня', kind: null, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
+      expect(texts(renderPlan(scene(p)))).toEqual(expect.arrayContaining(['Баня', '4,00 м²']));
+      expect(tags(renderPlan(scene(p, { sel: { kind: 'room', id: 'r1' } })), 'polygon')[0]).toMatchObject({ stroke: '#acc' });
+      const marked = renderPlan(scene(p, { marks: new Map([['r1', 'warning']]) }));
+      expect(tags(marked, 'polygon')[0]).toMatchObject({ stroke: '#warn' });
+      expect(tags(marked, 'circle').filter((c) => c.fill === '#warn')).toHaveLength(1);
     });
 
     it('outlines furniture dashed, turned by its angle, and names it when zoomed in', () => {
@@ -89,9 +99,9 @@ describe('Планът като SVG', () => {
   });
 
   describe('a device', () => {
-    function withSocket(): Project {
+    function withSocket(tpl: FrameTemplateId = 'socket1'): Project {
       const p = room();
-      p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.5, side: 1, z: 0.3 });
+      p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.5, side: 1, z: 0.3, ...frameFromTemplate(tpl, null) });
       return p;
     }
 
@@ -116,10 +126,24 @@ describe('Планът като SVG', () => {
 
     it('has a glyph for every type, the panel marked „Т“', () => {
       const p = emptyProject();
-      for (const type of ['panel', 'box', 'socket', 'switch', 'light'] as const) p.devices.push({ id: type, type, name: type, wallId: null, x: 1, y: 1, z: null });
+      const at = { wallId: null, x: 1, y: 1, z: null };
+      p.devices.push(
+        { id: 'panel', type: 'panel', name: 'panel', ...at }, { id: 'box', type: 'box', name: 'box', ...at },
+        { id: 'frame', type: 'frame', name: 'frame', ...at, ...frameFromTemplate('socket1', null) }, { id: 'light', type: 'light', name: 'light', ...at, power: 15 },
+      );
       const svg = renderPlan(scene(p, { showLabels: false }));
       expect(texts(svg)).toEqual(['Т']);
-      expect(tags(svg, 'g').filter((g) => g.transform)).toHaveLength(5);
+      expect(tags(svg, 'g').filter((g) => g.transform)).toHaveLength(4);
+    });
+
+    it('shows the Модули of a Рамка side by side along its wall', () => {
+      const svg = renderPlan(scene(withSocket('switchSocket'), { view: { s: 100, ox: 0, oy: 0 } }));
+      expect(tags(svg, 'circle').filter((c) => c.stroke === '#fg').map((c) => [c.cx, c.r])).toEqual([['-14.4', '9.6'], ['14.4', '12']]);
+    });
+
+    it('shows a Рамка without Модули as a dashed frame', () => {
+      const p = withSocket(); const d = p.devices[0]!; if (d.type === 'frame') d.modules = [];
+      expect(tags(renderPlan(scene(p)), 'rect').find((x) => x['stroke-dasharray'] === '3 2')).toBeDefined();
     });
 
     it('has an outline and a badge in the colour of its mark: red, yellow, grey', () => {

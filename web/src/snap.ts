@@ -1,6 +1,7 @@
 // Snapping shared by 2D and 3D, plus 2D dragging of walls, devices and cable points.
 import type { CablePoint, Device, DeviceType } from '@electro/shared';
-import { TYPES, ZSTEP } from './constants.ts';
+import { TOP_BAND, TYPES, ZSTEP } from './constants.ts';
+import { frameTemplate } from './frames.ts';
 import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallPtLabel, ceilH } from './geometry.ts';
 import type { Placement } from './model.ts';
 import { app, type Snap } from './state.ts';
@@ -42,13 +43,22 @@ export function snapWallPoint(wx: number, wy: number): Snap {
   return { x: snapGrid(x), y: snapGrid(y), label: '' };
 }
 export interface PlaceSnap extends Placement { ok: boolean; label: string }
+/**
+ * The height of a new device on a wall: the one set in the HUD, else the default
+ * of §7 т. 2: a Рамка from its template, a кутия in the пояс under the ceiling.
+ */
+export function placeZ(kind: DeviceType): number {
+  const S = app.S, T = TYPES[kind];
+  const z = app.placeH[kind] ?? (kind === 'frame' ? frameTemplate(app.frameTpl).z : T.z ?? ceilH(S) - TOP_BAND);
+  return clamp(z, 0, ceilH(S));
+}
 export function snapDevicePlace(kind: DeviceType, wx: number, wy: number): PlaceSnap {
   const T = TYPES[kind], t = thr() * 1.6;
   const wantWall = T.place === 'wall' || (T.place === 'any' && app.boxPlace === 'wall');
   if (wantWall) {
     const nw = nearestWall(app.S, wx, wy, t);
     if (!nw) return { ok: false, wallId: null, z: null, label: 'Поставете върху стена' };
-    const z = app.placeH[kind] ?? T.z!;
+    const z = placeZ(kind);
     return { ok: true, wallId: nw.wall.id, t: nw.t, side: sideOf(nw.wall, wx, wy), x: nw.x, y: nw.y, z, label: 'стена ' + nw.wall.name + ' · h ' + cm(z) + ' см' };
   }
   return { ok: true, wallId: null, x: snapGrid(wx), y: snapGrid(wy), z: null, label: 'таван' };
@@ -58,7 +68,8 @@ export function snapCable(wx: number, wy: number): Snap {
   const nd = nearestDevice2(wx, wy, t * 1.6);
   if (nd) return { kind: 'device', deviceId: nd.dev.id, label: TYPES[nd.dev.type].label + ' ' + nd.dev.name };
   const nw = nearestWall(S, wx, wy, t * 1.3);
-  if (nw) { const z = app.cableMode === 'ceiling' ? ceilH(S) : Math.min(app.cableH, ceilH(S)); return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) }; }
+  // the Плана has no height of its own: a Cable along a wall runs in the пояс under the ceiling
+  if (nw) { const z = app.cableMode === 'ceiling' ? ceilH(S) : Math.max(0, ceilH(S) - TOP_BAND); return { kind: 'wall', wallId: nw.wall.id, t: nw.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) }; }
   const c = orthoCeil(wx, wy); return { kind: 'ceiling', x: c.x, y: c.y, label: 'таван' };
 }
 

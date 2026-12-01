@@ -1,11 +1,12 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
 import { readProject, type Project, type ProjectError } from '@electro/shared';
-import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
+import { CABLE_TYPES, GRID, isDeviceTool, TOOLS, TOP_BAND, type ToolId } from './constants.ts';
 import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
-import { cableById, ceilH, devById, devPos, isEmptyProject, ptPos, wallById } from './geometry.ts';
+import { FRAME_TEMPLATES, type FrameTemplateId } from './frames.ts';
+import { cableById, ceilH, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from './geometry.ts';
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
-import { lastDraftPt } from './snap.ts';
+import { lastDraftPt, placeZ } from './snap.ts';
 import { app, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
@@ -57,14 +58,15 @@ function renderHud(): void {
   const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
   if (tool === 'cable') {
     html = `<div class="opt"><div class="seg"><button id="cmWall" class="${app.cableMode === 'wall' ? 'on' : ''}">По стена</button><button id="cmCeil" class="${app.cableMode === 'ceiling' ? 'on' : ''}">По тавана</button></div>
-      ${app.cableMode === 'wall' ? (is3 ? `<label><input type="checkbox" id="fixCab" ${app.fixCabH ? 'checked' : ''}> фиксирана h</label> ${hIn('cabH', app.cableH, !app.fixCabH)}` : `<span>h ${hIn('cabH', app.cableH)}</span>`) : ''}
+      ${app.cableMode === 'wall' && !is3 ? `<span class="muted">по стена: ${cm(TOP_BAND)} см под тавана</span>` : ''}
       <select id="cabType" aria-label="Тип кабел">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === app.cableType ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
       ${app.viewMode === '3d' ? '<button id="toElev" title="Разгъвката на стената на последната точка или под показалеца">Към Разгъвката</button>' : ''}</div>`;
-  } else if (tool === 'panel' || tool === 'socket' || tool === 'switch') {
-    html = `<div class="opt"><span>Височина ${hIn('plH', app.placeH[tool]!, is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}</div>`;
+  } else if (tool === 'panel' || tool === 'frame') {
+    const tpl = tool === 'frame' ? `<select id="frameTpl" aria-label="Шаблон на Рамката">${FRAME_TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === app.frameTpl ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>` : '';
+    html = `<div class="opt">${tpl}<span>Височина ${hIn('plH', placeZ(tool), is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}</div>`;
   } else if (tool === 'box') {
     html = `<div class="opt"><div class="seg"><button id="bpCeil" class="${app.boxPlace === 'ceiling' ? 'on' : ''}">На тавана</button><button id="bpWall" class="${app.boxPlace === 'wall' ? 'on' : ''}">На стена</button></div>
-      ${app.boxPlace === 'wall' ? `<span>h ${hIn('plH', app.placeH.box!, is3 && !app.fixDevH)}</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
+      ${app.boxPlace === 'wall' ? `<span>h ${hIn('plH', placeZ('box'), is3 && !app.fixDevH)}</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
   } else if (tool === 'wall') {
     html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
   }
@@ -78,11 +80,11 @@ function renderHud(): void {
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => (e.target as HTMLInputElement).value;
   on('cmWall', 'onclick', () => { app.cableMode = 'wall'; renderHud(); render(); }); on('cmCeil', 'onclick', () => { app.cableMode = 'ceiling'; renderHud(); render(); });
-  on('fixCab', 'onchange', (e) => { app.fixCabH = checked(e); renderHud(); });
-  on('cabH', 'onchange', (e) => { app.cableH = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
   on('toElev', 'onclick', toElevation);
-  on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
+  on('plH', 'onchange', (e) => { const k = app.tool; if (isDeviceTool(k)) app.placeH[k] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
+  // a new template brings its own height (§7 т. 2)
+  on('frameTpl', 'onchange', (e) => { app.frameTpl = value(e) as FrameTemplateId; delete app.placeH.frame; renderHud(); render(); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('elevWall', 'onchange', (e) => openElevation(value(e)));
   on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fittedE = null; setView('elev'); });
@@ -93,7 +95,7 @@ function setHint(): void {
   const H: Partial<Record<ToolId, string>> = {
     select: isE ? 'Клик маркира. Влачене мести елемент или точка по стената. Влачене по празно мести изгледа.' : is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
     wall: isE ? 'Стените се чертаят в Плана или в 3D.' : draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
-    panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', socket: 'Кликнете върху стена за контакта.', switch: 'Кликнете върху стена за ключа.',
+    panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', frame: 'Изберете шаблон и кликнете върху стена за Рамката.',
     box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.', light: isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : 'Кликнете на тавана за лампата.',
     cable: draft ? (app.cableMode === 'wall' ? 'Следваща точка по стена. Tab превключва към тавана. Клик върху елемент завършва.' : 'Следваща точка по тавана. Tab превключва към стена. Клик върху елемент завършва.') : 'Започнете кабела от табло, кутия или елемент.',
     pan: 'Влачете, за да местите изгледа.',
@@ -140,6 +142,7 @@ export function focusSel(): void {
   let p: { x: number; y: number; z: number } | null = null;
   if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = devPos(S, d); }
   else if (sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) p = ptPos(S, c.points[Math.floor((c.points.length - 1) / 2)]!); }
+  else if (sel.kind === 'room') { const r = roomById(S, sel.id); if (r?.pts.length) p = { ...polyCentroid(r.pts), z: 0 }; }
   else { const w = wallById(S, sel.id); if (w) p = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2, z: ceilH(S) / 2 }; }
   if (!p) return;
   if (app.viewMode === 'elev') {

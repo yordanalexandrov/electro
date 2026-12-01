@@ -1,5 +1,5 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Project, type Wall } from '@electro/shared';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Project, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { clamp, cm } from './util.ts';
 
@@ -11,6 +11,9 @@ export const ceilH = (P: Project): number => P.layout.H;
 export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.layout.walls.find((w) => w.id === id);
 export const devById = (P: Project, id: string | null | undefined): Device | undefined => P.devices.find((d) => d.id === id);
 export const cableById = (P: Project, id: string | null | undefined): Cable | undefined => P.cables.find((c) => c.id === id);
+export const roomById = (P: Project, id: string | null | undefined): Room | undefined => P.layout.rooms.find((r) => r.id === id);
+/** A Стая by its name, or „Стая 2“ by its place in the layout while it has none. */
+export const roomName = (P: Project, r: Room): string => r.name.trim() || `Стая ${P.layout.rooms.indexOf(r) + 1}`;
 
 export function wallLen(w: Wall): number { return Math.hypot(w.x2 - w.x1, w.y2 - w.y1); }
 export function wallPt(w: Wall, t: number): XY { return { x: w.x1 + (w.x2 - w.x1) * t, y: w.y1 + (w.y2 - w.y1) * t }; }
@@ -134,6 +137,21 @@ export function polyCentroid(pts: [number, number][]): XY {
   for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i]!, [x2, y2] = pts[(i + 1) % pts.length]!; const k = x1 * y2 - x2 * y1; A += k; cx += (x1 + x2) * k; cy += (y1 + y2) * k; }
   if (Math.abs(A) < 1e-9) return { x: pts[0]![0], y: pts[0]![1] };
   return { x: cx / (3 * A), y: cy / (3 * A) };
+}
+/** Whether (x, y) is inside the polygon (even-odd rule). */
+export function inPoly(pts: [number, number][], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i]!, [xj, yj] = pts[j]!;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** The Стая a plan point is in (Стаята на устройството, §5); the last one drawn when they overlap. */
+export function roomAt(P: Project, x: number, y: number): Room | undefined {
+  const rooms = P.layout.rooms;
+  for (let i = rooms.length - 1; i >= 0; i--) if (inPoly(rooms[i]!.pts, x, y)) return rooms[i];
+  return undefined;
 }
 export function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;

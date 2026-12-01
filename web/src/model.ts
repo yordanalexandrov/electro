@@ -1,7 +1,8 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import type { CablePoint, DeviceType, Project } from '@electro/shared';
-import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
-import type { XY } from './geometry.ts';
+import type { CablePoint, Device, DeviceType, Project, Room } from '@electro/shared';
+import { CABLE_TYPES, LAMP_POWER, LS_PREF, TYPES, WALL_T } from './constants.ts';
+import { frameFromTemplate, frameTemplate } from './frames.ts';
+import { roomAt, wallById, wallOff, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
 import { app } from './state.ts';
 import { renderSide } from './panel.ts';
@@ -44,17 +45,35 @@ export function loadPref(): void {
 export function addWalls(pts: XY[]): void {
   if (!editable()) return;
   const S = app.S; pushHistory(); let last = null;
-  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1]!, b = pts[i]!; if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) continue; const w = { id: uid('w'), name: nextName(S, 'wall', 'С'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, th: WALL_T }; S.layout.walls.push(w); last = w; }
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1]!, b = pts[i]!; if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) continue; const w = { id: uid('w'), name: nextName(S, 'wall', 'С'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, th: WALL_T, material: 'brick' as const }; S.layout.walls.push(w); last = w; }
   if (last) app.sel = { kind: 'wall', id: last.id };
   commit();
 }
 /** Where a new device goes: on a wall (wallId, t, side, z) or on the ceiling (x, y, z = null). */
 export interface Placement { wallId: string | null; t?: number; side?: number; x?: number; y?: number; z: number | null }
-export function addDevice(kind: DeviceType, snap: Placement) {
+export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   if (!editable()) return null;
-  const S = app.S; pushHistory(); const T = TYPES[kind];
-  const d = { id: uid('d'), type: kind, name: nextName(S, kind, T.short), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
+  const S = app.S; pushHistory();
+  const d = newDevice(S, kind, snap);
   S.devices.push(d); app.sel = { kind: 'device', id: d.id }; commit(); return d;
+}
+/** The Стая a new device goes into: on a wall, the one in front of the face it is on. */
+function placeRoom(S: Project, snap: Placement): Room | undefined {
+  const w = wallById(S, snap.wallId);
+  const p = w && snap.t !== undefined ? wallOff(w, snap.t, snap.side, 0.05) : snap.x !== undefined && snap.y !== undefined ? { x: snap.x, y: snap.y } : null;
+  return p ? roomAt(S, p.x, p.y) : undefined;
+}
+/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of 15 W. */
+function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
+  const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
+  if (kind === 'frame') {
+    const tpl = frameTemplate(app.frameTpl);
+    const room = placeRoom(S, snap);
+    return { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
+  }
+  const name = nextName(S, kind, TYPES[kind].short);
+  if (kind === 'light') return { ...at, type: kind, name, power: LAMP_POWER };
+  return { ...at, type: kind, name };
 }
 export function addCable(pts: CablePoint[]) {
   if (!editable()) return null;
@@ -63,7 +82,8 @@ export function addCable(pts: CablePoint[]) {
   S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
 }
 export function deleteSelected(): void {
-  const sel = app.sel; if (!sel || !editable()) return; pushHistory(); const S = app.S;
+  // a Стая comes with the layout and is not deleted here
+  const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return; pushHistory(); const S = app.S;
   if (sel.kind === 'wall') {
     S.layout.walls = S.layout.walls.filter((w) => w.id !== sel.id); S.layout.doors = S.layout.doors.filter((o) => o.wallId !== sel.id);
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));

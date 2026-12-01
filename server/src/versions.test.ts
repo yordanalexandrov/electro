@@ -17,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(() => app.close());
 
-const wall = { id: 'W1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1 };
+const wall = { id: 'W1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' };
 
 async function req(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object) {
   const res = await app.inject({ method, url, payload });
@@ -190,16 +190,36 @@ describe('Възстановяване на Версия', () => {
     expect(body).toMatchObject({ name: 'Голяма баня', data: { name: 'Голяма баня' } });
   });
 
-  it('migrates a Версия kept in an older schema to the current one', async () => {
-    const p = await project();
-    const v3 = { v: 3, name: 'Баня', H: 2.7, walls: [wall], devices: [], cables: [], seq: {} };
-    const old = createVersions(db, () => new Date(clock)).named(p.id, 1, JSON.stringify(v3), 'в схема v3');
+  // a socket, a switch and a lamp as every schema before v6 kept them
+  const oldWall = { id: 'W1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1 };
+  const oldDevices = [
+    { id: 'D1', type: 'socket', name: 'К1', wallId: 'W1', t: 0.5, side: 1, z: 0.3 },
+    { id: 'D2', type: 'switch', name: 'Кл1', wallId: 'W1', t: 0.8, side: 1, z: 1.1 },
+    { id: 'D3', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null },
+  ];
+  const kept = {
+    3: { v: 3, name: 'Баня', H: 2.7, walls: [oldWall], devices: oldDevices, cables: [], seq: {} },
+    4: { v: 4, name: 'Баня', layout: { H: 2.7, walls: [oldWall] }, devices: oldDevices, cables: [], seq: {} },
+    5: { v: 5, name: 'Баня', layout: { H: 2.7, walls: [oldWall] }, devices: oldDevices, cables: [], seq: {}, accepted: [], settings: { disabledWarnings: [] } },
+  };
+  const migrated = {
+    v: 6, layout: { H: 2.7, walls: [wall] },
+    devices: [
+      { id: 'D1', type: 'frame', modules: [{ kind: 'socket' }] },
+      { id: 'D2', type: 'frame', modules: [{ kind: 'switch', keys: [{ group: null }] }] },
+      { id: 'D3', type: 'light', power: 15 },
+    ],
+  };
 
-    expect((await req('GET', `/api/projects/${p.id}/versions/${old.id}`)).body.data).toMatchObject({ v: 5, layout: { H: 2.7, walls: [wall] } });
+  it.each([3, 4, 5] as const)('opens and restores a Версия kept in schema v%i in the current one', async (v) => {
+    const p = await project();
+    const old = createVersions(db, () => new Date(clock)).named(p.id, 1, JSON.stringify(kept[v]), `в схема v${v}`);
+
+    expect((await req('GET', `/api/projects/${p.id}/versions/${old.id}`)).body.data).toMatchObject(migrated);
     const { status, body } = await req('POST', `/api/projects/${p.id}/versions/${old.id}/restore`);
     expect(status).toBe(200);
-    expect(body).toMatchObject({ rev: 2, data: { v: 5, layout: { H: 2.7, walls: [wall] } } });
-    expect((await req('GET', `/api/projects/${p.id}`)).body.data.v).toBe(5);
+    expect(body).toMatchObject({ rev: 2, data: migrated });
+    expect((await req('GET', `/api/projects/${p.id}`)).body.data).toMatchObject(migrated);
   });
 
   it('answers 404 for an unknown Версия and 410 in an Изтрит Проект', async () => {

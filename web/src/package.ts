@@ -7,9 +7,10 @@
 // This is the base (#59): the title sheet, the general plans and the title block
 // on every sheet, and the draft with its section „Нерешени грешки“. The other
 // sections of §13 т. 2 are listed so the dialog can show them, but print nothing yet.
-import { emptyProject, type Project } from '@electro/shared';
+import { emptyProject, type Device, type Project } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
-import { CABLE_TYPES, TYPES } from './constants.ts';
+import { CABLE_TYPES } from './constants.ts';
+import { deviceLabel, symbolKey } from './frames.ts';
 import { devRP, ptRP, wallLen, wallN, wallPt } from './geometry.ts';
 import { sourceText } from './guide/build.ts';
 import { fmtDate } from './origin.ts';
@@ -171,10 +172,10 @@ function dimensions(S: Project, view: PlanScene['view']): string {
   return out.join('');
 }
 
-/** A device symbol as the Plan draws it, for the legend. */
-function symbol(type: keyof typeof TYPES): string {
+/** The symbol of device `d` as the Plan draws it, for the legend: on its own, at the origin. */
+function symbol(d: Device): string {
   const S = emptyProject();
-  S.devices.push({ id: 'd', type, name: '', wallId: null, x: 0, y: 0, z: null });
+  S.devices.push({ ...d, id: 'd', name: '', wallId: null, t: undefined, side: undefined, x: 0, y: 0, z: null });
   const W = 60, H = 40;
   // drawn large, the symbol as the Plan draws it when zoomed in
   const plan = renderPlan({ S, view: { s: 150, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, isTouchOnly: true, draftColor: '' });
@@ -187,12 +188,13 @@ function line(dashed: boolean, colour = INK.fg): string {
 
 /** The legend in the margin of a plan: the symbols, the lines and the Cables by type and colour. */
 function legend(S: Project, checks: CheckReport): string {
-  const types = [...new Set(S.devices.map((d) => d.type))];
+  // one row per symbol: a Рамка per the Модули it holds
+  const kinds = [...new Map(S.devices.map((d) => [symbolKey(d), d])).values()];
   const cables = [...new Map(S.cables.map((c) => [`${c.type} ${c.color}`, c])).values()];
   const typeLabel = (id: string) => CABLE_TYPES.find((t) => t.id === id)?.label ?? id;
   const row = (sym: string, label: string) => `<div class="legend-row">${sym}<span>${esc(label)}</span></div>`;
   return `<div class="legend">
-    ${types.length ? `<div class="cap">Символи</div>${types.map((t) => row(symbol(t), TYPES[t].label)).join('')}` : ''}
+    ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d))).join('')}` : ''}
     <div class="cap">Линии</div>${row(line(false), 'Кабел по стена')}${row(line(true), 'Кабел по таван')}
     ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line(false, c.color || INK.fg), typeLabel(c.type))).join('')}` : ''}
     ${checks.errors.length ? `<div class="cap">Маркери</div>${row('<span class="mark-g">!</span>', 'Нерешена Грешка')}` : ''}

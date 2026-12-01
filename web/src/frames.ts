@@ -1,0 +1,110 @@
+// Рамки (spec #27, §7 т. 1–2): the templates of the tool „Рамка“, their defaults,
+// and the changes the editor of the Модули makes. Pure functions of a Рамка.
+import { FRAME_SLOTS_MAX, type Device, type Frame, type Module, type RoomKind } from '@electro/shared';
+import { TYPES } from './constants.ts';
+
+export type FrameTemplateId = 'socket1' | 'socket2' | 'switch1' | 'switch2' | 'switchSocket';
+export interface FrameTemplate {
+  id: FrameTemplateId;
+  label: string;
+  /** the start of the name of a new Рамка, and the `seq` it counts in */
+  short: string;
+  seq: string;
+  /** height of the centre from the finished floor, m */
+  z: number;
+}
+
+/**
+ * The templates of §7 т. 1. A Рамка with a гнездо is at 30 cm, one with a ключ at
+ * 100 cm (Н3 чл. 1768). A ключ + гнездо is at 100 cm, the one height both allow.
+ */
+export const FRAME_TEMPLATES: readonly FrameTemplate[] = [
+  { id: 'socket1', label: '1 гнездо', short: 'К', seq: 'socket', z: 0.3 },
+  { id: 'socket2', label: '2 гнезда', short: 'К', seq: 'socket', z: 0.3 },
+  { id: 'switch1', label: 'Ключ с 1 Клавиш', short: 'Кл', seq: 'switch', z: 1.0 },
+  { id: 'switch2', label: 'Ключ с 2 Клавиша', short: 'Кл', seq: 'switch', z: 1.0 },
+  { id: 'switchSocket', label: 'Ключ + гнездо', short: 'Р', seq: 'frame', z: 1.0 },
+];
+
+export const frameTemplate = (id: FrameTemplateId): FrameTemplate => FRAME_TEMPLATES.find((t) => t.id === id) ?? FRAME_TEMPLATES[0]!;
+
+const socket = (bath: boolean): Module => ({ kind: 'socket', size: 1, socket: bath ? 'schuko-ip44' : 'schuko' });
+const switchOf = (keys: number): Module => ({ kind: 'switch', size: 1, keys: Array.from({ length: keys }, () => ({ group: null })) });
+
+const MODULES: Record<FrameTemplateId, (bath: boolean) => Module[]> = {
+  socket1: (b) => [socket(b)],
+  socket2: (b) => [socket(b), socket(b)],
+  switch1: () => [switchOf(1)],
+  switch2: () => [switchOf(2)],
+  switchSocket: (b) => [switchOf(1), socket(b)],
+};
+
+/** What a Рамка holds besides its place. */
+export type FrameFields = Pick<Frame, 'slots' | 'ip' | 'orient' | 'modules'>;
+
+/**
+ * A new Рамка from a template (§7 т. 2), for a Стая of `room` kind: a гнездо in a
+ * баня is IP44 and шуко IP44, else IP20; horizontal; as many places as its Модули take.
+ */
+export function frameFromTemplate(id: FrameTemplateId, room: RoomKind | null): FrameFields {
+  const bath = room === 'bathroom';
+  const modules = MODULES[id](bath);
+  return { slots: usedSlots(modules), ip: bath && modules.some((m) => m.kind === 'socket') ? 'IP44' : 'IP20', orient: 'h', modules };
+}
+
+export const usedSlots = (modules: readonly Module[]): number => modules.reduce((n, m) => n + m.size, 0);
+export const freeSlots = (f: FrameFields): number => f.slots - usedSlots(f.modules);
+
+/** A place of the editor of the Модули: taken by a Модул (and whether it starts there), free, or not in the Рамка. */
+export type SlotCell = { kind: 'module'; index: number; first: boolean } | { kind: 'free' } | { kind: 'none' };
+
+/** The places 1–5 of the editor, in order. */
+export function slotCells(f: FrameFields): SlotCell[] {
+  const cells: SlotCell[] = [];
+  f.modules.forEach((m, index) => { for (let k = 0; k < m.size; k++) cells.push({ kind: 'module', index, first: k === 0 }); });
+  while (cells.length < f.slots) cells.push({ kind: 'free' });
+  while (cells.length < FRAME_SLOTS_MAX) cells.push({ kind: 'none' });
+  return cells;
+}
+
+/** Puts a гнездо or a ключ in the first free place; false when there is none. */
+export function addModule(f: FrameFields, kind: Module['kind']): boolean {
+  if (freeSlots(f) < 1) return false;
+  f.modules.push(kind === 'socket' ? socket(f.ip === 'IP44') : switchOf(1));
+  return true;
+}
+
+export function removeModule(f: FrameFields, index: number): void { f.modules.splice(index, 1); }
+
+/** Sets the number of places; false when it is out of 1–5 or below what the Модули take. */
+export function setSlots(f: FrameFields, n: number): boolean {
+  if (!Number.isInteger(n) || n < Math.max(1, usedSlots(f.modules)) || n > FRAME_SLOTS_MAX) return false;
+  f.slots = n;
+  return true;
+}
+
+/** Gives a ключ 1 or 2 Клавиша; the Клавиши it keeps keep their Осветителна група. */
+export function setKeys(m: Module, n: 1 | 2): void {
+  if (m.kind !== 'switch') return;
+  m.keys = Array.from({ length: n }, (_, i) => m.keys[i] ?? { group: null });
+}
+
+/** A Модул in words: „гнездо“, „ключ, 2 Клавиша“. */
+export function moduleLabel(m: Module): string {
+  return m.kind === 'socket' ? 'гнездо' : m.keys.length === 1 ? 'ключ, 1 Клавиш' : 'ключ, 2 Клавиша';
+}
+
+/** What a Рамка holds, for lists: „2 гнезда“, „ключ + гнездо“, „празна“. */
+export function frameSummary(f: FrameFields): string {
+  const sockets = f.modules.filter((m) => m.kind === 'socket').length, switches = f.modules.length - sockets;
+  const part = (n: number, one: string, many: string) => (n === 0 ? [] : [n === 1 ? one : `${n} ${many}`]);
+  const parts = [...part(switches, 'ключ', 'ключа'), ...part(sockets, 'гнездо', 'гнезда')];
+  return parts.length ? parts.join(' + ') : 'празна';
+}
+
+/** A device's kind in words, as the panel and the legend write it: „Рамка · 2 гнезда“. */
+export const deviceLabel = (d: Device): string => TYPES[d.type].label + (d.type === 'frame' ? ' · ' + frameSummary(d) : '');
+
+/** Which symbol a device has: its kind, and for a Рамка the Модули it holds, in order. */
+export const symbolKey = (d: Device): string =>
+  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : 'k' + m.keys.length)).join(',') : d.type;

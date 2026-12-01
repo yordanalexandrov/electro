@@ -1,22 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
+import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkReport } from './validate.ts';
 import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versionText, type PackageInput, type SectionId } from './package.ts';
 
 /**
- * A 4 m wall along the x axis with a panel (1 m) and a socket (3 m, 30 cm) on
- * it, a lamp on the ceiling, a wall Cable panel → socket and a ceiling Cable
+ * A 4 m wall along the x axis with a panel (1 m) and a Рамка with a гнездо (3 m, 30 cm)
+ * on it, a lamp on the ceiling, a wall Cable panel → Рамка and a ceiling Cable
  * panel → lamp. Every Проверка passes.
  */
 function flat(): Project {
   const P = emptyProject();
   P.name = 'Апартамент 48 м²';
-  P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
-  P.layout.rooms.push({ pts: [[0, 0], [4, 0], [4, 3], [0, 3]], area: 12 });
+  P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
+  P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: 'living', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], area: 12 });
   P.devices.push(
     { id: 't', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-    { id: 'k', type: 'socket', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3 },
-    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null },
+    { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
+    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15 },
   );
   P.cables.push(
     { id: 'c1', name: 'Каб1', type: '3x2.5', color: '#2f7fd9', points: [{ kind: 'device', deviceId: 't' }, { kind: 'device', deviceId: 'k' }] },
@@ -25,10 +26,10 @@ function flat(): Project {
   return P;
 }
 
-/** The flat with a second socket that no Cable reaches: one Грешка (Л15). */
+/** The flat with a second Рамка that no Cable reaches: one Грешка (Л15). */
 function withError(): Project {
   const P = flat();
-  P.devices.push({ id: 'k2', type: 'socket', name: 'К2', wallId: 'w1', t: 0.5, side: 1, z: 0.3 });
+  P.devices.push({ id: 'k2', type: 'frame', name: 'К2', wallId: 'w1', t: 0.5, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
   return P;
 }
 
@@ -87,7 +88,7 @@ describe('Пакет за изпълнение: листовете', () => {
 
   it('goes to М 1:100 when the plan does not fit on A3 at 1:50, and the title block says so', () => {
     const P = flat();
-    P.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 17, y2: 0, th: 0.12 });
+    P.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 17, y2: 0, th: 0.12, material: 'brick' });
     const [, routes] = packageSheets(input(P));
     expect(routes!.scale).toBe('1:100');
     expect(renderPackage(input(P))).toContain('<div class="v">1:100</div>');
@@ -102,7 +103,17 @@ describe('Пакет за изпълнение: листовете', () => {
 
   it('has a legend beside the plan with the line types and the Cables', () => {
     const [, routes] = packageSheets(input(flat()));
-    for (const t of ['Кабел по стена', 'Кабел по таван', '3×2,5 мм²', '3×1,5 мм²', 'Табло', 'Контакт', 'Лампа']) expect(routes!.html).toContain(t);
+    for (const t of ['Кабел по стена', 'Кабел по таван', '3×2,5 мм²', '3×1,5 мм²', 'Табло', 'Рамка · гнездо', 'Лампа']) expect(routes!.html).toContain(t);
+  });
+
+  it('gives every kind of Рамка its own row in the legend, once', () => {
+    const P = flat();
+    P.devices.push(
+      { id: 'k2', type: 'frame', name: 'К2', wallId: 'w1', t: 0.5, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
+      { id: 's1', type: 'frame', name: 'Кл1', wallId: 'w1', t: 0.1, side: 1, z: 1, ...frameFromTemplate('switch2', null) },
+    );
+    const legend = packageSheets(input(P))[1]!.html.split('class="legend"')[1]!;
+    expect(legend.match(/Рамка · [^<]*/g)).toEqual(['Рамка · гнездо', 'Рамка · ключ']);
   });
 
   it('dimensions the wall devices along their wall, from its start, and gives their heights', () => {
@@ -150,7 +161,7 @@ describe('Пакет за изпълнение: чернова', () => {
     expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(4);
     expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(4);
     const errors = sheets.at(-1)!.html;
-    for (const t of ['Г1', 'Контакт К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
+    for (const t of ['Г1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
   });
 
   it('prints „Нерешени грешки“ even when the last section is not picked', () => {
@@ -159,7 +170,7 @@ describe('Пакет за изпълнение: чернова', () => {
 
   it('counts the Грешки in the banner', () => {
     const P = withError();
-    P.devices.push({ id: 'k3', type: 'socket', name: 'К3', wallId: 'w1', t: 0.6, side: 1, z: 0.3 });
+    P.devices.push({ id: 'k3', type: 'frame', name: 'К3', wallId: 'w1', t: 0.6, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
     expect(renderPackage(input(P))).toContain('ЧЕРНОВА: 2 нерешени грешки');
   });
 

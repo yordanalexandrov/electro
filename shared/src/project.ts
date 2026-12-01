@@ -1,4 +1,4 @@
-// Project document, schema v5. Plan coordinates in metres:
+// Project document, schema v6. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -12,10 +12,15 @@
 import { z } from 'zod';
 import { checkById } from './checks.ts';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
-export const DeviceTypeSchema = z.enum(['panel', 'box', 'socket', 'switch', 'light']);
+/** Табло, Разклонителна кутия, Рамка, Лампа */
+export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
+
+/** Материал на стена (spec #27, §5): тухла, гипсокартон или стоманобетон. Тухла по подразбиране. */
+export const WallMaterialSchema = z.enum(['brick', 'drywall', 'concrete']);
+export type WallMaterial = z.infer<typeof WallMaterialSchema>;
 
 export const WallSchema = z.object({
   id: z.string(),
@@ -25,6 +30,7 @@ export const WallSchema = z.object({
   x2: z.number(),
   y2: z.number(),
   th: z.number(),
+  material: WallMaterialSchema.default('brick'),
 });
 export type Wall = z.infer<typeof WallSchema>;
 
@@ -38,7 +44,18 @@ export const DoorSchema = z.object({
 });
 export type Door = z.infer<typeof DoorSchema>;
 
+/** Вид на Стая (spec #27, §5): баня, кухня, коридор, жилищна или друга. */
+export const RoomKindSchema = z.enum(['bathroom', 'kitchen', 'corridor', 'living', 'other']);
+export type RoomKind = z.infer<typeof RoomKindSchema>;
+
+/**
+ * Стая. The polygon comes with the layout; the name and the Вид are the app's
+ * own (ADR 0002). A Стая without a Вид (null) counts as „жилищна“ and gives Л7.
+ */
 export const RoomSchema = z.object({
+  id: z.string(),
+  name: z.string().default(''),
+  kind: RoomKindSchema.nullable().default(null),
   area: z.number().optional(),
   pts: z.array(z.tuple([z.number(), z.number()])),
 });
@@ -55,9 +72,29 @@ export const FurnitureSchema = z.object({
 });
 export type Furniture = z.infer<typeof FurnitureSchema>;
 
-export const DeviceSchema = z.object({
+/** Клавиш of a ключ: it switches one Осветителна група, or none yet. */
+export const KeySchema = z.object({
+  group: z.string().nullable().default(null),
+});
+export type Key = z.infer<typeof KeySchema>;
+
+/** Вид на гнездо: шуко с капачета, шуко IP44 или USB. */
+export const SocketKindSchema = z.enum(['schuko', 'schuko-ip44', 'usb']);
+export type SocketKind = z.infer<typeof SocketKindSchema>;
+
+/** How many places a Рамка can have. */
+export const FRAME_SLOTS_MAX = 5;
+
+/** Модул in a Рамка: a гнездо or a ключ with 1 or 2 Клавиша. `size` is the places it takes. */
+export const ModuleSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('socket'), size: z.int().min(1).default(1), socket: SocketKindSchema.default('schuko') }),
+  z.object({ kind: z.literal('switch'), size: z.int().min(1).default(1), keys: z.array(KeySchema).min(1).max(2) }),
+]);
+export type Module = z.infer<typeof ModuleSchema>;
+
+/** Where a device is: on a wall at `t` along it, or on the ceiling at (x, y). */
+const PlacedSchema = z.object({
   id: z.string(),
-  type: DeviceTypeSchema,
   name: z.string(),
   /** null for ceiling-mounted devices */
   wallId: z.string().nullable(),
@@ -65,10 +102,27 @@ export const DeviceSchema = z.object({
   side: z.number().optional(),
   x: z.number().optional(),
   y: z.number().optional(),
-  /** null means on the ceiling */
+  /** null means on the ceiling; else the height of the centre from the finished floor */
   z: z.number().nullable(),
 });
+
+export const DeviceSchema = z.discriminatedUnion('type', [
+  PlacedSchema.extend({ type: z.literal('panel') }),
+  PlacedSchema.extend({ type: z.literal('box') }),
+  /** Рамка: the point of mounting, with places (1–5) for its Модули. Cables reach the Рамка, not the Модули. */
+  PlacedSchema.extend({
+    type: z.literal('frame'),
+    slots: z.int().min(1).max(FRAME_SLOTS_MAX),
+    ip: z.string(),
+    /** хоризонтална или вертикална */
+    orient: z.enum(['h', 'v']).default('h'),
+    modules: z.array(ModuleSchema),
+  }),
+  /** Лампа, with its power in W */
+  PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative() }),
+]);
 export type Device = z.infer<typeof DeviceSchema>;
+export type Frame = Extract<Device, { type: 'frame' }>;
 
 export const CablePointSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('device'), deviceId: z.string() }),
@@ -151,6 +205,7 @@ export const ProjectSchema = z.object({
   const collections = [
     [['layout', 'walls'], p.layout.walls],
     [['layout', 'doors'], p.layout.doors],
+    [['layout', 'rooms'], p.layout.rooms],
     [['devices'], p.devices],
     [['cables'], p.cables],
   ] as const;
@@ -178,6 +233,10 @@ export const ProjectSchema = z.object({
     const needed = d.wallId !== null ? (['t'] as const) : (['x', 'y'] as const);
     for (const k of needed) {
       if (d[k] === undefined) ctx.addIssue({ code: 'custom', path: ['devices', i, k], message: 'Липсва задължително поле.' });
+    }
+    if (d.type === 'frame') {
+      const used = d.modules.reduce((n, m) => n + m.size, 0);
+      if (used > d.slots) ctx.addIssue({ code: 'custom', path: ['devices', i, 'modules'], message: `Модулите заемат ${used} места, а Рамката има ${d.slots}.` });
     }
   });
   // a Грешка is accepted only with a reason (§10 т. 2). An id that is not in the

@@ -41,15 +41,19 @@ export type CheckDef = z.infer<typeof CheckDefSchema>;
 const LOGIC: CheckSource = { doc: 'Логическа проверка' };
 
 /**
- * The Проверки the app runs today: the logical checks of the POC. Л13–Л17 are
- * the POC's own and are not in the table of §10; Л1 is the part of „Висящ
- * Кабел“ that can be seen without Вериги.
+ * The Проверки the app runs today: the logical checks of the POC and Л7. Л13–Л17
+ * are the POC's own; Л1 is the part of „Висящ Кабел“ that can be seen without Вериги.
  */
 export const CHECKS: readonly CheckDef[] = [
   {
     id: 'Л1', title: 'Висящ Кабел', level: 'error', kind: 'logical', source: LOGIC,
     why: 'Кабел, чийто край не стига до устройство, не захранва нищо, а на обекта не е ясно къде свършва.',
     fix: 'Довлечете крайната точка на Кабела до устройство или изтрийте Кабела.',
+  },
+  {
+    id: 'Л7', title: 'Стая без вид', level: 'warning', kind: 'logical', source: LOGIC,
+    why: 'Видът на Стаята (баня, кухня, коридор, жилищна или друга) решава подразбиранията и нормативните Проверки за устройствата в нея. Стая без вид се смята за жилищна, а така може да се изпусне правило за баня или кухня.',
+    fix: 'Изберете Стаята и задайте Вида ѝ в „Свойства“.',
   },
   {
     id: 'Л13', title: 'Няма Табло', level: 'error', kind: 'logical', source: LOGIC,

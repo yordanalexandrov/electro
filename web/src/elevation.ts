@@ -120,8 +120,6 @@ export interface CableOpts {
   last: CablePoint | null;
   /** „По тавана“: the point goes up to the ceiling */
   ceiling: boolean;
-  /** a fixed height for the point, or null for the height of the pointer */
-  fixH: number | null;
 }
 /** The device on the wall nearest to (u, z) within `max`; with `front`, only one on this face. */
 function nearestDevice(S: Project, f: Frame, u: number, z: number, max: number, front: boolean): Device | null {
@@ -134,11 +132,11 @@ export function snapFaceCable(S: Project, f: Frame, u: number, z: number, o: Cab
   // the Cable runs on this face: a device on the other one is seen, not reached
   const d = nearestDevice(S, f, u, z, o.tol * 1.6, true);
   if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name };
-  let U = snapU(f, u), Z = o.ceiling ? f.H : o.fixH != null ? Math.min(o.fixH, f.H) : snapHeight(z, f.H);
+  let U = snapU(f, u), Z = o.ceiling ? f.H : snapHeight(z, f.H);
   const last = o.last && onFace(S, f, o.last);
   // along a wall a Трасе runs only across or up and down (§9 т. 3)
   // (a fixed height leaves only the run across)
-  if (o.ortho && last && !o.ceiling && o.fixH == null) { if (Math.abs(U - last.u) < Math.abs(Z - last.z)) U = last.u; else Z = last.z; }
+  if (o.ortho && last && !o.ceiling) { if (Math.abs(U - last.u) < Math.abs(Z - last.z)) U = last.u; else Z = last.z; }
   return { kind: 'wall', wallId: f.wall.id, t: tOf(f, U), z: Z, side: f.side, label: wallPtLabel(S, f.wall, Z) };
 }
 /** Where a new device of `kind` goes when placed at (u, z): on this face, at `fixH` or the pointer's height. */

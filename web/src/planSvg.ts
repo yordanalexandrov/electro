@@ -47,9 +47,16 @@ export function renderPlan(sc: PlanScene): string {
   const points = (pts: XY[]) => pts.map((p) => { const q = toScreen(p.x, p.y); return num(q.x) + ',' + num(q.y); }).join(' ');
   const out: string[] = [el('rect', { width: sc.W, height: sc.H, fill: C.paper })];
   if (sc.showGrid) grid();
+  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: MARK_SIGN[m] }; };
   for (const r of S.layout.rooms) {
-    out.push(el('polygon', { points: points(r.pts.map(([x, y]) => ({ x, y }))), fill: C.floor, 'fill-opacity': 0.75 }));
-    if (view.s >= 30 && r.area) { const c = polyCentroid(r.pts), p = toScreen(c.x, c.y); out.push(text(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
+    const isSel = !!sel && sel.kind === 'room' && sel.id === r.id, mark = markOf(r.id);
+    const outline = isSel ? { stroke: C.acc, 'stroke-width': 3 } : mark ? { stroke: mark.colour, 'stroke-width': 2.5 } : {};
+    out.push(el('polygon', { points: points(r.pts.map(([x, y]) => ({ x, y }))), fill: C.floor, 'fill-opacity': 0.75, ...outline }));
+    if (!r.pts.length) continue;
+    const c = polyCentroid(r.pts), p = toScreen(c.x, c.y);
+    if (view.s >= 30 && r.area) out.push(text(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' }));
+    if (view.s >= 30 && sc.showLabels && r.name.trim()) out.push(text(p.x, p.y - 14, r.name.trim(), { fill: C.fg, size: 12, family: C.font, align: 'center', base: 'middle' }));
+    if (mark) badge(p.x, p.y + 16, mark);
   }
   for (const f of S.layout.furniture) {
     const p = toScreen(f.x, f.y);
@@ -75,7 +82,6 @@ export function renderPlan(sc: PlanScene): string {
     out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': wallWidth(w.th, view.s) + 2, 'stroke-linecap': 'butt' }));
     out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 2, 'stroke-linecap': 'butt' }));
   }
-  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: MARK_SIGN[m] }; };
   for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
   for (const d of S.devices) device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id));
   const snap = sc.snap;
@@ -123,7 +129,7 @@ export function renderPlan(sc: PlanScene): string {
   function device(d: Device, isSel: boolean, mark?: Mark): void {
     const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
     let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
-    const turned = d.type === 'panel' || d.type === 'socket';
+    const turned = d.type === 'panel' || d.type === 'frame';
     out.push(`<g${attrs({ transform: `translate(${num(s.x)} ${num(s.y)}) rotate(${turned ? num(deg(ang)) : 0})` })}>`);
     const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.8 }, line = { fill: 'none', stroke: C.fg, 'stroke-width': 1.8 };
     if (isSel) out.push(el('circle', { r: r * 1.9, fill: C.acc, 'fill-opacity': 0.3 }));
@@ -133,12 +139,20 @@ export function renderPlan(sc: PlanScene): string {
     } else if (d.type === 'box') {
       out.push(el('rect', { x: -r * 0.75, y: -r * 0.75, width: r * 1.5, height: r * 1.5, transform: 'rotate(45)', ...sym }));
       out.push(el('circle', { r: r * 0.25, fill: C.fg }));
-    } else if (d.type === 'socket') {
-      out.push(el('circle', { r, ...sym }));
-      out.push(el('path', { d: `M${num(-r * 0.5)} 0H${num(r * 0.5)}M0 ${num(-r)}V${num(-r * 1.7)}`, ...line }));
-    } else if (d.type === 'switch') {
-      out.push(el('circle', { r: r * 0.8, ...sym }));
-      out.push(el('path', { d: `M0 0L${num(r * 1.1)} ${num(-r * 1.4)}L${num(r * 1.5)} ${num(-r * 1.2)}`, ...line }));
+    } else if (d.type === 'frame') {
+      // the Модули side by side along the wall: a гнездо, or a ключ with a tick per Клавиш
+      if (!d.modules.length) out.push(el('rect', { x: -r, y: -r * 0.6, width: r * 2, height: r * 1.2, ...sym, 'stroke-dasharray': '3 2' }));
+      d.modules.forEach((m, i) => {
+        const x = (i - (d.modules.length - 1) / 2) * r * 2.4;
+        if (m.kind === 'socket') {
+          out.push(el('circle', { cx: x, r, ...sym }));
+          out.push(el('path', { d: `M${num(x - r * 0.5)} 0H${num(x + r * 0.5)}M${num(x)} ${num(-r)}V${num(-r * 1.7)}`, ...line }));
+        } else {
+          out.push(el('circle', { cx: x, r: r * 0.8, ...sym }));
+          const ticks = m.keys.map((_, k) => `L${num(x + r * 1.1 + k * r * 0.4)} ${num(-r * 1.4 + k * r * 0.3)}`);
+          out.push(el('path', { d: `M${num(x)} 0L${num(x + r * 1.1)} ${num(-r * 1.4)}${ticks.join('')}`, ...line }));
+        }
+      });
     } else if (d.type === 'light') {
       const k = r * 0.6;
       out.push(el('circle', { r: r * 0.85, ...sym }));

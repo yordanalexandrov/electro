@@ -6,7 +6,7 @@ import { CABLE_TYPES, CEIL_EPS, isDeviceTool, TYPES, WALL_T, ZSTEP } from './con
 import {
   bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
 import { addDevice, commit, pushHistory } from './model.ts';
-import { cleanPt, dragWall, lastDraftPt, orthoCeil, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { cleanPt, dragWall, lastDraftPt, orthoCeil, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, type Snap } from './state.ts';
 import { C, markColour, readColors } from './theme.ts';
 import { cableTap, wallTap } from './tools.ts';
@@ -166,8 +166,20 @@ export function rebuild3D(): void {
     const B = (sx: number, sy: number, sz: number, z: number, col: string) => { const m = new THREE.Mesh(T3.G.box, lambert(col)); m.scale.set(sx, sy, sz); m.position.z = z; g.add(m); return m; };
     const Cy = (r: number, h: number, z: number, col: string, extra?: THREE.MeshLambertMaterialParameters) => { const m = new THREE.Mesh(T3.G.cyl, lambert(col, extra)); m.scale.set(r, h, r); m.rotation.x = Math.PI / 2; m.position.z = z; g.add(m); return m; };
     if (d.type === 'panel') { B(0.34, 0.46, 0.1, 0.05, '#3b434e'); B(0.27, 0.36, 0.012, 0.104, '#68727f'); B(0.2, 0.04, 0.01, 0.112, '#f08a24'); }
-    else if (d.type === 'socket') { B(0.13, 0.13, 0.008, 0.004, '#3b434e'); B(0.11, 0.11, 0.014, 0.012, '#f7f8fa'); Cy(0.04, 0.012, 0.024, '#2f7fd9'); }
-    else if (d.type === 'switch') { B(0.13, 0.13, 0.008, 0.004, '#3b434e'); B(0.11, 0.11, 0.014, 0.012, '#f7f8fa'); B(0.05, 0.075, 0.012, 0.025, '#d98a2b'); }
+    else if (d.type === 'frame') {
+      // the plate with a place per slot, along the wall or up it, and each Модул on its places
+      const P = 0.071, n = d.slots, vert = d.orient === 'v';
+      const along = (len: number, across: number) => (vert ? [across, len] : [len, across]) as [number, number];
+      const at = (m: THREE.Mesh, c: number) => { if (vert) m.position.y = -c; else m.position.x = c; return m; };
+      B(...along(0.13 + (n - 1) * P, 0.13), 0.008, 0.004, '#3b434e');
+      let slot = 0;
+      for (const m of d.modules) {
+        const c = (slot + (m.size - 1) / 2 - (n - 1) / 2) * P; slot += m.size;
+        at(B(...along(0.11 + (m.size - 1) * P, 0.11), 0.014, 0.012, '#f7f8fa'), c);
+        if (m.kind === 'socket') at(Cy(0.04, 0.012, 0.024, '#2f7fd9'), c);
+        else m.keys.forEach((_, k) => { const key = at(B(0.05 / m.keys.length, 0.075, 0.012, 0.025, '#d98a2b'), c); key.position.x += (k - (m.keys.length - 1) / 2) * 0.027; });
+      }
+    }
     else if (d.type === 'box') { Cy(0.05, 0.04, 0.02, '#8d96a2'); Cy(0.052, 0.006, 0.042, '#aab2bc'); }
     else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, lambert('#ffd27a', { emissive: '#ffb43a', emissiveIntensity: 0.6 })); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
     const isSel = !!sel && sel.kind === 'device' && sel.id === d.id;
@@ -288,7 +300,7 @@ function snapPlace3(kind: Device['type']) {
   const S = app.S; const T = TYPES[kind]; const wantWall = T.place === 'wall' || (T.place === 'any' && app.boxPlace === 'wall');
   if (wantWall) {
     const wi = firstWallHit(); if (!wi) return { ok: false as const, label: 'Посочете лицето на стена' };
-    const z = app.fixDevH ? (app.placeH[kind] ?? T.z!) : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S));
+    const z = app.fixDevH ? placeZ(kind) : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S));
     const o = wallOff(wi.wall, wi.t, wi.side, 0.02);
     return { ok: true as const, wallId: wi.wall.id, t: wi.t, side: wi.side, x: wi.x, y: wi.y, z, label: 'стена ' + wi.wall.name + ' · h ' + cm(z) + ' см', pos3: V3(o.x, z, o.y) };
   }
@@ -311,9 +323,9 @@ function snapCable3(): Snap | null {
   }
   const wi = firstWallHit();
   if (wi) {
-    let t = wi.t, z = app.fixCabH ? Math.min(app.cableH, ceilH(S)) : snapZ(wi.hz);
+    let t = wi.t, z = snapZ(wi.hz);
     const lp = lastDraftPt();
-    if (app.ortho && lp && !app.fixCabH) { // keep runs on the same wall horizontal or vertical
+    if (app.ortho && lp) { // keep runs on the same wall horizontal or vertical
       const lw = lp.kind === 'wall' ? lp.wallId : (lp.kind === 'device' ? (devById(S, lp.deviceId) || { wallId: null }).wallId : null);
       if (lw === wi.wall.id) {
         const q = ptPos(S, lp); const lt = projWall(wi.wall, q.x, q.y).t; const L = wallLen(wi.wall);
@@ -365,7 +377,7 @@ function applyDrag3(d: Drag): void {
   }
   if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
-    if (p.kind === 'wall') { const wi = firstWallHit(); if (!wi) return; p.wallId = wi.wall.id; p.t = wi.t; p.side = wi.side; if (!isCeil(S, p.z) && !app.fixCabH) p.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
+    if (p.kind === 'wall') { const wi = firstWallHit(); if (!wi) return; p.wallId = wi.wall.id; p.t = wi.t; p.side = wi.side; if (!isCeil(S, p.z)) p.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
     else { const cp = ceilPt(); if (cp) { p.x = snapGrid(cp.x); p.y = snapGrid(cp.y); } }
   }
 }

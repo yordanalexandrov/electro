@@ -36,9 +36,9 @@ describe('the unsaved buffer', () => {
 
   it('reads a buffer written before a deploy through the migration chain', () => {
     // a v3 buffer, as a client from before the v4 schema left it
-    const wall = { id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 3, y2: 0, th: 0.1 };
+    const wall = { id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 3, y2: 0, th: 0.1, material: 'brick' };
     store.setItem('electro.unsaved.a', JSON.stringify({ baseRev: 4, data: { v: 3, name: 'Стар', H: 2.6, walls: [wall] } }));
-    expect(loadUnsaved(store, 'a')).toMatchObject({ baseRev: 4, data: { v: 5, layout: { H: 2.6, walls: [wall] } } });
+    expect(loadUnsaved(store, 'a')).toMatchObject({ baseRev: 4, data: { v: 6, layout: { H: 2.6, walls: [wall] } } });
   });
 
   it('is gone once dropped, and only for that Project', () => {
