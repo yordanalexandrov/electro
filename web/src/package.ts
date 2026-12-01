@@ -35,7 +35,7 @@ export interface SectionDef {
 /** The sections of §13 т. 2, in their order. */
 export const PACKAGE_SECTIONS: readonly SectionDef[] = [
   { id: 'cover', title: 'Заглавен лист', what: 'съдържание, ключов план, Проект, Версия, дата и броят на стойностите за уточняване', byDefault: true, ready: true },
-  { id: 'plans', title: 'Общи планове', what: 'план с трасетата и план с размери и височини, A3, М 1:25', byDefault: true, ready: true },
+  { id: 'plans', title: 'Общи планове', what: 'план с трасетата и план с размери и височини, A3, М 1:50', byDefault: true, ready: true },
   { id: 'board', title: 'Табло', what: 'еднолинейна схема и Изглед отпред на всяко Табло', byDefault: true, ready: false },
   { id: 'rooms', title: 'Листове по Стаи', what: 'план на Стаята, четирите ѝ стени разгънати и таблица с устройствата', byDefault: true, ready: false },
   { id: 'circuits', title: 'Листове по Вериги', what: 'планът само с една Верига, Апаратът, устройствата и Кабелите с дължини', byDefault: false, ready: false },
@@ -72,7 +72,7 @@ export interface PackageInput {
 export interface Sheet {
   title: string;
   size: 'A3' | 'A4';
-  /** „1:25“; absent on a sheet without a drawing to scale */
+  /** „1:50“; absent on a sheet without a drawing to scale */
   scale?: string;
   /** what is on the sheet, without its frame and title block */
   html: string;
@@ -92,12 +92,12 @@ const INK: typeof C = {
   font: '"Noto Sans",sans-serif', mono: '"Noto Sans",sans-serif',
 };
 
-/** Drawing units per metre at 1:25; at other scales they change with it, so the Plan's labels are ~3 mm on paper at any scale. */
-const UNITS = 150;
+/** Drawing units per metre at 1:50; at other scales they change with it, so the Plan's labels are ~3 mm on paper at any scale. */
+const UNITS = 75;
 /** Margin around the plan's extent, m. */
 const PAD = 0.5;
 /** The scales a plan may take, the first one that fits. */
-const SCALES = [25, 50, 100, 200];
+const SCALES = [50, 100, 200];
 /** The space for a plan on an A3 sheet beside its legend and above the title block, mm. */
 const A3_BOX = { w: 315, h: 230 };
 /** The key plan on the title sheet, mm. */
@@ -127,7 +127,7 @@ interface PlanOptions { labels: boolean; dims: boolean; checks: CheckReport }
 
 /** The Plan of `e` as an SVG drawn at 1:k on paper. */
 function planSvg(S: Project, e: Extent, k: number, o: PlanOptions): string {
-  const s = UNITS * 25 / k, W = (e.x1 - e.x0) * s, H = (e.y1 - e.y0) * s;
+  const s = UNITS * 50 / k, W = (e.x1 - e.x0) * s, H = (e.y1 - e.y0) * s;
   const scene: PlanScene = {
     S, view: { s, ox: -e.x0 * s, oy: -e.y0 * s }, W, H, colors: INK,
     sel: null, draft: null, snap: null, showGrid: false, showLabels: o.labels, isTouchOnly: true, draftColor: '',
@@ -176,7 +176,8 @@ function symbol(type: keyof typeof TYPES): string {
   const S = emptyProject();
   S.devices.push({ id: 'd', type, name: '', wallId: null, x: 0, y: 0, z: null });
   const W = 60, H = 40;
-  const plan = renderPlan({ S, view: { s: UNITS, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, isTouchOnly: true, draftColor: '' });
+  // drawn large, the symbol as the Plan draws it when zoomed in
+  const plan = renderPlan({ S, view: { s: 150, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, isTouchOnly: true, draftColor: '' });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="6mm" viewBox="0 0 ${W} ${H}">${plan}</svg>`;
 }
 

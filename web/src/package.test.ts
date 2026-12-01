@@ -75,21 +75,22 @@ describe('Пакет за изпълнение: листовете', () => {
       for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/3`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
     });
     expect(blocks[1]).toContain('План с трасетата');
-    expect(blocks[1]).toContain('1:25');
+    expect(blocks[1]).toContain('1:50');
   });
 
-  it('draws a plan at М 1:25: 1 m is 40 mm on paper', () => {
+  it('draws a plan at М 1:50: 1 m is 20 mm on paper', () => {
     const [, routes] = packageSheets(input(flat()));
-    expect(routes!.scale).toBe('1:25');
-    // the drawing is the plan's extent plus 0,5 m around it: (4 + 1) × 40 mm by (3 + 1) × 40 mm
-    expect(routes!.html).toMatch(/<svg[^>]* width="200mm" height="160mm"/);
+    expect(routes!.scale).toBe('1:50');
+    // the drawing is the plan's extent plus 0,5 m around it: (4 + 1) × 20 mm by (3 + 1) × 20 mm
+    expect(routes!.html).toMatch(/<svg[^>]* width="100mm" height="80mm"/);
   });
 
-  it('goes to М 1:50 when the plan does not fit on A3 at 1:25', () => {
+  it('goes to М 1:100 when the plan does not fit on A3 at 1:50, and the title block says so', () => {
     const P = flat();
-    P.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 14, y2: 0, th: 0.12 });
+    P.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 17, y2: 0, th: 0.12 });
     const [, routes] = packageSheets(input(P));
-    expect(routes!.scale).toBe('1:50');
+    expect(routes!.scale).toBe('1:100');
+    expect(renderPackage(input(P))).toContain('<div class="v">1:100</div>');
   });
 
   it('draws the Cables in their colour, dashed on the ceiling and solid on the wall', () => {
