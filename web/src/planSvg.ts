@@ -9,6 +9,7 @@ import { cleanPt } from './snap.ts';
 import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
+import { circuitById, circuitColour } from './circuits.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {
@@ -31,6 +32,8 @@ export interface PlanScene {
   draftColor: string;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
+  /** „Цвят на плана“ (§6 т. 6): by the type of the Cable (its сечение), or by its Верига */
+  colorBy?: 'type' | 'circuit';
 }
 
 const deg = (rad: number): number => rad * 180 / Math.PI;
@@ -82,8 +85,17 @@ export function renderPlan(sc: PlanScene): string {
     out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': wallWidth(w.th, view.s) + 2, 'stroke-linecap': 'butt' }));
     out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 2, 'stroke-linecap': 'butt' }));
   }
-  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
-  for (const d of S.devices) device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id));
+  // the selected Верига is in its colour and the rest fades (§6 т. 6)
+  const shown = sel?.kind === 'circuit' ? sel.id : null;
+  const byCircuit = sc.colorBy === 'circuit' || shown !== null;
+  const onShown = new Set(shown === null ? [] : S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
+  const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
+  for (const c of S.cables) {
+    const circuit = circuitById(S, c.circuitId);
+    const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : c.color;
+    faded(shown !== null && c.circuitId !== shown, () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
+  }
+  for (const d of S.devices) faded(shown !== null && !onShown.has(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
   if (snap && (!sc.isTouchOnly || sc.draft)) snapMark(snap);

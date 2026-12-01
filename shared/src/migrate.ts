@@ -47,6 +47,8 @@ export const MIGRATIONS: Migrations = {
       devices: mapDocs(d.devices, toV6Device),
     };
   },
+  // v6 → v7 (spec #27, §6): Табла get Апарати and Вериги, none yet; the Cables stay without a Верига.
+  6: (d) => ({ ...d, breakers: d.breakers ?? [], circuits: d.circuits ?? [], cables: mapDocs(d.cables, (c) => ({ ...c, circuitId: c.circuitId ?? null })) }),
 };
 
 /** A device of v5 in v6: a socket or a switch as a Рамка with one Модул, a lamp with 15 W. */
@@ -66,7 +68,7 @@ function mapDocs(list: unknown, fn: (o: Doc, i: number) => Doc): unknown {
 /** Every id a stored document already uses. */
 function allIds(d: Doc): string[] {
   const layout = isDoc(d.layout) ? d.layout : {};
-  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables]
+  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits]
     .flatMap((list) => (Array.isArray(list) ? list : []))
     .flatMap((o) => (isDoc(o) && typeof o.id === 'string' ? [o.id] : []));
 }

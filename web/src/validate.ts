@@ -6,8 +6,10 @@ import { checkById, type AcceptedDeviation, type CheckDef, type Project } from '
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
 import { devById, deviceCables, roomName } from './geometry.ts';
+import { circuitById, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
 
-export type SelKind = 'wall' | 'device' | 'cable' | 'room';
+/** What can be selected: an object of the plan, or a row of the tree of a Табло (an Апарат or a Верига). */
+export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit';
 export interface Selection { kind: SelKind; id: string }
 
 /** One place where a Проверка fails: for an object, or for the whole Project (`sel` null). */
@@ -23,10 +25,11 @@ export function validate(P: Project): Finding[] {
   const out: Finding[] = [];
   const at = (check: string, kind: SelKind, id: string, name: string) => out.push({ check, sel: { kind, id }, name });
   if (!P.devices.some((d) => d.type === 'panel')) out.push({ check: 'Л13', sel: null, name: 'Проект' });
+  const fed = fedCables(P);
   for (const c of P.cables) {
     const a = c.points[0]!, b = c.points[c.points.length - 1]!;
-    if (a.kind !== 'device' || b.kind !== 'device') at('Л1', 'cable', c.id, c.name);
-    else {
+    if (a.kind !== 'device' || b.kind !== 'device' || !fed.has(c.id)) at('Л1', 'cable', c.id, c.name);
+    if (a.kind === 'device' && b.kind === 'device') {
       const da = devById(P, a.deviceId), db = devById(P, b.deviceId);
       if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type)) at('Л14', 'cable', c.id, c.name);
     }
@@ -37,10 +40,34 @@ export function validate(P: Project): Finding[] {
     if (n === 0 && d.type !== 'panel') at('Л15', 'device', d.id, name);
     if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
     if (d.type === 'panel' && n === 0 && P.cables.length) at('Л17', 'device', d.id, name);
+    if (isConsumer(d) && deviceCircuits(P, d).value.length > 1) at('Л2', 'device', d.id, name);
   }
   // a Стая without a Вид counts as „жилищна“ (§7 т. 6)
   for (const r of P.layout.rooms) {
     if (r.kind === null) at('Л7', 'room', r.id, r.name.trim() ? `Стая ${r.name.trim()}` : roomName(P, r));
+  }
+  return out;
+}
+
+/**
+ * The Cables with a path to the Табло of their Верига along Cables of the same Верига (Л1):
+ * from each Табло, the devices reached along the Cables of each of its Вериги.
+ */
+function fedCables(P: Project): Set<string> {
+  const out = new Set<string>();
+  const ends = (c: Project['cables'][number]) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []));
+  for (const circuit of P.circuits) {
+    const panel = circuitPanelId(P, circuit); if (!panel) continue;
+    const cables = P.cables.filter((c) => circuitById(P, c.circuitId) === circuit);
+    const reached = new Set([panel]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const c of cables) {
+        if (out.has(c.id) || !ends(c).some((id) => reached.has(id))) continue;
+        out.add(c.id); grew = true;
+        for (const id of ends(c)) reached.add(id);
+      }
+    }
   }
   return out;
 }
@@ -83,7 +110,7 @@ export function checkReport(P: Project): CheckReport {
     else (check.level === 'error' ? r.errors : r.warnings).push(row);
   }
   // an unknown Проверка (renamed, or from a newer catalog) is not known to pass, so its acceptance stays with its object
-  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables].map((o) => o.id));
+  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits].map((o) => o.id));
   r.keep = P.accepted.filter((a) => kept.has(a) || (!checkById(a.check) && objects.has(a.objectId)));
   return r;
 }

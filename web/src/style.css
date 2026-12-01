@@ -135,6 +135,15 @@ table.list{width:100%;border-collapse:collapse;font-size:12px}
 table.list th{text-align:left;color:var(--muted);font-weight:500;padding:4px;border-bottom:1px solid var(--line)}
 table.list td{padding:4px;border-bottom:1px solid var(--line);vertical-align:top}
 table.list tr.sel td{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+/* the tree of a Табло (tab „Табла“) */
+.tree{margin:6px 0 12px}
+.trow{display:flex;gap:4px;align-items:center;padding:3px 4px;border-radius:4px;cursor:pointer}
+.trow:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.trow.sel{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.trow .tlabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow button{padding:1px 7px;min-width:26px}
+.seg{margin-bottom:8px}
+.col{display:flex;flex-direction:column;gap:6px;margin:8px 0}
 table.list tr[data-sel]{cursor:pointer}
 table.list td.num,table.list th.num{text-align:right}
 .ptlist{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-size:12px}

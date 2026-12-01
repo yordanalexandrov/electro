@@ -30,6 +30,12 @@ export function calcRow(key: string, label: string, v: Derived<number>, unit = '
     <div class="explain full" ${body(key)}>${explanationHtml(v.derivation)}</div>`;
 }
 
+/** A row of a `.props` grid for a value that is not a number (a Вид, a Верига): `text` is the value as shown. */
+export function textRow(key: string, label: string, text: string, d: Derivation): string {
+  return `<div>${info(key, d, label)}</div><div>${esc(text)}</div>
+    <div class="explain full" ${body(key)}>${explanationHtml(d)}</div>`;
+}
+
 /** A table cell: the value with ⓘ. Its Обяснение goes in `calcDetail` after the row. */
 export function calcCell(key: string, v: Derived<number>, bold = false): string {
   const n = num(v.value);

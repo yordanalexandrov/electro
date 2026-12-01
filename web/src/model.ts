@@ -1,9 +1,10 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
 import type { CablePoint, Device, DeviceType, Project, Room } from '@electro/shared';
-import { CABLE_TYPES, LAMP_POWER, LS_PREF, TYPES, WALL_T } from './constants.ts';
+import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { roomAt, wallById, wallOff, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
+import { remove, removePanel } from './boards.ts';
 import { app } from './state.ts';
 import { renderSide } from './panel.ts';
 import { scheduleChecks } from './checksPanel.ts';
@@ -37,9 +38,9 @@ export function commit(): void {
 }
 /** Saves a change the app made itself, with nothing else to redraw: an Прието отклонение whose Проверка now passes. */
 export function saveChange(): void { onCommit(); }
-export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts })); } catch { /* ignore */ } }
+export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, planColor: app.planColor })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'type'; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {
@@ -63,7 +64,7 @@ function placeRoom(S: Project, snap: Placement): Room | undefined {
   const p = w && snap.t !== undefined ? wallOff(w, snap.t, snap.side, 0.05) : snap.x !== undefined && snap.y !== undefined ? { x: snap.x, y: snap.y } : null;
   return p ? roomAt(S, p.x, p.y) : undefined;
 }
-/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of 15 W. */
+/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of the Мощност на лампа of the Project. */
 function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
   const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
   if (kind === 'frame') {
@@ -72,13 +73,14 @@ function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
     return { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
   }
   const name = nextName(S, kind, TYPES[kind].short);
-  if (kind === 'light') return { ...at, type: kind, name, power: LAMP_POWER };
+  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower };
   return { ...at, type: kind, name };
 }
-export function addCable(pts: CablePoint[]) {
+/** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */
+export function addCable(pts: CablePoint[], circuitId: string | null = null) {
   if (!editable()) return null;
   const S = app.S; pushHistory(); const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
-  const c = { id: uid('c'), name: nextName(S, 'cable', 'Каб'), type: ct.id, color: ct.color, points: pts };
+  const c = { id: uid('c'), name: nextName(S, 'cable', 'Каб'), type: ct.id, color: ct.color, circuitId, points: pts };
   S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
 }
 export function deleteSelected(): void {
@@ -87,12 +89,16 @@ export function deleteSelected(): void {
   if (sel.kind === 'wall') {
     S.layout.walls = S.layout.walls.filter((w) => w.id !== sel.id); S.layout.doors = S.layout.doors.filter((o) => o.wallId !== sel.id);
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));
+    for (const d of S.devices) if (gone.has(d.id) && d.type === 'panel') removePanel(S, d.id);
     S.devices = S.devices.filter((d) => !gone.has(d.id));
     S.cables.forEach((c) => { c.points = c.points.filter((p) => !(p.kind === 'wall' && p.wallId === sel.id) && !(p.kind === 'device' && gone.has(p.deviceId))); });
   } else if (sel.kind === 'device') {
+    // the Апарати and Вериги of a Табло go with it; its Cables stay without a Верига
+    removePanel(S, sel.id);
     S.devices = S.devices.filter((d) => d.id !== sel.id);
     S.cables.forEach((c) => { c.points = c.points.filter((p) => !(p.kind === 'device' && p.deviceId === sel.id)); });
   } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
+  else if (sel.kind === 'breaker' || sel.kind === 'circuit') remove(S, { kind: sel.kind, id: sel.id });
   S.cables = S.cables.filter((c) => c.points.length >= 2);
   app.sel = null;
   // the wall on the Разгъвка deleted from it: the Разгъвка moves on and says so with the „Изтрито“

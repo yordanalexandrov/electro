@@ -160,7 +160,7 @@ describe('Планът като SVG', () => {
     // up the wall at x = 1, across the ceiling to (1, 2), then (3, 2)
     function cabled(): Project {
       const p = room();
-      p.cables.push({ id: 'c1', name: 'Каб1', type: '3x1.5', color: '#cab', points: [
+      p.cables.push({ id: 'c1', name: 'Каб1', type: '3x1.5', color: '#cab', circuitId: null, points: [
         { kind: 'wall', wallId: 'w1', t: 0.25, z: 1.1, side: 1 },
         { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6, side: 1 },
         { kind: 'ceiling', x: 1, y: 2 },
@@ -193,6 +193,50 @@ describe('Планът като SVG', () => {
       const svg = renderPlan(scene(cabled(), { marks: new Map([['c1', 'warning']]) }));
       expect(tags(svg, 'line').filter((l) => l.stroke === '#warn')).toHaveLength(2);
       expect(tags(svg, 'circle').filter((c) => c.fill === '#warn')).toHaveLength(1);
+    });
+  });
+
+  describe('colour „по Верига“', () => {
+    /** Табло T feeds the lamp L on the Верига V1 (Каб1) and the lamp M on V2 (Каб2); Каб3 to N has no Верига. */
+    function fed(): Project {
+      const p = room();
+      const lamp = (id: string, x: number) => ({ id, type: 'light' as const, name: id, wallId: null, x, y: 2, z: null, power: 15 });
+      p.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.5, side: 1, z: 1.5 }, lamp('L', 1), lamp('M', 3), lamp('N', 2));
+      p.breakers.push({ id: 'Q1', panelId: 'T', parentId: null, kind: 'mcb', name: 'Q1', In: 10, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
+      p.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q1', name: '', kc: null });
+      const cable = (id: string, to: string, circuitId: string | null) => ({ id, name: id, type: '3x1.5', color: '#cab', circuitId, points: [{ kind: 'device' as const, deviceId: 'T' }, { kind: 'device' as const, deviceId: to }] });
+      p.cables.push(cable('Каб1', 'L', 'V1'), cable('Каб2', 'M', 'V2'), cable('Каб3', 'N', null));
+      return p;
+    }
+    /** What is inside each `<g opacity="0.2">`, up to its own `</g>`. */
+    function fadedGroups(svg: string): string[] {
+      const out: string[] = [];
+      for (let at = svg.indexOf('<g opacity="0.2">'); at >= 0; at = svg.indexOf('<g opacity="0.2">', at + 1)) {
+        let depth = 0, i = at;
+        for (const m of svg.slice(at).matchAll(/<g\b|<\/g>/g)) { depth += m[0] === '</g>' ? -1 : 1; if (!depth) { i = at + m.index!; break; } }
+        out.push(svg.slice(at + '<g opacity="0.2">'.length, i));
+      }
+      return out;
+    }
+    const strokes = (svg: string) => tags(svg, 'line').filter((l) => l['stroke-width'] === '2.2' || l['stroke-width'] === '3').map((l) => l.stroke);
+
+    it('draws every Cable in the colour of its Верига, and one without a Верига muted', () => {
+      const svg = renderPlan(scene(fed(), { colorBy: 'circuit' }));
+      const [a, b, c] = strokes(svg);
+      expect(a).toMatch(/^#[0-9a-f]{6}$/);
+      expect(b).toMatch(/^#[0-9a-f]{6}$/);
+      expect(a).not.toBe(b);
+      expect(c).toBe('#muted');
+      expect(strokes(renderPlan(scene(fed())))).toEqual(['#cab', '#cab', '#cab']);
+    });
+
+    it('colours the selected Верига and fades the rest', () => {
+      const svg = renderPlan(scene(fed(), { sel: { kind: 'circuit', id: 'V1' } }));
+      expect(strokes(svg)[0]).not.toBe('#cab');
+      const faded = fadedGroups(svg);
+      // Каб2, Каб3 and the lamps M and N fade; Каб1, the Табло and L do not
+      expect(faded).toHaveLength(4);
+      expect(texts(faded.join(''))).toEqual(['M', 'N']);
     });
   });
 

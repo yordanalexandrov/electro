@@ -16,7 +16,7 @@ describe('cable length', () => {
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
       { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15 },
     );
-    const c = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '#000', points: [
+    const c = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '#000', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
       { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6 }, // straight up 1.1
       { kind: 'ceiling', x: 1, y: 2 },              // 2 across the ceiling
@@ -34,9 +34,9 @@ describe('cable length', () => {
   it('totals cable length by cable type', () => {
     const p = room();
     p.cables.push(
-      { id: 'a', name: 'a', type: '3x1.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] },
-      { id: 'b', name: 'b', type: '3x2.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 4 }] },
-      { id: 'c', name: 'c', type: '3x1.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 2 }] },
+      { id: 'a', name: 'a', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] },
+      { id: 'b', name: 'b', type: '3x2.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 4 }] },
+      { id: 'c', name: 'c', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 2 }] },
     );
     const t = totalsByType(p);
     expect(t.all.value).toBe(6);
@@ -52,7 +52,7 @@ describe('cable length', () => {
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
       { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15 },
     );
-    const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', points: [
+    const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },
       { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6 },
       { kind: 'ceiling', x: 1, y: 2 },
@@ -69,7 +69,7 @@ describe('cable length', () => {
 
   it('explains the length with the reserve from the 10 % default', () => {
     const p = room();
-    const c = { id: 'c', name: 'К', type: '3x1.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
+    const c = { id: 'c', name: 'К', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
     const r = withReserve(cableLength(p, c));
     expect(r.value).toBeCloseTo(2.2, 9);
     expect(r.derivation.calc).toBe('Lз = 2,00 м × 1,10 = 2,20 м');
