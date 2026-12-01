@@ -1,0 +1,68 @@
+// The Разгъвка as a sheet on the stage: one face of a wall, world point (u, H − z) in metres,
+// u along the face and z the height from the floor (see elevation.ts).
+import type { DeviceType, Project } from '@electro/shared';
+import { isDeviceTool, TYPES } from './constants.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type Face, type FaceDrag, type Frame } from './elevation.ts';
+import type { Sheet } from './sheet.ts';
+import { lastDraftPt } from './snap.ts';
+import { app, type Selection, type Snap } from './state.ts';
+import { cm, fmt } from './util.ts';
+import { checkMarks } from './validate.ts';
+
+/** Which wall and face the Разгъвка shows, and what the user is told about it. */
+export interface ElevWall { wallId: string | null; side: Face; /** said once, when the wall shown is not the one chosen; else null */ notice: string | null }
+
+/**
+ * The wall on the Разгъвка: the chosen one while it exists. When there is none chosen yet
+ * (the Разгъвка opened for the first time), the selected wall, else the first, without a word.
+ * When the chosen wall is gone (deleted, undone, another Project opened), the same fallback,
+ * on its front face, and the user is told: the Разгъвка does not change walls silently.
+ * Null wallId when there are no walls.
+ */
+export function elevWall(S: Project, chosen: { wallId: string | null; side: Face }, sel: Selection | null): ElevWall {
+  if (frameOf(S, chosen.wallId, chosen.side)) return { wallId: chosen.wallId, side: chosen.side, notice: null };
+  const next = (sel?.kind === 'wall' && frameOf(S, sel.id, 1) ? sel.id : S.layout.walls[0]?.id) ?? null;
+  if (chosen.wallId == null) return { wallId: next, side: chosen.side, notice: null };
+  const name = next && S.layout.walls.find((w) => w.id === next)!.name;
+  return { wallId: next, side: 1, notice: name ? `Стената на Разгъвката я няма. Показана е стена ${name}.` : 'Стената на Разгъвката я няма, а други стени няма.' };
+}
+
+/** The pointer's reach on the sheet, m: 12 px. */
+const reach = () => 12 / app.elev.view.s;
+/** A device of `tool` at (u, z) on the face: at the height set in the HUD, or „по клика“. */
+const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null);
+function snap(f: Frame, u: number, z: number): Snap | null {
+  const tool = app.tool;
+  if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { tol: reach(), ortho: app.ortho, last: lastDraftPt(), ceiling: app.cableMode === 'ceiling', fixH: app.fixCabH ? app.cableH : null });
+  if (isDeviceTool(tool)) {
+    const s = place(f, tool, u, z);
+    return s.ok ? { kind: 'wall', wallId: s.wallId!, t: s.t!, z: s.z!, side: s.side!, label: s.label } : null;
+  }
+  return null;
+}
+
+/** The Разгъвка of face `f`; with no face (no walls), an empty sheet that still pans and zooms. */
+export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
+  return {
+    get view() { return app.elev.view; },
+    fit: (W, H) => (f ? fitFace(f, W, H, 48) : null),
+    coords: (w) => (f ? `по стената ${fmt(w.x)} м  h ${cm(f.H - w.y)} см` : `x ${fmt(w.x)}  y ${fmt(w.y)} м`),
+    snap: (w) => (f ? snap(f, w.x, f.H - w.y) : null),
+    tap(w) {
+      if (!f) return null;
+      const tool = app.tool, u = w.x, z = f.H - w.y;
+      if (tool === 'select') return { kind: 'select', sel: hitFace(app.S, f, u, z, reach()) ?? { kind: 'wall', id: f.wall.id } };
+      if (tool === 'wall') return { kind: 'say', text: 'Стените се чертаят в Плана или в 3D' };
+      if (isDeviceTool(tool)) { const s = place(f, tool, u, z); return s.ok ? { kind: 'place', tool, at: s } : { kind: 'say', text: s.label }; }
+      if (tool === 'cable') { const s = snap(f, u, z); return s && { kind: 'cablePt', at: s }; }
+      return null;
+    },
+    pickDrag: (w) => (f ? pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach()) : null),
+    drag(d, w) {
+      if (!f) return;
+      dragOnFace(app.S, f, d, w.x, f.H - w.y);
+      if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
+    },
+    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings) }) : ''),
+  };
+}
