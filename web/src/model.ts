@@ -2,6 +2,7 @@
 import type { CablePoint, DeviceType, Project } from '@electro/shared';
 import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import type { XY } from './geometry.ts';
+import { elevWall } from './elevSheet.ts';
 import { app } from './state.ts';
 import { renderSide } from './panel.ts';
 import { scheduleChecks } from './checksPanel.ts';
@@ -73,5 +74,11 @@ export function deleteSelected(): void {
     S.cables.forEach((c) => { c.points = c.points.filter((p) => !(p.kind === 'device' && p.deviceId === sel.id)); });
   } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
   S.cables = S.cables.filter((c) => c.points.length >= 2);
-  app.sel = null; commit(); toast('Изтрито');
+  app.sel = null;
+  // the wall on the Разгъвка deleted from it: the Разгъвка moves on and says so with the „Изтрито“
+  let said = 'Изтрито';
+  if (app.viewMode === 'elev' && sel.kind === 'wall' && sel.id === app.elev.wallId) {
+    const w = elevWall(S, app.elev, null, true); app.elev.wallId = w.wallId; app.elev.side = w.side; said = w.notice ?? said;
+  }
+  commit(); toast(said);
 }

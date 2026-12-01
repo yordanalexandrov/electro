@@ -1,0 +1,43 @@
+// A sheet on the stage: the План or the Разгъвка. The stage (view2d.ts) owns the pointer,
+// pan, zoom and pinch, and works in screen px; a sheet says what its world points mean.
+// A sheet's world point is in metres, at screen (ox + x·s, oy + y·s) of its view.
+// Sheets need no DOM: what a tap does comes back as a `TapAction` for the stage to carry out.
+import type { DeviceType } from '@electro/shared';
+import type { XY } from './geometry.ts';
+import type { Placement } from './model.ts';
+import type { PlanScene, PlanView } from './planSvg.ts';
+import type { Selection, Snap } from './state.ts';
+
+/** What a tap on a sheet does. */
+export type TapAction =
+  | { kind: 'select'; sel: Selection | null }
+  /** the next corner of a wall being drawn */
+  | { kind: 'wallPt'; at: Snap }
+  /** the next point of a Cable being drawn */
+  | { kind: 'cablePt'; at: Snap }
+  | { kind: 'place'; tool: DeviceType; at: Placement }
+  /** nothing changes; the user is told why */
+  | { kind: 'say'; text: string };
+
+/** What the stage hands a sheet to draw: all of the scene but the Project and the view, which are the sheet's. */
+export type SheetScene = Omit<PlanScene, 'S' | 'view' | 'marks'>;
+
+/** A sheet, with `D` for what a press on it drags. */
+export interface Sheet<D = unknown> {
+  /** px per metre and offsets; the stage pans and zooms it */
+  readonly view: PlanView;
+  /** The view that fits the sheet into W × H px, or null when there is nothing to fit. */
+  fit(W: number, H: number): PlanView | null;
+  /** The pointer's position, as the status line shows it. */
+  coords(w: XY): string;
+  /** Where the current tool would put a point at `w`. */
+  snap(w: XY): Snap | null;
+  /** What a tap at `w` does with the current tool. */
+  tap(w: XY): TapAction | null;
+  /** What a press at `w` with „Избор“ drags, if anything. */
+  pickDrag(w: XY): D | null;
+  /** Moves what is dragged to `w`; the press was at `start`. Changes the Project. */
+  drag(d: D, w: XY, start: XY): void;
+  /** The sheet as SVG markup. */
+  render(sc: SheetScene): string;
+}

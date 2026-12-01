@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { emptyProject, type Project } from '@electro/shared';
+import { planSheet } from './planSheet.ts';
+import type { Drag } from './snap.ts';
+import { app } from './state.ts';
+
+// One 4 m wall along the x axis, a socket on it 1 m from its start, a light in the room.
+function room(): Project {
+  const p = emptyProject();
+  p.layout.H = 2.5;
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
+  p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3 });
+  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null });
+  return p;
+}
+
+beforeEach(() => {
+  // 100 px per metre: the pointer's reach is 12 cm
+  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', cableH: 2.3 });
+});
+
+describe('Планът като лист', () => {
+  it('fits the drawing into the box, with 40 px around it', () => {
+    const v = planSheet.fit(500, 400)!;
+    expect(v.s).toBeCloseTo(105); // (500 − 80) / 4 m across, (400 − 80) / 2 m down → the smaller
+    expect(v.ox + 0 * v.s).toBeCloseTo(40);
+    expect(v.oy + 1 * v.s).toBeCloseTo(200); // the middle of 0..2 m is in the middle of the box
+  });
+
+  it('shows the pointer in metres', () => {
+    expect(planSheet.coords({ x: 1.5, y: 2 })).toBe('x 1,50  y 2,00 м');
+  });
+
+  it('snaps a wall corner to the end of another wall', () => {
+    app.tool = 'wall';
+    expect(planSheet.snap({ x: 4.05, y: 0.05 })).toMatchObject({ x: 4, y: 0, label: 'ъгъл' });
+  });
+
+  describe('a tap', () => {
+    it('with „Избор“ selects the device under it, else the wall, else nothing', () => {
+      expect(planSheet.tap({ x: 1, y: 0.05 })).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
+      expect(planSheet.tap({ x: 3, y: 0.05 })).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
+      expect(planSheet.tap({ x: 3, y: 1 })).toEqual({ kind: 'select', sel: null });
+    });
+
+    it('with „Стена“ puts the next corner', () => {
+      app.tool = 'wall';
+      expect(planSheet.tap({ x: 1.02, y: 1.01 })).toEqual({ kind: 'wallPt', at: { x: 1, y: 1, label: '' } });
+    });
+
+    it('with a device places it on the wall, at its height, or says why it cannot', () => {
+      app.tool = 'socket';
+      expect(planSheet.tap({ x: 3, y: 0.05 })).toMatchObject({ kind: 'place', tool: 'socket', at: { wallId: 'w1', x: 3, y: 0, z: app.placeH.socket } });
+      expect(planSheet.tap({ x: 3, y: 1 })).toEqual({ kind: 'say', text: 'Поставете върху стена' });
+    });
+
+    it('with „Кабел“ starts at the device under it', () => {
+      app.tool = 'cable';
+      expect(planSheet.tap({ x: 2, y: 2 })).toMatchObject({ kind: 'cablePt', at: { kind: 'device', deviceId: 'd2' } });
+    });
+  });
+
+  describe('a drag', () => {
+    it('picks a device, and moves it along its wall, selected', () => {
+      const d = planSheet.pickDrag({ x: 1, y: 0.05 })!;
+      expect(d).toEqual({ kind: 'device', id: 'd1' });
+      planSheet.drag(d, { x: 2.5, y: 0.05 }, { x: 1, y: 0.05 });
+      expect(app.S.devices[0]).toMatchObject({ wallId: 'w1', t: 0.625, x: 2.5, y: 0 });
+      expect(app.sel).toEqual({ kind: 'device', id: 'd1' });
+    });
+
+    it('picks an end of the selected wall and moves it on the grid', () => {
+      app.sel = { kind: 'wall', id: 'w1' };
+      const d = planSheet.pickDrag({ x: 4.05, y: 0 })!;
+      expect(d).toEqual<Drag>({ kind: 'wallEnd', id: 'w1', end: 2 });
+      planSheet.drag(d, { x: 5.02, y: 0.3 }, { x: 4.05, y: 0 });
+      expect(app.S.layout.walls[0]).toMatchObject({ x2: 5, y2: 0 }); // „орто“ keeps it along x
+    });
+
+    it('picks nothing on an empty spot: the press moves the view', () => {
+      expect(planSheet.pickDrag({ x: 3, y: 1 })).toBeNull();
+    });
+  });
+});
