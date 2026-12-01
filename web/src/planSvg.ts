@@ -6,7 +6,8 @@ import type { Draft, Selection, Snap } from './state.ts';
 import type { C } from './theme.ts';
 import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { cleanPt } from './snap.ts';
-import { clamp, cm, esc, fmt } from './util.ts';
+import { attrs, el, num, text } from './svg.ts';
+import { clamp, cm, fmt } from './util.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {
@@ -29,23 +30,6 @@ export interface PlanScene {
   draftColor: string;
 }
 
-/** A number for an attribute: at most two decimals, no trailing zeros. */
-const num = (v: number): string => String(Math.round(v * 100) / 100);
-type Attrs = Record<string, string | number | undefined>;
-function attrs(a: Attrs): string {
-  let s = '';
-  for (const [k, v] of Object.entries(a)) if (v !== undefined) s += ` ${k}="${typeof v === 'number' ? num(v) : esc(v)}"`;
-  return s;
-}
-const el = (tag: string, a: Attrs): string => `<${tag}${attrs(a)}/>`;
-/** Where a text sits on its point, as canvas `textAlign` and `textBaseline` named it. */
-const ANCHOR = { center: 'middle', left: 'start' } as const;
-// the SVG baselines that put the text where the canvas ones did, measured in Chrome to within ~0.5 px
-const BASELINE = { middle: 'middle', top: 'hanging', bottom: 'text-after-edge' } as const;
-interface TextStyle { fill: string; size: number; family: string; align: keyof typeof ANCHOR; base: keyof typeof BASELINE; bold?: boolean; transform?: string }
-function text(x: number, y: number, str: string, t: TextStyle): string {
-  return `<text${attrs({ x, y, fill: t.fill, 'font-size': t.size, 'font-family': t.family, 'font-weight': t.bold ? 'bold' : undefined, 'text-anchor': ANCHOR[t.align], 'dominant-baseline': BASELINE[t.base], transform: t.transform })}>${esc(str)}</text>`;
-}
 const deg = (rad: number): number => rad * 180 / Math.PI;
 const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) * s);
 /** A plus sign of half-size `h` on (x, y). */

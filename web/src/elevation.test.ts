@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { emptyProject, type CablePoint, type Project } from '@electro/shared';
+import {
+  dragOnFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
+} from './elevation.ts';
+
+const colors = {
+  paper: '#paper', gm: '#gm', gM: '#gM', fg: '#fg', muted: '#muted', wall: '#wall', wall3: '#wall3',
+  acc: '#acc', dev: '#dev', floor: '#floor', font: '"Sans",sans-serif', mono: 'Mono',
+};
+
+// One 4 m wall along the x axis, ceiling at 2.5 m, with a socket 1 m from its start at 30 cm.
+function room(): Project {
+  const p = emptyProject();
+  p.layout.H = 2.5;
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
+  p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3 });
+  return p;
+}
+const face = (S: Project, side: 1 | -1 = 1): Frame => frameOf(S, 'w1', side)!;
+/** 100 px per metre, the top left corner of the face (u = 0, ceiling) at (10, 20). */
+function scene(S: Project, over: Partial<ElevScene> = {}): ElevScene {
+  return {
+    S, wallId: 'w1', side: 1, view: { s: 100, ox: 10, oy: 20 }, W: 500, H: 300, colors,
+    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, isTouchOnly: false, draftColor: '#draft',
+    ...over,
+  };
+}
+function tags(svg: string, tag: string): Record<string, string>[] {
+  return [...svg.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, 'g'))].map((m) =>
+    Object.fromEntries([...m[1]!.matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1]!, a[2]!])));
+}
+function texts(svg: string): string[] { return [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!); }
+const opts = (over: Partial<CableOpts> = {}): CableOpts => ({ tol: 0.1, ortho: true, last: null, ceiling: false, fixH: null, ...over });
+
+describe('Разгъвката като SVG', () => {
+  it('draws the face of the wall from floor to ceiling, with its length and height', () => {
+    const svg = renderElevation(scene(room()));
+    expect(tags(svg, 'rect').find((r) => r.stroke === '#wall')).toMatchObject({ x: '10', y: '20', width: '400', height: '250' });
+    expect(texts(svg)).toEqual(expect.arrayContaining(['4,00 м', '250', '0']));
+  });
+
+  it('draws a device on the wall where it is, with its name and height', () => {
+    const svg = renderElevation(scene(room()));
+    expect(tags(svg, 'circle').find((c) => c.r === '6')).toMatchObject({ cx: '110', cy: '240' });
+    expect(texts(svg)).toEqual(expect.arrayContaining(['К1', '30 см']));
+  });
+
+  it('seen from the other face, the wall runs from right to left', () => {
+    const svg = renderElevation(scene(room(), { side: -1 }));
+    expect(tags(svg, 'circle').find((c) => c.r === '6')).toMatchObject({ cx: '310', cy: '240' });
+  });
+
+  it('draws a Cable along the wall with the corner where its height changes, dashed where it leaves for the ceiling', () => {
+    const p = room();
+    p.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [
+      { kind: 'ceiling', x: 3, y: 1 },
+      { kind: 'wall', wallId: 'w1', t: 0.75, z: 2.0, side: 1 },
+      { kind: 'device', deviceId: 'd1' },
+    ] });
+    const lines = tags(renderElevation(scene(p)), 'polyline').filter((l) => l.stroke === '#cab');
+    expect(lines.find((l) => !l['stroke-dasharray'])).toMatchObject({ points: '310,70 110,70 110,240' });
+    expect(lines.find((l) => l['stroke-dasharray'])).toMatchObject({ points: '310,70 310,20' });
+  });
+
+  it('draws the Cable being drawn up to the pointer and marks the snapped point', () => {
+    const snap = { kind: 'wall' as const, wallId: 'w1', t: 0.75, z: 0.3, side: 1, label: 'стена С1 · h 30 см' };
+    const svg = renderElevation(scene(room(), { draft: { type: 'cable', pts: [{ kind: 'device', deviceId: 'd1' }] }, snap }));
+    expect(tags(svg, 'polyline').find((l) => l.stroke === '#draft')).toMatchObject({ points: '110,240 310,240' });
+    expect(tags(svg, 'circle').find((c) => c.r === '8')).toMatchObject({ cx: '310', cy: '240' });
+    expect(texts(svg)).toContain('стена С1 · h 30 см');
+  });
+});
+
+describe('чертане в Разгъвката', () => {
+  it('ends a Cable on a device of the wall near the pointer', () => {
+    expect(snapFaceCable(room(), face(room()), 1.05, 0.35, opts())).toMatchObject({ kind: 'device', deviceId: 'd1' });
+  });
+
+  it('puts a Cable point on the wall at the pointer, on the 10 cm and 5 cm steps, on the face it is seen from', () => {
+    const S = room();
+    expect(snapFaceCable(S, face(S), 2.04, 1.62, opts())).toMatchObject({ kind: 'wall', wallId: 'w1', t: 0.5, z: 1.6, side: 1 });
+    expect(snapFaceCable(S, face(S, -1), 1, 1.6, opts())).toMatchObject({ t: 0.75, side: -1 });
+  });
+
+  it('keeps a Cable on the wall across or up and down from its last point', () => {
+    const S = room(); const last: CablePoint = { kind: 'wall', wallId: 'w1', t: 0.5, z: 1 };
+    expect(snapFaceCable(S, face(S), 3, 1.2, opts({ last }))).toMatchObject({ t: 0.75, z: 1 });
+    expect(snapFaceCable(S, face(S), 2.2, 2, opts({ last }))).toMatchObject({ t: 0.5, z: 2 });
+    expect(snapFaceCable(S, face(S), 3, 1.2, opts({ last, ortho: false }))).toMatchObject({ t: 0.75, z: 1.2 });
+  });
+
+  it('takes the Cable up to the ceiling „По тавана“, and to the fixed height when there is one', () => {
+    const S = room();
+    expect(snapFaceCable(S, face(S), 2, 1, opts({ ceiling: true }))).toMatchObject({ z: 2.5, label: 'таван до стена С1' });
+    expect(snapFaceCable(S, face(S), 2, 1, opts({ fixH: 2.3 }))).toMatchObject({ z: 2.3 });
+  });
+
+  it('continues a Cable begun on the ceiling in the Plan', () => {
+    const S = room(); const last: CablePoint = { kind: 'ceiling', x: 2, y: 1 };
+    expect(snapFaceCable(S, face(S), 2, 1.1, opts({ last }))).toMatchObject({ kind: 'wall', t: 0.5, z: 1.1 });
+  });
+
+  it('places a wall device at the pointer, at the set height when there is one', () => {
+    const S = room();
+    expect(placeOnFace(S, face(S), 'switch', 3, 1.12, null)).toMatchObject({ ok: true, wallId: 'w1', t: 0.75, side: 1, x: 3, y: 0, z: 1.1 });
+    expect(placeOnFace(S, face(S, -1), 'switch', 3, 1.12, 1.2)).toMatchObject({ ok: true, t: 0.25, side: -1, z: 1.2 });
+  });
+
+  it('does not place a ceiling light on a wall', () => {
+    expect(placeOnFace(room(), face(room()), 'light', 2, 1, null)).toMatchObject({ ok: false });
+  });
+
+  it('selects a device, else a Cable that runs on the face, else nothing', () => {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    expect(hitFace(S, face(S), 1, 0.3, 0.1)).toEqual({ kind: 'device', id: 'd1' });
+    expect(hitFace(S, face(S), 2, 0.33, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
+    expect(hitFace(S, face(S), 2, 1.5, 0.1)).toBeNull();
+  });
+
+  it('selects a Cable that only touches the face, by its point or where it leaves for the ceiling', () => {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }, { kind: 'ceiling', x: 3, y: 1 }] });
+    expect(hitFace(S, face(S), 3, 1, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
+    expect(hitFace(S, face(S), 3, 2, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
+  });
+
+  it('drags a device and a point of the selected Cable over the face', () => {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    const pt = pickFaceDrag(S, face(S), { kind: 'cable', id: 'c1' }, 3, 0.3, 0.1)!;
+    expect(pt).toEqual({ kind: 'cablePt', id: 'c1', idx: 1 });
+    dragOnFace(S, face(S), pt, 3.6, 1.52);
+    expect(S.cables[0]!.points[1]).toMatchObject({ t: 0.9, z: 1.5 });
+    const dev = pickFaceDrag(S, face(S), null, 1, 0.3, 0.1)!;
+    dragOnFace(S, face(S), dev, 2, 1.1);
+    expect(S.devices[0]).toMatchObject({ t: 0.5, z: 1.1, x: 2, y: 0 });
+  });
+});
+
+describe('другото лице на стената', () => {
+  // the socket К1 is on face 1; a Cable runs on face 1 from it to a point at 3 m, 30 cm
+  function cabled(): Project {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }] });
+    return S;
+  }
+
+  it('shows faintly and dashed what is on the other face, and plainly what is on this one', () => {
+    const back = renderElevation(scene(cabled(), { side: -1 }));
+    expect(tags(back, 'g').find((g) => g.opacity === '0.4')).toMatchObject({ 'stroke-dasharray': '2 2' });
+    expect(tags(back, 'polyline').find((l) => l.stroke === '#cab')).toMatchObject({ 'stroke-opacity': '0.4', 'stroke-dasharray': '2 2' });
+    expect(tags(back, 'circle').filter((c) => c.stroke === '#cab').every((c) => c.opacity === '0.4')).toBe(true);
+    const front = renderElevation(scene(cabled()));
+    expect(tags(front, 'g').find((g) => g.opacity)).toBeUndefined();
+    expect(tags(front, 'polyline').find((l) => l.stroke === '#cab')!['stroke-opacity']).toBeUndefined();
+  });
+
+  it('does not end a Cable on a device of the other face', () => {
+    const S = cabled();
+    expect(snapFaceCable(S, face(S, -1), 3, 0.35, opts())).toMatchObject({ kind: 'wall', side: -1 });
+  });
+
+  it('does not drag a device or a Cable point of the other face, but still selects them', () => {
+    const S = cabled(), back = face(S, -1);
+    expect(pickFaceDrag(S, back, { kind: 'cable', id: 'c1' }, 1, 0.3, 0.1)).toBeNull(); // К1 at 3 m from this side
+    expect(pickFaceDrag(S, back, null, 3, 0.3, 0.1)).toBeNull();
+    expect(hitFace(S, back, 3, 0.3, 0.1)).toEqual({ kind: 'device', id: 'd1' });
+  });
+
+  it('keeps what is dragged on its own face', () => {
+    const S = cabled();
+    dragOnFace(S, face(S, -1), { kind: 'device', id: 'd1' }, 1, 1.1);
+    expect(S.devices[0]).toMatchObject({ t: 0.25, z: 0.3, side: 1 });
+    dragOnFace(S, face(S), { kind: 'device', id: 'd1' }, 2, 1.1);
+    expect(S.devices[0]).toMatchObject({ t: 0.5, z: 1.1, side: 1 });
+  });
+});

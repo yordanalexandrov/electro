@@ -1,0 +1,20 @@
+// Small helpers that write SVG markup, shared by the Plan and the Разгъвка.
+import { esc } from './util.ts';
+
+/** A number for an attribute: at most two decimals, no trailing zeros. */
+export const num = (v: number): string => String(Math.round(v * 100) / 100);
+export type Attrs = Record<string, string | number | undefined>;
+export function attrs(a: Attrs): string {
+  let s = '';
+  for (const [k, v] of Object.entries(a)) if (v !== undefined) s += ` ${k}="${typeof v === 'number' ? num(v) : esc(v)}"`;
+  return s;
+}
+export const el = (tag: string, a: Attrs): string => `<${tag}${attrs(a)}/>`;
+/** Where a text sits on its point, as canvas `textAlign` and `textBaseline` named it. */
+const ANCHOR = { center: 'middle', left: 'start', right: 'end' } as const;
+// the SVG baselines that put the text where the canvas ones did, measured in Chrome to within ~0.5 px
+const BASELINE = { middle: 'middle', top: 'hanging', bottom: 'text-after-edge' } as const;
+export interface TextStyle { fill: string; size: number; family: string; align: keyof typeof ANCHOR; base: keyof typeof BASELINE; bold?: boolean; transform?: string }
+export function text(x: number, y: number, str: string, t: TextStyle): string {
+  return `<text${attrs({ x, y, fill: t.fill, 'font-size': t.size, 'font-family': t.family, 'font-weight': t.bold ? 'bold' : undefined, 'text-anchor': ANCHOR[t.align], 'dominant-baseline': BASELINE[t.base], transform: t.transform })}>${esc(str)}</text>`;
+}

@@ -1,58 +1,29 @@
 // Side panel (bottom sheet on phones): properties, list with Проверки and cable totals, Разгъвка of a wall.
 import type { CablePoint, Wall } from '@electro/shared';
-import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, TYPES, WALL_T } from './constants.ts';
+import { CABLE_RESERVE, CABLE_TYPES, TYPES, WALL_T } from './constants.ts';
+import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
-import { cableById, devById, devPos, deviceCables, isCeil, projWall, ptPos, wallById, wallLen, ceilH } from './geometry.ts';
+import { cableById, devById, devPos, deviceCables, ptPos, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
 import { originText } from './origin.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
-import { render, toast, updateUI } from './ui.ts';
+import { openElevation, render, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { validate, type SelKind } from './validate.ts';
 
-// wall elevation (unfolded view)
-export function drawElevation(canvas: HTMLCanvasElement, w: Wall): void {
+/** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
+function drawElevationPreview(box: HTMLElement, w: Wall): void {
   readColors();
-  const S = app.S;
-  const L = wallLen(w), H = ceilH(S); const cw = canvas.clientWidth || 280; const pad = 28;
-  const sc = Math.min((cw - pad * 2) / L, (260 - pad * 2) / H); const ch = Math.round(H * sc + pad * 2);
-  const dpr = window.devicePixelRatio || 1; canvas.width = cw * dpr; canvas.height = ch * dpr; canvas.style.height = ch + 'px';
-  const g = canvas.getContext('2d')!; g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const X = (t: number) => pad + t * L * sc, Y = (z: number) => pad + (H - z) * sc;
-  g.fillStyle = C.paper; g.fillRect(0, 0, cw, ch);
-  g.strokeStyle = C.gm; g.lineWidth = 1; for (let z = 0.5; z < H; z += 0.5) { g.beginPath(); g.moveTo(X(0), Y(z)); g.lineTo(X(1), Y(z)); g.stroke(); }
-  g.strokeStyle = C.wall; g.lineWidth = 2; g.strokeRect(X(0), Y(H), L * sc, H * sc);
-  for (const o of S.layout.doors) { if (o.wallId !== w.id) continue; const a = clamp(o.t - o.w / 2 / L, 0, 1), b = clamp(o.t + o.w / 2 / L, 0, 1); g.fillStyle = C.dev; g.fillRect(X(a), Y(Math.min(o.h, H)), (b - a) * L * sc, Math.min(o.h, H) * sc); g.strokeStyle = C.acc; g.lineWidth = 1.5; g.strokeRect(X(a), Y(Math.min(o.h, H)), (b - a) * L * sc, Math.min(o.h, H) * sc); }
-  g.fillStyle = C.muted; g.font = '10px ' + C.mono; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(fmt(L) + ' м', X(.5), Y(0) + 6);
-  g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(cm(H) + '', X(0) - 4, Y(H)); g.fillText('0', X(0) - 4, Y(0));
-  for (const c of S.cables) {
-    const pts = c.points; const P = pts.map((p) => ptPos(S, p));
-    const onWall = (i: number) => { const p = pts[i]!; if (p.kind === 'wall') return p.wallId === w.id; if (p.kind === 'device') { const d = devById(S, p.deviceId); return !!d && d.wallId === w.id; } return false; };
-    const tOf = (i: number) => projWall(w, P[i]!.x, P[i]!.y).t;
-    g.strokeStyle = c.color; g.lineWidth = 2; g.lineCap = 'round';
-    for (let i = 0; i < pts.length; i++) {
-      if (!onWall(i)) continue; const t = tOf(i), z = P[i]!.z;
-      for (const j of [i - 1, i + 1]) {
-        if (j < 0 || j >= pts.length) continue;
-        if (onWall(j)) { if (j > i) { const tj = tOf(j), zj = P[j]!.z; g.setLineDash([]); g.beginPath(); g.moveTo(X(t), Y(z)); if (Math.abs(zj - z) > CEIL_EPS) { if (z < zj) g.lineTo(X(t), Y(zj)); else g.lineTo(X(tj), Y(z)); } g.lineTo(X(tj), Y(zj)); g.stroke(); } }
-        else if (P[j]!.z > z + CEIL_EPS || isCeil(S, P[j]!.z)) { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(t), Y(z)); g.lineTo(X(t), Y(H)); g.stroke(); }
-        else { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(t), Y(z)); g.lineTo(X(clamp(tOf(j), 0, 1)), Y(z)); g.stroke(); }
-      }
-      g.setLineDash([]); g.fillStyle = C.dev; g.beginPath(); g.arc(X(t), Y(z), 3, 0, 7); g.fill(); g.stroke();
-    }
-  }
-  for (const d of S.devices) {
-    if (d.wallId !== w.id) continue; const p = devPos(S, d); const x = X(d.t!), y = Y(p.z);
-    g.setLineDash([]); g.fillStyle = C.dev; g.strokeStyle = C.fg; g.lineWidth = 1.5;
-    if (d.type === 'panel') { g.fillStyle = C.fg; g.fillRect(x - 9, y - 12, 18, 24); }
-    else if (d.type === 'box') { g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-5, -5, 10, 10); g.strokeRect(-5, -5, 10, 10); g.restore(); }
-    else { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.stroke(); }
-    g.fillStyle = C.fg; g.font = '10px ' + C.mono; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(d.name, x, y + (d.type === 'panel' ? 14 : 8));
-    g.fillStyle = C.muted; g.fillText(cm(p.z) + ' см', x, y + (d.type === 'panel' ? 26 : 20));
-  }
+  const f = frameOf(app.S, w.id, 1); if (!f) return;
+  const cw = box.clientWidth || 280, pad = 28;
+  const s = Math.max(1, Math.min((cw - pad * 2) / Math.max(f.L, 0.1), (260 - pad * 2) / f.H)), ch = Math.round(f.H * s + pad * 2);
+  box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" aria-hidden="true">${renderElevation({
+    S: app.S, wallId: w.id, side: 1, view: { s, ox: (cw - f.L * s) / 2, oy: pad }, W: cw, H: ch, colors: C,
+    sel: app.sel, draft: null, snap: null, showGrid: true, showLabels: true, isTouchOnly: false, draftColor: '',
+  })}</svg>`;
 }
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -92,12 +63,13 @@ function renderProps(): void {
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
       <label>Елементи</label><div>${devs.length ? devs.map((d) => `<span class="pill">${esc(d.name)}</span>`).join(' ') : '<span class="muted">няма</span>'}</div>
       <div class="full row"><button id="pDel" class="danger">Изтрий стената</button></div></div>
-      <h4>Разгънат изглед на стената</h4><canvas id="elev"></canvas>
-      <p class="small muted">Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
+      <h4>Разгъвка</h4><button id="elevMini" class="elevmini" title="Отвори голямата Разгъвка" aria-label="Отвори голямата Разгъвка на стената"></button>
+      <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
     $('pTh').onchange = (e) => { pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
     $('pDel').onclick = deleteSelected;
-    requestAnimationFrame(() => { const c = $<HTMLCanvasElement>('elev'); if (c) drawElevation(c, w); });
+    $('elevMini').onclick = () => { closeSide(); openElevation(w.id); };
+    requestAnimationFrame(() => { const b = document.getElementById('elevMini'); if (b) drawElevationPreview(b, w); });
     return;
   }
   if (sel.kind === 'device') {

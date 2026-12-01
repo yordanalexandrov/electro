@@ -4,10 +4,10 @@ import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { ceilH, isEmptyProject } from './geometry.ts';
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
-import { app } from './state.ts';
+import { app, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
-import { draw2D, fit2D, planEl, planPng, zoomAt } from './view2d.ts';
+import { draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
 import { clearHover3, dolly3, fit3D, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
@@ -33,7 +33,7 @@ export function setTool(id: ToolId): void {
 }
 export function updateUI(): void {
   document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
-  $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
+  $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels);
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
@@ -50,7 +50,8 @@ export function updateUI(): void {
 }
 function renderHud(): void {
   const S = app.S, tool = app.tool;
-  const h = $('hud'); const is3 = app.viewMode === '3d'; let html = '';
+  // on a wall's face (3D, Разгъвка) a click has a height of its own; on the Plan it has not
+  const h = $('hud'); const is3 = app.viewMode !== '2d'; let html = '';
   const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
   if (tool === 'cable') {
     html = `<div class="opt"><div class="seg"><button id="cmWall" class="${app.cableMode === 'wall' ? 'on' : ''}">По стена</button><button id="cmCeil" class="${app.cableMode === 'ceiling' ? 'on' : ''}">По тавана</button></div>
@@ -64,6 +65,11 @@ function renderHud(): void {
   } else if (tool === 'wall') {
     html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
   }
+  if (app.viewMode === 'elev') {
+    const f = elevFrame();
+    html = `<div class="opt">${f ? `<label>Стена <select id="elevWall" aria-label="Стена на Разгъвката">${S.layout.walls.map((w) => `<option value="${esc(w.id)}" ${w.id === f.wall.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
+      <button id="elevFlip" title="Покажи другото лице на стената">Другото лице</button>` : 'Няма стени. Начертайте ги в Плана или в 3D.'}</div>` + html;
+  }
   h.innerHTML = html;
   const on = (id: string, ev: 'onclick' | 'onchange', fn: (e: Event) => void) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
@@ -74,15 +80,17 @@ function renderHud(): void {
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
   on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
+  on('elevWall', 'onchange', (e) => openElevation(value(e)));
+  on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fittedE = null; setView('elev'); });
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
 function setHint(): void {
-  const is3 = app.viewMode === '3d', draft = app.draft;
+  const is3 = app.viewMode === '3d', isE = app.viewMode === 'elev', draft = app.draft;
   const H: Partial<Record<ToolId, string>> = {
-    select: is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
-    wall: draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
-    panel: 'Кликнете върху лицето на стена, където е таблото.', socket: 'Кликнете върху стена за контакта.', switch: 'Кликнете върху стена за ключа.',
-    box: app.boxPlace === 'wall' ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.', light: 'Кликнете на тавана за лампата.',
+    select: isE ? 'Клик маркира. Влачене мести елемент или точка по стената. Влачене по празно мести изгледа.' : is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
+    wall: isE ? 'Стените се чертаят в Плана или в 3D.' : draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
+    panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', socket: 'Кликнете върху стена за контакта.', switch: 'Кликнете върху стена за ключа.',
+    box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.', light: isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : 'Кликнете на тавана за лампата.',
     cable: draft ? (app.cableMode === 'wall' ? 'Следваща точка по стена. Tab превключва към тавана. Клик върху елемент завършва.' : 'Следваща точка по тавана. Tab превключва към стена. Клик върху елемент завършва.') : 'Започнете кабела от табло, кутия или елемент.',
     pan: 'Влачете, за да местите изгледа.',
   };
@@ -94,18 +102,31 @@ export function toast(msg: string): void { const t = $('toast'); t.textContent =
 // view switching
 let fitted2 = false;
 export function markFitted2(): void { fitted2 = true; }
-export function setView(mode: '3d' | '2d'): void {
+let fittedE: string | null = null;
+export function setView(mode: ViewMode): void {
   if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
   const first2D = app.viewMode !== '2d' && mode === '2d' && !fitted2;
-  app.viewMode = mode; planEl.hidden = mode !== '2d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
+  app.viewMode = mode; planEl.hidden = mode === '3d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
   app.hover = null; clearHover3(); savePref();
   if (mode === '2d') { draw2D(); if (first2D) { fit2D(); fitted2 = true; } }
+  else if (mode === 'elev') { const f = elevFrame(); if (f && fittedE !== f.wall.id + f.side) { fit2D(); fittedE = f.wall.id + f.side; } else draw2D(); }
   else { resize3D(); }
   rebuild(); updateUI();
 }
 
+/** The big Разгъвка of a wall, on the whole stage (§9 т. 2). A Cable being drawn goes on in it. */
+export function openElevation(wallId: string): void {
+  if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = 1; }
+  fittedE = null; setView('elev');
+}
+
 export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
-export function fitBtn(top: boolean): void { if (app.viewMode === '3d' && T3.ok) fit3D(top); else fit2D(); }
+export function fitBtn(top: boolean): void {
+  if (app.viewMode === '3d' && T3.ok) { fit3D(top); return; }
+  fit2D();
+  // a Project that came after a reload in the Разгъвка is fitted here: the view remembers it
+  if (app.viewMode === 'elev') { const f = elevFrame(); fittedE = f ? f.wall.id + f.side : null; }
+}
 function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updateUI(); }
 function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
 
@@ -125,8 +146,9 @@ function bindKeyboard(): void {
     if (e.key === '+' || e.key === '=') { zoomBtn(1.2); return; }
     if (e.key === '-' || e.key === '_') { zoomBtn(1 / 1.2); return; }
     if (e.key === '3') { setView('3d'); return; } if (e.key === '2') { setView('2d'); return; }
+    if (e.key.toUpperCase() === 'E' && !e.shiftKey) { setView('elev'); return; }
     if (e.key.startsWith('Arrow')) {
-      e.preventDefault(); const k = e.key.slice(5); const view = app.view;
+      e.preventDefault(); const k = e.key.slice(5); const view = sheetView();
       if (app.viewMode === '3d' && T3.ok) { if (k === 'Left') orbit3(-0.2, 0); if (k === 'Right') orbit3(0.2, 0); if (k === 'Up') orbit3(0, -0.12); if (k === 'Down') orbit3(0, 0.12); }
       else { if (k === 'Left') view.ox += 40; if (k === 'Right') view.ox -= 40; if (k === 'Up') view.oy += 40; if (k === 'Down') view.oy -= 40; draw2D(); }
       return;
@@ -172,7 +194,7 @@ export function schemaErrorsHtml(title: string, errors: ProjectError[]): string 
 }
 
 function bindButtons(): void {
-  $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d');
+  $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev');
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
   $('btnFit').onclick = () => fitBtn(false); $('btnTop').onclick = () => fitBtn(true);
