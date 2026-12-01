@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import { emptyProject, type Project } from '@electro/shared';
+import { renderPlan, type PlanScene } from './planSvg.ts';
+
+const colors = {
+  paper: '#paper', gm: '#gm', gM: '#gM', fg: '#fg', muted: '#muted', wall: '#wall', wall3: '#wall3',
+  acc: '#acc', dev: '#dev', floor: '#floor', font: '"Sans",sans-serif', mono: 'Mono',
+};
+
+// One 4 m wall along the x axis, ceiling at 2.6 m.
+function room(): Project {
+  const p = emptyProject();
+  p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12 });
+  return p;
+}
+
+/** 50 px per metre, origin at (10, 20): a wall end at (4, 0) is at (210, 20) on screen. */
+function scene(S: Project, over: Partial<PlanScene> = {}): PlanScene {
+  return {
+    S, view: { s: 50, ox: 10, oy: 20 }, W: 400, H: 300, colors,
+    sel: null, draft: null, hover: null, showGrid: false, showLabels: true, isTouchOnly: false, draftColor: '#draft',
+    ...over,
+  };
+}
+/** Every element of one tag, as its attribute map. */
+function tags(svg: string, tag: string): Record<string, string>[] {
+  return [...svg.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, 'g'))].map((m) =>
+    Object.fromEntries([...m[1]!.matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1]!, a[2]!])));
+}
+function texts(svg: string): string[] { return [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!); }
+
+describe('Планът като SVG', () => {
+  it('draws a wall as a line as thick as the wall, in the wall colour', () => {
+    const svg = renderPlan(scene(room()));
+    const wall = tags(svg, 'line').find((l) => l.stroke === '#wall')!;
+    expect(wall).toMatchObject({ x1: '10', y1: '20', x2: '210', y2: '20', 'stroke-width': '6', 'stroke-linecap': 'square' });
+  });
+
+  it('draws the selected wall in the accent colour with a handle on each end', () => {
+    const svg = renderPlan(scene(room(), { sel: { kind: 'wall', id: 'w1' } }));
+    expect(tags(svg, 'line').filter((l) => l.stroke === '#wall')).toHaveLength(0);
+    expect(tags(svg, 'line').find((l) => l.stroke === '#acc')).toMatchObject({ x1: '10', x2: '210' });
+    const handles = tags(svg, 'circle').filter((c) => c.r === '6');
+    expect(handles.map((c) => [c.cx, c.cy])).toEqual([['10', '20'], ['210', '20']]);
+  });
+
+  it('labels a wall with its name and length once zoomed in enough', () => {
+    expect(texts(renderPlan(scene(room())))).toContain('С1 · 4,00 м');
+    expect(texts(renderPlan(scene(room(), { view: { s: 25, ox: 0, oy: 0 } })))).not.toContain('С1 · 4,00 м');
+  });
+
+  describe('the layout', () => {
+    it('fills a Room on the floor and writes its area in the middle', () => {
+      const p = room(); p.layout.rooms.push({ area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
+      const svg = renderPlan(scene(p));
+      expect(tags(svg, 'polygon')[0]).toMatchObject({ points: '10,20 110,20 110,120 10,120', fill: '#floor', 'fill-opacity': '0.75' });
+      expect(tags(svg, 'text').find((t) => t.x === '60' && t.y === '70')).toBeDefined();
+      expect(texts(svg)).toContain('4,00 м²');
+    });
+
+    it('outlines furniture dashed, turned by its angle, and names it when zoomed in', () => {
+      const p = emptyProject(); p.layout.furniture.push({ name: 'Легло', x: 1, y: 1, w: 2, d: 1, h: 0.5, a: Math.PI / 2 });
+      const at = (s: number) => renderPlan(scene(p, { view: { s, ox: 0, oy: 0 } }));
+      expect(tags(at(50), 'rect').find((r) => r['stroke-dasharray'] === '3 3')).toMatchObject({ x: '-50', y: '-25', width: '100', height: '50', transform: 'translate(50 50) rotate(90)' });
+      expect(texts(at(50))).not.toContain('Легло');
+      expect(texts(at(60))).toContain('Легло');
+    });
+
+    it('cuts a door out of its wall and marks it in the accent colour', () => {
+      const p = room(); p.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.5, w: 1, h: 2 });
+      const lines = tags(renderPlan(scene(p)), 'line');
+      expect(lines.find((l) => l.stroke === '#paper')).toMatchObject({ x1: '85', x2: '135', 'stroke-width': '8', 'stroke-linecap': 'butt' });
+      expect(lines.find((l) => l.stroke === '#acc')).toMatchObject({ x1: '85', x2: '135', 'stroke-width': '2' });
+    });
+
+    it('draws the grid every 10 cm when zoomed in, every 50 cm when not, metres stronger', () => {
+      const grid = (s: number) => tags(renderPlan(scene(emptyProject(), { showGrid: true, W: 98, H: 98, view: { s, ox: 0, oy: 0 } })), 'line').filter((l) => l.stroke === '#gm' || l.stroke === '#gM');
+      expect(grid(40)).toHaveLength(2 * 25); // 0 to 2.4 m both ways
+      expect(grid(40).filter((l) => l.stroke === '#gM')).toHaveLength(2 * 3);
+      expect(grid(20)).toHaveLength(2 * 10); // 0 to 4.5 m
+      expect(tags(renderPlan(scene(emptyProject())), 'line').filter((l) => l.stroke === '#gm')).toHaveLength(0);
+    });
+
+    it('marks the origin with a small cross on the paper', () => {
+      const svg = renderPlan(scene(emptyProject()));
+      expect(tags(svg, 'rect')[0]).toMatchObject({ width: '400', height: '300', fill: '#paper' });
+      expect(tags(svg, 'path').find((x) => x.stroke === '#gM')).toMatchObject({ d: 'M2 20H18M10 12V28' });
+    });
+  });
+
+  describe('a device', () => {
+    function withSocket(): Project {
+      const p = room();
+      p.devices.push({ id: 'd1', type: 'socket', name: 'К1', wallId: 'w1', t: 0.5, side: 1, z: 0.3 });
+      return p;
+    }
+
+    it('is a glyph turned to face away from its wall, with its name and height below', () => {
+      const svg = renderPlan(scene(withSocket(), { view: { s: 100, ox: 0, oy: 0 } }));
+      // 0.11 m off the face of the 12 cm wall, r = 12 px at 100 px per metre
+      const g = tags(svg, 'g').find((x) => x.transform?.startsWith('translate(200 17)'))!;
+      expect(g.transform).toBe('translate(200 17) rotate(0)');
+      expect(tags(svg, 'circle').find((c) => c.r === '12')).toMatchObject({ fill: '#dev', stroke: '#fg' });
+      expect(texts(svg)).toEqual(expect.arrayContaining(['К1', '30 см']));
+    });
+
+    it('is haloed when selected', () => {
+      const svg = renderPlan(scene(withSocket(), { sel: { kind: 'device', id: 'd1' } }));
+      expect(tags(svg, 'circle').find((c) => c.fill === '#acc')).toMatchObject({ r: '11.4', 'fill-opacity': '0.3' });
+    });
+
+    it('hides its name with the labels or when zoomed out', () => {
+      expect(texts(renderPlan(scene(withSocket(), { showLabels: false })))).not.toContain('К1');
+      expect(texts(renderPlan(scene(withSocket(), { view: { s: 30, ox: 0, oy: 0 } })))).not.toContain('К1');
+    });
+
+    it('has a glyph for every type, the panel marked „Т“', () => {
+      const p = emptyProject();
+      for (const type of ['panel', 'box', 'socket', 'switch', 'light'] as const) p.devices.push({ id: type, type, name: type, wallId: null, x: 1, y: 1, z: null });
+      const svg = renderPlan(scene(p, { showLabels: false }));
+      expect(texts(svg)).toEqual(['Т']);
+      expect(tags(svg, 'g').filter((g) => g.transform)).toHaveLength(5);
+    });
+  });
+
+  describe('a Cable', () => {
+    // up the wall at x = 1, across the ceiling to (1, 2), then (3, 2)
+    function cabled(): Project {
+      const p = room();
+      p.cables.push({ id: 'c1', name: 'Каб1', type: '3x1.5', color: '#cab', points: [
+        { kind: 'wall', wallId: 'w1', t: 0.25, z: 1.1, side: 1 },
+        { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6, side: 1 },
+        { kind: 'ceiling', x: 1, y: 2 },
+        { kind: 'ceiling', x: 3, y: 2 },
+      ] });
+      return p;
+    }
+    const segments = (svg: string) => tags(svg, 'line').filter((l) => l.stroke === '#cab');
+
+    it('runs dashed along the ceiling and skips the riser, which has no length on the Plan', () => {
+      const seg = segments(renderPlan(scene(cabled())));
+      expect(seg).toHaveLength(2);
+      expect(seg.every((l) => l['stroke-dasharray'] === '7 5' && l['stroke-width'] === '2.2')).toBe(true);
+    });
+
+    it('marks the points where it changes height as risers', () => {
+      const pts = tags(renderPlan(scene(cabled())), 'circle').filter((c) => c.stroke === '#cab');
+      expect(pts.map((c) => c.r)).toEqual(['5', '5', '3', '3']);
+      expect(tags(renderPlan(scene(cabled())), 'circle').filter((c) => c.fill === '#cab' && c.r === '1.5')).toHaveLength(2);
+    });
+
+    it('is highlighted when selected and shows the height of its wall points', () => {
+      const svg = renderPlan(scene(cabled(), { sel: { kind: 'cable', id: 'c1' } }));
+      expect(tags(svg, 'line').filter((l) => l.stroke === '#acc' && l['stroke-width'] === '7')).toHaveLength(2);
+      expect(segments(svg).every((l) => l['stroke-width'] === '3')).toBe(true);
+      expect(texts(svg)).toContain('110');
+    });
+  });
+
+  describe('drafting', () => {
+    it('draws the wall being drawn up to the pointer, with the length of its last stretch', () => {
+      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'wall', pts: [{ x: 0, y: 0 }, { x: 2, y: 0 }] }, hover: { snap: { x: 2, y: 1.5, label: '' } } }));
+      expect(tags(svg, 'polyline')[0]).toMatchObject({ points: '10,20 110,20 110,95', stroke: '#acc', 'stroke-opacity': '0.7', 'stroke-width': '6' });
+      expect(texts(svg)).toContain('1,50 м');
+      expect(tags(svg, 'circle').filter((c) => c.r === '4')).toHaveLength(2); // the corners set so far
+    });
+
+    it('draws the Cable being drawn in the colour of its type, up to the pointer', () => {
+      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'cable', pts: [{ kind: 'ceiling', x: 0, y: 0 }] }, hover: { snap: { kind: 'ceiling', x: 2, y: 0, label: 'таван' } } }));
+      expect(tags(svg, 'line').find((l) => l.stroke === '#draft')).toMatchObject({ x1: '10', x2: '110', 'stroke-width': '3' });
+    });
+
+    it('marks the snapped point with a crosshair and what it snapped to', () => {
+      const hover = { snap: { x: 1, y: 1, label: 'ъгъл' } };
+      const svg = renderPlan(scene(emptyProject(), { hover }));
+      expect(tags(svg, 'circle').find((c) => c.r === '8')).toMatchObject({ cx: '60', cy: '70', stroke: '#acc' });
+      expect(texts(svg)).toContain('ъгъл');
+    });
+
+    it('shows no snap mark under a finger unless something is being drawn', () => {
+      const hover = { snap: { x: 1, y: 1, label: 'ъгъл' } };
+      expect(texts(renderPlan(scene(emptyProject(), { hover, isTouchOnly: true })))).not.toContain('ъгъл');
+      expect(texts(renderPlan(scene(emptyProject(), { hover, isTouchOnly: true, draft: { type: 'wall', pts: [{ x: 0, y: 0 }] } })))).toContain('ъгъл');
+    });
+  });
+});

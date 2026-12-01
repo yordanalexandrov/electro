@@ -8,7 +8,7 @@ import { rilaProject } from './rila.ts';
 import { app } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
-import { cv, draw2D, fit2D, resize2D, zoomAt } from './view2d.ts';
+import { draw2D, fit2D, planEl, planPng, zoomAt } from './view2d.ts';
 import { clearHover3, dolly3, fit3D, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
@@ -45,7 +45,7 @@ export function updateUI(): void {
   $('draftbar').hidden = !app.draft;
   if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(ceilH(app.S)));
   if (document.activeElement !== $('projName')) $<HTMLInputElement>('projName').value = app.S.name;
-  cv.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? 'default' : 'crosshair';
+  planEl.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? 'default' : 'crosshair';
   renderHud(); setHint();
 }
 function renderHud(): void {
@@ -97,14 +97,14 @@ export function markFitted2(): void { fitted2 = true; }
 export function setView(mode: '3d' | '2d'): void {
   if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
   const first2D = app.viewMode !== '2d' && mode === '2d' && !fitted2;
-  app.viewMode = mode; cv.hidden = mode !== '2d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
+  app.viewMode = mode; planEl.hidden = mode !== '2d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
   app.hover = null; clearHover3(); savePref();
-  if (mode === '2d') { resize2D(); if (first2D) { fit2D(); fitted2 = true; } }
+  if (mode === '2d') { draw2D(); if (first2D) { fit2D(); fitted2 = true; } }
   else { resize3D(); }
   rebuild(); updateUI();
 }
 
-export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, cv.clientWidth / 2, cv.clientHeight / 2); }
+export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
 export function fitBtn(top: boolean): void { if (app.viewMode === '3d' && T3.ok) fit3D(top); else fit2D(); }
 function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updateUI(); }
 function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
@@ -197,8 +197,8 @@ function bindButtons(): void {
     if (!editable()) return;
     pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Проектът е зареден');
   });
-  $('btnPng').onclick = () => {
-    const url = app.viewMode === '3d' && T3.ok ? snapshot3() : cv.toDataURL('image/png');
+  $('btnPng').onclick = async () => {
+    const url = app.viewMode === '3d' && T3.ok ? snapshot3() : await planPng();
     openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><button id="mDl" class="primary">Свали .png</button><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;
     $('mDl').onclick = () => downloadFile(dataUrlToBlob(url), `${app.S.name || 'plan'}.png`);
   };
