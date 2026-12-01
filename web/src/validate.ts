@@ -10,8 +10,8 @@ import { devById, deviceCables, roomById, roomName } from './geometry.ts';
 import { circuitById, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
 import { placementFindings } from './placement.ts';
 
-/** What can be selected: an object of the plan, or a row of the tree of a Табло (an Апарат or a Верига). */
-export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit';
+/** What can be selected: an object of the plan, of the Конструкция, or a row of the tree of a Табло (an Апарат or a Верига). */
+export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'beam' | 'column' | 'hole';
 export interface Selection { kind: SelKind; id: string }
 
 /** One place where a Проверка fails: for an object, or for the whole Project (`sel` null). */

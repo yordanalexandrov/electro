@@ -25,6 +25,22 @@ describe('cable length', () => {
     expect(cableLength(p, { ...c, points: [...c.points] }).value).toBeCloseTo(5.1, 9);
   });
 
+  it('grows by the side, the bottom and the side of a Греда that a ceiling run crosses, and says so', () => {
+    const p = room();
+    p.beams.push({ id: 'b1', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0, depth: 0.35 });
+    const c: Cable = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'ceiling', x: 3, y: 1 }] };
+    const L = cableLength(p, c);
+    expect(L.value).toBeCloseTo(2.7, 9);
+    expect(L.derivation.inputs.map((i) => i.name)).toContain('обход на Греда Г1');
+  });
+
+  it('does not go round a Греда on a run along a wall under it', () => {
+    const p = room();
+    p.beams.push({ id: 'b1', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0, depth: 0.35 });
+    const c: Cable = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.25, z: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }] };
+    expect(cableLength(p, c).value).toBeCloseTo(2, 9);
+  });
+
   it('caps heights at the ceiling', () => {
     const p = room();
     p.devices.push({ id: 'd1', type: 'box', name: 'РК1', wallId: 'w1', t: 0, side: 1, z: 3.5 });

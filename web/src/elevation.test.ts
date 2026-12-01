@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import {
-  dragOnFace, faceOfPoint, frameOf, goToOnFace, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
+  dragOnFace, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
 import { frameFromTemplate } from './frames.ts';
 
@@ -295,5 +295,109 @@ describe('поясите в Разгъвката', () => {
       expect.objectContaining({ x: '10', y: '20', width: '400', height: '30' }),
     ]);
     expect(tags(svg, 'line').some((l) => l['stroke-dasharray'] === '2 4' && l.x1 === '110')).toBe(true);
+  });
+});
+
+describe('Отвори в Разгъвката', () => {
+  /** wall С1 made стоманобетон, with an Отвор of 10 cm 3 m from its start at 2.3 m */
+  function concrete(): Project {
+    const p = room(); p.layout.walls[0]!.material = 'concrete';
+    p.holes.push({ id: 'o1', name: 'О1', host: 'wall', hostId: 'w1', t: 0.75, z: 2.3, dia: 0.1, status: 'existing', reason: '' });
+    return p;
+  }
+
+  it('draws an Отвор of the wall where it is, as big as it is, a разрешен one in the colour of a Предупреждение', () => {
+    const p = concrete();
+    expect(tags(renderElevation(scene(p)), 'circle').find((c) => c.cx === '310')).toMatchObject({ cy: '40', r: '5', stroke: '#fg' });
+    p.holes[0]!.status = 'permitted';
+    expect(tags(renderElevation(scene(p)), 'circle').find((c) => c.cx === '310')).toMatchObject({ stroke: '#warn' });
+  });
+
+  it('selects an Отвор before a Cable or the wall', () => {
+    const p = concrete();
+    expect(hitFace(p, face(p), 3.02, 2.3, 0.1)).toEqual({ kind: 'hole', id: 'o1' });
+  });
+
+  it('moves the selected Отвор over the face on the grid', () => {
+    const p = concrete(), f = face(p);
+    expect(pickFaceDrag(p, f, { kind: 'hole', id: 'o1' }, 3, 2.3, 0.1)).toEqual({ kind: 'hole', id: 'o1' });
+    dragOnFace(p, f, { kind: 'hole', id: 'o1' }, 2.02, 1.52);
+    expect([p.holes[0]!.t, p.holes[0]!.z]).toEqual([0.5, 1.5]);
+  });
+
+  it('puts an Отвор into the стоманобетонна стена at the click, and none into a brick one', () => {
+    const p = concrete(), f = face(p);
+    expect(holeOnFace(p, f, 1.02, 1.5)).toMatchObject({ at: { host: 'wall', hostId: 'w1' }, z: 1.5 });
+    p.layout.walls[0]!.material = 'brick'; p.holes = [];
+    expect(holeOnFace(p, face(p), 1, 1.5)).toBeNull();
+  });
+
+  it('fades the devices and the Cables in „Конструкция“ and selects neither', () => {
+    const p = concrete();
+    expect(renderElevation(scene(p, { mode: 'construction' }))).toContain('<g opacity="0.3">');
+    expect(hitFace(p, face(p), 1, 0.3, 0.1, 'construction')).toBeNull();
+  });
+});
+
+describe('Греди и Колони в Разгъвката', () => {
+  // wall С1 (0.12 thick, face 1 at y = 0.06); a Колона close up to it at 2 m, a Греда along it,
+  // a Греда that ends on it at 3 m, and one far from it
+  function built(): Project {
+    const p = room();
+    p.columns.push({ id: 'k1', name: 'К1', x: 2, y: 0.21, w: 0.3, d: 0.3, a: 0 });
+    p.beams.push(
+      { id: 'b1', name: 'Г1', x1: 0, y1: 0.185, x2: 1.5, y2: 0.185, w: 0.25, off: 0, depth: 0.35 },
+      { id: 'b2', name: 'Г2', x1: 3, y1: 0.06, x2: 3, y2: 3, w: 0.2, off: 0, depth: 0.4 },
+      { id: 'b3', name: 'Г3', x1: 0, y1: 2, x2: 4, y2: 2, w: 0.25, off: 0, depth: 0.35 },
+    );
+    return p;
+  }
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+
+  it('shows a Колона by the wall over its width from the floor to the ceiling, and the Греди along it and on it under the ceiling', () => {
+    const p = built(), fs = faceStructure(p, face(p));
+    expect(fs.columns.map((c) => [c.c.id, r2(c.u0), r2(c.u1), c.z0, c.z1])).toEqual([['k1', 1.85, 2.15, 0, 2.5]]);
+    expect(fs.beams.map((b) => [b.b.id, r2(b.u0), r2(b.u1), r2(b.z0), b.z1])).toEqual([['b1', 0, 1.5, 2.15, 2.5], ['b2', 2.9, 3.1, 2.1, 2.5]]);
+  });
+
+  it('shows nothing of them on the other face', () => {
+    const p = built();
+    expect(faceStructure(p, face(p, -1))).toMatchObject({ columns: [], beams: [] });
+  });
+
+  it('puts an Отвор into the Колона or the Греда clicked, at the height clicked', () => {
+    const p = built(), f = face(p);
+    expect(holeOnFace(p, f, 2.1, 1.2)).toMatchObject({ at: { host: 'column', hostId: 'k1' }, z: 1.2 });
+    const o = holeOnFace(p, f, 0.5, 2.3)!;
+    expect(o).toMatchObject({ at: { host: 'beam', hostId: 'b1' }, z: 2.3 });
+    expect(r2(o.x)).toBe(0.5);
+  });
+
+  it('shows, selects and moves an Отвор of a Колона on the face', () => {
+    const p = built(), f = face(p);
+    p.holes.push({ id: 'o1', name: 'О1', host: 'column', hostId: 'k1', t: 0.5, z: 1, dia: 0.05, status: 'existing', reason: '' });
+    expect(faceStructure(p, f).holes.map((o) => [o.o.id, r2(o.u), o.z])).toEqual([['o1', 2, 1]]);
+    expect(hitFace(p, f, 2, 1.02, 0.1, 'construction')).toEqual({ kind: 'hole', id: 'o1' });
+    dragOnFace(p, f, { kind: 'hole', id: 'o1' }, 2.1, 1.52);
+    expect([r2(p.holes[0]!.t), p.holes[0]!.z]).toEqual([0.83, 1.5]);
+  });
+
+  it('selects a Колона or a Греда on the face in „Конструкция“', () => {
+    const p = built(), f = face(p);
+    expect(hitFace(p, f, 2, 1, 0.1, 'construction')).toEqual({ kind: 'column', id: 'k1' });
+    expect(hitFace(p, f, 0.7, 2.4, 0.1, 'construction')).toEqual({ kind: 'beam', id: 'b1' });
+  });
+
+  it('puts what is drawn on the face in front of it: 15 cm out for a Колона of 30 cm', () => {
+    const p = built();
+    expect(inFrontOfFace(face(p), 1, 0.15)).toEqual({ x: 1, y: 0.21 });
+    const back = inFrontOfFace(face(p, -1), 1, 0.15);
+    expect([back.x, Math.round(back.y * 100) / 100]).toEqual([3, -0.21]);
+  });
+
+  it('draws them on the face: the Колона filled, the Греда dashed', () => {
+    const svg = renderElevation(scene(built()));
+    expect(tags(svg, 'rect').find((r) => r['data-k'] === 'k1')).toMatchObject({ x: '195', y: '20', width: '30', height: '250' });
+    expect(tags(svg, 'rect').find((r) => r['data-k'] === 'b1')).toMatchObject({ x: '10', y: '20', width: '150', height: '35', 'stroke-dasharray': '8 4' });
   });
 });

@@ -6,6 +6,7 @@ import { frameTemplate } from './frames.ts';
 import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from './geometry.ts';
 import type { Placement } from './model.ts';
 import { app, snapOn, type Snap } from './state.ts';
+import { dragBeamEnd, dragColumnCorner } from './structure.ts';
 import { clamp, cm } from './util.ts';
 
 export function lastDraftPt(): CablePoint | null { const d = app.draft; return d && d.type === 'cable' && d.pts.length ? d.pts[d.pts.length - 1]! : null; }
@@ -112,7 +113,11 @@ export type Drag =
   | { kind: 'device'; id: string }
   | { kind: 'wallEnd'; id: string; end: 1 | 2 }
   | { kind: 'wallMove'; id: string; x1: number; y1: number; x2: number; y2: number; start?: { x: number; y: number } }
-  | { kind: 'cablePt'; id: string; idx: number };
+  | { kind: 'cablePt'; id: string; idx: number }
+  /** an end of a Греда, a corner of a Колона, or the whole Колона (§8 т. 4) */
+  | { kind: 'beamEnd'; id: string; end: 1 | 2 }
+  | { kind: 'columnCorner'; id: string; i: number }
+  | { kind: 'columnMove'; id: string; x: number; y: number };
 
 export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y: number }): void {
   const S = app.S; const w = wallById(S, d.id); if (!w) return;
@@ -127,6 +132,9 @@ export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; 
   const S = app.S;
   if (d.kind === 'device') { const dev = devById(S, d.id); if (dev) moveDevice2(dev, wx, wy); app.sel = { kind: 'device', id: d.id }; }
   else if (d.kind === 'wallEnd' || d.kind === 'wallMove') dragWall(d, wx, wy, start);
+  else if (d.kind === 'beamEnd') { const b = S.beams.find((o) => o.id === d.id); if (b) dragBeamEnd(S, b, d.end, wx, wy, snapOn()); }
+  else if (d.kind === 'columnCorner') { const c = S.columns.find((o) => o.id === d.id); if (c) dragColumnCorner(c, d.i, wx, wy); }
+  else if (d.kind === 'columnMove') { const c = S.columns.find((o) => o.id === d.id); if (c) { c.x = d.x + snapGrid(wx - start.x); c.y = d.y + snapGrid(wy - start.y); } }
   else if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
     // a dragged point snaps as a drawn one does (§9 т. 3)

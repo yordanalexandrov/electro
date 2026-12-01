@@ -1,6 +1,7 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
 import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Project, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { beamDetours } from './structure.ts';
 import { clamp, cm } from './util.ts';
 
 export interface XY { x: number; y: number }
@@ -72,19 +73,25 @@ export function cableLength(P: Project, c: Cable): Derived<number> {
   for (let i = 1; i < c.points.length; i++) {
     const pa = c.points[i - 1]!, pb = c.points[i]!; const a = ptPos(P, pa), b = ptPos(P, pb);
     const h = Math.hypot(b.x - a.x, b.y - a.y), v = Math.abs(b.z - a.z);
-    L += h + v; runs.push(h + v);
+    // on the ceiling the Кабел follows each Греда it crosses: side, bottom, side (§8 т. 6)
+    const detours = isCeil(P, a.z) && isCeil(P, b.z) ? beamDetours(P, a, b) : [];
+    const extra = detours.reduce((n, d) => n + d.extra, 0);
+    L += h + v + extra; runs.push(h + v + extra);
     const devs = [pa, pb].flatMap((p) => (p.kind === 'device' ? [ptLabel(P, p)] : []));
     inputs.push({
       name: ptLabel(P, pa) + ' → ' + ptLabel(P, pb),
       value: num(h) + ' + ' + num(v) + ' м',
       source: { kind: 'field', label: 'Трасето на Кабел ' + c.name + (devs.length ? ' и мястото на ' + devs.join(' и ') : '') },
     });
+    for (const d of detours) {
+      inputs.push({ name: 'обход на Греда ' + d.beam.name, value: '+ ' + num(d.extra) + ' м', source: { kind: 'field', label: 'Височината под тавана на Греда ' + d.beam.name + ' (2 × ' + num(d.beam.depth) + ' м)' } });
+    }
   }
   return {
     value: L,
     derivation: {
       what: 'Дължина на Кабел',
-      formula: 'L = Σ (хоризонтално + вертикално) по отсечките на Трасето',
+      formula: 'L = Σ (хоризонтално + вертикално + обход на Греди) по отсечките на Трасето',
       calc: 'L = ' + (runs.length ? runs.map((r) => num(r)).join(' + ') : '0') + ' = ' + num(L) + ' м',
       inputs,
       guide: 'chertane#дължина-на-кабел',

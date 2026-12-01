@@ -50,6 +50,52 @@ describe('Планът като SVG', () => {
     expect(texts(renderPlan(scene(room(), { view: { s: 25, ox: 0, oy: 0 } })))).not.toContain('С1 · 4,00 м');
   });
 
+  describe('Конструкция', () => {
+    const beam = { id: 'b1', name: 'Г1', x1: 0, y1: 2, x2: 4, y2: 2, w: 0.2, off: 0, depth: 0.35 };
+    const column = { id: 'k1', name: 'К1', x: 1, y: 1, w: 0.4, d: 0.2, a: 0 };
+
+    it('draws a стоманобетонна стена darker and a гипсокартонена one dashed', () => {
+      const p = room(); p.layout.walls[0]!.material = 'concrete';
+      expect(tags(renderPlan(scene(p)), 'line').find((l) => l.x2 === '210')).toMatchObject({ stroke: '#fg' });
+      p.layout.walls[0]!.material = 'drywall';
+      expect(tags(renderPlan(scene(p)), 'line').find((l) => l.x2 === '210')).toMatchObject({ stroke: '#muted', 'stroke-dasharray': '6 3' });
+    });
+
+    it('draws a Греда as its dashed outline under the ceiling, with its name', () => {
+      const p = room(); p.beams.push(beam);
+      const svg = renderPlan(scene(p));
+      expect(tags(svg, 'polygon').find((g) => g['stroke-dasharray'])).toMatchObject({ points: '10,125 210,125 210,115 10,115' });
+      expect(texts(svg)).toContain('Г1');
+    });
+
+    it('draws a Колона filled, with its corners as handles when selected', () => {
+      const p = room(); p.columns.push(column);
+      const svg = renderPlan(scene(p, { sel: { kind: 'column', id: 'k1' } }));
+      expect(tags(svg, 'polygon').find((g) => g.fill === '#wall')).toMatchObject({ points: '50,65 70,65 70,75 50,75' });
+      expect(tags(svg, 'rect').filter((r) => r.class === 'handle')).toHaveLength(4);
+    });
+
+    it('draws the ends of a selected Греда as handles', () => {
+      const p = room(); p.beams.push(beam);
+      const handles = tags(renderPlan(scene(p, { sel: { kind: 'beam', id: 'b1' } })), 'rect').filter((r) => r.class === 'handle');
+      expect(handles.map((h) => [Number(h.x) + Number(h.width) / 2, Number(h.y) + Number(h.height) / 2])).toEqual([[10, 120], [210, 120]]);
+    });
+
+    it('draws an Отвор as a ring, a разрешен one in the colour of a Предупреждение', () => {
+      const p = room(); p.beams.push(beam);
+      p.holes.push({ id: 'o1', name: 'О1', host: 'beam', hostId: 'b1', t: 0.5, z: 2.4, dia: 0.1, status: 'existing', reason: '' });
+      expect(tags(renderPlan(scene(p)), 'circle').find((c) => c.cx === '110' && c.cy === '120')).toMatchObject({ stroke: '#fg' });
+      p.holes[0]!.status = 'permitted';
+      expect(tags(renderPlan(scene(p)), 'circle').find((c) => c.cx === '110' && c.cy === '120')).toMatchObject({ stroke: '#warn' });
+    });
+
+    it('fades the Кабели and the устройства in „Конструкция“', () => {
+      const p = room(); p.devices.push({ id: 'd1', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1, z: null, power: 15, ip: 'IP20' });
+      expect(renderPlan(scene(p, { mode: 'construction' }))).toContain('<g opacity="0.3">');
+      expect(renderPlan(scene(p, { mode: 'route' }))).not.toContain('<g opacity="0.3">');
+    });
+  });
+
   describe('the layout', () => {
     it('fills a Room on the floor and writes its area in the middle', () => {
       const p = room(); p.layout.rooms.push({ id: 'r1', name: '', kind: null, bonding: false, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });

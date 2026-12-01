@@ -2,7 +2,8 @@
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
-import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapU, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
+import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from './structure.ts';
 import type { Sheet } from './sheet.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
 import { app, beltsShown, snapOn, type Selection, type Snap } from './state.ts';
@@ -39,6 +40,7 @@ const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(
 const faceSnap = (): SnapOpts => ({ tol: reach(), profile: app.S.settings.beltProfile, snap: snapOn() });
 function snap(f: Frame, u: number, z: number): Snap | null {
   const tool = app.tool;
+  if (tool === 'beam') { const p = inFrontOfFace(f, snapU(f, u), BEAM_W / 2); return { ...p, label: app.draft?.type === 'beam' ? 'край на Гредата' : 'начало на Греда' }; }
   if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { ...faceSnap(), ortho: app.ortho, last: lastDraftPt() });
   if (isDeviceTool(tool)) {
     const s = place(f, tool, u, z);
@@ -57,13 +59,26 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
     tap(w) {
       if (!f) return null;
       const tool = app.tool, u = w.x, z = f.H - w.y;
-      if (tool === 'select') return { kind: 'select', sel: hitFace(app.S, f, u, z, reach()) ?? { kind: 'wall', id: f.wall.id } };
+      if (tool === 'select') return { kind: 'select', sel: hitFace(app.S, f, u, z, reach(), app.mode) ?? { kind: 'wall', id: f.wall.id } };
+      // a Колона stands close up to the face, a Греда runs along it under the ceiling (§8 т. 3)
+      if (tool === 'column') { const p = inFrontOfFace(f, snapU(f, u), COLUMN_SIZE / 2); return { kind: 'column', at: columnPlace(app.S, p.x, p.y, reach()) }; }
+      if (tool === 'beam') return { kind: 'beamPt', at: inFrontOfFace(f, snapU(f, u), BEAM_W / 2) };
+      if (tool === 'material') return { kind: 'material', wallId: f.wall.id };
+      if (tool === 'hole') {
+        const o = holeOnFace(app.S, f, u, z);
+        return o ? { kind: 'hole', ...o } : { kind: 'say', text: 'Кликнете върху Греда, Колона или стоманобетонна стена' };
+      }
       if (tool === 'wall') return { kind: 'say', text: 'Стените се чертаят в Плана или в 3D' };
       if (isDeviceTool(tool)) { const s = place(f, tool, u, z); return s.ok ? { kind: 'place', tool, at: s } : { kind: 'say', text: s.label }; }
       if (tool === 'cable') { const s = snap(f, u, z); return s && { kind: 'cablePt', at: s }; }
       return null;
     },
-    pickDrag: (w) => (f ? pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach()) : null),
+    pickDrag(w) {
+      if (!f) return null;
+      const d = pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach());
+      // the Конструкция moves only in „Конструкция“, the installation only outside it (§8 т. 2)
+      return d && (d.kind === 'hole' ? structureEditableIn(app.mode) : selectableIn(app.mode, d.kind === 'device' ? 'device' : 'cable')) ? d : null;
+    },
     drag(d, w) {
       if (!f) return;
       dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());

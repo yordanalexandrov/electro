@@ -41,8 +41,20 @@ export const CABLE_TYPES: CableType[] = [
   { id: '5x2.5', label: '5×2,5 мм² · трифазен', color: '#2a9d7b' },
 ];
 
-export type ToolId = 'select' | 'wall' | DeviceType | 'cable' | 'pan';
+/** The tools of the Конструкция (§8 т. 2): Греда, Колона, Отвор and Материал. */
+export type StructureTool = 'beam' | 'column' | 'hole' | 'material';
+export type ToolId = 'select' | 'wall' | DeviceType | 'cable' | 'pan' | StructureTool;
 export interface Tool { id: ToolId; label: string; key: string; icon: string }
+/** The tools on the rail in „Конструкция“; the keys are their own while it is on. */
+export const STRUCTURE_TOOLS: Tool[] = [
+  { id: 'select', label: 'Избор', key: 'V', icon: 'M6 4l12 8-6 1-3 6z' },
+  { id: 'beam', label: 'Греда', key: 'B', icon: 'M3 8h18v5H3zM3 13l3-5M9 13l3-5M15 13l3-5' },
+  { id: 'column', label: 'Колона', key: 'K', icon: 'M8 3h8v18H8zM8 8l8 4M8 14l8 4' },
+  { id: 'hole', label: 'Отвор', key: 'D', icon: 'M4 6h16v12H4zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6' },
+  { id: 'material', label: 'Материал', key: 'M', icon: 'M4 20h16M6 20V8h4v12M14 20V4h4v16' },
+  { id: 'pan', label: 'Ръка', key: 'H', icon: 'M8 13V6a1.5 1.5 0 0 1 3 0v6m0-7a1.5 1.5 0 0 1 3 0v7m0-5a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-3-5a1.5 1.5 0 0 1 2.6-1.5L8 13' },
+];
+export const isStructureTool = (t: ToolId): t is StructureTool => t === 'beam' || t === 'column' || t === 'hole' || t === 'material';
 export const TOOLS: Tool[] = [
   { id: 'select', label: 'Избор', key: 'V', icon: 'M6 4l12 8-6 1-3 6z' },
   { id: 'wall', label: 'Стена', key: 'W', icon: 'M4 19V5h16M4 12h8v7' },
