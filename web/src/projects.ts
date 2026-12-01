@@ -6,6 +6,7 @@
 import { sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
 import { api, ApiError, type NewProject } from './api.ts';
 import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
+import { deviceName } from './device.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
@@ -22,13 +23,23 @@ const SYNC_TEXT: Record<SyncStatus, string> = { saved: 'Записано', savin
 /** what was last sent or loaded, so a commit that changed nothing (a selection) writes nothing */
 let lastJson = '';
 
+/** where this client's writes come from, for the labels of Автоматични Версии */
+const DEVICE = deviceName(navigator.userAgent);
+
+/**
+ * Set by „Презапиши с моето“: the write that overwrites the other device's
+ * state asks the server to keep that state as an Автоматична Версия (#33).
+ * It stays until a write is taken, so a retry after a lost connection asks too.
+ */
+let keepLabel: string | null = null;
+
 const sync = createSync({
   read: () => app.S,
-  put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive),
+  put: (data, baseRev, keepalive) => api.put(app.projectId!, data, baseRev, keepalive, { device: DEVICE, ...(keepLabel ? { keep: keepLabel } : {}) }),
   onStatus: showStatus,
   onRejected,
   // what is still unsaved after a write is now based on the new rev; once nothing is, the buffer goes
-  onSaved: (rev, clean) => { if (clean) dropUnsaved(store(), app.projectId!); else keepUnsaved(rev); },
+  onSaved: (rev, clean) => { keepLabel = null; if (clean) dropUnsaved(store(), app.projectId!); else keepUnsaved(rev); },
 });
 
 /** localStorage; reading it may throw where the browser blocks it, and then a store that keeps nothing stands in. */
@@ -130,6 +141,7 @@ function show(data: Project, rev: number): void {
   lastJson = JSON.stringify(app.S);
   sync.open(rev);
   setConflict(null);
+  keepLabel = null;
   rebuild(); renderSide(); updateUI();
 }
 
@@ -185,17 +197,17 @@ async function loadTheirs(): Promise<void> {
     try { ({ rev, data } = await api.get(id)); } catch { toast('Няма връзка със сървъра. Опитайте пак.'); return; }
     if (app.projectId !== id) return;
   }
-  // TODO(#33): what is dropped here (mine) is the rejected state; it becomes an Автоматична Версия
-  // „преди Конфликт, от <устройство>“ through the versions API before it goes
+  // mine is the rejected state: the server kept it as an Автоматична Версия „преди Конфликт, от <device>“ on the 409 (#33)
   dropUnsaved(store(), id);
   show(data, rev);
   toast('Заредено е състоянието от другото устройство');
 }
 
 function overwriteWithMine(): void {
-  // TODO(#33): theirs is the rejected state here; the server keeps it as an Автоматична Версия before the write
+  // theirs is the state rejected here: the write asks the server to keep it as an Автоматична Версия (#33)
   sync.open(conflict!.rev);
   setConflict(null);
+  keepLabel = `преди „Презапиши с моето“ от ${DEVICE}`;
   sendNow();
 }
 
