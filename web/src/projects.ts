@@ -3,7 +3,8 @@
 // a reload stays in it and „Назад“ goes back to the list. The open Project is
 // saved to the server by `sync.ts`; localStorage is not where it lives.
 import { sampleProject } from '@electro/shared';
-import { api, ApiError, type NewProject, type ProjectMeta } from './api.ts';
+import { api, ApiError, type NewProject, type ProjectMeta, type ProjectWithData } from './api.ts';
+import { initHistory } from './history.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
@@ -67,6 +68,16 @@ async function openProject(id: string): Promise<void> {
     go(null); return;
   }
   if (routeId() !== id) return; // the address moved on while this was loading
+  load(p);
+  showList(false);
+  fitBtn(false);
+  // the list is for the origin of a Вариант in the properties; until it comes, the stored name stands in
+  app.projects = null;
+  api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });
+}
+
+/** Makes `p` the open Project at its rev: a fresh start for undo and for saving. */
+function load(p: ProjectWithData): void {
   app.projectId = p.id;
   goneId = null;
   app.S = p.data;
@@ -74,11 +85,7 @@ async function openProject(id: string): Promise<void> {
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
   sync.open(p.rev);
-  showList(false);
-  rebuild(); renderSide(); updateUI(); fitBtn(false);
-  // the list is for the origin of a Вариант in the properties; until it comes, the stored name stands in
-  app.projects = null;
-  api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });
+  rebuild(); renderSide(); updateUI();
 }
 
 // --- the list
@@ -251,6 +258,7 @@ export function initProjects(): void {
   $('pNewJson').onclick = newFromJson;
   $('pBack').onclick = () => go(app.projectId);
   $('btnProjects').onclick = () => go(null);
+  initHistory({ savedNow, load });
   // the open Project goes up at once when the tab is hidden or the page is left
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void sync.flush(true); });
   window.addEventListener('pagehide', () => void sync.flush(true));

@@ -1,8 +1,7 @@
 // The server's SQLite database (spec #27, §4.1). One row per Project; `data`
-// is the whole document as JSON and `rev` goes up on every write. Версии
-// live in `versions`, made by `versions-seam.ts` until #33 lands.
+// is the whole document as JSON and `rev` goes up on every write. A Версия is
+// a full copy of the document, kept as it was written (never migrated in place).
 import { DatabaseSync } from 'node:sqlite';
-import { createVersionsTable } from './versions-seam.ts';
 
 export type Db = DatabaseSync;
 
@@ -20,7 +19,16 @@ export function openDb(path: string): Db {
       deleted_at     TEXT,
       last_opened_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS versions (
+      id         TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      rev        INTEGER NOT NULL,
+      kind       TEXT NOT NULL CHECK (kind IN ('auto', 'named')),
+      label      TEXT,
+      data       TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS versions_project ON versions (project_id, created_at);
   `);
-  createVersionsTable(db); // SEAM (#33 owns `versions`)
   return db;
 }
