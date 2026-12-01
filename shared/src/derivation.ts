@@ -41,6 +41,11 @@ export interface Derived<T> {
   derivation: Derivation;
 }
 
+/** A current the Bulgarian way, up to two decimals and without trailing zeros: „23 A“, „19,5 A“, „0,33 A“. */
+export const amps = (v: number): string => num(v).replace(/,?0+$/, '') + ' A';
+/** A сечение the Bulgarian way: „2,5 mm²“, „4 mm²“. */
+export const mm2 = (v: number): string => num(v).replace(/,?0+$/, '') + ' mm²';
+
 /** A number the Bulgarian way: decimal comma, a space between thousands. */
 export function num(v: number, digits = 2): string {
   const [int = '0', frac] = (Math.round(v * 10 ** digits) / 10 ** digits).toFixed(digits).split('.');

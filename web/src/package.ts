@@ -8,7 +8,7 @@
 // Верига, the title block on every sheet and the draft with its section „Нерешени
 // грешки“ (#59, #61). The other sections of §13 т. 2 are listed so the dialog can
 // show them, but print nothing yet.
-import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
+import { amps, emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { cableTypeLabel, WALL_T } from './constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitIB, circuitLabel, rcdOf } from './circuits.ts';
@@ -378,9 +378,6 @@ function roomSheets(inp: Prepared): Sheet[] {
     };
   });
 }
-
-/** A current the way the sheet per Верига gives it: „16 A“, „6,52 A“. */
-const amps = (v: number) => `${fmt(v).replace(/,?0+$/, '')} A`;
 
 /**
  * One A3 sheet per Верига (§13 т. 2, раздел 5): the plan with only its Cables and their

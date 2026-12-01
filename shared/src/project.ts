@@ -161,7 +161,7 @@ export const CableSegmentSchema = z.object({
   place: LayingPlaceSchema.default('plaster'),
   /** в тръба (гофре): yes by default */
   conduit: z.boolean().default(true),
-  /** the diameter of the гофре set by hand, mm; absent, it is computed */
+  /** the diameter of the гофре, mm, set by hand; optional */
   conduitDia: z.number().positive().optional(),
 });
 export type CableSegment = z.infer<typeof CableSegmentSchema>;

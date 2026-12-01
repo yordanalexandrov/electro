@@ -130,7 +130,7 @@ function sumOfCables(P: Project, cables: Cable[], what: string): Derived<number>
   };
 }
 export interface Totals { all: Derived<number>; by: Record<string, Derived<number>> }
-/** The cable of the Project in all and by cable type, keyed by how the type reads: „СВТ 3×2,5 мм²“. */
+/** The cable of the Project in all and by cable type, keyed by how the type reads: „СВТ 3×2,5 mm²“. */
 export function totalsByType(P: Project): Totals {
   const types = [...new Set(P.cables.map(cableTypeLabel))];
   return {

@@ -56,9 +56,9 @@ describe('cable length', () => {
     );
     const t = totalsByType(p);
     expect(t.all.value).toBe(6);
-    expect(Object.fromEntries(Object.entries(t.by).map(([k, d]) => [k, d.value]))).toEqual({ 'СВТ 3×1,5 мм²': 3, 'СВТ 3×2,5 мм²': 3 });
-    expect(t.by['СВТ 3×1,5 мм²']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 м');
-    expect(t.by['СВТ 3×1,5 мм²']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 м', 'calc'], ['c', '1,00 м', 'calc']]);
+    expect(Object.fromEntries(Object.entries(t.by).map(([k, d]) => [k, d.value]))).toEqual({ 'СВТ 3×1,5 mm²': 3, 'СВТ 3×2,5 mm²': 3 });
+    expect(t.by['СВТ 3×1,5 mm²']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 м');
+    expect(t.by['СВТ 3×1,5 mm²']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 м', 'calc'], ['c', '1,00 м', 'calc']]);
     expect(t.all.derivation.calc).toBe('Σ L = 2,00 + 3,00 + 1,00 = 6,00 м');
   });
 

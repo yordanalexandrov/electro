@@ -1,9 +1,9 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { FRAME_SLOTS_MAX, LAYING_PLACES, LayingPlaceSchema, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
+import { amps, FRAME_SLOTS_MAX, LAYING_PLACES, mm2, LayingPlaceSchema, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
-import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
+import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, deleteSelected, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
@@ -133,16 +133,16 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const hint = wrappedHint(c);
+    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const hint = wrappedHint(c), iz = cableIZ(c), min = minSection(S, c);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
       <label for="pCores">Жила</label><select id="pCores">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === c.cores ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label for="pSection">Сечение</label><div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${String(v).replace('.', ',')}</option>`).join('')}</select> мм²</div>
+      <label for="pSection">Сечение</label><div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${esc(mm2(v))}</option>`).join('')}</select></div>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
-      ${calcRow('iz:' + c.id, 'I_Z', cableIZ(c), 'A')}
-      ${calcRow('minsec:' + c.id, 'Мин. сечение', minSection(S, c), 'мм²')}
+      ${textRow('iz:' + c.id, 'I_Z', amps(iz.value), iz.derivation)}
+      ${textRow('minsec:' + c.id, 'Мин. сечение', mm2(min.value), min.derivation)}
       ${hint ? `<p class="full small muted">${esc(hint)}</p>` : ''}
       ${calcRow('cable:' + c.id, 'Дължина', L.length)}
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
@@ -158,8 +158,8 @@ function renderProps(): void {
       ${cableSegments(c).map((s, i) => `<span class="num muted">${i + 1}–${i + 2}</span>
         <select data-seg="${i}" class="segPlace" aria-label="Къде е положен участък ${i + 1}">${LayingPlaceSchema.options.map((k) => `<option value="${k}" ${k === s.place ? 'selected' : ''}>${LAYING_PLACES[k]}</option>`).join('')}</select>
         <label class="small"><input type="checkbox" data-seg="${i}" class="segConduit" ${s.conduit ? 'checked' : ''}> в тръба</label>
-        <span>${s.conduit ? `<input type="number" data-seg="${i}" class="segDia" min="0" step="1" value="${s.conduitDia ?? ''}" placeholder="авт." aria-label="Диаметър на гофрето на участък ${i + 1}"> мм` : ''}</span>`).join('')}</div>
-      <p class="small muted">Участъкът е частта от Трасето между две точки. Къде е положен и дали е в тръба дават начина на полагане, а I_Z на Кабела е по най-лошия Участък. Празният диаметър на гофрето се изчислява.</p>
+        <span>${s.conduit ? `<input type="number" data-seg="${i}" class="segDia" min="0" step="1" value="${s.conduitDia ?? ''}" aria-label="Диаметър на гофрето на участък ${i + 1}"> мм` : ''}</span>`).join('')}</div>
+      <p class="small muted">Участъкът е частта от Трасето между две точки. Къде е положен и дали е в тръба дават начина на полагане, а I_Z на Кабела е по най-лошия Участък. Диаметърът на гофрето се въвежда ръчно, по желание.</p>
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
     $('pKind').onchange = (e) => { pushHistory(); c.kind = val(e).trim() || c.kind; commit(); };
@@ -170,10 +170,10 @@ function renderProps(): void {
     $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); reversePoints(c); commit(); };
-    const seg = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });
-    seg('segPlace', (i, x) => setSegment(c, i, { place: LayingPlaceSchema.parse(x.value) }));
-    seg('segConduit', (i, x) => setSegment(c, i, { conduit: x.checked }));
-    seg('segDia', (i, x) => { const v = numIn(x.value); setSegment(c, i, { conduitDia: v > 0 ? v : undefined }); });
+    const bindSegmentField = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });
+    bindSegmentField('segPlace', (i, x) => setSegment(c, i, { place: LayingPlaceSchema.parse(x.value) }));
+    bindSegmentField('segConduit', (i, x) => setSegment(c, i, { conduit: x.checked }));
+    bindSegmentField('segDia', (i, x) => { const v = numIn(x.value); setSegment(c, i, { conduitDia: v > 0 ? v : undefined }); });
     $('pDel').onclick = deleteSelected;
     el.querySelectorAll<HTMLInputElement>('.ptz').forEach((inp) => inp.onchange = (e) => {
       pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();

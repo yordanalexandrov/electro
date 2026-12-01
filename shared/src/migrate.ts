@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { isSection } from './iz.ts';
 import { ProjectSchema, SCHEMA_VERSION, type Project } from './project.ts';
 
 /** One structural problem in a Project document, e.g. `walls[1].th`: „очаква се число“. */
@@ -66,7 +67,8 @@ export const MIGRATIONS: Migrations = {
   // v9 → v10 (spec #27, §8): the Конструкция, with no Греди, Колони and Отвори yet.
   9: (d) => ({ ...d, beams: d.beams ?? [], columns: d.columns ?? [], holes: d.holes ?? [] }),
   // v10 → v11 (spec #27, §5.2): the type of a Cable („3x2.5“) becomes its вид, Жила and сечение,
-  // and every Участък is „в мазилка“ in a тръба, as the defaults say. A type it does not know is 3×2,5.
+  // and every Участък is „в мазилка“ in a тръба, as the defaults say. A type the schema would refuse
+  // (a сечение not in the table of I_Z, or Жила outside 2–5) is 3×2,5, so the Project still opens.
   10: (d) => ({ ...d, cables: mapDocs(d.cables, toV11Cable) }),
 };
 
@@ -74,9 +76,11 @@ export const MIGRATIONS: Migrations = {
 function toV11Cable(c: Doc): Doc {
   const { type, ...rest } = c;
   const m = typeof type === 'string' ? /^(\d+)x(\d+(?:\.\d+)?)$/.exec(type) : null;
+  const cores = Number(m?.[1]), section = Number(m?.[2]);
+  const known = cores >= 2 && cores <= 5 && isSection(section);
   const n = Array.isArray(c.points) ? c.points.length - 1 : 0;
   return {
-    ...rest, kind: c.kind ?? 'СВТ', cores: m ? Number(m[1]) : 3, section: m ? Number(m[2]) : 2.5,
+    ...rest, kind: c.kind ?? 'СВТ', cores: known ? cores : 3, section: known ? section : 2.5,
     segments: c.segments ?? Array.from({ length: Math.max(0, n) }, () => ({ place: 'plaster', conduit: true })),
   };
 }

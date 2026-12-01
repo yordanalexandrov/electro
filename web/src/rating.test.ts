@@ -39,17 +39,17 @@ describe('I_Z на Кабел', () => {
     expect(cableIZ(cable('c', 1.5, [{ place: 'cavity', conduit: false }])).value).toBe(16.5);
   });
 
-  it('counts 3 loaded conductors for a Cable of 5 Жила', () => {
-    expect(cableIZ(cable('c', 2.5, [{}], null, 5)).value).toBe(20);
+  it('counts 2 loaded Жила whatever the Жила of the Cable: 5×2,5 in a тръба в мазилка is 23 A too', () => {
+    expect(cableIZ(cable('c', 2.5, [{}], null, 5)).value).toBe(23);
   });
 
   it('explains itself with the method of each Участък, the сечение and the table it comes from', () => {
     const { derivation: d } = cableIZ(cable('Каб1', 2.5, [{}, { place: 'insulation', conduit: false }, {}]));
     expect(d.what).toBe('I_Z на Кабел Каб1');
-    expect(d.calc).toBe('I_Z = min(B2 → 23 A; A1 → 19,5 A) = 19,50 A');
+    expect(d.calc).toBe('I_Z = min(B2 → 23 A; A1 → 19,5 A) = 19,5 A');
     expect(d.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([
       ['Сечение', '2,5 mm²', 'field'],
-      ['Натоварени Жила', '2', 'field'],
+      ['Натоварени Жила', '2', 'standard'],
       ['Участъци 1, 3', 'в мазилка или в стена, в тръба → B2', 'field'],
       ['Участък 2', 'в кухина, в изолацията, без тръба → A1', 'field'],
       ['Таблица', '2,5 mm², 2 натоварени Жила: B2 23 A, A1 19,5 A', 'standard'],
@@ -63,7 +63,7 @@ describe('I_Z на Верига', () => {
     const P = board(cable('c1', 2.5, [{}], 'V1'), cable('c2', 1.5, [{}], 'V1'), cable('c3', 1.5, [{ conduit: false }]));
     const iz = circuitIZ(P, P.circuits[0]!);
     expect(iz?.value).toBe(16.5);
-    expect(iz?.derivation.calc).toBe('I_Z = min(c1 23,00 A; c2 16,50 A) = 16,50 A');
+    expect(iz?.derivation.calc).toBe('I_Z = min(c1 23 A; c2 16,5 A) = 16,5 A');
     expect(circuitIZ(board(), board().circuits[0]!)).toBeNull();
   });
 
@@ -72,6 +72,7 @@ describe('I_Z на Верига', () => {
     expect(protection(P, P.circuits[0]!)).toMatchObject({ holds: true, IZ: 23, In: 16 });
     P.breakers[0]!.In = 25;
     expect(protection(P, P.circuits[0]!)).toMatchObject({ holds: false, detail: 'I_n 25 A > I_Z 23 A' });
+    expect(protection(P, P.circuits[0]!).derivation.calc).toBe('0 A ≤ 25 A ≤ 23 A → не е изпълнено: I_n 25 A > I_Z 23 A');
   });
 });
 

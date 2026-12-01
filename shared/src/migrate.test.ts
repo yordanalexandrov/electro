@@ -456,9 +456,11 @@ describe('readProject', () => {
       expect(v10('5x2.5').ok && (v10('5x2.5') as { project: { cables: { cores: number; section: number }[] } }).project.cables[0]).toMatchObject({ cores: 5, section: 2.5 });
     });
 
-    it('makes a Cable of a type it does not know 3×2,5', () => {
-      const r = v10('нещо');
-      expect(r.ok && r.project.cables[0]).toMatchObject({ kind: 'СВТ', cores: 3, section: 2.5 });
+    it('makes a Cable of a type it does not know, or one the schema would refuse, 3×2,5', () => {
+      for (const type of ['нещо', '3x0.75', '2x1', '7x1.5']) {
+        const r = v10(type);
+        expect(r.ok && r.project.cables[0], type).toMatchObject({ kind: 'СВТ', cores: 3, section: 2.5 });
+      }
     });
   });
 

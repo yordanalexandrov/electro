@@ -1,11 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { num, sampleProject, type Derived } from '@electro/shared';
+import { amps, mm2, num, sampleProject, type Derived } from '@electro/shared';
 import { describe, expect, it } from 'vitest';
 import { explanationHtml } from './explanation.ts';
 import { buildGuide } from './guide/build.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { circuitIB, circuitKind, circuitName, deviceCircuits } from './circuits.ts';
-import { cableIZ, circuitIZ, minSection } from './rating.ts';
+import { cableIZ, circuitIZ, minSection, protection } from './rating.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -75,7 +75,19 @@ describe('I_Z and the минимално сечение', () => {
       expect(d.formula).not.toBe('');
       expect(d.inputs.length).toBeGreaterThan(0);
       for (const i of d.inputs) expect(i.source.label).not.toBe('');
-      expect(d.calc).toMatch(new RegExp(`(= ${num(value)} A|→ ${num(value, 1)} mm²)$`));
+      expect([amps(value), mm2(value)].some((v) => d.calc.endsWith(v))).toBe(true);
+      expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('I_B ≤ I_n ≤ I_Z', () => {
+  it('has a derivation with the three currents and their sources that leads into the Ръководство', () => {
+    const P = sampleProject();
+    for (const c of P.circuits) {
+      const d = protection(P, c).derivation;
+      expect(d.inputs.map((i) => i.name)).toEqual(['I_B', 'I_n', 'I_Z', 'Условие']);
+      expect(d.calc).toMatch(/→ изпълнено$/);
       expect(places).toContain(d.guide);
     }
   });

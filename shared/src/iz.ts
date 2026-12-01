@@ -1,7 +1,8 @@
 // Допустим ток I_Z на многожилен Кабел (spec #27, §5.2): the reference methods of
 // IEC 60364-5-52 and the table of the current-carrying capacity. A Участък from
 // where it is laid and whether it is in a тръба gives a method; the method, the
-// сечение and the number of loaded conductors give I_Z.
+// сечение give I_Z. The Вериги are single-phase (spec #27, §2), so a Кабел always has 2
+// loaded Жила, phase and neutral (§5.2).
 
 import type { LayingPlace } from './project.ts';
 
@@ -29,7 +30,7 @@ export function layingMethod(place: LayingPlace, conduit: boolean): LayingMethod
 }
 
 /** Where the numbers of the table come from, as the Обяснение names it. */
-export const IZ_SOURCE = 'IEC 60364-5-52, табл. B.52.2 и B.52.4 (PVC, Cu, 30 °C)';
+export const IZ_SOURCE = 'IEC 60364-5-52, табл. B.52.2 (PVC, Cu, 2 натоварени Жила, 30 °C)';
 /** The clause of the method of a Участък, as the Обяснение names it. */
 export const METHOD_SOURCE = 'IEC 60364-5-52, табл. B.52.3 (начини на полагане)';
 
@@ -37,31 +38,19 @@ export const METHOD_SOURCE = 'IEC 60364-5-52, табл. B.52.3 (начини н�
 export const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35] as const;
 export const isSection = (v: number): boolean => (SECTIONS as readonly number[]).includes(v);
 
-/** Loaded conductors: 2 for a single-phase Верига, 3 for a three-phase one. */
-export type Loaded = 2 | 3;
-/** The loaded conductors of a Кабел with `cores` Жила: L and N up to 3 Жила, L1–L3 from 4. */
-export const loadedConductors = (cores: number): Loaded => (cores >= 4 ? 3 : 2);
+/** Loaded Жила: phase and neutral of a single-phase Верига. */
+export const LOADED_CORES = 2;
 
-/** I_Z, A, by loaded conductors and method, in the order of `SECTIONS`. PVC, copper, 30 °C. */
-const TABLE: Record<Loaded, Record<LayingMethod, readonly number[]>> = {
-  // IEC 60364-5-52, table B.52.2: two loaded conductors
-  2: {
-    A1: [14.5, 19.5, 26, 34, 46, 61, 80, 99],
-    A2: [14, 18.5, 25, 32, 43, 57, 75, 92],
-    B2: [16.5, 23, 30, 38, 52, 69, 90, 111],
-    C: [19.5, 27, 36, 46, 63, 85, 112, 138],
-  },
-  // IEC 60364-5-52, table B.52.4: three loaded conductors
-  3: {
-    A1: [13.5, 18, 24, 31, 42, 56, 73, 89],
-    A2: [13, 17.5, 23, 29, 39, 52, 68, 83],
-    B2: [15, 20, 27, 34, 46, 62, 80, 99],
-    C: [17.5, 24, 32, 41, 57, 76, 96, 119],
-  },
+/** I_Z, A, by method, in the order of `SECTIONS`: IEC 60364-5-52, table B.52.2 (PVC, Cu, 2 loaded Жила, 30 °C). */
+const TABLE: Record<LayingMethod, readonly number[]> = {
+  A1: [14.5, 19.5, 26, 34, 46, 61, 80, 99],
+  A2: [14, 18.5, 25, 32, 43, 57, 75, 92],
+  B2: [16.5, 23, 30, 38, 52, 69, 90, 111],
+  C: [19.5, 27, 36, 46, 63, 85, 112, 138],
 };
 
 /** I_Z from the table, A; NaN for a сечение the table does not have. */
-export function izFromTable(section: number, loaded: Loaded, method: LayingMethod): number {
+export function izFromTable(section: number, method: LayingMethod): number {
   const i = (SECTIONS as readonly number[]).indexOf(section);
-  return i < 0 ? NaN : TABLE[loaded][method][i]!;
+  return i < 0 ? NaN : TABLE[method][i]!;
 }

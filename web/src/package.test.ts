@@ -110,7 +110,7 @@ describe('Пакет за изпълнение: листовете', () => {
 
   it('has a legend beside the plan with the line types and the Cables', () => {
     const [, routes] = packageSheets(input(flat()));
-    for (const t of ['Кабел по стена', 'Кабел по таван', '3×2,5 мм²', '3×1,5 мм²', 'Табло', 'Рамка · гнездо', 'Лампа']) expect(routes!.html).toContain(t);
+    for (const t of ['Кабел по стена', 'Кабел по таван', '3×2,5 mm²', '3×1,5 mm²', 'Табло', 'Рамка · гнездо', 'Лампа']) expect(routes!.html).toContain(t);
   });
 
   it('gives every kind of Рамка its own row in the legend, once', () => {
@@ -399,7 +399,7 @@ describe('Пакет за изпълнение: листове по Вериги
   it('lists its devices and its Cables with their lengths', () => {
     const [v1] = packageSheets(input(wired(flat()), { sections: only('circuits') }));
     // Каб1: 1,30 m down from the panel, 2,00 m along the belt, 0,10 m up to the Рамка
-    for (const t of ['Т1', 'К1', 'Каб1', '3×2,5 мм²', '3,40 м']) expect(v1!.html).toContain(t);
+    for (const t of ['Т1', 'К1', 'Каб1', '3×2,5 mm²', '3,40 м']) expect(v1!.html).toContain(t);
     expect(v1!.html).not.toContain('Каб2');
   });
 });

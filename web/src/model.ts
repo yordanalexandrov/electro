@@ -1,6 +1,6 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
 import { CABLE_KIND, type CablePoint, type Device, type DeviceType, type Project, type Wall, type WallMaterial } from '@electro/shared';
-import { CABLE_TYPES, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
+import { cableType, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { deviceRoom, type XY } from './geometry.ts';
@@ -76,7 +76,7 @@ function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
 /** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */
 export function addCable(pts: CablePoint[], circuitId: string | null = null) {
   if (!editable()) return null;
-  const S = app.S; pushHistory(); const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
+  const S = app.S; pushHistory(); const ct = cableType(app.cableType);
   const c = {
     id: uid('c'), name: nextName(S, 'cable', 'Каб'), kind: CABLE_KIND, cores: ct.cores, section: ct.section,
     segments: newSegments(pts), color: sectionColour(ct.section), circuitId, points: pts,
