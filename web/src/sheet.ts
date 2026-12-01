@@ -7,6 +7,7 @@ import type { XY } from './geometry.ts';
 import type { Placement } from './model.ts';
 import type { PlanScene, PlanView } from './planSvg.ts';
 import type { Selection, Snap } from './state.ts';
+import type { HoleAt } from './structure.ts';
 
 /** What a tap on a sheet does. */
 export type TapAction =
@@ -16,6 +17,14 @@ export type TapAction =
   /** the next point of a Cable being drawn */
   | { kind: 'cablePt'; at: Snap }
   | { kind: 'place'; tool: DeviceType; at: Placement }
+  /** the next point of a Греда being drawn (§8 т. 3), snapped */
+  | { kind: 'beamPt'; at: XY }
+  /** a new Колона, placed */
+  | { kind: 'column'; at: XY & { a: number } }
+  /** a new Отвор in `at`, clicked at (x, y) in the plan and height z (null in the plan) */
+  | { kind: 'hole'; at: HoleAt; x: number; y: number; z: number | null }
+  /** „Материал“ on a wall */
+  | { kind: 'material'; wallId: string }
   /** nothing changes; the user is told why */
   | { kind: 'say'; text: string };
 

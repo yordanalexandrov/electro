@@ -1,12 +1,13 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import type { CablePoint, Device, DeviceType, Project } from '@electro/shared';
-import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
+import type { CablePoint, Device, DeviceType, Project, Wall, WallMaterial } from '@electro/shared';
+import { CABLE_TYPES, LS_PREF, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { deviceRoom, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { app } from './state.ts';
+import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropHoles, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
 import { scheduleChecks } from './checksPanel.ts';
 import { rebuild, toast, updateUI } from './ui.ts';
@@ -39,9 +40,9 @@ export function commit(): void {
 }
 /** Saves a change the app made itself, with nothing else to redraw: an Прието отклонение whose Проверка now passes. */
 export function saveChange(): void { onCommit(); }
-export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, planColor: app.planColor })); } catch { /* ignore */ } }
+export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ mode: app.mode, viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, planColor: app.planColor })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'type'; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'type'; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {
@@ -78,10 +79,66 @@ export function addCable(pts: CablePoint[], circuitId: string | null = null) {
   const c = { id: uid('c'), name: nextName(S, 'cable', 'Каб'), type: ct.id, color: ct.color, circuitId, points: pts };
   S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
 }
+// Конструкция (§8): changed only in the mode „Конструкция“; elsewhere it is only read
+/** What a change to the Конструкция outside „Конструкция“ is told. */
+export const STRUCTURE_READ_ONLY = 'Конструкцията се променя в режим „Конструкция“.';
+/** False, and says so, unless the Project is editable and the mode is „Конструкция“. */
+export function structureEditable(): boolean {
+  if (!editable()) return false;
+  if (structureEditableIn(app.mode)) return true;
+  toast(STRUCTURE_READ_ONLY); return false;
+}
+/** A Греда from a to b, of the default width and height (§5). */
+export function addBeam(a: XY, b: XY): void {
+  if (!structureEditable()) return;
+  if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) { toast('Гредата е твърде къса'); return; }
+  const S = app.S; pushHistory();
+  const beam = { id: uid('b'), name: nextName(S, 'beam', 'Г'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, w: BEAM_W, off: 0, depth: BEAM_DEPTH };
+  S.beams.push(beam); app.sel = { kind: 'beam', id: beam.id }; commit();
+}
+/** A Колона at (x, y), turned by `a`, of the default size. */
+export function addColumn(at: { x: number; y: number; a: number }): void {
+  if (!structureEditable()) return;
+  const S = app.S; pushHistory();
+  const c = { id: uid('k'), name: nextName(S, 'column', 'К'), x: at.x, y: at.y, w: COLUMN_SIZE, d: COLUMN_SIZE, a: at.a };
+  S.columns.push(c); app.sel = { kind: 'column', id: c.id }; commit();
+}
+/** An Отвор in a Греда, a Колона or a стоманобетонна стена, clicked at (x, y) and height z (§8 т. 3). */
+export function addHole(at: HoleAt, x: number, y: number, z: number | null): void {
+  if (!structureEditable()) return;
+  const S = app.S, o = newHole(S, at, x, y, z);
+  if (!o) { toast('Отвор има само в Греда, Колона или стоманобетонна стена'); return; }
+  pushHistory();
+  const op = { id: uid('o'), name: nextName(S, 'hole', 'О'), ...o };
+  S.holes.push(op); app.sel = { kind: 'hole', id: op.id }; commit();
+}
+/** „Материал“: the wall takes `m`, unless its Отвори keep it стоманобетон. */
+export function setMaterial(w: Wall, m: WallMaterial): void {
+  if (!structureEditable() || w.material === m) return;
+  // the history keeps only a change that is made: try it on a copy first
+  const err = setWallMaterial(structuredClone(app.S), structuredClone(w), m);
+  if (err) { toast(err); updateUI(); return; }
+  pushHistory(); setWallMaterial(app.S, w, m);
+  commit(); toast(`Стена ${w.name}: ${WALL_MATERIALS[m]}`);
+}
+/** „Отбележи греда“ and „Отбележи колона“ on a wall (§8 т. 3): a Греда or a Колона of its shape, on its own. */
+export function markOnWall(w: Wall, what: 'beam' | 'column'): void {
+  if (!structureEditable()) return;
+  const S = app.S; pushHistory();
+  if (what === 'beam') { const b = { id: uid('b'), name: nextName(S, 'beam', 'Г'), ...markBeam(w) }; S.beams.push(b); app.sel = { kind: 'beam', id: b.id }; }
+  else { const c = { id: uid('k'), name: nextName(S, 'column', 'К'), ...markColumn(w) }; S.columns.push(c); app.sel = { kind: 'column', id: c.id }; }
+  commit();
+}
+
 export function deleteSelected(): void {
   // a Стая comes with the layout and is not deleted here
-  const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return; pushHistory(); const S = app.S;
-  if (sel.kind === 'wall') {
+  const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return;
+  const isStructure = STRUCTURE_KINDS.includes(sel.kind);
+  if (isStructure && !structureEditable()) return;
+  pushHistory(); const S = app.S;
+  if (isStructure) removeStructure(S, sel);
+  else if (sel.kind === 'wall') {
+    dropHoles(S, sel.id);
     S.layout.walls = S.layout.walls.filter((w) => w.id !== sel.id); S.layout.doors = S.layout.doors.filter((o) => o.wallId !== sel.id);
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));
     for (const d of S.devices) if (gone.has(d.id) && d.type === 'panel') removePanel(S, d.id);

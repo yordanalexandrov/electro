@@ -247,6 +247,21 @@ describe('Пакет за изпълнение: листове по Стаи', (
     expect(elevs[1]).not.toContain('К1');
   });
 
+  it('shows on the unfolded walls the Колони and Греди that stand at them, with their Отвори', () => {
+    const P = closed();
+    // a Колона close up to С1 inside the Стая, a Греда along С3 with an Отвор
+    P.columns.push({ id: 'k9', name: 'КЛ1', x: 2, y: 0.21, w: 0.3, d: 0.3, a: 0 });
+    P.beams.push({ id: 'b9', name: 'Г1', x1: 0, y1: 2.815, x2: 4, y2: 2.815, w: 0.25, off: 0, depth: 0.35 });
+    P.holes.push({ id: 'o9', name: 'О1', host: 'beam', hostId: 'b9', t: 0.5, z: 2.4, dia: 0.05, status: 'existing', reason: '' });
+    const elevs = elevations(packageSheets(input(P, { sections: only('rooms') }))[0]!.html);
+    expect(elevs[0]).toContain('data-k="k9"');
+    expect(elevs[2]).toContain('data-k="b9"');
+    expect(elevs[2]).toContain('О1');
+    // the Греда ends in С2: its section shows at the corner, the Колона does not
+    expect(elevs[1]).toContain('data-k="b9"');
+    expect(elevs[1]).not.toContain('data-k="k9"');
+  });
+
   it('unfolds only the stretch of a long wall along the Стая', () => {
     const P = closed();
     // С1 goes on past the Стая to 8 m

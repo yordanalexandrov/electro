@@ -5,12 +5,13 @@ import { CABLE_TYPES } from './constants.ts';
 import { frameOf, type Frame } from './elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
 import type { XY } from './geometry.ts';
-import { addDevice, commit, pushHistory } from './model.ts';
+import { addColumn, addDevice, addHole, commit, pushHistory, setMaterial } from './model.ts';
+import { wallById } from './geometry.ts';
 import { planSheet } from './planSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
-import { cableTap, wallTap } from './tools.ts';
+import { beamTap, cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp } from './util.ts';
 
@@ -50,7 +51,7 @@ export function draw2D(): void {
   const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
   svg.innerHTML = sheet().render({
     W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
-    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
+    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color, mode: app.mode,
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */
@@ -94,6 +95,10 @@ function act(a: TapAction | null): void {
   else if (a.kind === 'wallPt') wallTap(a.at);
   else if (a.kind === 'cablePt') cableTap(a.at);
   else if (a.kind === 'place') addDevice(a.tool, a.at);
+  else if (a.kind === 'beamPt') beamTap(a.at);
+  else if (a.kind === 'column') addColumn(a.at);
+  else if (a.kind === 'hole') addHole(a.at, a.x, a.y, a.z);
+  else if (a.kind === 'material') { const w = wallById(app.S, a.wallId); if (w) setMaterial(w, app.material); }
   else toast(a.text);
 }
 

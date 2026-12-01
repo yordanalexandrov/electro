@@ -1,7 +1,9 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
 import { readProject, type Project, type ProjectError } from '@electro/shared';
 import { LEVELS } from './belts.ts';
-import { CABLE_TYPES, GRID, isDeviceTool, TOOLS, type ToolId } from './constants.ts';
+import { CABLE_TYPES, GRID, isDeviceTool, STRUCTURE_TOOLS, TOOLS, WALL_MATERIALS, type Tool, type ToolId } from './constants.ts';
+import { WallMaterialSchema } from '@electro/shared';
+import { holePos, selectableIn, type Mode } from './structure.ts';
 import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from './frames.ts';
 import { cableById, ceilH, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from './geometry.ts';
@@ -18,9 +20,11 @@ import { clearHover3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resiz
 export function rebuild(): void { if (app.viewMode === '3d' && T3.ok) rebuild3D(); render(); }
 export function render(): void { if (app.viewMode === '3d' && T3.ok) overlay3D(); else draw2D(); }
 
+/** The tools on the rail in a mode: those of the Конструкция in „Конструкция“, the others elsewhere. */
+export const toolsOf = (mode: Mode): Tool[] => (mode === 'construction' ? STRUCTURE_TOOLS : TOOLS);
 export function buildRail(): void {
   const r = $('rail'); r.innerHTML = '';
-  TOOLS.forEach((t) => {
+  toolsOf(app.mode).forEach((t) => {
     if (t.id === 'pan') { const g = document.createElement('div'); g.className = 'gap'; r.appendChild(g); }
     const b = document.createElement('button'); b.dataset.tool = t.id; b.title = t.label + ' (' + t.key + ')'; b.setAttribute('aria-label', t.label);
     b.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg><span class="t">${t.label}</span>`; b.onclick = () => setTool(t.id); r.appendChild(b);
@@ -28,6 +32,18 @@ export function buildRail(): void {
 }
 /** „Избор“ and „Ръка“ only look: they are the tools of a read-only Project. */
 export const isViewTool = (tool: string | undefined) => tool === 'select' || tool === 'pan';
+/**
+ * „Конструкция | Трасе | Осветление“ (§8 т. 2). Only the user changes the mode: a tool or a selection
+ * that does not belong to the new one is dropped, nothing else.
+ */
+export function setMode(mode: Mode): void {
+  if (app.mode === mode) return;
+  app.mode = mode; app.draft = null; app.hover = null; clearHover3();
+  if (!toolsOf(mode).some((t) => t.id === app.tool)) { app.tool = 'select'; setTool3(false); }
+  if (app.sel && !selectableIn(mode, app.sel.kind)) app.sel = null;
+  // the mode is the view's, not the Project's: nothing is saved
+  savePref(); buildRail(); rebuild(); renderSide(); updateUI();
+}
 export function setTool(id: ToolId): void {
   // a drawing tool is not taken up in an Изтрит Проект, whether from the rail or a key
   if (!isViewTool(id) && !editable()) return;
@@ -37,6 +53,7 @@ export function setTool(id: ToolId): void {
 }
 export function updateUI(): void {
   document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
+  document.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => { b.classList.toggle('on', b.dataset.mode === app.mode); b.setAttribute('aria-pressed', String(b.dataset.mode === app.mode)); });
   $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
@@ -69,6 +86,10 @@ function renderHud(): void {
   } else if (tool === 'box') {
     html = `<div class="opt"><div class="seg"><button id="bpCeil" class="${app.boxPlace === 'ceiling' ? 'on' : ''}">На тавана</button><button id="bpWall" class="${app.boxPlace === 'wall' ? 'on' : ''}">На стена</button></div>
       ${app.boxPlace === 'wall' ? `<span>h ${hIn('plH', placeZ('box'), is3 && !app.fixDevH)}</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
+  } else if (tool === 'material') {
+    html = `<div class="opt"><div class="seg" role="group" aria-label="Материал">${WallMaterialSchema.options.map((m) => `<button data-mat="${m}" class="${app.material === m ? 'on' : ''}">${WALL_MATERIALS[m]}</button>`).join('')}</div></div>`;
+  } else if (tool === 'beam') {
+    html = `<div class="opt">Два клика: начало и край на Гредата, на 0 или 90° към стените. Shift изключва прилепването.</div>`;
   } else if (tool === 'wall') {
     html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
   }
@@ -81,6 +102,7 @@ function renderHud(): void {
   const on = (id: string, ev: 'onclick' | 'onchange', fn: (e: Event) => void) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => (e.target as HTMLInputElement).value;
+  h.querySelectorAll<HTMLButtonElement>('[data-mat]').forEach((b) => b.onclick = () => { app.material = WallMaterialSchema.parse(b.dataset.mat); renderHud(); render(); });
   h.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.onclick = () => { app.cableLevel = b.dataset.level as typeof app.cableLevel; renderHud(); setHint(); render(); });
   on('snapTgl', 'onclick', () => { app.snapOff = !app.snapOff; renderHud(); render(); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
@@ -104,7 +126,12 @@ function setHint(): void {
       : `Следваща точка: ${LEVELS.find((l) => l.id === app.cableLevel)!.label.toLowerCase()}, Tab сменя нивото. Shift изключва прилепването. Клик върху елемент завършва.`)
       : 'Започнете кабела от табло, кутия или елемент.',
     pan: 'Влачете, за да местите изгледа.',
+    beam: isE ? (draft ? 'Кликнете края на Гредата по стената. Esc отказва.' : 'Кликнете началото на Гредата: тя върви по стената под тавана.') : draft ? 'Кликнете края на Гредата. Esc отказва.' : 'Кликнете началото на Гредата по тавана.',
+    column: isE ? 'Кликнете по стената: Колоната застава плътно до нея.' : 'Кликнете за Колоната. До стена застава плътно до нея.',
+    hole: isE ? 'Кликнете върху Греда, Колона или стоманобетонната стена за Отвора.' : 'Кликнете върху Греда, Колона или стоманобетонна стена за Отвора.',
+    material: 'Кликнете върху стена, за да ѝ дадете избрания материал.',
   };
+  if (app.tool === 'select' && app.mode === 'construction') H.select = 'Клик маркира Конструкцията или стена. Кабелите и елементите тук не се избират. Маркирана Греда или Колона се променя с дръжките в Плана.';
   $('hint').textContent = H[app.tool] || '';
 }
 let toastT: ReturnType<typeof setTimeout> | undefined;
@@ -148,6 +175,9 @@ export function focusSel(): void {
   if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = devPos(S, d); }
   else if (sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) p = ptPos(S, c.points[Math.floor((c.points.length - 1) / 2)]!); }
   else if (sel.kind === 'room') { const r = roomById(S, sel.id); if (r?.pts.length) p = { ...polyCentroid(r.pts), z: 0 }; }
+  else if (sel.kind === 'beam') { const b = S.beams.find((o) => o.id === sel.id); if (b) p = { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2, z: ceilH(S) - b.depth }; }
+  else if (sel.kind === 'column') { const c = S.columns.find((o) => o.id === sel.id); if (c) p = { x: c.x, y: c.y, z: ceilH(S) / 2 }; }
+  else if (sel.kind === 'hole') { const o = S.holes.find((x) => x.id === sel.id); if (o) p = holePos(S, o); }
   else { const w = wallById(S, sel.id); if (w) p = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2, z: ceilH(S) / 2 }; }
   if (!p) return;
   if (app.viewMode === 'elev') {
@@ -204,7 +234,7 @@ function bindKeyboard(): void {
     const k = e.key.toUpperCase();
     if (k === 'F') { fitBtn(e.shiftKey); return; }
     if (e.shiftKey) return;
-    const t = TOOLS.find((t) => t.key === k); if (t) { setTool(t.id); return; }
+    const t = toolsOf(app.mode).find((t) => t.key === k); if (t) { setTool(t.id); return; }
     if (k === 'G') { app.showGrid = !app.showGrid; setGrid3(app.showGrid); draw2D(); }
     if (k === 'O') { app.ortho = !app.ortho; updateUI(); }
     if (k === 'X') { toggleXray(); }
@@ -245,6 +275,7 @@ export function schemaErrorsHtml(title: string, errors: ProjectError[]): string 
 }
 
 function bindButtons(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.onclick = () => setMode(b.dataset.mode as Mode));
   $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev');
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;

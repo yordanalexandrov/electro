@@ -3,7 +3,7 @@ import type { CablePoint } from '@electro/shared';
 import { cornerPoints } from './belts.ts';
 import { askCableCircuit } from './boardsPanel.ts';
 import { newCableCircuit } from './circuits.ts';
-import { addCable, addWalls, editable } from './model.ts';
+import { addBeam, addCable, addWalls, editable } from './model.ts';
 import { cleanPt, samePt } from './snap.ts';
 import { app, snapOn, type Snap } from './state.ts';
 import { render, toast, updateUI } from './ui.ts';
@@ -29,8 +29,16 @@ export function cableTap(p: Snap): void {
   }
   updateUI(); render();
 }
+/** „Греда“: the first click starts it, the second ends it (§8 т. 3); `p` is snapped already. */
+export function beamTap(p: { x: number; y: number }): void {
+  if (!editable()) return;
+  const draft = app.draft;
+  if (!draft || draft.type !== 'beam') { app.draft = { type: 'beam', pts: [{ x: p.x, y: p.y }] }; updateUI(); render(); return; }
+  const a = draft.pts[0]!; app.draft = null; addBeam(a, p); updateUI(); render();
+}
 export function finishDraft(): void {
   const draft = app.draft; if (!draft) return;
+  if (draft.type === 'beam') { cancelDraft(); return; }
   if (draft.pts.length >= 2) { if (draft.type === 'wall') addWalls(draft.pts); else addCableFrom(draft.pts); }
   else toast('Нужни са поне две точки');
   app.draft = null; updateUI(); render();

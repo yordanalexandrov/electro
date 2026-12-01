@@ -1,6 +1,6 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
-import { emptyProject, type CablePoint, type DeviceType } from '@electro/shared';
+import { emptyProject, type CablePoint, type DeviceType, type WallMaterial } from '@electro/shared';
 import type { FrameTemplateId } from './frames.ts';
 import type { ProjectMeta } from './api.ts';
 import type { Vector3 } from 'three';
@@ -9,13 +9,15 @@ import type { XY } from './geometry.ts';
 import type { CheckReport, Selection } from './validate.ts';
 import type { Face } from './elevation.ts';
 import type { CableLevel } from './belts.ts';
+import type { Mode } from './structure.ts';
 
 export type { Selection };
 
 /** „3D | План | Разгъвка“ (§9 т. 2) */
 export type ViewMode = '3d' | '2d' | 'elev';
 
-export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[] };
+/** What is being drawn point by point: walls, a Cable, or a Греда (two points, §8 т. 3). */
+export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[] } | { type: 'beam'; pts: XY[] };
 
 /** A snapped pointer position: a plan point, or a Cable point in the making. */
 export interface Snap {
@@ -45,6 +47,8 @@ export const app = {
   viewMode: '3d' as ViewMode,
   /** Разгъвка: the wall and the face of it on the stage, and its own px per metre and offsets */
   elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
+  /** „Конструкция | Трасе | Осветление“ (§8 т. 2): changed only by the user */
+  mode: 'route' as Mode,
   tool: 'select' as ToolId,
   sel: null as Selection | null,
   /** the Проверки as last run, ~300 ms after the last change (§10 т. 4) */
@@ -78,6 +82,8 @@ export const app = {
   /** the template the tool „Рамка“ places (§7 т. 1) */
   frameTpl: 'socket1' as FrameTemplateId,
   boxPlace: 'ceiling' as 'ceiling' | 'wall',
+  /** the Материал the tool „Материал“ gives a wall it is clicked on */
+  material: 'concrete' as WallMaterial,
   spaceDown: false,
   isTouchOnly: false,
 };

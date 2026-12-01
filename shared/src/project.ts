@@ -1,4 +1,4 @@
-// Project document, schema v9. Plan coordinates in metres:
+// Project document, schema v10. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { checkById } from './checks.ts';
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
@@ -213,6 +213,64 @@ export const CircuitSchema = z.object({
   color: z.string().optional(),
 });
 export type Circuit = z.infer<typeof CircuitSchema>;
+// Конструкция (spec #27, §8): common to every Част, drawn by hand only; the import from
+// Sweet Home 3D does not know Греди and Колони. The objects stand on their own and do not
+// follow a wall.
+
+/** Греда: a concrete beam hanging under the ceiling, along its axis (x1, y1) → (x2, y2) in the plan. */
+export const BeamSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  x1: z.number(),
+  y1: z.number(),
+  x2: z.number(),
+  y2: z.number(),
+  /** width, m */
+  w: z.number().positive().default(0.25),
+  /** изместване: the beam beside its axis, m, to the left of x1 → x2 (the side of the wall normal) */
+  off: z.number().default(0),
+  /** height under the ceiling, m */
+  depth: z.number().positive().default(0.35),
+});
+export type Beam = z.infer<typeof BeamSchema>;
+
+/** Колона: a rectangle in the plan, from the floor to the ceiling, centred on (x, y), `w` along angle `a`, `d` across. */
+export const ColumnSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  x: z.number(),
+  y: z.number(),
+  w: z.number().positive().default(0.3),
+  d: z.number().positive().default(0.3),
+  /** turn in the plan, rad */
+  a: z.number().default(0),
+});
+export type Column = z.infer<typeof ColumnSchema>;
+
+/** What an Отвор is in: a Греда, a Колона or a стоманобетонна стена. */
+export const HoleHostSchema = z.enum(['beam', 'column', 'wall']);
+export type HoleHost = z.infer<typeof HoleHostSchema>;
+
+/**
+ * Отвор: a hole with a diameter through a Греда (across its axis), a Колона (across its depth)
+ * or a стоманобетонна стена. `t` is the place along the host, 0..1: along the axis of the
+ * Греда, the width of the Колона, the wall. The разрешен one is not drilled yet and needs a reason.
+ * Not a врата or прозорец: those are the `Door`s of the layout, of an `OpeningKind`.
+ */
+export const HoleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  host: HoleHostSchema,
+  hostId: z.string(),
+  t: z.number(),
+  /** height of the centre from the floor, m */
+  z: z.number(),
+  /** diameter, m */
+  dia: z.number().positive().default(0.05),
+  status: z.enum(['existing', 'permitted']).default('existing'),
+  reason: z.string().default(''),
+});
+export type Hole = z.infer<typeof HoleSchema>;
 
 export const LayoutSchema = z.object({
   /** ceiling height, m */
@@ -366,6 +424,9 @@ export const ProjectSchema = z.object({
   /** set on a Project whose layout came from Sweet Home 3D */
   sh3d: Sh3dSourceSchema.optional(),
   report: ImportReportSchema.optional(),
+  beams: z.array(BeamSchema).default([]),
+  columns: z.array(ColumnSchema).default([]),
+  holes: z.array(HoleSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
@@ -377,6 +438,9 @@ export const ProjectSchema = z.object({
     [['cables'], p.cables],
     [['breakers'], p.breakers],
     [['circuits'], p.circuits],
+    [['beams'], p.beams],
+    [['columns'], p.columns],
+    [['holes'], p.holes],
   ] as const;
   for (const [path, items] of collections) {
     items.forEach((o, i) => {
@@ -421,6 +485,19 @@ export const ProjectSchema = z.object({
   });
   const circuits = new Set(p.circuits.map((c) => c.id));
   p.cables.forEach((c, i) => { if (c.circuitId !== null) requireRef(circuits, 'Верига', c.circuitId, ['cables', i, 'circuitId']); });
+  // an Отвор is only in a Греда, a Колона or a стоманобетонна стена, and a разрешен one has a reason (§5)
+  const beams = new Set(p.beams.map((b) => b.id)), columns = new Set(p.columns.map((c) => c.id));
+  p.holes.forEach((o, i) => {
+    const at = ['holes', i, 'hostId'];
+    if (o.host === 'beam') requireRef(beams, 'Греда', o.hostId, at);
+    else if (o.host === 'column') requireRef(columns, 'Колона', o.hostId, at);
+    else {
+      const w = p.layout.walls.find((x) => x.id === o.hostId);
+      if (!w) requireRef(walls, 'стена', o.hostId, at);
+      else if (w.material !== 'concrete') ctx.addIssue({ code: 'custom', path: at, message: 'Отвор има само в Греда, Колона или стоманобетонна стена.' });
+    }
+    if (o.status === 'permitted' && !o.reason.trim()) ctx.addIssue({ code: 'custom', path: ['holes', i, 'reason'], message: 'Разрешеният Отвор иска причина.' });
+  });
   // a device on a wall sits at `t` along it; one on the ceiling at (x, y)
   p.devices.forEach((d, i) => {
     const needed = d.wallId !== null ? (['t'] as const) : (['x', 'y'] as const);

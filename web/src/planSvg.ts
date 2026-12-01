@@ -3,10 +3,11 @@
 import type { CablePoint, Device, Project } from '@electro/shared';
 import { CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import type { Draft, Selection, Snap } from './state.ts';
-import { markColour, type C } from './theme.ts';
+import { markColour, type C, type C as Colors } from './theme.ts';
 import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { cleanPt } from './snap.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
+import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
@@ -37,7 +38,13 @@ export interface PlanScene {
   colorBy?: 'type' | 'circuit';
   /** the layer of the zones 0/1/2 in the баня (§10 т. 7) */
   bathZones?: boolean;
+  /** „Конструкция | Трасе | Осветление“: in „Конструкция“ the Кабели and the устройства fade (§8 т. 2) */
+  mode?: Mode;
 }
+
+/** How a wall of each Материал is drawn: стоманобетон darker, гипсокартон dashed. */
+const wallLook = (m: string, C: typeof Colors): { stroke: string; dash?: string } =>
+  m === 'concrete' ? { stroke: C.fg } : m === 'drywall' ? { stroke: C.muted, dash: '6 3' } : { stroke: C.wall };
 
 const deg = (rad: number): number => rad * 180 / Math.PI;
 const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) * s);
@@ -76,8 +83,8 @@ export function renderPlan(sc: PlanScene): string {
   }
   for (const w of S.layout.walls) {
     const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2); const isSel = !!sel && sel.kind === 'wall' && sel.id === w.id;
-    const lw = wallWidth(w.th, view.s);
-    out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: isSel ? C.acc : C.wall, 'stroke-width': lw, 'stroke-linecap': 'square' }));
+    const lw = wallWidth(w.th, view.s), look = wallLook(w.material, C);
+    out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: isSel ? C.acc : look.stroke, 'stroke-width': lw, 'stroke-linecap': look.dash ? 'butt' : 'square', 'stroke-dasharray': look.dash }));
     if (view.s >= 30 && wallLen(w) > Math.max(0.45, 70 / view.s)) { // name and length beside the wall, upright
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const ang = Math.atan2(b.y - a.y, b.x - a.x); const off = lw / 2 + 10;
       const px = m.x - Math.sin(ang) * off, py = m.y + Math.cos(ang) * off;
@@ -93,6 +100,10 @@ export function renderPlan(sc: PlanScene): string {
     out.push(el('line', { ...seg, stroke: C.paper, 'stroke-width': wallWidth(w.th, view.s) + 2, 'stroke-linecap': 'butt' }));
     out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 2, 'stroke-linecap': 'butt' }));
   }
+  structure();
+  // in „Конструкция“ the installation fades: it is seen, not selected (§8 т. 2)
+  const fade = sc.mode === 'construction';
+  if (fade) out.push('<g opacity="0.3">');
   // the selected Верига is in its colour and the rest fades (§6 т. 6)
   const shown = sel?.kind === 'circuit' ? sel.id : null;
   const byCircuit = sc.colorBy === 'circuit' || shown !== null;
@@ -104,6 +115,7 @@ export function renderPlan(sc: PlanScene): string {
     faded(shown !== null && c.circuitId !== shown, () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   }
   for (const d of S.devices) faded(shown !== null && !onShown.has(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  if (fade) out.push('</g>');
   const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
   if (snap && (!sc.isTouchOnly || sc.draft)) snapMark(snap);
@@ -112,8 +124,43 @@ export function renderPlan(sc: PlanScene): string {
   // lines end and join round unless they say otherwise, as the canvas Plan drew them
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
+  /** A square handle on a screen point, as the corners and ends of the Конструкция have. */
+  function handle(p: XY): void { out.push(el('rect', { x: p.x - 5, y: p.y - 5, width: 10, height: 10, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
+  /** Греди (dashed: they hang under the ceiling), Колони (filled) and Отвори (rings), with their handles. */
+  function structure(): void {
+    for (const b of S.beams) {
+      const isSel = !!sel && sel.kind === 'beam' && sel.id === b.id, mark = markOf(b.id);
+      out.push(el('polygon', { points: points(beamCorners(b)), fill: C.wall, 'fill-opacity': 0.12, stroke: isSel ? C.acc : mark ? mark.colour : C.fg, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '8 4' }));
+      const ax = beamAxis(b), m = toScreen((ax.x1 + ax.x2) / 2, (ax.y1 + ax.y2) / 2);
+      if (sc.showLabels && view.s >= 30) out.push(text(m.x, m.y, b.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'middle' }));
+      if (isSel) { handle(toScreen(b.x1, b.y1)); handle(toScreen(b.x2, b.y2)); }
+    }
+    for (const c of S.columns) {
+      const isSel = !!sel && sel.kind === 'column' && sel.id === c.id, mark = markOf(c.id), corners = columnCorners(c);
+      out.push(el('polygon', { points: points(corners), fill: C.wall, stroke: isSel ? C.acc : mark ? mark.colour : C.fg, 'stroke-width': isSel ? 2.5 : 1.5 }));
+      if (sc.showLabels && view.s >= 30) { const m = toScreen(c.x, c.y); out.push(text(m.x, m.y, c.name, { fill: C.dev, size: 10, family: C.mono, align: 'center', base: 'middle' })); }
+      if (isSel) corners.forEach((p) => handle(toScreen(p.x, p.y)));
+    }
+    for (const o of S.holes) {
+      const isSel = !!sel && sel.kind === 'hole' && sel.id === o.id, p = holePos(S, o), q = toScreen(p.x, p.y);
+      const r = Math.max(4, o.dia / 2 * view.s);
+      if (isSel) out.push(el('circle', { cx: q.x, cy: q.y, r: r + 5, fill: C.acc, 'fill-opacity': 0.3 }));
+      out.push(el('circle', { cx: q.x, cy: q.y, r, fill: C.paper, stroke: o.status === 'permitted' ? C.warn : C.fg, 'stroke-width': 2 }));
+    }
+  }
+
   /** What is being drawn, up to the snapped pointer. */
   function draft(dr: Draft, snap: Snap | null): void {
+    if (dr.type === 'beam') {
+      const a = dr.pts[0]!, b = snap && snap.x != null ? { x: snap.x, y: snap.y! } : null;
+      if (b) {
+        const sa = toScreen(a.x, a.y), sb = toScreen(b.x, b.y);
+        out.push(el('line', { x1: sa.x, y1: sa.y, x2: sb.x, y2: sb.y, stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': Math.max(3, 0.25 * view.s), 'stroke-linecap': 'butt', 'stroke-dasharray': '8 4' }));
+        out.push(text((sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 12, fmt(Math.hypot(a.x - b.x, a.y - b.y)) + ' м', { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' }));
+      }
+      const q = toScreen(a.x, a.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc }));
+      return;
+    }
     if (dr.type === 'wall') {
       const pts = dr.pts.slice(); if (snap) pts.push(snap as XY);
       out.push(el('polyline', { points: points(pts), fill: 'none', stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': wallWidth(WALL_T, view.s), 'stroke-linecap': 'square' }));

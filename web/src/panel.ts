@@ -6,12 +6,13 @@ import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { commit, deleteSelected, pushHistory } from './model.ts';
+import { commit, deleteSelected, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
+import { isStructureKind, structureEditableIn } from './structure.ts';
 import { fmtDate, originText } from './origin.ts';
 import { reportRowHtml } from './report.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
-import { openElevation, render, toast, updateUI } from './ui.ts';
+import { openElevation, render, setMode, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { renderChecks } from './checksPanel.ts';
@@ -52,6 +53,9 @@ function renderProps(): void {
   if (sel && sel.kind === 'room' && !roomById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'breaker' && !breakerById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'circuit' && !circuitById(S, sel.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'beam' && !S.beams.some((o) => o.id === sel!.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'column' && !S.columns.some((o) => o.id === sel!.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'hole' && !S.holes.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (!sel) {
     const tot = projectShown(S).total;
     el.innerHTML = `<h3>Проект</h3>
@@ -67,13 +71,15 @@ function renderProps(): void {
   }
   if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
   if (sel.kind === 'breaker' || sel.kind === 'circuit') { const node = { kind: sel.kind, id: sel.id }; el.innerHTML = nodePropsHtml(node); bindNodeProps(el, node); return; }
+  if (isStructureKind(sel.kind)) { renderStructure(sel.kind, sel.id); return; }
   if (sel.kind === 'wall') {
     const w = wallById(S, sel.id)!; const devs = S.devices.filter((d) => d.wallId === w.id);
     el.innerHTML = `<h3>Стена</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(w.name)}">
       <label>Дължина</label><div class="num">${fmt(wallLen(w))} м</div>
       <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}"> см</div>
-      <label for="pMat">Материал</label><select id="pMat">${WallMaterialSchema.options.map((m) => `<option value="${m}" ${m === w.material ? 'selected' : ''}>${WALL_MATERIALS[m]}</option>`).join('')}</select>
+      <label for="pMat">Материал</label><div class="row"><select id="pMat" ${structureEditableIn(app.mode) ? '' : 'disabled'}>${WallMaterialSchema.options.map((m) => `<option value="${m}" ${m === w.material ? 'selected' : ''}>${WALL_MATERIALS[m]}</option>`).join('')}</select>${structureEditableIn(app.mode) ? '' : toConstruction}</div>
+      ${structureEditableIn(app.mode) ? `<label>Конструкция</label><div class="row"><button id="pMarkBeam" title="Греда по оста на стената, колкото нея">Отбележи греда</button><button id="pMarkColumn" title="Колона колкото стената в плана">Отбележи колона</button></div>` : ''}
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
       <label>Елементи</label><div>${devs.length ? devs.map((d) => `<span class="pill">${esc(d.name)}</span>`).join(' ') : '<span class="muted">няма</span>'}</div>
       <div class="full row"><button id="pDel" class="danger">Изтрий стената</button></div></div>
@@ -81,7 +87,10 @@ function renderProps(): void {
       <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
     $('pTh').onchange = (e) => { pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
-    $('pMat').onchange = (e) => { pushHistory(); w.material = WallMaterialSchema.parse(val(e)); commit(); };
+    $('pMat').onchange = (e) => setMaterial(w, WallMaterialSchema.parse(val(e)));
+    bindToConstruction(el);
+    document.getElementById('pMarkBeam')?.addEventListener('click', () => markOnWall(w, 'beam'));
+    document.getElementById('pMarkColumn')?.addEventListener('click', () => markOnWall(w, 'column'));
     $('pDel').onclick = deleteSelected;
     $('elevMini').onclick = () => { closeSide(); openElevation(w.id); };
     requestAnimationFrame(() => { const b = document.getElementById('elevMini'); if (b) drawElevationPreview(b, w); });
@@ -150,6 +159,74 @@ function renderProps(): void {
       pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();
     });
   }
+}
+
+/** „Към Конструкция“: beside what of the Конструкция is only read outside its mode (§8 т. 2). */
+const toConstruction = '<button data-to-construction title="Режим „Конструкция“, в който Конструкцията се променя">Към Конструкция</button>';
+function bindToConstruction(el: HTMLElement): void {
+  el.querySelectorAll<HTMLButtonElement>('[data-to-construction]').forEach((b) => b.onclick = () => setMode('construction'));
+}
+
+const HOST_LABEL = { beam: 'Греда', column: 'Колона', wall: 'стена' } as const;
+/**
+ * The properties of a Греда, a Колона or an Отвор (§8 т. 4): changed with numbers in „Конструкция“,
+ * only read elsewhere, with „Към Конструкция“.
+ */
+function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
+  const S = app.S, el = $('tab-props'), edit = structureEditableIn(app.mode) && !app.readOnly;
+  const dis = edit ? '' : 'disabled';
+  /** A number field in cm (`k` 100) or as it is (`k` 1). */
+  const numF = (fid: string, label: string, v: number, unit: string, k = 100, step = 1) => `<label for="${fid}">${label}</label><div><input type="number" id="${fid}" step="${step}" value="${Math.round(v * k * 100) / 100}" ${dis}> ${unit}</div>`;
+  const onNum = (fid: string, set: (v: number) => void, k = 100) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { const v = numIn(i.value); if (isNaN(v) || !structureEditable()) { renderSide(); return; } pushHistory(); set(v / k); commit(); }; };
+  let html = '', bind = () => {};
+  if (kind === 'beam') {
+    const b = S.beams.find((o) => o.id === id)!;
+    html = `<h3>Греда</h3><div class="props"><label for="pName">Име</label><input type="text" id="pName" value="${esc(b.name)}" ${dis}>
+      <label>Дължина</label><div class="num">${fmt(Math.hypot(b.x2 - b.x1, b.y2 - b.y1))} м</div>
+      ${numF('pW', 'Ширина', b.w, 'см')}${numF('pDepth', 'Под тавана', b.depth, 'см')}${numF('pOff', 'Изместване', b.off, 'см')}
+      ${numF('pX1', 'Начало x', b.x1, 'м', 1, 0.05)}${numF('pY1', 'Начало y', b.y1, 'м', 1, 0.05)}${numF('pX2', 'Край x', b.x2, 'м', 1, 0.05)}${numF('pY2', 'Край y', b.y2, 'м', 1, 0.05)}`;
+    bind = () => {
+      onNum('pW', (v) => { b.w = Math.max(0.05, v); }); onNum('pDepth', (v) => { b.depth = clamp(v, 0.05, ceilH(S)); }); onNum('pOff', (v) => { b.off = v; });
+      onNum('pX1', (v) => { b.x1 = v; }, 1); onNum('pY1', (v) => { b.y1 = v; }, 1); onNum('pX2', (v) => { b.x2 = v; }, 1); onNum('pY2', (v) => { b.y2 = v; }, 1);
+    };
+  } else if (kind === 'column') {
+    const c = S.columns.find((o) => o.id === id)!;
+    html = `<h3>Колона</h3><div class="props"><label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}" ${dis}>
+      ${numF('pW', 'Ширина', c.w, 'см')}${numF('pD', 'Дълбочина', c.d, 'см')}
+      ${numF('pX', 'Център x', c.x, 'м', 1, 0.05)}${numF('pY', 'Център y', c.y, 'м', 1, 0.05)}${numF('pA', 'Завъртане', c.a * 180 / Math.PI, '°', 1, 5)}
+      <label>Височина</label><div class="muted">от пода до тавана</div>`;
+    bind = () => {
+      onNum('pW', (v) => { c.w = Math.max(0.05, v); }); onNum('pD', (v) => { c.d = Math.max(0.05, v); });
+      onNum('pX', (v) => { c.x = v; }, 1); onNum('pY', (v) => { c.y = v; }, 1); onNum('pA', (v) => { c.a = v * Math.PI / 180; }, 1);
+    };
+  } else {
+    const o = S.holes.find((x) => x.id === id)!;
+    const host = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId)?.name : o.host === 'column' ? S.columns.find((x) => x.id === o.hostId)?.name : wallById(S, o.hostId)?.name;
+    html = `<h3>Отвор</h3><div class="props"><label for="pName">Име</label><input type="text" id="pName" value="${esc(o.name)}" ${dis}>
+      <label>В</label><div>${HOST_LABEL[o.host]} ${esc(host ?? '?')}</div>
+      ${numF('pDia', 'Диаметър', o.dia, 'мм', 1000, 5)}${numF('pZ', 'Височина', o.z, 'см от пода', 100, 5)}${numF('pT', 'Място', o.t, '% по дължината', 100, 1)}
+      <label for="pStatus">Състояние</label><select id="pStatus" ${dis}><option value="existing" ${o.status === 'existing' ? 'selected' : ''}>съществуващ</option><option value="permitted" ${o.status === 'permitted' ? 'selected' : ''}>разрешен</option></select>
+      ${o.status === 'permitted' ? `<label for="pReason">Причина</label><textarea id="pReason" rows="2" placeholder="Задължителна: кой и как е съгласувал Отвора" ${dis}>${esc(o.reason)}</textarea>` : ''}`;
+    bind = () => {
+      onNum('pDia', (v) => { o.dia = Math.max(0.005, v); }, 1000); onNum('pZ', (v) => { o.z = clamp(v, 0, ceilH(S)); }); onNum('pT', (v) => { o.t = clamp(v, 0, 1); });
+      const st = $<HTMLSelectElement>('pStatus');
+      st.onchange = () => {
+        if (!structureEditable()) { renderSide(); return; }
+        // a разрешен Отвор has a reason (§8, §9 т. 6): it is asked for before the change is kept
+        if (st.value === 'permitted' && !o.reason.trim()) { const r = window.prompt('Причина за разрешения Отвор (задължителна):', ''); if (!r?.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = r.trim(); o.status = 'permitted'; commit(); return; }
+        pushHistory(); o.status = st.value === 'permitted' ? 'permitted' : 'existing'; commit();
+      };
+      const rs = document.getElementById('pReason') as HTMLTextAreaElement | null;
+      if (rs) rs.onchange = () => { if (!structureEditable()) { renderSide(); return; } if (!rs.value.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = rs.value.trim(); commit(); };
+    };
+  }
+  el.innerHTML = html + `<div class="full row">${edit ? '<button id="pDel" class="danger">Изтрий</button>' : toConstruction}</div></div>
+    <p class="small muted">${edit ? (kind === 'hole' ? 'Кабел през Отвор не дава Пробив. Разрешеният Отвор има причина, която излиза в документацията.' : 'В Плана маркираната ' + (kind === 'beam' ? 'Греда се променя с дръжките на краищата си.' : 'Колона се мести с влачене и се оразмерява с ъглите си.')) : 'Конструкцията тук е само за четене. Променя се в режим „Конструкция“.'}</p>`;
+  const nameIn = $<HTMLInputElement>('pName');
+  nameIn.onchange = () => { if (!structureEditable()) { renderSide(); return; } pushHistory(); const o = kind === 'beam' ? S.beams.find((x) => x.id === id) : kind === 'column' ? S.columns.find((x) => x.id === id) : S.holes.find((x) => x.id === id); if (o) o.name = nameIn.value; commit(); };
+  bind();
+  document.getElementById('pDel')?.addEventListener('click', deleteSelected);
+  bindToConstruction(el);
 }
 
 /** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */

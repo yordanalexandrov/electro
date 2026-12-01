@@ -5,7 +5,7 @@
 // On the face, u is metres from the left edge as seen from the face and z is the
 // height from the floor. On the screen, x = ox + u·s and y = oy + (H − z)·s, so the
 // stage treats (u, H − z) as its world point, as the Plan treats (x, y).
-import type { BeltProfile, CablePoint, Device, DeviceType, Project, Wall } from '@electro/shared';
+import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, Project, Wall } from '@electro/shared';
 import { deviceLines, snapToBelts, wallZones } from './belts.ts';
 import { CEIL_EPS, GRID, TYPES, ZSTEP } from './constants.ts';
 import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wallLen, wallPt, wallPtLabel } from './geometry.ts';
@@ -16,6 +16,7 @@ import { badge as badgeSvg, el, num, text } from './svg.ts';
 import { markColour, type C } from './theme.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
+import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from './structure.ts';
 
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
 export type Face = 1 | -1;
@@ -34,7 +35,7 @@ export const uOf = (f: Frame, t: number): number => (f.side > 0 ? t : 1 - t) * f
 export const tOf = (f: Frame, u: number): number => { const k = f.L ? clamp(u / f.L, 0, 1) : 0; return f.side > 0 ? k : 1 - k; };
 /** A height on the 5 cm step, the ceiling when within 10 cm of it. */
 export function snapHeight(z: number, H: number): number { z = Math.round(Math.round(z / ZSTEP) * ZSTEP * 1000) / 1000; return z > H - 0.1 ? H : clamp(z, 0, H); }
-const snapU = (f: Frame, u: number): number => clamp(Math.round(Math.round(u / GRID) * GRID * 1000) / 1000, 0, f.L);
+export const snapU = (f: Frame, u: number): number => clamp(Math.round(Math.round(u / GRID) * GRID * 1000) / 1000, 0, f.L);
 
 /** Where a point of a Трасе lies on the wall, or null when it is not on this wall. */
 export function onFace(S: Project, f: Frame, p: CablePoint): FacePt | null {
@@ -161,8 +162,88 @@ export function placeOnFace(S: Project, f: Frame, kind: DeviceType, u: number, z
   const t = tOf(f, snapU(f, u)), p = wallPt(f.wall, t), Z = fixH != null ? Math.min(fixH, f.H) : snapHeight(z, f.H);
   return { ok: true, wallId: f.wall.id, t, side: f.side, x: p.x, y: p.y, z: Z, label: 'стена ' + f.wall.name + ' · h ' + cm(Z) + ' см' };
 }
-/** What a click at (u, z) selects: a device on the wall (either face), else a Cable that runs on it. */
-export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number): Selection | null {
+/** The Отвори through this wall: they show on both of its faces. */
+export function faceHoles(S: Project, f: Frame): (UZ & { o: Hole })[] {
+  return S.holes.filter((o) => o.host === 'wall' && o.hostId === f.wall.id).map((o) => ({ o, u: uOf(f, o.t), z: o.z }));
+}
+/** How far in front of a face a Греда or a Колона may stand and still be on it, m. */
+const FACE_REACH = 0.05;
+/** A part of the Конструкция on the face: from u0 to u1 along it and from z0 to z1 in height. */
+export interface FaceBox { u0: number; u1: number; z0: number; z1: number }
+export interface FaceStructure {
+  /** Колони close up to the face or in the wall, from the floor to the ceiling */
+  columns: (FaceBox & { c: Column })[];
+  /** Греди along the face or on it, under the ceiling */
+  beams: (FaceBox & { b: Beam })[];
+  /** the Отвори of those Греди and Колони; those of the wall itself are `faceHoles` */
+  holes: (UZ & { o: Hole })[];
+}
+/**
+ * The Греди and Колони that stand at this face of the wall (§8 т. 3): their outline in the plan
+ * reaches the face, from inside the wall up to `FACE_REACH` in front of it. On the face they show
+ * over the stretch they cover along it.
+ */
+export function faceStructure(S: Project, f: Frame): FaceStructure {
+  const w = f.wall, L = f.L || 1, ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, nx = -uy * f.side, ny = ux * f.side, half = w.th / 2;
+  const span = (pts: { x: number; y: number }[]): { u0: number; u1: number } | null => {
+    const s = pts.map((p) => (p.x - w.x1) * nx + (p.y - w.y1) * ny), along = pts.map((p) => (p.x - w.x1) * ux + (p.y - w.y1) * uy);
+    if (Math.max(...s) < half - 0.01 || Math.min(...s) > half + FACE_REACH) return null;
+    const a = Math.max(0, Math.min(...along)), b = Math.min(f.L, Math.max(...along));
+    if (b - a < 1e-6) return null;
+    const ua = uOf(f, a / L), ub = uOf(f, b / L);
+    return { u0: Math.min(ua, ub), u1: Math.max(ua, ub) };
+  };
+  const out: FaceStructure = { columns: [], beams: [], holes: [] };
+  for (const c of S.columns) { const sp = span(columnCorners(c)); if (sp) out.columns.push({ c, ...sp, z0: 0, z1: f.H }); }
+  for (const b of S.beams) { const sp = span(beamCorners(b)); if (sp) out.beams.push({ b, ...sp, z0: f.H - b.depth, z1: f.H }); }
+  const hosts = new Set([...out.columns.map((x) => x.c.id), ...out.beams.map((x) => x.b.id)]);
+  for (const o of S.holes) {
+    if (o.host === 'wall' || !hosts.has(o.hostId)) continue;
+    const p = holePos(S, o);
+    out.holes.push({ o, u: uOf(f, clamp(((p.x - w.x1) * ux + (p.y - w.y1) * uy) / L, 0, 1)), z: o.z });
+  }
+  return out;
+}
+/** Every Отвор on the face: through the wall, a Греда or a Колона of it. */
+function allFaceHoles(S: Project, f: Frame): (UZ & { o: Hole })[] { return [...faceHoles(S, f), ...faceStructure(S, f).holes]; }
+/** The plan point `ahead` m in front of the face at u: where a Колона or a Греда drawn on the Разгъвка stands. */
+export function inFrontOfFace(f: Frame, u: number, ahead: number): { x: number; y: number } {
+  const p = wallPt(f.wall, tOf(f, u)), L = f.L || 1, k = f.side * (f.wall.th / 2 + ahead);
+  return { x: p.x - (f.wall.y2 - f.wall.y1) / L * k, y: p.y + (f.wall.x2 - f.wall.x1) / L * k };
+}
+/** The plan point of (u) on the face, just in front of it: in a Колона or a Греда that stands there. */
+function facePlanPt(f: Frame, u: number): { x: number; y: number } {
+  const p = wallPt(f.wall, tOf(f, u)), L = f.L || 1, k = f.side * (f.wall.th / 2 + 0.01);
+  return { x: p.x - (f.wall.y2 - f.wall.y1) / L * k, y: p.y + (f.wall.x2 - f.wall.x1) / L * k };
+}
+const inBox = (b: FaceBox, u: number, z: number): boolean => u >= b.u0 && u <= b.u1 && z >= b.z0 && z <= b.z1;
+/**
+ * Where an Отвор clicked at (u, z) on the face goes (§8 т. 3): into the Колона or the Греда under
+ * the pointer, else into the wall when it is стоманобетон; null otherwise. (x, y) is its plan point.
+ */
+export function holeOnFace(S: Project, f: Frame, u: number, z: number): { at: HoleAt; x: number; y: number; z: number } | null {
+  const U = snapU(f, u), Z = snapHeight(z, f.H), fs = faceStructure(S, f);
+  const c = fs.columns.find((x) => inBox(x, u, z)), b = c ? undefined : fs.beams.find((x) => inBox(x, u, z));
+  const at: HoleAt | null = c ? { host: 'column', hostId: c.c.id } : b ? { host: 'beam', hostId: b.b.id } : f.wall.material === 'concrete' ? { host: 'wall', hostId: f.wall.id } : null;
+  if (!at) return null;
+  const p = at.host === 'wall' ? wallPt(f.wall, tOf(f, U)) : facePlanPt(f, U);
+  return { at, x: p.x, y: p.y, z: at.host === 'beam' ? z : Z };
+}
+
+/**
+ * What a click at (u, z) selects: an Отвор of the wall, else a device on the wall (either face), else a
+ * Cable that runs on it. In „Конструкция“ the devices and the Cables are not selected (§8 т. 2).
+ */
+export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route'): Selection | null {
+  let hole: { id: string; dist: number } | null = null;
+  for (const p of allFaceHoles(S, f)) { const dist = Math.hypot(p.u - u, p.z - z); if (dist <= Math.max(tol, p.o.dia / 2) && (!hole || dist < hole.dist)) hole = { id: p.o.id, dist }; }
+  if (hole) return { kind: 'hole', id: hole.id };
+  const fs = faceStructure(S, f);
+  const structure = (): Selection | null => {
+    const c = fs.columns.find((x) => inBox(x, u, z)); if (c) return { kind: 'column', id: c.c.id };
+    const b = fs.beams.find((x) => inBox(x, u, z)); return b ? { kind: 'beam', id: b.b.id } : null;
+  };
+  if (!selectableIn(mode, 'device')) return structure();
   const d = nearestDevice(S, f, u, z, tol * 1.6, false); if (d) return { kind: 'device', id: d.id };
   let best: { id: string; dist: number } | null = null;
   const near = (id: string, dist: number) => { if (dist <= tol && (!best || dist < best.dist)) best = { id, dist }; };
@@ -172,14 +253,18 @@ export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number)
     for (const m of fc.marks) near(c.id, Math.hypot(m.u - u, m.z - z));
   }
   const hit = best as { id: string } | null;
-  return hit ? { kind: 'cable', id: hit.id } : null;
+  return hit ? { kind: 'cable', id: hit.id } : structure();
 }
-export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number };
+export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number } | { kind: 'hole'; id: string };
 /**
  * What a press at (u, z) drags: a point of the selected Cable on this face, or a device on it.
  * What is on the other face is not dragged from here: „Другото лице“ shows it to edit.
  */
 export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: number, z: number, tol: number): FaceDrag | null {
+  if (sel?.kind === 'hole') {
+    const p = allFaceHoles(S, f).find((x) => x.o.id === sel.id);
+    return p && Math.hypot(p.u - u, p.z - z) <= Math.max(tol * 1.4, p.o.dia / 2) ? { kind: 'hole', id: sel.id } : null;
+  }
   if (sel?.kind === 'cable') {
     const c = S.cables.find((x) => x.id === sel.id);
     if (c) for (let i = 0; i < c.points.length; i++) {
@@ -195,6 +280,12 @@ export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: num
  * a Cable snaps as a drawn one does (§9 т. 3), when `o` is given.
  */
 export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: number, o?: SnapOpts): void {
+  if (d.kind === 'hole') {
+    const op = allFaceHoles(S, f).find((x) => x.o.id === d.id)?.o; if (!op) return;
+    if (op.host === 'wall') { op.t = tOf(f, snapU(f, u)); op.z = snapHeight(z, f.H); return; }
+    const p = facePlanPt(f, snapU(f, u)); moveHole(S, op, p.x, p.y, op.host === 'beam' ? z : snapHeight(z, f.H));
+    return;
+  }
   if (d.kind === 'device') {
     const t = tOf(f, snapU(f, u)), Z = snapHeight(z, f.H);
     const dev = devById(S, d.id); if (dev && dev.wallId === f.wall.id && !isBack(f, dev.side)) { const p = wallPt(f.wall, t); dev.t = t; dev.z = Z; dev.x = p.x; dev.y = p.y; }
@@ -236,6 +327,8 @@ export interface ElevScene {
   belts?: boolean;
   /** the length of the wall under it and the heights of the ceiling and floor beside it; on unless false */
   measures?: boolean;
+  /** in „Конструкция“ the Кабели and the устройства fade (§8 т. 2) */
+  mode?: Mode;
 }
 
 export function renderElevation(sc: ElevScene): string {
@@ -260,10 +353,34 @@ export function renderElevation(sc: ElevScene): string {
     out.push(text(X(0) - 4, Y(f.H), String(cm(f.H)), { ...small, align: 'right', base: 'middle' }));
     out.push(text(X(0) - 4, Y(0), '0', { ...small, align: 'right', base: 'middle' }));
   }
+  // the Колони and Греди that stand at this face (§8 т. 3)
+  const fs = faceStructure(S, f);
+  const box = (b: FaceBox, id: string, kind: 'beam' | 'column', name: string) => {
+    const isSel = !!sel && sel.kind === kind && sel.id === id;
+    out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.wall, 'fill-opacity': kind === 'column' ? 0.45 : 0.2, stroke: isSel ? C.acc : C.fg, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': kind === 'beam' ? '8 4' : undefined, 'data-k': id }));
+    if (sc.showLabels) out.push(text(X((b.u0 + b.u1) / 2), Y(b.z1) + 4, name, { ...small, align: 'center', base: 'top' }));
+  };
+  for (const c of fs.columns) box(c, c.c.id, 'column', c.c.name);
+  for (const b of fs.beams) box(b, b.b.id, 'beam', b.b.name);
+  for (const p of [...faceHoles(S, f), ...fs.holes]) {
+    const isSel = !!sel && sel.kind === 'hole' && sel.id === p.o.id, r = Math.max(4, p.o.dia / 2 * view.s);
+    if (isSel) out.push(el('circle', { cx: X(p.u), cy: Y(p.z), r: r + 5, fill: C.acc, 'fill-opacity': 0.3 }));
+    out.push(el('circle', { cx: X(p.u), cy: Y(p.z), r, fill: C.paper, stroke: p.o.status === 'permitted' ? C.warn : C.fg, 'stroke-width': 2 }));
+    if (sc.showLabels) out.push(text(X(p.u) + r + 3, Y(p.z), p.o.name, { ...small, align: 'left', base: 'middle' }));
+  }
   const markOf = (id: string) => sc.marks?.get(id);
+  const fade = sc.mode === 'construction';
+  if (fade) out.push('<g opacity="0.3">');
   for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
   // what is on the other face shows faintly, as seen through the wall
   for (const o of faceDevices(S, f)) device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id));
+  if (fade) out.push('</g>');
+  if (sc.draft?.type === 'beam' && sc.snap?.x != null) {
+    // the Греда being drawn along the face, as deep as a new one hangs
+    const along = (p: { x: number; y: number }) => uOf(f, clamp(((p.x - f.wall.x1) * (f.wall.x2 - f.wall.x1) + (p.y - f.wall.y1) * (f.wall.y2 - f.wall.y1)) / (f.L * f.L || 1), 0, 1));
+    const a = along(sc.draft.pts[0]!), b = along({ x: sc.snap.x, y: sc.snap.y! });
+    out.push(el('rect', { x: X(Math.min(a, b)), y: Y(f.H), width: Math.abs(b - a) * view.s, height: BEAM_DEPTH * view.s, fill: C.acc, 'fill-opacity': 0.3, stroke: C.acc, 'stroke-dasharray': '8 4' }));
+  }
   if (sc.draft?.type === 'cable') cable(sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
   if (sc.snap?.kind && (!sc.isTouchOnly || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
