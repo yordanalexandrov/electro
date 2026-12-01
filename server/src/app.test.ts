@@ -151,6 +151,17 @@ describe('PUT /api/projects/:id', () => {
     expect(await get(p.id)).toMatchObject({ rev: 5, writeId: null });
   });
 
+  it('takes a retry of the write it already took on top of it, not as a Конфликт (#82)', async () => {
+    const { body: p } = await create({ name: 'Баня', from: 'empty' });
+    const data = (await get(p.id)).data;
+    await put(p.id, { data, baseRev: 1, writeId: 'w-1' });
+    // the answer was lost; the retry carries what changed since, with the same baseRev and writeId
+    const more = { ...data, name: 'Моята баня' };
+    expect(await put(p.id, { data: more, baseRev: 1, writeId: 'w-1' })).toEqual({ status: 200, body: { rev: 3 } });
+    expect(await get(p.id)).toMatchObject({ rev: 3, name: 'Моята баня', writeId: 'w-1' });
+    expect(await versionsOf(p.id)).not.toContainEqual(expect.objectContaining({ label: expect.stringContaining('Конфликт') }));
+  });
+
   it('refuses a writeId that is not a short string with 400', async () => {
     const { body: p } = await create({ name: 'Баня', from: 'empty' });
     const data = (await get(p.id)).data;

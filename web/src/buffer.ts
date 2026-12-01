@@ -4,6 +4,7 @@
 // read through the migration chain, so a buffer written before a deploy is
 // in the current schema when it is sent.
 import { readProject, type Project } from '@electro/shared';
+import type { ProjectWithData } from './api.ts';
 
 const key = (id: string) => `electro.unsaved.${id}`;
 
@@ -59,7 +60,7 @@ export function dropUnsaved(store: Storage, id: string): void {
  * reload, §4.3 т. 2–4): the buffer is on the server's rev, and only what
  * changed after it goes up, with no Конфликт against its own write (#82).
  */
-export function toSend(unsaved: Unsaved | null, server: { data: Project; rev: number; writeId?: string | null }): Unsaved | null {
+export function toSend(unsaved: Unsaved | null, server: Pick<ProjectWithData, 'data' | 'rev' | 'writeId'>): Unsaved | null {
   if (!unsaved) return null;
   const taken = unsaved.writeId !== undefined && unsaved.writeId === server.writeId;
   const pending: Unsaved = taken ? { data: unsaved.data, baseRev: server.rev } : unsaved;

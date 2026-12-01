@@ -17,7 +17,7 @@ export interface ProjectMeta {
 export type ProjectWithData = ProjectMeta & {
   data: Project;
   /** the writeId of the last write the server took; null when that write did not bring one (#82) */
-  writeId?: string | null;
+  writeId: string | null;
 };
 
 /** A Версия as the history lists it (spec #27, §4.3 т. 5–8). */

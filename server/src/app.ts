@@ -145,7 +145,9 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
       versions.auto(row.id, baseRev, JSON.stringify(read.project), 'запис в Изтрит Проект');
       return deleted(reply);
     }
-    if (baseRev !== row.rev) {
+    // a retry of the write taken last, whose answer was lost: the same client, so it goes on top, not as a Конфликт (#82)
+    const retry = writeId !== null && writeId === row.write_id;
+    if (baseRev !== row.rev && !retry) {
       // a Конфликт: the document turned away is kept, whichever state the user then picks
       const device = cleanText(req.body.device);
       versions.auto(row.id, baseRev, JSON.stringify(read.project), `преди Конфликт${device ? `, от ${device}` : ''}`);
@@ -261,7 +263,8 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     // the Project keeps its current name: a rename is not undone by a restore
     const restored = { ...read.project, name: row.name };
     if (write(row.id, restored, row.rev) === null) return conflict(reply, find(row.id)!);
-    return { ...meta(find(row.id)!), data: restored };
+    const after = find(row.id)!;
+    return { ...meta(after), writeId: after.write_id, data: restored };
   });
 
   app.all('/api/*', async (_req, reply) => notFound(reply));

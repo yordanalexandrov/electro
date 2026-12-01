@@ -51,7 +51,10 @@ let sent: { writeId: string; baseRev: number } | null = null;
 const sync = createSync({
   read: () => app.S,
   put: (data, baseRev, keepalive) => {
-    sent = { writeId: newWriteId(), baseRev };
+    // a retry against the same rev is the same write: if the first one was taken and its answer lost, the server
+    // takes the retry on top of it, and after a reload the buffer still names the write that was taken
+    if (sent?.baseRev !== baseRev) sent = { writeId: newWriteId(), baseRev };
+    // in the buffer before it goes out, so a reload while it is on its way can tell whether it was taken
     keepUnsaved(baseRev);
     return api.put(app.projectId!, data, baseRev, keepalive, { device: DEVICE, writeId: sent.writeId, ...(keepLabel ? { keep: keepLabel } : {}) });
   },

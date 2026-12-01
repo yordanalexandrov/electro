@@ -32,15 +32,12 @@ export function openDb(path: string): Db {
     );
     CREATE INDEX IF NOT EXISTS versions_project ON versions (project_id, created_at);
   `);
+  // write_id (#82): the writeId of the last PUT the server took, null when the last write was not one
   addColumn(db, 'projects', 'write_id', 'TEXT');
   return db;
 }
 
-/**
- * Adds a column a database made before it was in `CREATE TABLE` lacks.
- * `write_id` (#82): the writeId of the last PUT the server took, null when
- * the last write was not one (a rename, a restored Версия).
- */
+/** Adds a column that a database made before it was in `CREATE TABLE` lacks. */
 function addColumn(db: Db, table: string, column: string, type: string): void {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
