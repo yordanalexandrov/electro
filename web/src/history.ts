@@ -1,7 +1,7 @@
 // The history of the open Project (spec #27, §4.3 т. 5–8): „Запази версия“,
 // rename, delete, „Възстанови“ and „Нов Вариант от тази Версия“. The server
 // makes the Автоматични Версии; this only shows them and acts on them.
-import { api, ApiError, type ProjectWithData, type VersionMeta } from './api.ts';
+import { api, errText, type ProjectWithData, type VersionMeta } from './api.ts';
 import { fmtDate } from './origin.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
@@ -17,7 +17,6 @@ export interface HistoryHooks {
 let hooks: HistoryHooks;
 let items: VersionMeta[] = [];
 
-const errText = (err: unknown) => err instanceof ApiError ? err.message : 'Няма връзка със сървъра.';
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
 
 /** How the history names a Версия: its name, or that the system made it and why. */

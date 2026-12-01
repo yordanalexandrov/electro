@@ -4,13 +4,14 @@
 // saved to the server by `sync.ts`; what is not on the server yet waits in
 // localStorage (`buffer.ts`) and goes up from there after a reload.
 import { sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
-import { api, ApiError, type NewProject, type ProjectWithData } from './api.ts';
+import { api, ApiError, errText, type NewProject, type ProjectMeta } from './api.ts';
 import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
 import { deviceName } from './device.ts';
 import { initHistory } from './history.ts';
 import { redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
+import { showPocOffer } from './pocOffer.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitBtn, openModal, rebuild, toast, updateUI } from './ui.ts';
@@ -23,6 +24,8 @@ const SYNC_TEXT: Record<SyncStatus, string> = { saved: 'Записано', savin
 
 /** what was last sent or loaded, so a commit that changed nothing (a selection) writes nothing */
 let lastJson = '';
+/** the open Project, once the server answered a write with 410: what was unsaved is in an Автоматична Версия, so it may be left */
+let goneId: string | null = null;
 
 /** where this client's writes come from, for the labels of Автоматични Версии */
 const DEVICE = deviceName(navigator.userAgent);
@@ -49,11 +52,16 @@ function store(): Storage {
 }
 const NO_STORAGE: Storage = { length: 0, key: () => null, getItem: () => null, setItem: () => { throw new Error('no storage'); }, removeItem: () => {}, clear: () => {} };
 
+/** A write the server refused: a Конфликт (409), a client from before a deploy (409 reload), an Изтрит Проект (410). */
 function onRejected(err: unknown): void {
-  const refused = err instanceof ApiError && err.status === 409 ? err.body : null;
-  if (refused?.error === 'conflict') showConflict(refused.rev as number, (refused.data as Project | null) ?? null);
-  else if (refused?.error === 'reload') showNewVersion();
-  else toast(errText(err));
+  const refused = err instanceof ApiError ? err : null;
+  if (refused?.status === 409 && refused.body.error === 'conflict') showConflict(refused.body.rev as number, (refused.body.data as Project | null) ?? null);
+  else if (refused?.status === 409 && refused.body.error === 'reload') showNewVersion();
+  else if (refused?.status === 410) {
+    // the server kept what was sent as an Автоматична Версия, so the buffer has nothing more to bring back
+    goneId = app.projectId; dropUnsaved(store(), goneId!);
+    askRestoreDeleted();
+  } else toast(errText(err));
 }
 
 /** the browser did not take the buffer once already; said once per page */
@@ -66,8 +74,6 @@ function keepUnsaved(baseRev: number): void {
   toast('Браузърът не пази незаписаното: не презареждайте, докато няма връзка.');
 }
 
-/** What to tell the user about a failed request: the server's message, or that it could not be reached. */
-const errText = (err: unknown) => err instanceof ApiError ? err.message : 'Няма връзка със сървъра.';
 
 function showStatus(s: SyncStatus): void {
   const el = $('syncState');
@@ -80,8 +86,9 @@ function noteChange(): void {
   const json = JSON.stringify(app.S);
   if (json === lastJson) return;
   lastJson = json;
-  // kept before it is sent, so a reload or a lost connection does not lose it
-  keepUnsaved(sync.rev);
+  // kept before it is sent, so a reload or a lost connection does not lose it;
+  // not for an Изтрит Проект, whose changes are already in an Автоматична Версия
+  if (app.projectId !== goneId) keepUnsaved(sync.rev);
   sync.changed();
 }
 
@@ -133,19 +140,19 @@ async function openProject(id: string): Promise<void> {
   api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });
 }
 
-/** Makes `p` the open Project at its rev: a fresh start for undo and for saving. */
-function load(p: ProjectWithData): void {
+/**
+ * Makes `p` the open Project at its rev: a fresh start for undo and for
+ * saving, nothing unsaved and no Конфликт waiting. Opening, a restored Версия,
+ * a quiet reload and „Зареди тяхното“ all come through here.
+ */
+function load(p: { id: string; data: Project; rev: number }): void {
   app.projectId = p.id;
-  show(p.data, p.rev);
-}
-
-/** Shows `data` as the open Project at `rev`, with nothing unsaved and no history. */
-function show(data: Project, rev: number): void {
-  app.S = data;
+  goneId = null;
+  app.S = p.data;
   app.sel = null; app.draft = null;
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
-  sync.open(rev);
+  sync.open(p.rev);
   setConflict(null);
   keepLabel = null;
   rebuild(); renderSide(); updateUI();
@@ -173,7 +180,7 @@ async function checkRemote(): Promise<void> {
   try { p = await api.get(id); } catch { return; }
   if (app.projectId !== id) return;
   // something may have changed here while it was loading
-  if (sync.check(p.rev) === 'reload') { show(p.data, p.rev); toast('Проектът е обновен с промени от друго устройство'); }
+  if (sync.check(p.rev) === 'reload') { load({ id, data: p.data, rev: p.rev }); toast('Проектът е обновен с промени от друго устройство'); }
 }
 
 /** A Конфликт waiting for an answer: the rev the server had, and its state when the answer had it. */
@@ -207,7 +214,7 @@ async function loadTheirs(): Promise<void> {
   }
   // mine is the rejected state: the server kept it as an Автоматична Версия „преди Конфликт, от <device>“ on the 409 (#33)
   dropUnsaved(store(), id);
-  show(data, rev);
+  load({ id, data, rev });
   toast('Заредено е състоянието от другото устройство');
 }
 
@@ -228,6 +235,7 @@ async function checkSchema(): Promise<void> {
   try { if ((await api.health()).schema > SCHEMA_VERSION) showNewVersion(); } catch { /* no connection */ }
 }
 
+
 // --- the list
 
 function showList(on: boolean): void {
@@ -237,6 +245,7 @@ function showList(on: boolean): void {
 
 async function showProjects(): Promise<void> {
   showList(true);
+  showPocOffer(go);
   const ul = $('pItems');
   try {
     app.projects = await api.list();
@@ -250,12 +259,22 @@ async function showProjects(): Promise<void> {
 
 function renderItems(): void {
   const live = (app.projects ?? []).filter((p) => !p.deletedAt);
+  renderDeleted((app.projects ?? []).filter((p) => p.deletedAt));
   const ul = $('pItems');
   ul.innerHTML = live.length
     ? live.map((p) => `<li data-id="${esc(p.id)}"${p.id === app.projectId ? ' class="cur"' : ''}>
         <button class="pOpen" data-act="open"><b>${esc(p.name)}</b><span class="muted small">променен ${fmtDate(p.updatedAt)} ${fmtTime(p.updatedAt)}</span></button>
-        <button data-act="rename">Преименувай</button><button data-act="duplicate" title="Нов Вариант от текущото състояние">Дублирай</button></li>`).join('')
+        <button data-act="rename">Преименувай</button><button data-act="duplicate" title="Нов Вариант от текущото състояние">Дублирай</button><button data-act="delete" class="danger">Изтрий</button></li>`).join('')
     : `<li class="muted">Няма Проекти. Създайте първия отгоре.</li>`;
+}
+
+/** The folded „Изтрити“ under the list (§4.4 т. 3); hidden while there are none. */
+function renderDeleted(gone: ProjectMeta[]): void {
+  $('pDeletedBox').hidden = !gone.length;
+  $('pDeletedN').textContent = String(gone.length);
+  $('pDeleted').innerHTML = gone.map((p) => `<li data-id="${esc(p.id)}">
+      <span class="pName"><b>${esc(p.name)}</b><span class="muted small">изтрит ${fmtDate(p.deletedAt!)} ${fmtTime(p.deletedAt!)}</span></span>
+      <button data-act="restore">Възстанови</button><button data-act="forever" class="danger">Изтрий завинаги</button></li>`).join('');
 }
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
@@ -281,13 +300,73 @@ async function onItem(e: MouseEvent): Promise<void> {
   if (btn.dataset.act === 'duplicate') {
     if (id === app.projectId && !(await savedNow())) return;
     await guard(async () => { const v = await api.duplicate(id); toast(`Направен е Вариант „${v.name}“`); await showProjects(); });
+    return;
   }
+  if (btn.dataset.act === 'delete') {
+    if (id === app.projectId && !(await savedNow())) return;
+    await guard(async () => {
+      await api.remove(id);
+      if (id === app.projectId) closeProject();
+      toast(`„${p.name}“ е в Изтрити`);
+      await showProjects();
+    });
+    return;
+  }
+  if (btn.dataset.act === 'restore') {
+    await guard(async () => { await api.restore(id); toast(`„${p.name}“ е възстановен`); await showProjects(); });
+    return;
+  }
+  if (btn.dataset.act === 'forever') askForever(p);
+}
+
+/** „Изтрий завинаги“ asks first: the Project and all its Версии go and cannot be brought back. */
+function askForever(p: ProjectMeta): void {
+  openModal(`<h2>Изтрий завинаги</h2><p>„${esc(p.name)}“ ще бъде изтрит заедно с всичките си Версии. Това не може да се отмени.</p>
+    <div class="row"><button id="mOk" class="danger">Изтрий завинаги</button><button id="mNo">Отказ</button></div>`);
+  $('mOk').onclick = () => void guard(async () => {
+    await api.remove(p.id, true);
+    dropUnsaved(store(), p.id);
+    closeModal();
+    toast(`„${p.name}“ е изтрит завинаги`);
+    await showProjects();
+  });
+  $('mNo').onclick = closeModal;
+}
+
+/**
+ * The open Project was deleted (410, §4.4 т. 4). The server kept what
+ * was sent as an Автоматична Версия; bringing the Project back writes it again
+ * on top, against the rev it had.
+ */
+function askRestoreDeleted(): void {
+  const id = app.projectId!;
+  openModal(`<h2>Проектът е изтрит</h2><p>„${esc(app.S.name)}“ е изтрит. Промените ви са запазени като Автоматична Версия.</p>
+    <div class="row"><button id="mOk" class="primary">Възстанови го с моите промени</button><button id="mNo">Затвори</button></div>`);
+  $('mOk').onclick = () => void guard(async () => {
+    await api.restore(id);
+    closeModal();
+    if (id !== app.projectId) return;
+    goneId = null;
+    // a write from another device meanwhile makes this a Конфликт: its 409 opens the dialog through onRejected
+    sync.open(sync.rev); lastJson = ''; noteChange();
+    await sync.flush();
+  });
+  $('mNo').onclick = () => { closeModal(); if (id === app.projectId) { closeProject(); go(null); } };
+}
+
+/** Leaves the open Project without saving: it is gone from the server, or deleted. */
+function closeProject(): void {
+  // nothing unsaved of it may come back on the next open: it is on the server or in an Автоматична Версия
+  if (app.projectId) dropUnsaved(store(), app.projectId);
+  app.projectId = null;
+  sync.open(0);
+  setConflict(null);
 }
 
 /** Writes the open Project now; false (and a toast) when it could not be saved. */
 async function savedNow(): Promise<boolean> {
   await sync.flush();
-  if (sync.status === 'saved') return true;
+  if (sync.status === 'saved' || app.projectId === goneId) return true;
   toast('Отвореният Проект още не е записан. Опитайте пак след малко.');
   return false;
 }
@@ -327,6 +406,7 @@ function newFromJson(): void {
 export function initProjects(): void {
   setOnCommit(noteChange);
   $('pItems').onclick = (e) => void onItem(e);
+  $('pDeleted').onclick = (e) => void onItem(e);
   $('pNewEmpty').onclick = () => askName('Нов празен проект', 'Нов проект', 'Създай', (name) => createAndOpen({ from: 'empty', name }));
   $('pNewSample').onclick = () => askName('Нов примерен проект', sampleProject().name, 'Създай', (name) => createAndOpen({ from: 'sample', name }));
   $('pNewJson').onclick = newFromJson;
