@@ -4,7 +4,7 @@
 // „Достъпна среда“. Pure functions of the Project; the text of each Проверка is in
 // the catalog in shared/.
 import { num, type Device, type Frame, type Furniture, type Module, type Project, type Room, type RoomKind } from '@electro/shared';
-import { devPos, placeFace, deviceRoom, roomArea, wallById, wallLen, type XY } from './geometry.ts';
+import { devPos, distToFurniture, placeFace, deviceRoom, roomArea, wallById, wallLen, type XY } from './geometry.ts';
 
 /** One place where a Проверка за разположение fails, with the value against the norm. */
 export interface PlacementFinding {
@@ -79,18 +79,11 @@ function nearWet(P: Project, f: Frame): string | null {
   let best: { d: number; name: string } | null = null;
   for (const fu of P.layout.furniture) {
     if (!WET.test(fu.name)) continue;
-    const d = distRect(p, fu);
+    const d = distToFurniture(p, fu);
     if (!best || d < best.d) best = { d, name: fu.name };
   }
   const limit = P.settings.wetDistance;
   return best && best.d < limit - EPS ? `${m(best.d)} < ${m(limit)} (${best.name})` : null;
-}
-
-/** The plan distance from `p` to the footprint of a мебел (a `w` × `d` rectangle about (x, y), turned by `a`). */
-function distRect(p: XY, f: Furniture): number {
-  const a = f.a ?? 0, dx = p.x - f.x, dy = p.y - f.y;
-  const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
-  return Math.hypot(Math.max(Math.abs(u) - f.w / 2, 0), Math.max(Math.abs(v) - f.d / 2, 0));
 }
 
 /** How far from a door Р3 looks for a ключ, m. */

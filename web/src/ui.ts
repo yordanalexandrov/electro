@@ -38,7 +38,7 @@ export function setTool(id: ToolId): void {
 export function updateUI(): void {
   document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
   $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
-  $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts);
+  $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
@@ -171,6 +171,8 @@ function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updat
 function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
 /** The layer of the belts (§10 т. 7); they show anyway while the tool „Кабел“ is active. */
 function toggleBelts(): void { app.showBelts = !app.showBelts; savePref(); render(); updateUI(); }
+/** The layer of the zones 0/1/2 in the баня (§10 т. 7). */
+function toggleZones(): void { app.showBathZones = !app.showBathZones; savePref(); render(); updateUI(); }
 
 function bindKeyboard(): void {
   window.addEventListener('keydown', (e) => {
@@ -208,6 +210,7 @@ function bindKeyboard(): void {
     if (k === 'X') { toggleXray(); }
     if (k === 'N') { toggleLabels(); }
     if (k === 'P') { toggleBelts(); }
+    if (k === 'Z') { toggleZones(); }
   });
   window.addEventListener('keyup', (e) => { if (e.key === ' ') app.spaceDown = false; if (e.key === 'Shift' && app.shiftDown) { app.shiftDown = false; render(); } });
   window.addEventListener('blur', () => { app.shiftDown = false; });
@@ -246,7 +249,7 @@ function bindButtons(): void {
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
   $('btnFit').onclick = () => fitBtn(false); $('btnTop').onclick = () => fitBtn(true);
-  $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels; $('btnBelts').onclick = toggleBelts;
+  $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels; $('btnBelts').onclick = toggleBelts; $('btnZones').onclick = toggleZones;
   $('btnOrtho').onclick = () => { app.ortho = !app.ortho; updateUI(); };
   $('zoomIn').onclick = () => zoomBtn(1.25); $('zoomOut').onclick = () => zoomBtn(1 / 1.25);
   $('ceilH').onchange = (e) => { if (!editable()) { updateUI(); return; } pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };

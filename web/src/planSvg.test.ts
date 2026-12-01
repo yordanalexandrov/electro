@@ -52,15 +52,24 @@ describe('Планът като SVG', () => {
 
   describe('the layout', () => {
     it('fills a Room on the floor and writes its area in the middle', () => {
-      const p = room(); p.layout.rooms.push({ id: 'r1', name: '', kind: null, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
+      const p = room(); p.layout.rooms.push({ id: 'r1', name: '', kind: null, bonding: false, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
       const svg = renderPlan(scene(p));
       expect(tags(svg, 'polygon')[0]).toMatchObject({ points: '10,20 110,20 110,120 10,120', fill: '#floor', 'fill-opacity': '0.75' });
       expect(tags(svg, 'text').find((t) => t.x === '60' && t.y === '70')).toBeDefined();
       expect(texts(svg)).toContain('4,00 м²');
     });
 
+    it('draws the zones 0/1/2 around a вана with their layer on, and nothing of them with it off', () => {
+      const p = room(); p.layout.furniture.push({ name: 'Вана', x: 1, y: 0.41, w: 1.7, d: 0.7, h: 0.55 });
+      const zones = (svg: string) => tags(svg, 'polygon').filter((t) => t['data-zone']);
+      expect(zones(renderPlan(scene(p)))).toEqual([]);
+      const on = zones(renderPlan(scene(p, { bathZones: true })));
+      expect(on.map((t) => t['data-zone'])).toEqual(['2', '1']);
+      expect(on[1]!.points).toBe('17.5,23 102.5,23 102.5,58 17.5,58');
+    });
+
     it('names a Стая over its area, and outlines it when selected or marked', () => {
-      const p = room(); p.layout.rooms.push({ id: 'r1', name: 'Баня', kind: null, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
+      const p = room(); p.layout.rooms.push({ id: 'r1', name: 'Баня', kind: null, bonding: false, area: 4, pts: [[0, 0], [2, 0], [2, 2], [0, 2]] });
       expect(texts(renderPlan(scene(p)))).toEqual(expect.arrayContaining(['Баня', '4,00 м²']));
       expect(tags(renderPlan(scene(p, { sel: { kind: 'room', id: 'r1' } })), 'polygon')[0]).toMatchObject({ stroke: '#acc' });
       const marked = renderPlan(scene(p, { marks: new Map([['r1', 'warning']]) }));
@@ -129,7 +138,7 @@ describe('Планът като SVG', () => {
       const at = { wallId: null, x: 1, y: 1, z: null };
       p.devices.push(
         { id: 'panel', type: 'panel', name: 'panel', ...at }, { id: 'box', type: 'box', name: 'box', ...at },
-        { id: 'frame', type: 'frame', name: 'frame', ...at, ...frameFromTemplate('socket1', null) }, { id: 'light', type: 'light', name: 'light', ...at, power: 15 },
+        { id: 'frame', type: 'frame', name: 'frame', ...at, ...frameFromTemplate('socket1', null) }, { id: 'light', type: 'light', name: 'light', ...at, power: 15, ip: 'IP20' },
       );
       const svg = renderPlan(scene(p, { showLabels: false }));
       expect(texts(svg)).toEqual(['Т']);
@@ -200,7 +209,7 @@ describe('Планът като SVG', () => {
     /** Табло T feeds the lamp L on the Верига V1 (Каб1) and the lamp M on V2 (Каб2); Каб3 to N has no Верига. */
     function fed(): Project {
       const p = room();
-      const lamp = (id: string, x: number) => ({ id, type: 'light' as const, name: id, wallId: null, x, y: 2, z: null, power: 15 });
+      const lamp = (id: string, x: number) => ({ id, type: 'light' as const, name: id, wallId: null, x, y: 2, z: null, power: 15, ip: 'IP20' });
       p.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.5, side: 1, z: 1.5 }, lamp('L', 1), lamp('M', 3), lamp('N', 2));
       p.breakers.push({ id: 'Q1', panelId: 'T', parentId: null, kind: 'mcb', name: 'Q1', In: 10, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
       p.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q1', name: '', kc: null });

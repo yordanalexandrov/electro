@@ -97,7 +97,7 @@ function renderProps(): void {
       <label>Лице</label><div><button id="pFlip">Обърни към другата страна</button></div>`
       : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
       ${d.type === 'box' && w ? `<label>Монтаж</label><div><button id="pToCeil">Премести на тавана</button></div>` : ''}
-      ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>` : ''}
+      ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}` : ''}
       ${d.type === 'frame' ? frameProps(d) : ''}
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
@@ -109,7 +109,10 @@ function renderProps(): void {
       $('pT').onchange = (e) => { pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
       $('pFlip').onclick = () => { pushHistory(); d.side = -(d.side || 1); commit(); };
     }
-    if (d.type === 'light') $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
+    if (d.type === 'light') {
+      $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
+      $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); };
+    }
     if (d.type === 'frame') bindFrameProps(el, d);
     if (d.type === 'box' && w) { $('pToCeil').onclick = () => { pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
     $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
@@ -149,13 +152,16 @@ function renderProps(): void {
   }
 }
 
-/** IP of a Рамка: the choices of §7 т. 2, and the one it has if it is another. */
+/** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */
 const IP_CHOICES = ['IP20', 'IP44'];
+function ipSelect(ip: string): string {
+  const ips = IP_CHOICES.includes(ip) ? IP_CHOICES : [...IP_CHOICES, ip];
+  return `<label for="pIp">IP</label><select id="pIp">${ips.map((v) => `<option ${v === ip ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+}
 const SOCKET_KINDS: Record<string, string> = { schuko: 'шуко с капачета', 'schuko-ip44': 'шуко IP44', usb: 'USB' };
 
 /** The properties of a Рамка: IP, orientation and the editor of its Модули with the places 1–5 (§7 т. 1). */
 function frameProps(d: Frame): string {
-  const ips = IP_CHOICES.includes(d.ip) ? IP_CHOICES : [...IP_CHOICES, d.ip];
   const used = d.slots - freeSlots(d);
   const cells = slotCells(d).map((c, i) => {
     const n = i + 1;
@@ -170,7 +176,7 @@ function frameProps(d: Frame): string {
       : `<select data-keys="${i}" aria-label="Клавиши на ключ ${i + 1}"><option value="1" ${m.keys.length === 1 ? 'selected' : ''}>1 Клавиш</option><option value="2" ${m.keys.length === 2 ? 'selected' : ''}>2 Клавиша</option></select>`}
     <button data-rm="${i}" class="danger" aria-label="Махни Модул ${i + 1}">✕</button></div>`).join('');
   const full = freeSlots(d) < 1;
-  return `<label for="pIp">IP</label><select id="pIp">${ips.map((v) => `<option ${v === d.ip ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+  return `${ipSelect(d.ip)}
     <label for="pOrient">Ориентация</label><select id="pOrient"><option value="h" ${d.orient === 'h' ? 'selected' : ''}>хоризонтална</option><option value="v" ${d.orient === 'v' ? 'selected' : ''}>вертикална</option></select>
     <label for="pSlots">Места</label><select id="pSlots">${Array.from({ length: FRAME_SLOTS_MAX }, (_, i) => i + 1).map((n) => `<option ${n === d.slots ? 'selected' : ''} ${n < Math.max(1, used) ? 'disabled' : ''}>${n}</option>`).join('')}</select>
     <div class="full"><h4>Модули</h4><div class="slots" role="group" aria-label="Местата на Рамката">${cells}</div>
@@ -194,16 +200,18 @@ function bindFrameProps(el: HTMLElement, d: Frame): void {
   }));
 }
 
-/** The properties of a Стая: its name and its Вид (§7 т. 6). The polygon comes with the layout. */
+/** The properties of a Стая: its name, its Вид (§7 т. 6) and the additional bonding (§5). The polygon comes with the layout. */
 function renderRoom(r: Room): void {
   const S = app.S, el = $('tab-props');
   el.innerHTML = `<h3>Стая</h3><div class="props">
     <label for="pName">Име</label><input type="text" id="pName" value="${esc(r.name)}" placeholder="${esc(roomName(S, r))}">
     <label for="pKind">Вид</label><select id="pKind"><option value="" ${r.kind ? '' : 'selected'}>без вид (жилищна)</option>${RoomKindSchema.options.map((k) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${ROOM_KINDS[k]}</option>`).join('')}</select>
+    <label for="pBond">Изравняване</label><label class="small"><input type="checkbox" id="pBond" ${r.bonding ? 'checked' : ''}> допълнително изравняване на потенциалите</label>
     ${r.area ? `<label>Площ</label><div class="num">${fmt(r.area)} м²</div>` : ''}</div>
-    <p class="small muted">Видът решава подразбиранията и Проверките за устройствата в Стаята: гнездо в баня например е IP44. Стая без вид се смята за жилищна и дава Предупреждение Л7.</p>`;
+    <p class="small muted">Видът решава подразбиранията и Проверките за устройствата в Стаята: гнездо и лампа в баня например са IP44. Стая без вид се смята за жилищна и дава Предупреждение Л7. Баня без допълнително изравняване на потенциалите дава Грешка Б6.</p>`;
   $('pName').onchange = (e) => { pushHistory(); r.name = val(e).trim(); commit(); };
   $('pKind').onchange = (e) => { pushHistory(); const v = val(e); r.kind = v ? RoomKindSchema.parse(v) : null; commit(); };
+  $('pBond').onchange = (e) => { pushHistory(); r.bonding = (e.target as HTMLInputElement).checked; commit(); };
 }
 
 function renderList(): void {

@@ -16,11 +16,11 @@ function flat(): Project {
   const P = emptyProject();
   P.name = 'Апартамент 48 м²';
   P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
-  P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: 'living', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], area: 4 });
+  P.layout.rooms.push({ id: 'r1', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0], [4, 0], [4, 3], [0, 3]], area: 4 });
   P.devices.push(
     { id: 't', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
     { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
-    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15 },
+    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20' },
   );
   const mcb = (id: string) => ({ id, panelId: 't', parentId: null, kind: 'mcb' as const, name: id, In: 16, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
   P.breakers.push(mcb('Q1'), mcb('Q2'));
@@ -227,7 +227,7 @@ describe('Пакет за изпълнение: листове по Стаи', (
   it('prints one A3 sheet per Стая, after the general plans', () => {
     const P = closed();
     // a Стая „друга“ asks no гнезда (Р4)
-    P.layout.rooms.push({ id: 'r2', name: '', kind: 'other', pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
+    P.layout.rooms.push({ id: 'r2', name: '', kind: 'other', bonding: false, pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
     const sheets = packageSheets(input(P, { sections: only('plans', 'rooms') }));
     expect(sheets.map((s) => s.title)).toEqual(['План с трасетата', 'План с размери и височини', 'Стая Хол', 'Стая 2']);
     expect(sheets.slice(2).map((s) => s.size)).toEqual(['A3', 'A3']);
@@ -274,8 +274,8 @@ describe('Пакет за изпълнение: листове по Стаи', (
 
   it('lists the devices of the Стая with their place, height and Cables', () => {
     const P = closed();
-    P.layout.rooms.push({ id: 'r2', name: 'Баня', kind: 'bathroom', pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
-    P.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15 });
+    P.layout.rooms.push({ id: 'r2', name: 'Баня', kind: 'bathroom', bonding: false, pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
+    P.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15, ip: 'IP20' });
     const [hol, banya] = packageSheets(input(P, { sections: only('rooms') }));
     const table = hol!.html.split('class="devices"')[1]!;
     for (const t of ['Т1', 'Табло', 'К1', 'Рамка · гнездо', 'Л1', 'Лампа', 'стена С1', 'таван', '30 см', '150 см', 'Каб1', 'Каб2']) expect(table).toContain(t);

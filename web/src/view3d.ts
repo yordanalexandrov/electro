@@ -7,6 +7,7 @@ import {
   bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
 import { addDevice, commit, pushHistory } from './model.ts';
 import { levelSurface, wallZones } from './belts.ts';
+import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, beltsShown, snapOn, type Snap } from './state.ts';
 import { C, markColour, readColors } from './theme.ts';
@@ -24,7 +25,7 @@ interface T3State {
   camera: THREE.PerspectiveCamera;
   el: HTMLCanvasElement;
   controls: OrbitControls;
-  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gBelts: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
+  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gBelts: THREE.Group; gZones: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
   ray: THREE.Raycaster;
   ndc: THREE.Vector2;
   occ?: THREE.Raycaster;
@@ -60,8 +61,8 @@ export function init3D(): boolean {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.8));
   const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(6, 14, 9); scene.add(sun);
   const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-8, 6, -5); scene.add(fill);
-  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gBelts = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
-  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gBelts, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
+  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gBelts = new THREE.Group(); T3.gZones = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
+  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gBelts, T3.gZones, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
   T3.ray = new THREE.Raycaster(); T3.ndc = new THREE.Vector2();
   T3.G = { cyl: new THREE.CylinderGeometry(1, 1, 1, 10, 1), sph: new THREE.SphereGeometry(1, 16, 12), box: new THREE.BoxGeometry(1, 1, 1) };
   T3.mats = {}; T3.disp = []; T3.labels = []; T3.tip = null;
@@ -119,11 +120,15 @@ function seg3(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, r: number,
   if (ud) m.userData = ud; group.add(m);
 }
 function ball3(group: THREE.Group, p: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): THREE.Mesh { const m = new THREE.Mesh(T3.G.sph, mat); m.scale.setScalar(r); m.position.copy(p); if (ud) m.userData = ud; group.add(m); return m; }
+/** A zone in the баня: the nearer the water, the stronger the colour. */
+function zoneMat(zone: BathZone): THREE.Material {
+  return mat3('zone' + zone, () => new THREE.MeshBasicMaterial({ color: ZONE_COLOURS[zone], transparent: true, opacity: ZONE_OPACITY[zone], depthWrite: false, side: THREE.DoubleSide }));
+}
 export function rebuild3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, sel = app.sel, xray = app.xray;
   T3.disp.forEach((g) => g.dispose()); T3.disp = [];
-  [T3.gFloor, T3.gWalls, T3.gBelts, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
+  [T3.gFloor, T3.gWalls, T3.gBelts, T3.gZones, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
   T3.labels = []; document.querySelectorAll('#labels .lbl').forEach((e) => e.remove());
   const H = ceilH(S);
   const wallMat = lambert(C.wall3, xray ? { transparent: true, opacity: 0.28, depthWrite: false } : {});
@@ -156,6 +161,11 @@ export function rebuild3D(): void {
         const m = new THREE.Mesh(geo, beltMat); m.position.set(p.x, (z.z0 + z.z1) / 2, p.y); m.rotation.y = rot; T3.gBelts.add(m);
       }
     }
+  }
+  // the zones 0/1/2 in the баня (§10 т. 7): see-through prisms, shown by overlay3D
+  for (const z of zoneShapes(S)) {
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(z.pts.map((p) => new THREE.Vector2(p.x, p.y))), { depth: z.z1 - z.z0, bevelEnabled: false }); T3.disp.push(geo);
+    const m = new THREE.Mesh(geo, zoneMat(z.zone)); m.rotation.x = Math.PI / 2; m.position.y = z.z1; m.renderOrder = 3 - z.zone; T3.gZones.add(m);
   }
   // room floors and furniture (not pickable)
   const floorMat = lambert(C.floor, { side: THREE.DoubleSide });
@@ -269,6 +279,7 @@ export function overlay3D(): void {
   const g = T3.gOver; g.children.slice().forEach((o) => { g.remove(o); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
   if (T3.ceilGrid) { T3.ceilGrid.visible = ['cable', 'light', 'box'].includes(app.tool); T3.ceilGrid.position.y = ceilH(S); }
   T3.gBelts.visible = beltsShown();
+  T3.gZones.visible = app.showBathZones;
   T3.tip = null;
   const acc = mat3('accT', () => new THREE.MeshLambertMaterial({ color: C.acc, transparent: true, opacity: 0.45, depthWrite: false }));
   const mk = mat3('mk', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false }));

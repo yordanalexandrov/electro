@@ -1,5 +1,5 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Project, type Room, type Wall } from '@electro/shared';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Project, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { clamp, cm } from './util.ts';
 
@@ -164,6 +164,12 @@ export function placeFace(P: Project, p: Place, out = 0): XY {
 export function deviceRoom(P: Project, d: Place): Room | undefined {
   const p = placeFace(P, d, 0.05);
   return roomAt(P, p.x, p.y);
+}
+/** The plan distance from `p` to the footprint of a мебел (a `w` × `d` rectangle about (x, y), turned by `a`); 0 inside it. */
+export function distToFurniture(p: XY, f: Furniture): number {
+  const a = f.a ?? 0, dx = p.x - f.x, dy = p.y - f.y;
+  const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
+  return Math.hypot(Math.max(Math.abs(u) - f.w / 2, 0), Math.max(Math.abs(v) - f.d / 2, 0));
 }
 /** The area of a Стая, m²: from the layout when it has one, else of its polygon. */
 export function roomArea(r: Room): number {
