@@ -4,14 +4,14 @@
 // function of the Project, its Проверки, the sections picked and where it was
 // printed from; the dialog and the print are in `packageDialog.ts`.
 //
-// Printed today: the title sheet, the general plans, the sheets per Стая, the title
-// block on every sheet and the draft with its section „Нерешени грешки“ (#59, #61).
-// The sheets per Верига print the `circuits` they are given; the model has no Вериги
-// until #42, so the dialog keeps that section off. The other sections of §13 т. 2 are
-// listed so the dialog can show them, but print nothing yet.
+// Printed today: the title sheet, the general plans, the sheets per Стая and per
+// Верига, the title block on every sheet and the draft with its section „Нерешени
+// грешки“ (#59, #61). The other sections of §13 т. 2 are listed so the dialog can
+// show them, but print nothing yet.
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { CABLE_TYPES, WALL_T } from './constants.ts';
+import { breakerById, breakerLabel, circuitColour, circuitIB, circuitLabel, rcdOf } from './circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
 import { deviceLabel, symbolKey } from './frames.ts';
 import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from './geometry.ts';
@@ -42,8 +42,7 @@ export const PACKAGE_SECTIONS: readonly SectionDef[] = [
   { id: 'plans', title: 'Общи планове', what: 'план с трасетата и план с размери и височини, A3, М 1:50', byDefault: true, ready: true },
   { id: 'board', title: 'Табло', what: 'еднолинейна схема и Изглед отпред на всяко Табло', byDefault: true, ready: false },
   { id: 'rooms', title: 'Листове по Стаи', what: 'план на Стаята, четирите ѝ стени разгънати и таблица с устройствата', byDefault: true, ready: true },
-  // printed once the model has Вериги (#42): until then there is nothing to print in it
-  { id: 'circuits', title: 'Листове по Вериги', what: 'планът само с една Верига, Апаратът и ДТЗ, I_B ≤ I_n ≤ I_Z, устройствата и Кабелите с дължини', byDefault: false, ready: false },
+  { id: 'circuits', title: 'Листове по Вериги', what: 'планът само с една Верига, Апаратът и ДТЗ, I_B ≤ I_n ≤ I_Z, устройствата и Кабелите с дължини', byDefault: false, ready: true },
   { id: 'bom', title: 'Количествена сметка', what: 'по Стаи, по Вериги или обща, с „Откъде идва количеството“', byDefault: true, ready: false },
   { id: 'notes', title: 'Отклонения, нерешени грешки и стойности за уточняване', what: 'нерешените Грешки; с тях Пакетът е чернова и разделът е задължителен', byDefault: false, ready: true },
 ];
@@ -72,30 +71,46 @@ export interface PackageInput {
   origin?: string;
   /** how many values are left unresolved (§11) */
   unresolved: number;
-  /** the Вериги of `S` with their values; none until the model has Вериги (#42) */
-  circuits?: readonly PrintCircuit[];
 }
 
 /**
  * A Верига as the package prints it (§6 т. 6, §13 т. 2): what its sheet says about it
- * and which Cables are in it. The model of the Вериги (#42) hands these over; the package
- * does not compute them.
+ * and which Cables are in it, read once from the model.
  */
 export interface PrintCircuit {
   id: string;
+  /** its номер and name: „Q1 Контакти Хол“ */
   name: string;
-  /** the colour of the Верига on every sheet (§13 т. 4) */
+  /** the colour of the Верига on every sheet and on the Plan (`circuitColour`, §13 т. 4) */
   colour: string;
-  /** the Апарат with the current protection it hangs on: „C16“ */
+  /** the Апарат with the current protection it hangs on: „Q1 · автомат B16“ */
   breaker: string;
-  /** the ДТЗ over it: „ДТЗ 40 A / 30 mA“; null when there is none */
+  /** the ДТЗ or RCBO that protects it; null when there is none */
   rcd: string | null;
-  /** I_B, I_n and I_Z, A */
+  /** I_B and I_n, A */
   IB: number;
   In: number;
-  IZ: number;
+  /** I_Z, A; null until the model has the Участъци of a Кабел (#43) */
+  IZ: number | null;
+  /** a Кабел is on one Верига */
   cableIds: readonly string[];
 }
+
+/** The Вериги of the Project as the package prints them, in their order. */
+export function printCircuits(S: Project): PrintCircuit[] {
+  return S.circuits.map((c) => {
+    const b = breakerById(S, c.breakerId), rcd = rcdOf(S, c);
+    return {
+      id: c.id, name: circuitLabel(S, c), colour: circuitColour(S, c),
+      breaker: b ? breakerLabel(b) : '—', rcd: rcd ? breakerLabel(rcd) : null,
+      IB: circuitIB(S, c).value, In: b?.In ?? 0, IZ: null,
+      cableIds: S.cables.filter((x) => x.circuitId === c.id).map((x) => x.id),
+    };
+  });
+}
+
+/** The input with the Вериги of its Project read out, as the sheets use it. */
+type Prepared = PackageInput & { circuits: readonly PrintCircuit[] };
 
 export interface Sheet {
   title: string;
@@ -243,8 +258,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const unresolvedText = (n: number) => plural(n, 'стойност за уточняване', 'стойности за уточняване');
 export const errorsText = (n: number) => plural(n, 'нерешена грешка', 'нерешени грешки');
 
-function plans(inp: PackageInput): Sheet[] {
-  const { S, checks } = inp, circuits = inp.circuits ?? [];
+function plans(inp: Prepared): Sheet[] {
+  const { S, checks, circuits } = inp;
   const e = extent(S), k = planScale(e, A3_BOX), scale = `1:${k}`;
   const sheet = (title: string, dims: boolean, note: string): Sheet => ({
     title, size: 'A3', scale,
@@ -344,7 +359,7 @@ function devicesTable(S: Project, devices: Device[], circuits: readonly PrintCir
 }
 
 /** One A3 sheet per Стая (§13 т. 2, раздел 4): its plan, its walls unfolded with the belts and the table of its devices. */
-function roomSheets(inp: PackageInput): Sheet[] {
+function roomSheets(inp: Prepared): Sheet[] {
   const { S, checks } = inp;
   return S.layout.rooms.map((r) => {
     const walls = roomWalls(S, r);
@@ -359,7 +374,7 @@ function roomSheets(inp: PackageInput): Sheet[] {
     return {
       title, size: 'A3', scale,
       html: `<h2>${esc(title)} <span class="scale">М ${scale}</span></h2>
-        <div class="room-row"><div class="room-left"><div class="room-plan">${planSvg(S, e, kPlan, { labels: true, dims: false, checks })}</div>${devicesTable(S, devices, inp.circuits ?? [])}</div>
+        <div class="room-row"><div class="room-left"><div class="room-plan">${planSvg(S, e, kPlan, { labels: true, dims: false, checks })}</div>${devicesTable(S, devices, inp.circuits)}</div>
         <div class="elevs">${elevs || '<p class="note">Стаята не лежи по стени: няма какво да се разгъне.</p>'}</div></div>`,
     };
   });
@@ -373,17 +388,16 @@ const amps = (v: number) => `${fmt(v).replace(/,?0+$/, '')} A`;
  * devices, at the scale of the general plans; in the margin its Апарат and ДТЗ,
  * I_B ≤ I_n ≤ I_Z, its devices and its Cables with their lengths.
  */
-function circuitSheets(inp: PackageInput): Sheet[] {
+function circuitSheets(inp: Prepared): Sheet[] {
   const { S, checks } = inp;
   const e = extent(S), k = planScale(e, CIRCUIT_BOX), scale = `1:${k}`;
-  return (inp.circuits ?? []).map((v) => {
-    // in the colour of this Верига, also a Cable that carries Жила of another one as well
-    const cables = S.cables.filter((c) => v.cableIds.includes(c.id)).map((c) => ({ ...c, color: v.colour }));
+  return inp.circuits.map((v) => {
+    const cables = S.cables.filter((c) => v.cableIds.includes(c.id));
     const devices = [...new Set(cables.flatMap((c) => cableDevices(S, c)))];
     // the Project with only this Верига in it
     const circuitProject: Project = { ...S, cables, devices };
     const title = `Верига ${v.name}`;
-    const holds = v.IB <= v.In && v.In <= v.IZ;
+    const holds = v.IB <= v.In && (v.IZ === null || v.In <= v.IZ);
     const cableRows = cables.map((c) => {
       const L = cableLength(S, c);
       return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(typeLabel(c.type))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(L).value)} м</td></tr>`;
@@ -394,7 +408,7 @@ function circuitSheets(inp: PackageInput): Sheet[] {
         <div class="plan-row circuit"><div class="drawing">${planSvg(circuitProject, e, k, { labels: true, dims: false, checks })}</div>
         <div class="margin">
           <dl class="prov"><dt>Апарат</dt><dd>${esc(v.breaker)}</dd><dt>ДТЗ</dt><dd>${v.rcd ? esc(v.rcd) : 'няма'}</dd>
-            <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${amps(v.IB)} ≤ ${amps(v.In)} ≤ ${amps(v.IZ)} ${holds ? '<span class="ok">✓</span>' : '<span class="bad">✗ не е изпълнено</span>'}</dd></dl>
+            <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${amps(v.IB)} ≤ ${amps(v.In)}${v.IZ === null ? '' : ` ≤ ${amps(v.IZ)}`} ${holds ? '<span class="ok">✓</span>' : '<span class="bad">✗ не е изпълнено</span>'}${v.IZ === null ? '<br><span class="muted small">I_Z: предстои (от Участъците на Кабела)</span>' : ''}</dd></dl>
           <h3>Устройства</h3>${devicesTable(circuitProject, devices, [])}
           <h3>Кабели</h3><table class="cables"><tr><th>Кабел</th><th>Тип</th><th>L</th><th>Lз</th></tr>${cableRows || '<tr><td colspan="4" class="muted">Няма Кабели</td></tr>'}</table>
           <p class="note">L е по Трасето, а Lз е със запаса за кабел и гофре.</p>
@@ -404,10 +418,9 @@ function circuitSheets(inp: PackageInput): Sheet[] {
 }
 
 /** The package in the colour of the Вериги: a Cable in a Верига takes its colour on every sheet (§13 т. 4). */
-function inCircuitColours(inp: PackageInput): PackageInput {
+function inCircuitColours(inp: Prepared): Prepared {
   const colour = new Map<string, string>();
-  // a Cable with Жила of several Вериги takes the colour of the first
-  for (const v of inp.circuits ?? []) for (const id of v.cableIds) if (!colour.has(id)) colour.set(id, v.colour);
+  for (const v of inp.circuits) for (const id of v.cableIds) colour.set(id, v.colour);
   if (!colour.size) return inp;
   return { ...inp, S: { ...inp.S, cables: inp.S.cables.map((c) => (colour.has(c.id) ? { ...c, color: colour.get(c.id)! } : c)) } };
 }
@@ -444,7 +457,7 @@ function cover(inp: PackageInput, toc: Sheet[]): Sheet {
 
 /** The sheets of the package, in order. With unresolved Грешки „Нерешени грешки“ is always there (§13 т. 5). */
 export function packageSheets(given: PackageInput): Sheet[] {
-  const inp = inCircuitColours(given);
+  const inp = inCircuitColours({ ...given, circuits: printCircuits(given.S) });
   const on = (id: SectionId) => inp.sections.has(id);
   const body: Sheet[] = [];
   if (on('plans')) body.push(...plans(inp));

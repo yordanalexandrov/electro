@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Project } from '@electro/shared';
+import { emptyProject, type Circuit, type Project } from '@electro/shared';
+import { circuitColour } from './circuits.ts';
+import { renderPlan } from './planSvg.ts';
+import { C } from './theme.ts';
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkReport } from './validate.ts';
-import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versionText, type PackageInput, type PrintCircuit, type SectionId } from './package.ts';
+import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versionText, printCircuits, type PackageInput, type SectionId } from './package.ts';
 
 /**
  * A 4 m wall along the x axis with a panel (1 m) and a Рамка with a гнездо (3 m, 30 cm)
@@ -98,8 +101,8 @@ describe('Пакет за изпълнение: листовете', () => {
     expect(renderPackage(input(P))).toContain('<div class="v">1:100</div>');
   });
 
-  it('draws the Cables in their colour, dashed on the ceiling and solid on the wall', () => {
-    const [, routes] = packageSheets(input(flat()));
+  it('without Вериги draws the Cables in their colour, dashed on the ceiling and solid on the wall', () => {
+    const [, routes] = packageSheets(input(unwired(flat())));
     const lines = [...routes!.html.matchAll(/<line\b([^>]*)\/>/g)].map((m) => m[1]!);
     expect(lines.some((l) => l.includes('stroke="#2f7fd9"') && !l.includes('stroke-dasharray'))).toBe(true);
     expect(lines.some((l) => l.includes('stroke="#d98a2b"') && l.includes('stroke-dasharray'))).toBe(true);
@@ -295,29 +298,66 @@ describe('Пакет за изпълнение: листове по Стаи', (
   });
 });
 
-/** Two Вериги of the flat as #42 will hand them over: the contacts on Каб1 and the light on Каб2. */
-const CIRCUITS: PrintCircuit[] = [
-  { id: 'v1', name: 'В1 Контакти хол', colour: '#00aa00', breaker: 'C16', rcd: 'ДТЗ 40 A / 30 mA', IB: 6.52, In: 16, IZ: 19.5, cableIds: ['c1'] },
-  { id: 'v2', name: 'В2 Осветление', colour: '#aa00aa', breaker: 'B10', rcd: null, IB: 0.07, In: 10, IZ: 8, cableIds: ['c2'] },
-];
+/**
+ * The Вериги of `P` (the flat or the closed one) made plain to check: Q1 (B16) under a ДТЗ 40 A / 30 mA
+ * in green with Kс 1, so I_B of the гнездо is 300 W / 230 V = 1,3 A; Q2 (B10) without a ДТЗ in purple
+ * with Kс 1, so I_B of the lamp is 15 W / 230 V = 0,07 A.
+ */
+function wired(P: Project): Project {
+  const q1 = P.breakers.find((b) => b.id === 'Q1')!, q2 = P.breakers.find((b) => b.id === 'Q2')!;
+  P.breakers.unshift({ ...q1, id: 'F1', kind: 'rcd', name: 'F1', In: 40, idn: 30, width: 2 });
+  q1.parentId = 'F1';
+  q2.In = 10;
+  const [v1, v2] = P.circuits as [Circuit, Circuit];
+  Object.assign(v1, { kc: 1, color: '#00aa00' });
+  Object.assign(v2, { kc: 1, color: '#aa00aa' });
+  return P;
+}
 /** The stroke colours of the lines and polylines in `html`. */
 const strokes = (html: string) => new Set([...html.matchAll(/<(?:line|polyline)\b[^>]*stroke="(#[0-9a-f]{6})"/g)].map((m) => m[1]));
+/** `P` without Вериги: its Cables on none. */
+function unwired(P: Project): Project {
+  P.circuits = []; P.breakers = [];
+  for (const c of P.cables) c.circuitId = null;
+  return P;
+}
+
+describe('Пакет за изпълнение: Веригите от модела', () => {
+  it('reads each Верига with its номер and name, colour, Апарат, ДТЗ, I_B, I_n and Cables', () => {
+    expect(printCircuits(wired(flat()))).toEqual([
+      { id: 'V1', name: 'Q1 Контакти', colour: '#00aa00', breaker: 'Q1 · автомат B16', rcd: 'F1 · ДТЗ 40 A / 30 mA A', IB: expect.closeTo(1.304, 3), In: 16, IZ: null, cableIds: ['c1'] },
+      { id: 'V2', name: 'Q2 Осветление', colour: '#aa00aa', breaker: 'Q2 · автомат B10', rcd: null, IB: expect.closeTo(0.0652, 4), In: 10, IZ: null, cableIds: ['c2'] },
+    ]);
+  });
+
+  it('gives a Верига without a kept colour the same one as the Plan does', () => {
+    const P = flat();
+    const [v1] = printCircuits(P);
+    expect(v1!.colour).toBe(circuitColour(P, P.circuits[0]!));
+  });
+
+  it('has none without Вериги', () => {
+    expect(printCircuits(unwired(flat()))).toEqual([]);
+  });
+});
 
 describe('Пакет за изпълнение: листове по Вериги', () => {
-  it('is not picked by default, and prints one A3 sheet per Верига after the sheets per Стая when picked', () => {
+  it('is in the dialog, not picked by default, and prints one A3 sheet per Верига after the sheets per Стая', () => {
+    expect(PACKAGE_SECTIONS.find((s) => s.id === 'circuits')!.ready).toBe(true);
     expect(defaultSections(checkReport(flat())).has('circuits')).toBe(false);
-    const sheets = packageSheets(input(flat(), { sections: only('rooms', 'circuits'), circuits: CIRCUITS }));
-    expect(sheets.map((s) => s.title)).toEqual(['Стая Хол', 'Верига В1 Контакти хол', 'Верига В2 Осветление']);
+    const sheets = packageSheets(input(wired(flat()), { sections: only('rooms', 'circuits') }));
+    expect(sheets.map((s) => s.title)).toEqual(['Стая Хол', 'Верига Q1 Контакти', 'Верига Q2 Осветление']);
     expect(sheets.map((s) => s.size)).toEqual(['A3', 'A3', 'A3']);
     expect(sheets[1]!.scale).toBe('1:50');
   });
 
   it('prints nothing while the Project has no Вериги', () => {
-    expect(titles(input(flat(), { sections: only('circuits') }))).toEqual([]);
+    // a Cable on no Верига is a Грешка: only „Нерешени грешки“ is printed
+    expect(titles(input(unwired(flat()), { sections: only('circuits') }))).toEqual(['Нерешени грешки']);
   });
 
   it('draws the plan with only its Верига', () => {
-    const [v1, v2] = packageSheets(input(flat(), { sections: only('circuits'), circuits: CIRCUITS }));
+    const [v1, v2] = packageSheets(input(wired(flat()), { sections: only('circuits') }));
     expect(strokes(v1!.html).has('#00aa00')).toBe(true);
     expect(strokes(v1!.html).has('#aa00aa')).toBe(false);
     expect(v1!.html).toContain('>К1<');
@@ -325,16 +365,23 @@ describe('Пакет за изпълнение: листове по Вериги
     expect(strokes(v2!.html).has('#00aa00')).toBe(false);
   });
 
-  it('gives the Апарат, the ДТЗ and I_B ≤ I_n ≤ I_Z, marked when it does not hold', () => {
-    const [v1, v2] = packageSheets(input(flat(), { sections: only('circuits'), circuits: CIRCUITS }));
-    for (const t of ['C16', 'ДТЗ 40 A / 30 mA', '6,52 A ≤ 16 A ≤ 19,5 A', '✓']) expect(v1!.html).toContain(t);
-    expect(v2!.html).toContain('няма');
-    expect(v2!.html).toContain('0,07 A ≤ 10 A ≤ 8 A');
-    expect(v2!.html).toContain('class="bad"');
+  it('gives the Апарат, the ДТЗ and I_B ≤ I_n, and says I_Z is still to come', () => {
+    const [v1, v2] = packageSheets(input(wired(flat()), { sections: only('circuits') }));
+    for (const t of ['Q1 · автомат B16', 'F1 · ДТЗ 40 A / 30 mA', '1,3 A ≤ 16 A', '✓', 'I_Z: предстои']) expect(v1!.html).toContain(t);
+    expect(v2!.html).toContain('<dt>ДТЗ</dt><dd>няма</dd>');
+    expect(v2!.html).toContain('0,07 A ≤ 10 A');
+  });
+
+  it('marks I_B ≤ I_n when it does not hold', () => {
+    const P = wired(flat());
+    P.breakers.find((b) => b.id === 'Q1')!.In = 1;
+    const [v1] = packageSheets(input(P, { sections: only('circuits') }));
+    expect(v1!.html).toContain('1,3 A ≤ 1 A');
+    expect(v1!.html).toContain('class="bad"');
   });
 
   it('lists its devices and its Cables with their lengths', () => {
-    const [v1] = packageSheets(input(flat(), { sections: only('circuits'), circuits: CIRCUITS }));
+    const [v1] = packageSheets(input(wired(flat()), { sections: only('circuits') }));
     // Каб1: 1,30 m down from the panel, 2,00 m along the belt, 0,10 m up to the Рамка
     for (const t of ['Т1', 'К1', 'Каб1', '3×2,5 мм²', '3,40 м']) expect(v1!.html).toContain(t);
     expect(v1!.html).not.toContain('Каб2');
@@ -343,33 +390,34 @@ describe('Пакет за изпълнение: листове по Вериги
 
 describe('Пакет за изпълнение: цветът на Веригата', () => {
   it('is the same on the general plans, the sheets per Стая and the sheets per Верига', () => {
-    const sheets = packageSheets(input(closed(), { sections: only('plans', 'rooms', 'circuits'), circuits: CIRCUITS }));
-    expect(sheets.map((s) => s.title)).toEqual(['План с трасетата', 'План с размери и височини', 'Стая Хол', 'Верига В1 Контакти хол', 'Верига В2 Осветление']);
-    for (const s of sheets.filter((x) => x.title !== 'Верига В2 Осветление')) {
+    const sheets = packageSheets(input(wired(closed()), { sections: only('plans', 'rooms', 'circuits') }));
+    expect(sheets.map((s) => s.title)).toEqual(['План с трасетата', 'План с размери и височини', 'Стая Хол', 'Верига Q1 Контакти', 'Верига Q2 Осветление']);
+    for (const s of sheets.filter((x) => x.title !== 'Верига Q2 Осветление')) {
       expect(strokes(s.html).has('#00aa00')).toBe(true);
       // the colour of the Cable gives way to that of its Верига
       expect(strokes(s.html).has('#2f7fd9')).toBe(false);
     }
   });
 
-  it('names the Вериги by colour in the legend and the Верига of each device on the sheet per Стая', () => {
-    const [routes, , hol] = packageSheets(input(closed(), { sections: only('plans', 'rooms'), circuits: CIRCUITS }));
-    expect(routes!.html).toContain('Цветът е на Веригата');
-    for (const t of ['В1 Контакти хол', 'В2 Осветление']) expect(routes!.html.split('class="legend"')[1]).toContain(t);
-    const table = hol!.html.split('class="devices"')[1]!;
-    expect(table).toContain('<th>Верига</th>');
-    expect(table).toContain('В1 Контакти хол');
+  it('is the one the Plan on the screen draws „по Верига“', () => {
+    const P = wired(closed());
+    const screen = renderPlan({ S: P, view: { s: 50, ox: 0, oy: 0 }, W: 400, H: 300, colors: C, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, isTouchOnly: true, draftColor: '', colorBy: 'circuit' });
+    const [routes] = packageSheets(input(P, { sections: only('plans') }));
+    expect(strokes(screen)).toEqual(new Set(['#00aa00', '#aa00aa']));
+    expect(strokes(routes!.html).has('#aa00aa')).toBe(true);
   });
 
-  it('draws a Cable with Жила of two Вериги in the colour of each on its sheet', () => {
-    const both = [CIRCUITS[0]!, { ...CIRCUITS[1]!, cableIds: ['c1', 'c2'] }];
-    const [, v2] = packageSheets(input(flat(), { sections: only('circuits'), circuits: both }));
-    expect(strokes(v2!.html).has('#aa00aa')).toBe(true);
-    expect(strokes(v2!.html).has('#00aa00')).toBe(false);
+  it('names the Вериги by colour in the legend and the Верига of each device on the sheet per Стая', () => {
+    const [routes, , hol] = packageSheets(input(wired(closed()), { sections: only('plans', 'rooms') }));
+    expect(routes!.html).toContain('Цветът е на Веригата');
+    for (const t of ['Q1 Контакти', 'Q2 Осветление']) expect(routes!.html.split('class="legend"')[1]).toContain(t);
+    const table = hol!.html.split('class="devices"')[1]!;
+    expect(table).toContain('<th>Верига</th>');
+    expect(table).toContain('Q1 Контакти');
   });
 
   it('is the colour of the Cable while there are no Вериги', () => {
-    const [routes, , hol] = packageSheets(input(closed(), { sections: only('plans', 'rooms') }));
+    const [routes, , hol] = packageSheets(input(unwired(closed()), { sections: only('plans', 'rooms') }));
     expect(routes!.html).toContain('Цветът е на Кабела');
     expect(strokes(hol!.html).has('#2f7fd9')).toBe(true);
     expect(hol!.html).not.toContain('<th>Верига</th>');
