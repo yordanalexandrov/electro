@@ -4,7 +4,7 @@ import type { ProjectError } from '@electro/shared';
 import { api, ApiError, errText } from './api.ts';
 import { pocProject, uploadPoc, type PocProject } from './poc.ts';
 import { closeModal, openModal, schemaErrorsHtml, toast } from './ui.ts';
-import { $, esc } from './util.ts';
+import { $, downloadFile, esc } from './util.ts';
 
 /** Shows the offer when this browser has the POC's Project; `open` opens the new Project after the upload. */
 export function showPocOffer(open: (id: string) => void): void {
@@ -45,12 +45,6 @@ function showRefused(poc: PocProject, errors: ProjectError[]): void {
     <div class="errs small" role="alert">${schemaErrorsHtml(poc.name, errors)}</div>
     <p class="muted small">Проектът остава в браузъра. Свалете го като JSON, поправете го и го отворете с „От JSON“.</p>
     <div class="row"><button id="mDl" class="primary">Свали .json</button><button id="mNo">Затвори</button></div>`);
-  $('mDl').onclick = () => {
-    const url = URL.createObjectURL(new Blob([poc.json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = `${poc.name}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
+  $('mDl').onclick = () => downloadFile(new Blob([poc.json], { type: 'application/json' }), `${poc.name}.json`);
   $('mNo').onclick = closeModal;
 }

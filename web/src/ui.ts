@@ -7,7 +7,7 @@ import { renderSide } from './panel.ts';
 import { rilaProject } from './rila.ts';
 import { app } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
-import { $, clamp, cm, esc, numIn } from './util.ts';
+import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
 import { cv, draw2D, fit2D, resize2D, zoomAt } from './view2d.ts';
 import { clearHover3, dolly3, fit3D, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
 
@@ -177,8 +177,8 @@ function bindButtons(): void {
   $('btnRila').onclick = () => { pushHistory(); app.S = rilaProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е апартаментът Рила, вариант C'); };
   $('btnExport').onclick = () => {
     const S = app.S; const j = JSON.stringify(S, null, 1);
-    openModal(`<h2>Запази проекта</h2><p class="muted small">Копирайте текста или свалете файла. Същият текст се отваря с „Отвори“.</p><textarea id="mTxt" readonly>${esc(j)}</textarea><div class="row"><button id="mCopy" class="primary">Копирай</button><a id="mDl" download="${esc(S.name || 'proekt')}.json"><button>Свали .json</button></a><button id="mNo">Затвори</button></div>`);
-    $<HTMLAnchorElement>('mDl').href = 'data:application/json;charset=utf-8,' + encodeURIComponent(j);
+    openModal(`<h2>Запази проекта</h2><p class="muted small">Копирайте текста или свалете файла. Същият текст се отваря с „Отвори“.</p><textarea id="mTxt" readonly>${esc(j)}</textarea><div class="row"><button id="mCopy" class="primary">Копирай</button><button id="mDl">Свали .json</button><button id="mNo">Затвори</button></div>`);
+    $('mDl').onclick = () => downloadFile(new Blob([j], { type: 'application/json' }), `${S.name || 'proekt'}.json`);
     $('mCopy').onclick = () => {
       const ta = $<HTMLTextAreaElement>('mTxt'); const fb = () => { ta.focus(); ta.select(); toast('Текстът е маркиран. Натиснете Ctrl+C'); };
       try { navigator.clipboard.writeText(j).then(() => toast('Копирано'), fb); } catch { fb(); }
@@ -190,7 +190,8 @@ function bindButtons(): void {
   });
   $('btnPng').onclick = () => {
     const url = app.viewMode === '3d' && T3.ok ? snapshot3() : cv.toDataURL('image/png');
-    openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><a download="${esc(app.S.name || 'plan')}.png" href="${url}"><button class="primary">Свали .png</button></a><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;
+    openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><button id="mDl" class="primary">Свали .png</button><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;
+    $('mDl').onclick = () => downloadFile(dataUrlToBlob(url), `${app.S.name || 'plan'}.png`);
   };
 }
 
