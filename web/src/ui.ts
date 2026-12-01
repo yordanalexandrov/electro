@@ -4,7 +4,6 @@ import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
 import { ceilH, isEmptyProject } from './geometry.ts';
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
-import { rilaProject } from './rila.ts';
 import { app } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
@@ -41,7 +40,7 @@ export function updateUI(): void {
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
   const ro = app.readOnly;
   document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = ro && !isViewTool(b.dataset.tool); });
-  for (const id of ['projName', 'ceilH', 'btnRila', 'btnImport']) $<HTMLInputElement>(id).disabled = ro;
+  for (const id of ['projName', 'ceilH', 'btnImport']) $<HTMLInputElement>(id).disabled = ro;
   $('draftbar').hidden = !app.draft;
   $('firstSteps').hidden = !isEmptyProject(app.S) || !!app.draft || ro;
   if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(ceilH(app.S)));
@@ -183,7 +182,6 @@ function bindButtons(): void {
   $('ceilH').onchange = (e) => { if (!editable()) { updateUI(); return; } pushHistory(); const S = app.S; S.layout.H = clamp((numIn((e.target as HTMLInputElement).value) || 260) / 100, 2, 5); S.devices.forEach((d) => { if (d.z != null) d.z = Math.min(d.z, ceilH(S)); }); commit(); };
   $('projName').onchange = (e) => { if (!editable()) { updateUI(); return; } app.S.name = (e.target as HTMLInputElement).value; commit(); };
   $('modal').addEventListener('click', (e) => { if ((e.target as HTMLElement).id === 'modal') closeModal(); });
-  $('btnRila').onclick = () => { if (!editable()) return; pushHistory(); app.S = rilaProject(); app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Зареден е апартаментът Рила, вариант C'); };
   $('btnExport').onclick = () => {
     const S = app.S; const j = JSON.stringify(S, null, 1);
     openModal(`<h2>Запази проекта</h2><p class="muted small">Копирайте текста или свалете файла. Същият текст се отваря с „Отвори“.</p><textarea id="mTxt" readonly>${esc(j)}</textarea><div class="row"><button id="mCopy" class="primary">Копирай</button><button id="mDl">Свали .json</button><button id="mNo">Затвори</button></div>`);
