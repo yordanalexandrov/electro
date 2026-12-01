@@ -1,6 +1,6 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { FRAME_SLOTS_MAX, RoomKindSchema, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
-import { CABLE_RESERVE, CABLE_TYPES, ROOM_KINDS, WALL_MATERIALS, WALL_T } from './constants.ts';
+import { FRAME_SLOTS_MAX, LAYING_PLACES, LayingPlaceSchema, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
+import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
@@ -19,6 +19,7 @@ import { renderChecks } from './checksPanel.ts';
 import type { SelKind } from './validate.ts';
 import { bindNodeProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, renderBoards } from './boardsPanel.ts';
 import { breakerById, circuitById } from './circuits.ts';
+import { cableIZ, cableSegments, minSection, reversePoints, setSegment, wrappedHint } from './rating.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {
@@ -131,12 +132,17 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c);
+    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const hint = wrappedHint(c);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
-      <label for="pType">Тип</label><select id="pType">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === c.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
+      <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
+      <label for="pCores">Жила</label><select id="pCores">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === c.cores ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label for="pSection">Сечение</label><div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${String(v).replace('.', ',')}</option>`).join('')}</select> мм²</div>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
+      ${calcRow('iz:' + c.id, 'I_Z', cableIZ(c), 'A')}
+      ${calcRow('minsec:' + c.id, 'Мин. сечение', minSection(S, c), 'мм²')}
+      ${hint ? `<p class="full small muted">${esc(hint)}</p>` : ''}
       ${calcRow('cable:' + c.id, 'Дължина', L.length)}
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
@@ -147,13 +153,26 @@ function renderProps(): void {
         const q = P[i]!; const kind = p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : p.kind === 'wall' ? 'стена ' + esc((wallById(S, p.wallId) || { name: '?' }).name) : p.kind === 'floor' ? 'под' : 'таван';
         return `<span class="num muted">${i + 1}</span><span>${kind}${p.kind !== 'device' ? ` <span class="muted small num">${fmt(q.x)}; ${fmt(q.y)}</span>` : ''}</span><span>${p.kind === 'wall' ? `<input type="number" data-i="${i}" class="ptz" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(q.z)}" aria-label="Височина на точка ${i + 1}"> см` : `<span class="num muted">${cm(q.z)} см</span>`}</span>`;
       }).join('')}</div>
+      <h4>Участъци</h4><div class="seglist">
+      ${cableSegments(c).map((s, i) => `<span class="num muted">${i + 1}–${i + 2}</span>
+        <select data-seg="${i}" class="segPlace" aria-label="Къде е положен участък ${i + 1}">${LayingPlaceSchema.options.map((k) => `<option value="${k}" ${k === s.place ? 'selected' : ''}>${LAYING_PLACES[k]}</option>`).join('')}</select>
+        <label class="small"><input type="checkbox" data-seg="${i}" class="segConduit" ${s.conduit ? 'checked' : ''}> в тръба</label>
+        <span>${s.conduit ? `<input type="number" data-seg="${i}" class="segDia" min="0" step="1" value="${s.conduitDia ?? ''}" placeholder="авт." aria-label="Диаметър на гофрето на участък ${i + 1}"> мм` : ''}</span>`).join('')}</div>
+      <p class="small muted">Участъкът е частта от Трасето между две точки. Къде е положен и дали е в тръба дават начина на полагане, а I_Z на Кабела е по най-лошия Участък. Празният диаметър на гофрето се изчислява.</p>
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
-    $('pType').onchange = (e) => { pushHistory(); c.type = val(e); c.color = (CABLE_TYPES.find((t) => t.id === c.type) || { color: '' }).color || c.color; commit(); };
+    $('pKind').onchange = (e) => { pushHistory(); c.kind = val(e).trim() || c.kind; commit(); };
+    $('pCores').onchange = (e) => { pushHistory(); c.cores = Number(val(e)); commit(); };
+    // the colour goes with the сечение, unless it was set by hand
+    $('pSection').onchange = (e) => { pushHistory(); const was = sectionColour(c.section); c.section = Number(val(e)); if (c.color === was) c.color = sectionColour(c.section); commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
     $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
-    $('pRev').onclick = () => { pushHistory(); c.points.reverse(); commit(); };
+    $('pRev').onclick = () => { pushHistory(); reversePoints(c); commit(); };
+    const seg = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });
+    seg('segPlace', (i, x) => setSegment(c, i, { place: LayingPlaceSchema.parse(x.value) }));
+    seg('segConduit', (i, x) => setSegment(c, i, { conduit: x.checked }));
+    seg('segDia', (i, x) => { const v = numIn(x.value); setSegment(c, i, { conduitDia: v > 0 ? v : undefined }); });
     $('pDel').onclick = deleteSelected;
     el.querySelectorAll<HTMLInputElement>('.ptz').forEach((inp) => inp.onchange = (e) => {
       pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();
@@ -297,7 +316,7 @@ function renderList(): void {
   const selIs = (k: SelKind, id: string) => app.sel && app.sel.kind === k && app.sel.id === id ? 'sel' : '';
   el.innerHTML = `<h3>Кабели по тип</h3>
     <table class="list"><tr><th>Тип</th><th class="num">м</th><th class="num">+${CABLE_RESERVE * 100} %</th></tr>
-    ${shown.byType.map(([k, L]) => { const t = CABLE_TYPES.find((x) => x.id === k) || { label: k, color: '#888888' }; return `<tr><td><span class="swatch" style="background:${t.color}"></span>${esc(t.label)}</td>${calcCell('type:' + k, L.length)}${calcCell('type+:' + k, L.withReserve)}</tr>${calcDetail(3, [['type:' + k, L.length], ['type+:' + k, L.withReserve]])}`; }).join('')}
+    ${shown.byType.map(([k, L]) => { const c = S.cables.find((x) => cableTypeLabel(x) === k); return `<tr><td><span class="swatch" style="background:${sectionColour(c?.section ?? 0)}"></span>${esc(k)}</td>${calcCell('type:' + k, L.length)}${calcCell('type+:' + k, L.withReserve)}</tr>${calcDetail(3, [['type:' + k, L.length], ['type+:' + k, L.withReserve]])}`; }).join('')}
     <tr><td><b>Общо</b></td>${calcCell('all', tot.length, true)}${calcCell('all+', tot.withReserve, true)}</tr>${calcDetail(3, [['all', tot.length], ['all+', tot.withReserve]])}</table>
     <h3 class="sec">Кабели</h3>
     <table class="list"><tr><th>Име</th><th>Трасе</th><th class="num">м</th></tr>

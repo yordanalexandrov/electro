@@ -1,4 +1,4 @@
-// Project document, schema v10. Plan coordinates in metres:
+// Project document, schema v11. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -11,8 +11,9 @@
 // normative Проверки live elsewhere and never block a save (spec #27, §4.1).
 import { z } from 'zod';
 import { checkById } from './checks.ts';
+import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
@@ -148,10 +149,39 @@ export const CablePointSchema = z.discriminatedUnion('kind', [
 ]);
 export type CablePoint = z.infer<typeof CablePointSchema>;
 
+/** Where a Участък от Кабел is laid (§5.2); the words are in `LAYING_PLACES`. */
+export const LayingPlaceSchema = z.enum(['plaster', 'surface', 'cavity', 'insulation']);
+
+/**
+ * Участък от Кабел (spec #27, §5.2): the part of the Трасе between two of its points. It
+ * knows where it is laid and whether it is in a тръба; the Начин на полагане and I_Z come from them.
+ */
+export const CableSegmentSchema = z.object({
+  place: LayingPlaceSchema.default('plaster'),
+  /** в тръба (гофре): yes by default */
+  conduit: z.boolean().default(true),
+  /** the diameter of the гофре set by hand, mm; absent, it is computed */
+  conduitDia: z.number().positive().optional(),
+});
+export type CableSegment = z.infer<typeof CableSegmentSchema>;
+
+/** Вид на Кабел, by default: СВТ, многожилен, PVC, Cu. */
+export const CABLE_KIND = 'СВТ';
+
 export const CableSchema = z.object({
   id: z.string(),
   name: z.string(),
-  type: z.string(),
+  /** вид: СВТ, NYM… */
+  kind: z.string().default(CABLE_KIND),
+  /** брой Жила: многожилен, 2 to 5 */
+  cores: z.int().min(2).max(5),
+  /** сечение на Жило, mm², one of the table of I_Z */
+  section: z.number().refine(isSection, { message: `Сечението е едно от ${SECTIONS.join('; ').replace(/\./g, ',')} mm².` }),
+  /**
+   * the Участъци: `segments[i]` is between `points[i]` and `points[i + 1]`. One that is
+   * missing is „в мазилка“ in a тръба, and those past the last point mean nothing (`cableSegments`).
+   */
+  segments: z.array(CableSegmentSchema).default([]),
   color: z.string(),
   /** the Верига the Cable is on; null until it is put on one (spec #27, §5.3) */
   circuitId: z.string().nullable().default(null),

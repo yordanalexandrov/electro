@@ -65,7 +65,21 @@ export const MIGRATIONS: Migrations = {
   },
   // v9 → v10 (spec #27, §8): the Конструкция, with no Греди, Колони and Отвори yet.
   9: (d) => ({ ...d, beams: d.beams ?? [], columns: d.columns ?? [], holes: d.holes ?? [] }),
+  // v10 → v11 (spec #27, §5.2): the type of a Cable („3x2.5“) becomes its вид, Жила and сечение,
+  // and every Участък is „в мазилка“ in a тръба, as the defaults say. A type it does not know is 3×2,5.
+  10: (d) => ({ ...d, cables: mapDocs(d.cables, toV11Cable) }),
 };
+
+/** A Cable of v10 in v11: its type as СВТ with Жила and сечение, and a Участък between every two points. */
+function toV11Cable(c: Doc): Doc {
+  const { type, ...rest } = c;
+  const m = typeof type === 'string' ? /^(\d+)x(\d+(?:\.\d+)?)$/.exec(type) : null;
+  const n = Array.isArray(c.points) ? c.points.length - 1 : 0;
+  return {
+    ...rest, kind: c.kind ?? 'СВТ', cores: m ? Number(m[1]) : 3, section: m ? Number(m[2]) : 2.5,
+    segments: c.segments ?? Array.from({ length: Math.max(0, n) }, () => ({ place: 'plaster', conduit: true })),
+  };
+}
 
 /** A device of v5 in v6: a socket or a switch as a Рамка with one Модул, a lamp with 15 W. */
 function toV6Device(dev: Doc): Doc {

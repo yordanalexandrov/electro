@@ -119,6 +119,7 @@ aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--pan
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--muted)}
 .pill.warn{color:var(--warn);border-color:var(--warn)}
+.pill.err{color:var(--bad);border-color:var(--bad)}
 button.pill{background:transparent;cursor:pointer}
 /* the editor of the Модули of a Рамка: the places 1–5 */
 .slots{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:6px 0 8px}
@@ -274,3 +275,6 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 }
 .side .closer{display:none;position:absolute;right:10px;top:6px;padding:3px 9px;z-index:2}
 @media (prefers-reduced-motion: reduce){ aside.side,.toast{transition:none} }
+.seglist{display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 8px;align-items:center;font-size:12px}
+.seglist select{min-width:0;font-size:12px}
+.seglist input[type=number]{width:4em;padding:2px 5px}

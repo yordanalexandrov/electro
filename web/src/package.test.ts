@@ -27,8 +27,8 @@ function flat(): Project {
   P.circuits.push({ id: 'V1', breakerId: 'Q1', name: 'Контакти', kc: null }, { id: 'V2', breakerId: 'Q2', name: 'Осветление', kc: null });
   P.cables.push(
     // down from the panel, along the belt over the floor and up to the Рамка (Т1, Т2)
-    { id: 'c1', name: 'Каб1', type: '3x2.5', color: '#2f7fd9', circuitId: 'V1', points: [{ kind: 'device', deviceId: 't' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 0.2, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.2, side: 1 }, { kind: 'device', deviceId: 'k' }] },
-    { id: 'c2', name: 'Каб2', type: '3x1.5', color: '#d98a2b', circuitId: 'V2', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1.5 }, { kind: 'device', deviceId: 'l' }] },
+    { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#2f7fd9', circuitId: 'V1', points: [{ kind: 'device', deviceId: 't' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 0.2, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.2, side: 1 }, { kind: 'device', deviceId: 'k' }] },
+    { id: 'c2', name: 'Каб2', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#d98a2b', circuitId: 'V2', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1.5 }, { kind: 'device', deviceId: 'l' }] },
   );
   return P;
 }
@@ -341,8 +341,8 @@ function unwired(P: Project): Project {
 describe('Пакет за изпълнение: Веригите от модела', () => {
   it('reads each Верига with its номер and name, colour, Апарат, ДТЗ, I_B, I_n and Cables', () => {
     expect(printCircuits(wired(flat()))).toEqual([
-      { id: 'V1', name: 'Q1 Контакти', colour: '#00aa00', breaker: 'Q1 · автомат B16', rcd: 'F1 · ДТЗ 40 A / 30 mA A', IB: expect.closeTo(1.304, 3), In: 16, IZ: null, cableIds: ['c1'] },
-      { id: 'V2', name: 'Q2 Осветление', colour: '#aa00aa', breaker: 'Q2 · автомат B10', rcd: null, IB: expect.closeTo(0.0652, 4), In: 10, IZ: null, cableIds: ['c2'] },
+      { id: 'V1', name: 'Q1 Контакти', colour: '#00aa00', breaker: 'Q1 · автомат B16', rcd: 'F1 · ДТЗ 40 A / 30 mA A', IB: expect.closeTo(1.304, 3), In: 16, IZ: 23, cableIds: ['c1'] },
+      { id: 'V2', name: 'Q2 Осветление', colour: '#aa00aa', breaker: 'Q2 · автомат B10', rcd: null, IB: expect.closeTo(0.0652, 4), In: 10, IZ: 16.5, cableIds: ['c2'] },
     ]);
   });
 
@@ -381,9 +381,9 @@ describe('Пакет за изпълнение: листове по Вериги
     expect(strokes(v2!.html).has('#00aa00')).toBe(false);
   });
 
-  it('gives the Апарат, the ДТЗ and I_B ≤ I_n, and says I_Z is still to come', () => {
+  it('gives the Апарат, the ДТЗ and I_B ≤ I_n ≤ I_Z, with I_Z by the worst Участък', () => {
     const [v1, v2] = packageSheets(input(wired(flat()), { sections: only('circuits') }));
-    for (const t of ['Q1 · автомат B16', 'F1 · ДТЗ 40 A / 30 mA', '1,3 A ≤ 16 A', '✓', 'I_Z: предстои']) expect(v1!.html).toContain(t);
+    for (const t of ['Q1 · автомат B16', 'F1 · ДТЗ 40 A / 30 mA', '1,3 A ≤ 16 A ≤ 23 A', '✓']) expect(v1!.html).toContain(t);
     expect(v2!.html).toContain('<dt>ДТЗ</dt><dd>няма</dd>');
     expect(v2!.html).toContain('0,07 A ≤ 10 A');
   });

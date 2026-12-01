@@ -10,7 +10,7 @@ function project(): Project {
     { id: 'B', type: 'box', name: 'РК1', wallId: null, x: 1, y: 0, z: null },
     { id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 0, z: null, power: 15, ip: 'IP20' },
   );
-  const cable = (id: string, a: string, b: string) => ({ id, name: id, type: '3x2.5', color: '', circuitId: null, points: [{ kind: 'device' as const, deviceId: a }, { kind: 'device' as const, deviceId: b }] });
+  const cable = (id: string, a: string, b: string) => ({ id, name: id, kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: null, points: [{ kind: 'device' as const, deviceId: a }, { kind: 'device' as const, deviceId: b }] });
   P.cables.push(cable('c1', 'T', 'B'), cable('c2', 'B', 'L'));
   return P;
 }

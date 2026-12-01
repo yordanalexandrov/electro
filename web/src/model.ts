@@ -1,11 +1,12 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import type { CablePoint, Device, DeviceType, Project, Wall, WallMaterial } from '@electro/shared';
-import { CABLE_TYPES, LS_PREF, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
+import { CABLE_KIND, type CablePoint, type Device, type DeviceType, type Project, type Wall, type WallMaterial } from '@electro/shared';
+import { CABLE_TYPES, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { deviceRoom, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
+import { dropPoints } from './rating.ts';
 import { app } from './state.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropHoles, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
@@ -42,7 +43,7 @@ export function commit(): void {
 export function saveChange(): void { onCommit(); }
 export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ mode: app.mode, viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, planColor: app.planColor })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'type'; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'section'; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {
@@ -76,7 +77,10 @@ function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
 export function addCable(pts: CablePoint[], circuitId: string | null = null) {
   if (!editable()) return null;
   const S = app.S; pushHistory(); const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
-  const c = { id: uid('c'), name: nextName(S, 'cable', 'Каб'), type: ct.id, color: ct.color, circuitId, points: pts };
+  const c = {
+    id: uid('c'), name: nextName(S, 'cable', 'Каб'), kind: CABLE_KIND, cores: ct.cores, section: ct.section,
+    segments: pts.slice(1).map(() => ({ place: 'plaster' as const, conduit: true })), color: sectionColour(ct.section), circuitId, points: pts,
+  };
   S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
 }
 // Конструкция (§8): changed only in the mode „Конструкция“; elsewhere it is only read
@@ -143,12 +147,12 @@ export function deleteSelected(): void {
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));
     for (const d of S.devices) if (gone.has(d.id) && d.type === 'panel') removePanel(S, d.id);
     S.devices = S.devices.filter((d) => !gone.has(d.id));
-    S.cables.forEach((c) => { c.points = c.points.filter((p) => !(p.kind === 'wall' && p.wallId === sel.id) && !(p.kind === 'device' && gone.has(p.deviceId))); });
+    S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'wall' && p.wallId === sel.id) && !(p.kind === 'device' && gone.has(p.deviceId))));
   } else if (sel.kind === 'device') {
     // the Апарати and Вериги of a Табло go with it; its Cables stay without a Верига
     removePanel(S, sel.id);
     S.devices = S.devices.filter((d) => d.id !== sel.id);
-    S.cables.forEach((c) => { c.points = c.points.filter((p) => !(p.kind === 'device' && p.deviceId === sel.id)); });
+    S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'device' && p.deviceId === sel.id)));
   } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
   else if (sel.kind === 'breaker' || sel.kind === 'circuit') remove(S, { kind: sel.kind, id: sel.id });
   S.cables = S.cables.filter((c) => c.points.length >= 2);

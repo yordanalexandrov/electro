@@ -1,7 +1,7 @@
 // План: the 2D top view as SVG markup. A pure function of the Project and the view,
 // so the same drawing serves the screen and, later, print.
 import type { CablePoint, Device, Project } from '@electro/shared';
-import { CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { CEIL_EPS, GRID, sectionColour, WALL_T } from './constants.ts';
 import type { Draft, Selection, Snap } from './state.ts';
 import { markColour, type C, type C as Colors } from './theme.ts';
 import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
@@ -34,8 +34,8 @@ export interface PlanScene {
   draftColor: string;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
-  /** „Цвят на плана“ (§6 т. 6): by the type of the Cable (its сечение), or by its Верига */
-  colorBy?: 'type' | 'circuit';
+  /** „Цвят на плана“ (§6 т. 6): by the сечение of the Cable or by its Верига; absent, each Cable in its own colour */
+  colorBy?: 'section' | 'circuit';
   /** the layer of the zones 0/1/2 in the баня (§10 т. 7) */
   bathZones?: boolean;
   /** „Конструкция | Трасе | Осветление“: in „Конструкция“ the Кабели and the устройства fade (§8 т. 2) */
@@ -111,7 +111,7 @@ export function renderPlan(sc: PlanScene): string {
   const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
   for (const c of S.cables) {
     const circuit = circuitById(S, c.circuitId);
-    const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : c.color;
+    const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
     faded(shown !== null && c.circuitId !== shown, () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   }
   for (const d of S.devices) faded(shown !== null && !onShown.has(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));

@@ -215,7 +215,7 @@ describe('Планът като SVG', () => {
     // up the wall at x = 1, across the ceiling to (1, 2), then (3, 2)
     function cabled(): Project {
       const p = room();
-      p.cables.push({ id: 'c1', name: 'Каб1', type: '3x1.5', color: '#cab', circuitId: null, points: [
+      p.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [
         { kind: 'wall', wallId: 'w1', t: 0.25, z: 1.1, side: 1 },
         { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6, side: 1 },
         { kind: 'ceiling', x: 1, y: 2 },
@@ -259,7 +259,7 @@ describe('Планът като SVG', () => {
       p.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.5, side: 1, z: 1.5 }, lamp('L', 1), lamp('M', 3), lamp('N', 2));
       p.breakers.push({ id: 'Q1', panelId: 'T', parentId: null, kind: 'mcb', name: 'Q1', In: 10, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
       p.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q1', name: '', kc: null });
-      const cable = (id: string, to: string, circuitId: string | null) => ({ id, name: id, type: '3x1.5', color: '#cab', circuitId, points: [{ kind: 'device' as const, deviceId: 'T' }, { kind: 'device' as const, deviceId: to }] });
+      const cable = (id: string, to: string, circuitId: string | null) => ({ id, name: id, kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId, points: [{ kind: 'device' as const, deviceId: 'T' }, { kind: 'device' as const, deviceId: to }] });
       p.cables.push(cable('Каб1', 'L', 'V1'), cable('Каб2', 'M', 'V2'), cable('Каб3', 'N', null));
       return p;
     }
@@ -283,6 +283,12 @@ describe('Планът като SVG', () => {
       expect(a).not.toBe(b);
       expect(c).toBe('#muted');
       expect(strokes(renderPlan(scene(fed())))).toEqual(['#cab', '#cab', '#cab']);
+    });
+
+    it('draws every Cable in the colour of its сечение „по сечение“, and in its own colour otherwise', () => {
+      const p = fed();
+      p.cables[1]!.section = 2.5;
+      expect(strokes(renderPlan(scene(p, { colorBy: 'section' })))).toEqual(['#d98a2b', '#2f7fd9', '#d98a2b']);
     });
 
     it('colours the selected Верига and fades the rest', () => {

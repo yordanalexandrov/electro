@@ -16,19 +16,19 @@ describe('cable length', () => {
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
       { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20' },
     );
-    const c = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '#000', circuitId: null, points: [
+    const c = { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
       { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6 }, // straight up 1.1
       { kind: 'ceiling', x: 1, y: 2 },              // 2 across the ceiling
       { kind: 'device', deviceId: 'd2' },          // 2 more to the light
     ] } as const;
-    expect(cableLength(p, { ...c, points: [...c.points] }).value).toBeCloseTo(5.1, 9);
+    expect(cableLength(p, { ...c, segments: [], points: [...c.points] }).value).toBeCloseTo(5.1, 9);
   });
 
   it('grows by the side, the bottom and the side of a Греда that a ceiling run crosses, and says so', () => {
     const p = room();
     p.beams.push({ id: 'b1', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0, depth: 0.35 });
-    const c: Cable = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'ceiling', x: 3, y: 1 }] };
+    const c: Cable = { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'ceiling', x: 3, y: 1 }] };
     const L = cableLength(p, c);
     expect(L.value).toBeCloseTo(2.7, 9);
     expect(L.derivation.inputs.map((i) => i.name)).toContain('обход на Греда Г1');
@@ -37,7 +37,7 @@ describe('cable length', () => {
   it('does not go round a Греда on a run along a wall under it', () => {
     const p = room();
     p.beams.push({ id: 'b1', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0, depth: 0.35 });
-    const c: Cable = { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.25, z: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }] };
+    const c: Cable = { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.25, z: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }] };
     expect(cableLength(p, c).value).toBeCloseTo(2, 9);
   });
 
@@ -50,15 +50,15 @@ describe('cable length', () => {
   it('totals cable length by cable type', () => {
     const p = room();
     p.cables.push(
-      { id: 'a', name: 'a', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] },
-      { id: 'b', name: 'b', type: '3x2.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 4 }] },
-      { id: 'c', name: 'c', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 2 }] },
+      { id: 'a', name: 'a', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] },
+      { id: 'b', name: 'b', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 4 }] },
+      { id: 'c', name: 'c', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 2 }] },
     );
     const t = totalsByType(p);
     expect(t.all.value).toBe(6);
-    expect(Object.fromEntries(Object.entries(t.by).map(([k, d]) => [k, d.value]))).toEqual({ '3x1.5': 3, '3x2.5': 3 });
-    expect(t.by['3x1.5']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 м');
-    expect(t.by['3x1.5']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 м', 'calc'], ['c', '1,00 м', 'calc']]);
+    expect(Object.fromEntries(Object.entries(t.by).map(([k, d]) => [k, d.value]))).toEqual({ 'СВТ 3×1,5 мм²': 3, 'СВТ 3×2,5 мм²': 3 });
+    expect(t.by['СВТ 3×1,5 мм²']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 м');
+    expect(t.by['СВТ 3×1,5 мм²']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 м', 'calc'], ['c', '1,00 м', 'calc']]);
     expect(t.all.derivation.calc).toBe('Σ L = 2,00 + 3,00 + 1,00 = 6,00 м');
   });
 
@@ -68,7 +68,7 @@ describe('cable length', () => {
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
       { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20' },
     );
-    const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', circuitId: null, points: [
+    const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },
       { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6 },
       { kind: 'ceiling', x: 1, y: 2 },
@@ -85,7 +85,7 @@ describe('cable length', () => {
 
   it('explains the length with the reserve from the 10 % default', () => {
     const p = room();
-    const c = { id: 'c', name: 'К', type: '3x1.5', color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
+    const c = { id: 'c', name: 'К', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
     const r = withReserve(cableLength(p, c));
     expect(r.value).toBeCloseTo(2.2, 9);
     expect(r.derivation.calc).toBe('Lз = 2,00 м × 1,10 = 2,20 м');

@@ -10,7 +10,7 @@
 // show them, but print nothing yet.
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
-import { CABLE_TYPES, WALL_T } from './constants.ts';
+import { cableTypeLabel, WALL_T } from './constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitIB, circuitLabel, rcdOf } from './circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
 import { deviceLabel, symbolKey } from './frames.ts';
@@ -18,6 +18,7 @@ import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inP
 import { sourceText } from './guide/build.ts';
 import { fmtDate } from './origin.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
+import { circuitIZ } from './rating.ts';
 import { el, num, text } from './svg.ts';
 import type { C } from './theme.ts';
 import { clamp, cm, esc, fmt } from './util.ts';
@@ -90,7 +91,7 @@ export interface PrintCircuit {
   /** I_B and I_n, A */
   IB: number;
   In: number;
-  /** I_Z, A; null until the model has the Участъци of a Кабел (#43) */
+  /** I_Z, A, by the worst Участък of its Кабели; null for a Верига without Кабели */
   IZ: number | null;
   /** a Кабел is on one Верига */
   cableIds: readonly string[];
@@ -103,7 +104,7 @@ export function printCircuits(S: Project): PrintCircuit[] {
     return {
       id: c.id, name: circuitLabel(S, c), colour: circuitColour(S, c),
       breaker: b ? breakerLabel(b) : '—', rcd: rcd ? breakerLabel(rcd) : null,
-      IB: circuitIB(S, c).value, In: b?.In ?? 0, IZ: null,
+      IB: circuitIB(S, c).value, In: b?.In ?? 0, IZ: circuitIZ(S, c)?.value ?? null,
       cableIds: S.cables.filter((x) => x.circuitId === c.id).map((x) => x.id),
     };
   });
@@ -230,8 +231,6 @@ function symbol(d: Device): string {
 function line(dash: '' | '7 5' | '2 4', colour = INK.fg): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="3mm" viewBox="0 0 34 12"><line x1="0" y1="6" x2="34" y2="6" stroke="${colour}" stroke-width="2.2"${dash ? ` stroke-dasharray="${dash}"` : ''}/></svg>`;
 }
-/** A cable type in words: „3×2,5 мм² · контакти“. */
-const typeLabel = (id: string) => CABLE_TYPES.find((t) => t.id === id)?.label ?? id;
 /** Some Cable of the Project runs in the floor: only then the legend and the note speak of it. */
 const inFloor = (S: Project) => S.cables.some((c) => c.points.some((p) => p.kind === 'floor'));
 
@@ -243,12 +242,12 @@ function legend(S: Project, checks: CheckReport, circuits: readonly PrintCircuit
   // one row per symbol: a Рамка per the Модули it holds
   const kinds = [...new Map(S.devices.map((d) => [symbolKey(d), d])).values()];
   const byCircuit = circuits.length > 0;
-  const cables = [...new Map(S.cables.map((c) => [byCircuit ? c.type : `${c.type} ${c.color}`, c])).values()];
+  const cables = [...new Map(S.cables.map((c) => [byCircuit ? cableTypeLabel(c) : `${cableTypeLabel(c)} ${c.color}`, c])).values()];
   const row = (sym: string, label: string) => `<div class="legend-row">${sym}<span>${esc(label)}</span></div>`;
   return `<div class="legend">
     ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d))).join('')}` : ''}
     <div class="cap">Линии</div>${row(line(''), 'Кабел по стена')}${row(line('7 5'), 'Кабел по таван')}${inFloor(S) ? row(line('2 4'), 'Кабел в пода') : ''}
-    ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', byCircuit ? INK.fg : c.color || INK.fg), typeLabel(c.type))).join('')}` : ''}
+    ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', byCircuit ? INK.fg : c.color || INK.fg), cableTypeLabel(c))).join('')}` : ''}
     ${byCircuit ? `<div class="cap">Вериги</div>${circuits.map((v) => row(line('', v.colour), v.name)).join('')}` : ''}
     ${checks.errors.length ? `<div class="cap">Маркери</div>${row('<span class="mark-g">!</span>', 'Нерешена Грешка')}` : ''}
   </div>`;
@@ -400,7 +399,7 @@ function circuitSheets(inp: Prepared): Sheet[] {
     const holds = v.IB <= v.In && (v.IZ === null || v.In <= v.IZ);
     const cableRows = cables.map((c) => {
       const L = cableLength(S, c);
-      return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(typeLabel(c.type))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(L).value)} м</td></tr>`;
+      return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(cableTypeLabel(c))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(L).value)} м</td></tr>`;
     }).join('');
     return {
       title, size: 'A3', scale,
@@ -408,7 +407,7 @@ function circuitSheets(inp: Prepared): Sheet[] {
         <div class="plan-row circuit"><div class="drawing">${planSvg(circuitProject, e, k, { labels: true, dims: false, checks })}</div>
         <div class="margin">
           <dl class="prov"><dt>Апарат</dt><dd>${esc(v.breaker)}</dd><dt>ДТЗ</dt><dd>${v.rcd ? esc(v.rcd) : 'няма'}</dd>
-            <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${amps(v.IB)} ≤ ${amps(v.In)}${v.IZ === null ? '' : ` ≤ ${amps(v.IZ)}`} ${holds ? '<span class="ok">✓</span>' : '<span class="bad">✗ не е изпълнено</span>'}${v.IZ === null ? '<br><span class="muted small">I_Z: предстои (от Участъците на Кабела)</span>' : ''}</dd></dl>
+            <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${amps(v.IB)} ≤ ${amps(v.In)}${v.IZ === null ? '' : ` ≤ ${amps(v.IZ)}`} ${holds ? '<span class="ok">✓</span>' : '<span class="bad">✗ не е изпълнено</span>'}${v.IZ === null ? '<br><span class="muted small">I_Z: Веригата няма Кабели</span>' : ''}</dd></dl>
           <h3>Устройства</h3>${devicesTable(circuitProject, devices, [])}
           <h3>Кабели</h3><table class="cables"><tr><th>Кабел</th><th>Тип</th><th>L</th><th>Lз</th></tr>${cableRows || '<tr><td colspan="4" class="muted">Няма Кабели</td></tr>'}</table>
           <p class="note">L е по Трасето, а Lз е със запаса за кабел и гофре.</p>

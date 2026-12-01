@@ -12,7 +12,7 @@ function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2'
   return { ...at, type };
 }
 const link = (P: Project, id: string, a: string, b: string, circuitId: string | null) =>
-  P.cables.push({ id, name: id, type: '3x2.5', color: '', circuitId, points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
+  P.cables.push({ id, name: id, kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId, points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
 
 /**
  * Табло T: главен прекъсвач Q0 → ДТЗ F1 → автомат Q1 with the Верига V1; and автомат Q2 right

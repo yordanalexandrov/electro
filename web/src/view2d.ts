@@ -1,7 +1,7 @@
 // The stage of the 2D sheets, the План (planSheet.ts) and the Разгъвка (elevSheet.ts):
 // pan, zoom and pinch, press, drag and hover, in screen px. What a world point means,
 // and what snaps, taps, drags and draws there, is the sheet's.
-import { CABLE_TYPES } from './constants.ts';
+import { CABLE_TYPES, sectionColour } from './constants.ts';
 import { frameOf, type Frame } from './elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
 import type { XY } from './geometry.ts';
@@ -51,7 +51,7 @@ export function draw2D(): void {
   const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
   svg.innerHTML = sheet().render({
     W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
-    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color, mode: app.mode,
+    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: sectionColour(ct.section), mode: app.mode,
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */

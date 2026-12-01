@@ -62,7 +62,7 @@ export const app = {
   xray: false,
   showLabels: true,
   /** „Цвят на плана“ (§6 т. 6): по сечение (the type of the Cable) or по Верига */
-  planColor: 'type' as 'type' | 'circuit',
+  planColor: 'section' as 'section' | 'circuit',
   /** the row of the tree of a Табло whose „↳“ is open, picking where it goes */
   moving: null as { kind: 'breaker' | 'circuit'; id: string } | null,
   /** „Под тавана | над пода | при Рамката“ (§9 т. 3): the height of a Cable point on a wall in the Plan, and where a click in a Room goes; Tab changes it */

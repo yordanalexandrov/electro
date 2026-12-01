@@ -1,6 +1,6 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
 import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Project, type Room, type Wall } from '@electro/shared';
-import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { CABLE_RESERVE, cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { beamDetours } from './structure.ts';
 import { clamp, cm } from './util.ts';
 
@@ -130,12 +130,12 @@ function sumOfCables(P: Project, cables: Cable[], what: string): Derived<number>
   };
 }
 export interface Totals { all: Derived<number>; by: Record<string, Derived<number>> }
-/** The cable of the Project in all and by cable type. */
+/** The cable of the Project in all and by cable type, keyed by how the type reads: „СВТ 3×2,5 мм²“. */
 export function totalsByType(P: Project): Totals {
-  const types = [...new Set(P.cables.map((c) => c.type))];
+  const types = [...new Set(P.cables.map(cableTypeLabel))];
   return {
     all: sumOfCables(P, P.cables, 'Общо кабел'),
-    by: Object.fromEntries(types.map((t) => [t, sumOfCables(P, P.cables.filter((c) => c.type === t), 'Кабел ' + (CABLE_TYPES.find((x) => x.id === t)?.label ?? t))])),
+    by: Object.fromEntries(types.map((t) => [t, sumOfCables(P, P.cables.filter((c) => cableTypeLabel(c) === t), 'Кабел ' + t)])),
   };
 }
 

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CablePoint, Device } from '@electro/shared';
-import { CABLE_TYPES, CEIL_EPS, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
+import { CABLE_TYPES, CEIL_EPS, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
   bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
 import { addColumn, addDevice, addHole, commit, pushHistory, setMaterial } from './model.ts';
@@ -341,7 +341,8 @@ export function overlay3D(): void {
   if (draft && draft.type === 'cable') {
     const pts = draft.pts.slice(); if (snap && snap.kind) pts.push(cleanPt(snap));
     const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
-    const m = mat3('draftCab' + ct.color, () => new THREE.MeshBasicMaterial({ color: ct.color, transparent: true, opacity: 0.85 }));
+    const colour = sectionColour(ct.section);
+    const m = mat3('draftCab' + colour, () => new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.85 }));
     const P = path3(pts); for (let i = 1; i < P.length; i++) seg3(g, P[i - 1]!, P[i]!, 0.014, m); P.forEach((p) => ball3(g, p, 0.02, m));
   }
   if (snap) {

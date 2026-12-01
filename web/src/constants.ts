@@ -32,13 +32,23 @@ export const ROOM_KINDS: Record<RoomKind, string> = { bathroom: 'баня', kitc
 /** Материал на стена in words. */
 export const WALL_MATERIALS: Record<WallMaterial, string> = { brick: 'тухла', drywall: 'гипсокартон', concrete: 'стоманобетон' };
 
-export interface CableType { id: string; label: string; color: string }
+/** The colour of a сечение, mm², on the Plan „по сечение“ and of a new Cable; grey for one not here. */
+export const SECTION_COLOURS: Record<number, string> = {
+  1.5: '#d98a2b', 2.5: '#2f7fd9', 4: '#8e44c9', 6: '#c23b5b', 10: '#2a9d7b', 16: '#6b8e23', 25: '#8b5a2b', 35: '#555555',
+};
+export const sectionColour = (section: number): string => SECTION_COLOURS[section] ?? '#888888';
+/** How a Cable reads by what it is: „СВТ 3×2,5 мм²“. */
+export const cableTypeLabel = (c: { kind: string; cores: number; section: number }): string =>
+  `${c.kind} ${c.cores}×${String(c.section).replace('.', ',')} мм²`;
+
+/** The kinds of Cable the tool „Кабел“ draws: Жила and сечение, with what they are usually for. */
+export interface CableType { id: string; label: string; cores: number; section: number }
 export const CABLE_TYPES: CableType[] = [
-  { id: '3x1.5', label: '3×1,5 мм² · осветление', color: '#d98a2b' },
-  { id: '3x2.5', label: '3×2,5 мм² · контакти', color: '#2f7fd9' },
-  { id: '3x4', label: '3×4 мм² · бойлер / климатик', color: '#8e44c9' },
-  { id: '3x6', label: '3×6 мм² · готварска печка', color: '#c23b5b' },
-  { id: '5x2.5', label: '5×2,5 мм² · трифазен', color: '#2a9d7b' },
+  { id: '3x1.5', label: '3×1,5 мм² · осветление', cores: 3, section: 1.5 },
+  { id: '3x2.5', label: '3×2,5 мм² · контакти', cores: 3, section: 2.5 },
+  { id: '3x4', label: '3×4 мм² · бойлер / климатик', cores: 3, section: 4 },
+  { id: '3x6', label: '3×6 мм² · готварска печка', cores: 3, section: 6 },
+  { id: '5x2.5', label: '5×2,5 мм² · трифазен', cores: 5, section: 2.5 },
 ];
 
 /** The tools of the Конструкция (§8 т. 2): Греда, Колона, Отвор and Материал. */
