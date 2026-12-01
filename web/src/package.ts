@@ -4,9 +4,11 @@
 // function of the Project, its Проверки, the sections picked and where it was
 // printed from; the dialog and the print are in `packageDialog.ts`.
 //
-// This is the base (#59): the title sheet, the general plans and the title block
-// on every sheet, and the draft with its section „Нерешени грешки“. The other
-// sections of §13 т. 2 are listed so the dialog can show them, but print nothing yet.
+// Printed today: the title sheet, the general plans, the sheets per Стая, the title
+// block on every sheet and the draft with its section „Нерешени грешки“ (#59, #61).
+// The sheets per Верига print the `circuits` they are given; the model has no Вериги
+// until #42, so the dialog keeps that section off. The other sections of §13 т. 2 are
+// listed so the dialog can show them, but print nothing yet.
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { CABLE_TYPES, WALL_T } from './constants.ts';
@@ -213,6 +215,8 @@ function symbol(d: Device): string {
 function line(dash: '' | '7 5' | '2 4', colour = INK.fg): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="3mm" viewBox="0 0 34 12"><line x1="0" y1="6" x2="34" y2="6" stroke="${colour}" stroke-width="2.2"${dash ? ` stroke-dasharray="${dash}"` : ''}/></svg>`;
 }
+/** A cable type in words: „3×2,5 мм² · контакти“. */
+const typeLabel = (id: string) => CABLE_TYPES.find((t) => t.id === id)?.label ?? id;
 /** Some Cable of the Project runs in the floor: only then the legend and the note speak of it. */
 const inFloor = (S: Project) => S.cables.some((c) => c.points.some((p) => p.kind === 'floor'));
 
@@ -225,7 +229,6 @@ function legend(S: Project, checks: CheckReport, circuits: readonly PrintCircuit
   const kinds = [...new Map(S.devices.map((d) => [symbolKey(d), d])).values()];
   const byCircuit = circuits.length > 0;
   const cables = [...new Map(S.cables.map((c) => [byCircuit ? c.type : `${c.type} ${c.color}`, c])).values()];
-  const typeLabel = (id: string) => CABLE_TYPES.find((t) => t.id === id)?.label ?? id;
   const row = (sym: string, label: string) => `<div class="legend-row">${sym}<span>${esc(label)}</span></div>`;
   return `<div class="legend">
     ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d))).join('')}` : ''}
@@ -281,8 +284,8 @@ export function roomWalls(S: Project, r: Room): RoomWall[] {
       const probe = wallOff(w, (t0 + t1) / 2, 1, ROOM_WALL_TOL);
       const f = frameOf(S, w.id, inPoly(r.pts, probe.x, probe.y) ? 1 : -1)!;
       const [u0, u1] = [uOf(f, t0), uOf(f, t1)].sort((a, b) => a - b) as [number, number];
-      // a side split in two by a point on it is still one stretch of the wall
-      const same = out.find((o) => o.f.wall.id === w.id && o.f.side === f.side);
+      // a side split in two by a point on it is still one stretch of the wall; stretches apart (a U around a wall) stay two
+      const same = out.find((o) => o.f.wall.id === w.id && o.f.side === f.side && u0 <= o.u1 + ROOM_WALL_TOL && u1 >= o.u0 - ROOM_WALL_TOL);
       if (same) { same.u0 = Math.min(same.u0, u0); same.u1 = Math.max(same.u1, u1); } else out.push({ f, u0, u1 });
     }
   });
@@ -321,6 +324,7 @@ function elevationSvg(S: Project, { f, u0, u1 }: RoomWall, k: number, checks: Ch
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num((u1 - u0) * 1000 / k)}mm" height="${num(f.H * 1000 / k + ELEV_FOOT)}mm" viewBox="0 0 ${num(W)} ${num(H)}">${body}${edge}</svg>`;
 }
 
+/** A small square in `colour`, before the name of a Cable or a Верига. */
 const swatch = (colour: string) => `<span class="swatch" style="background:${esc(colour)}"></span>`;
 
 /**
@@ -332,8 +336,8 @@ function devicesTable(S: Project, devices: Device[], circuits: readonly PrintCir
     const w = d.wallId ? wallById(S, d.wallId) : undefined;
     const z = devPos(S, d).z, cables = deviceCables(S, d);
     const names = cables.map((c) => `<span class="nobr">${swatch(c.color)}${esc(c.name)}</span>`).join(' ');
-    const ins = circuits.filter((v) => cables.some((c) => v.cableIds.includes(c.id))).map((v) => esc(v.name)).join(', ');
-    return `<tr><td>${esc(d.name)}</td><td>${esc(deviceLabel(d))}</td><td>${w ? `стена ${esc(w.name)}` : 'таван'}</td><td>${isCeil(S, z) ? 'таван' : `${cm(z)} см`}</td><td>${names || '—'}</td>${circuits.length ? `<td>${ins || '—'}</td>` : ''}</tr>`;
+    const circuitNames = circuits.filter((v) => cables.some((c) => v.cableIds.includes(c.id))).map((v) => esc(v.name)).join(', ');
+    return `<tr><td>${esc(d.name)}</td><td>${esc(deviceLabel(d))}</td><td>${w ? `стена ${esc(w.name)}` : isCeil(S, z) ? 'таван' : 'под'}</td><td>${isCeil(S, z) ? 'таван' : `${cm(z)} см`}</td><td>${names || '—'}</td>${circuits.length ? `<td>${circuitNames || '—'}</td>` : ''}</tr>`;
   }).join('');
   const cols = circuits.length ? 6 : 5;
   return `<table class="devices"><tr><th>Устройство</th><th>Вид</th><th>Място</th><th>Височина</th><th>Кабели</th>${circuits.length ? '<th>Верига</th>' : ''}</tr>${rows || `<tr><td colspan="${cols}" class="muted">Няма устройства</td></tr>`}</table>`;
@@ -346,15 +350,16 @@ function roomSheets(inp: PackageInput): Sheet[] {
     const walls = roomWalls(S, r);
     const xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]);
     const e: Extent = xs.length ? { x0: Math.min(...xs) - PAD, y0: Math.min(...ys) - PAD, x1: Math.max(...xs) + PAD, y1: Math.max(...ys) + PAD } : extent(S);
-    const fits = (k: number) => planScale(e, ROOM_PLAN_BOX) <= k && elevationsFit(walls, k);
-    const k = SCALES.find(fits) ?? SCALES[SCALES.length - 1]!, scale = `1:${k}`;
+    // the walls at 1:50 when they fit, even when a large Стая takes its plan to 1:100
+    const k = SCALES.find((x) => elevationsFit(walls, x)) ?? SCALES[SCALES.length - 1]!, kPlan = planScale(e, ROOM_PLAN_BOX);
+    const scale = kPlan === k ? `1:${k}` : `1:${k}, план 1:${kPlan}`;
     const title = r.name.trim() ? `Стая ${r.name.trim()}` : roomName(S, r);
     const devices = S.devices.filter((d) => deviceRoom(S, d) === r);
     const elevs = walls.map((rw) => `<div class="elev"><div class="cap"><b>${esc(rw.f.wall.name)} · ${fmt(rw.u1 - rw.u0)} м</b></div>${elevationSvg(S, rw, k, checks)}</div>`).join('');
     return {
       title, size: 'A3', scale,
       html: `<h2>${esc(title)} <span class="scale">М ${scale}</span></h2>
-        <div class="room-row"><div class="room-left"><div class="room-plan">${planSvg(S, e, k, { labels: true, dims: false, checks })}</div>${devicesTable(S, devices, inp.circuits ?? [])}</div>
+        <div class="room-row"><div class="room-left"><div class="room-plan">${planSvg(S, e, kPlan, { labels: true, dims: false, checks })}</div>${devicesTable(S, devices, inp.circuits ?? [])}</div>
         <div class="elevs">${elevs || '<p class="note">Стаята не лежи по стени: няма какво да се разгъне.</p>'}</div></div>`,
     };
   });
@@ -372,13 +377,13 @@ function circuitSheets(inp: PackageInput): Sheet[] {
   const { S, checks } = inp;
   const e = extent(S), k = planScale(e, CIRCUIT_BOX), scale = `1:${k}`;
   return (inp.circuits ?? []).map((v) => {
-    const cables = S.cables.filter((c) => v.cableIds.includes(c.id));
+    // in the colour of this Верига, also a Cable that carries Жила of another one as well
+    const cables = S.cables.filter((c) => v.cableIds.includes(c.id)).map((c) => ({ ...c, color: v.colour }));
     const devices = [...new Set(cables.flatMap((c) => cableDevices(S, c)))];
     // the Project with only this Верига in it
-    const mine: Project = { ...S, cables, devices };
+    const circuitProject: Project = { ...S, cables, devices };
     const title = `Верига ${v.name}`;
     const holds = v.IB <= v.In && v.In <= v.IZ;
-    const typeLabel = (id: string) => CABLE_TYPES.find((t) => t.id === id)?.label ?? id;
     const cableRows = cables.map((c) => {
       const L = cableLength(S, c);
       return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(typeLabel(c.type))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(L).value)} м</td></tr>`;
@@ -386,11 +391,11 @@ function circuitSheets(inp: PackageInput): Sheet[] {
     return {
       title, size: 'A3', scale,
       html: `<h2>${swatch(v.colour)}${esc(title)} <span class="scale">М ${scale}</span></h2>
-        <div class="plan-row circuit"><div class="drawing">${planSvg(mine, e, k, { labels: true, dims: false, checks })}</div>
+        <div class="plan-row circuit"><div class="drawing">${planSvg(circuitProject, e, k, { labels: true, dims: false, checks })}</div>
         <div class="margin">
           <dl class="prov"><dt>Апарат</dt><dd>${esc(v.breaker)}</dd><dt>ДТЗ</dt><dd>${v.rcd ? esc(v.rcd) : 'няма'}</dd>
             <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${amps(v.IB)} ≤ ${amps(v.In)} ≤ ${amps(v.IZ)} ${holds ? '<span class="ok">✓</span>' : '<span class="bad">✗ не е изпълнено</span>'}</dd></dl>
-          <h3>Устройства</h3>${devicesTable(mine, devices, [])}
+          <h3>Устройства</h3>${devicesTable(circuitProject, devices, [])}
           <h3>Кабели</h3><table class="cables"><tr><th>Кабел</th><th>Тип</th><th>L</th><th>Lз</th></tr>${cableRows || '<tr><td colspan="4" class="muted">Няма Кабели</td></tr>'}</table>
           <p class="note">L е по Трасето, а Lз е със запаса за кабел и гофре.</p>
         </div></div>`,

@@ -280,6 +280,16 @@ describe('Пакет за изпълнение: листове по Стаи', (
     expect(banya!.html.split('class="devices"')[1]).toContain('Л2');
   });
 
+  it('keeps the walls at М 1:50 when only the plan of a large Стая has to go to 1:100', () => {
+    const P = closed();
+    // 7 × 3 m: the plan with its margin is 160 mm wide at 1:50, more than its space
+    for (const w of P.layout.walls) for (const k of ['x1', 'x2'] as const) if (w[k] === 4) w[k] = 7;
+    P.layout.rooms[0]!.pts = [[0, 0], [7, 0], [7, 3], [0, 3]];
+    const [sheet] = packageSheets(input(P, { sections: only('rooms') }));
+    expect(sheet!.scale).toBe('1:50, план 1:100');
+    expect(elevations(sheet!.html)[0]).toMatch(/<svg[^>]* width="140mm" height="56mm"/);
+  });
+
   it('prints no sheets per Стая when the section is not picked', () => {
     expect(titles(input(closed(), { sections: only('plans') }))).not.toContain('Стая Хол');
   });
@@ -349,6 +359,13 @@ describe('Пакет за изпълнение: цветът на Веригат
     const table = hol!.html.split('class="devices"')[1]!;
     expect(table).toContain('<th>Верига</th>');
     expect(table).toContain('В1 Контакти хол');
+  });
+
+  it('draws a Cable with Жила of two Вериги in the colour of each on its sheet', () => {
+    const both = [CIRCUITS[0]!, { ...CIRCUITS[1]!, cableIds: ['c1', 'c2'] }];
+    const [, v2] = packageSheets(input(flat(), { sections: only('circuits'), circuits: both }));
+    expect(strokes(v2!.html).has('#aa00aa')).toBe(true);
+    expect(strokes(v2!.html).has('#00aa00')).toBe(false);
   });
 
   it('is the colour of the Cable while there are no Вериги', () => {
