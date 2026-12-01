@@ -232,7 +232,11 @@ function updateLabels3(): void {
 }
 // transient overlay: drafts, hover marker, ceiling grid
 let hover3: { snap: Snap | null } | null = null;
-export function clearHover3(): void { hover3 = null; }
+/** Where the pointer last was over the drawing with the tool „Кабел“, as a point of a Трасе: kept when it leaves for „Към Разгъвката“. */
+let under3: CablePoint | null = null;
+export function clearHover3(): void { hover3 = null; under3 = null; }
+/** The point of a Трасе under the pointer with the tool „Кабел“ (on a wall or the ceiling), or null. */
+export const pointUnder3 = (): CablePoint | null => under3;
 export function overlay3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, draft = app.draft;
@@ -393,6 +397,7 @@ function bindPointer3(el: HTMLCanvasElement): void {
     if (e.pointerType === 'touch') return;
     cast3(e); const f = floorPt(); if (f) $('coords').textContent = `x ${fmt(f.x)}  y ${fmt(f.y)} м`;
     hover3 = { snap: computeSnap3() }; overlay3D();
+    if (app.tool === 'cable') under3 = hover3.snap?.kind ? cleanPt(hover3.snap) : null;
     let over = false; if (app.tool === 'select') { over = !!(T3.ray.intersectObjects(T3.gHandles.children, false)[0] || hits3([T3.gDev, T3.gCab, T3.gWalls])[0]); }
     el.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? (over ? 'pointer' : 'default') : 'crosshair';
   });

@@ -1,14 +1,16 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
 import { readProject, type Project, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
+import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
 import { cableById, ceilH, devById, devPos, isEmptyProject, ptPos, wallById } from './geometry.ts';
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
+import { lastDraftPt } from './snap.ts';
 import { app, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
 import { center2D, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
-import { clearHover3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
+import { clearHover3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
 export function rebuild(): void { if (app.viewMode === '3d' && T3.ok) rebuild3D(); render(); }
@@ -56,7 +58,8 @@ function renderHud(): void {
   if (tool === 'cable') {
     html = `<div class="opt"><div class="seg"><button id="cmWall" class="${app.cableMode === 'wall' ? 'on' : ''}">По стена</button><button id="cmCeil" class="${app.cableMode === 'ceiling' ? 'on' : ''}">По тавана</button></div>
       ${app.cableMode === 'wall' ? (is3 ? `<label><input type="checkbox" id="fixCab" ${app.fixCabH ? 'checked' : ''}> фиксирана h</label> ${hIn('cabH', app.cableH, !app.fixCabH)}` : `<span>h ${hIn('cabH', app.cableH)}</span>`) : ''}
-      <select id="cabType" aria-label="Тип кабел">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === app.cableType ? 'selected' : ''}>${t.label}</option>`).join('')}</select></div>`;
+      <select id="cabType" aria-label="Тип кабел">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === app.cableType ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
+      ${app.viewMode === '3d' ? '<button id="toElev" title="Разгъвката на стената на последната точка или под показалеца">Към Разгъвката</button>' : ''}</div>`;
   } else if (tool === 'panel' || tool === 'socket' || tool === 'switch') {
     html = `<div class="opt"><span>Височина ${hIn('plH', app.placeH[tool]!, is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}</div>`;
   } else if (tool === 'box') {
@@ -78,6 +81,7 @@ function renderHud(): void {
   on('fixCab', 'onchange', (e) => { app.fixCabH = checked(e); renderHud(); });
   on('cabH', 'onchange', (e) => { app.cableH = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
+  on('toElev', 'onclick', toElevation);
   on('plH', 'onchange', (e) => { app.placeH[app.tool] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('elevWall', 'onchange', (e) => openElevation(value(e)));
@@ -114,13 +118,23 @@ export function setView(mode: ViewMode): void {
   rebuild(); updateUI();
 }
 
-/** The big Разгъвка of a wall, on the whole stage (§9 т. 2). A Cable being drawn goes on in it. */
-export function openElevation(wallId: string): void {
+/** The big Разгъвка of a wall, on the whole stage (§9 т. 2), on `side` or else the face shown. A Cable being drawn goes on in it. */
+export function openElevation(wallId: string, side?: Face): void {
   if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = 1; }
+  if (side) app.elev.side = side;
   fittedE = null; setView('elev');
 }
+/**
+ * „Към Разгъвката“ of the tool „Кабел“ in 3D (§16 т. 7): the face of the Cable's last point,
+ * else the one under the pointer. The Cable being drawn goes on there.
+ */
+function toElevation(): void {
+  const on = faceOfPoint(app.S, lastDraftPt()) ?? faceOfPoint(app.S, pointUnder3());
+  if (!on) { toast('Посочете стена или поставете точка на стена'); return; }
+  openElevation(on.wallId, on.side);
+}
 
-/** Brings the selected object to the middle of the view: the camera in 3D, the Plan in 2D. */
+/** Brings the selected object to the middle of the view: the camera in 3D, the Plan in 2D, the Разгъвка or the face it is on. */
 export function focusSel(): void {
   const S = app.S, sel = app.sel; if (!sel) return;
   let p: { x: number; y: number; z: number } | null = null;
@@ -128,7 +142,14 @@ export function focusSel(): void {
   else if (sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) p = ptPos(S, c.points[Math.floor((c.points.length - 1) / 2)]!); }
   else { const w = wallById(S, sel.id); if (w) p = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2, z: ceilH(S) / 2 }; }
   if (!p) return;
-  if (app.viewMode === '3d' && T3.ok) focus3(p.x, p.y, p.z); else if (app.viewMode === '2d') center2D(p.x, p.y);
+  if (app.viewMode === 'elev') {
+    // on the face shown it is centred, else its own face opens, else the Plan, for what is on no wall
+    const f = elevFrame(), g = goToOnFace(S, f, sel);
+    if (g.go === 'center') { center2D(g.u, f!.H - g.z); return; }
+    if (g.go === 'face') { openElevation(g.wallId, g.side); return; }
+    setView('2d');
+  }
+  if (app.viewMode === '3d' && T3.ok) focus3(p.x, p.y, p.z); else center2D(p.x, p.y);
 }
 
 export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
