@@ -44,7 +44,13 @@ function showRefused(poc: PocProject, errors: ProjectError[]): void {
   openModal(`<h2>Проектът от POC-а не е качен</h2>
     <div class="errs small" role="alert">${schemaErrorsHtml(poc.name, errors)}</div>
     <p class="muted small">Проектът остава в браузъра. Свалете го като JSON, поправете го и го отворете с „От JSON“.</p>
-    <div class="row"><a id="mDl" download="${esc(poc.name)}.json"><button class="primary">Свали .json</button></a><button id="mNo">Затвори</button></div>`);
-  $<HTMLAnchorElement>('mDl').href = 'data:application/json;charset=utf-8,' + encodeURIComponent(poc.json);
+    <div class="row"><button id="mDl" class="primary">Свали .json</button><button id="mNo">Затвори</button></div>`);
+  $('mDl').onclick = () => {
+    const url = URL.createObjectURL(new Blob([poc.json], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `${poc.name}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   $('mNo').onclick = closeModal;
 }

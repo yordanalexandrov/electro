@@ -25,7 +25,6 @@ const sync = createSync({
   onRejected: (err) => toast(errText(err)),
 });
 
-
 function showStatus(s: SyncStatus): void {
   const el = $('syncState');
   el.textContent = SYNC_TEXT[s];
