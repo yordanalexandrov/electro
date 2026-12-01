@@ -5,26 +5,20 @@ export const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, (c) => (
 export const numIn = (v: unknown): number => parseFloat(String(v).replace(',', '.'));
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-/** What `downloadFile` needs from the browser; the default is the real one. */
-type DownloadEnv = {
-  document: { createElement(tag: 'a'): { href: string; download: string; click(): void; remove(): void }; body: { append(el: never): void } };
-  URL: { createObjectURL(b: Blob): string; revokeObjectURL(u: string): void };
-  setTimeout(f: () => void, ms: number): unknown;
-};
-
 /**
  * Saves `blob` as the file `name`: a Blob URL on a temporary `<a download>` that is clicked
  * and removed. Unlike a `data:` URL this works on a phone and for large files. The URL is
- * freed a moment later, once the browser has taken the download.
+ * freed later, not at once: iOS Safari reads the blob only after its download sheet, so
+ * an early revoke gives an empty file (FileSaver.js waits 40 s for the same reason).
  */
-export function downloadFile(blob: Blob, name: string, env: DownloadEnv = globalThis as unknown as DownloadEnv): void {
-  const url = env.URL.createObjectURL(blob);
-  const a = env.document.createElement('a');
+export function downloadFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
   a.href = url; a.download = name;
-  env.document.body.append(a as never);
+  document.body.append(a);
   a.click();
   a.remove();
-  env.setTimeout(() => env.URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 40_000);
 }
 
 /** A base64 `data:` URL (from `canvas.toDataURL`) as a Blob, for `downloadFile`. */

@@ -1,36 +1,31 @@
-import { describe, expect, it } from 'vitest';
+import { resolveObjectURL } from 'node:buffer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dataUrlToBlob, downloadFile } from './util.ts';
 
-function fakeBrowser() {
-  const log: string[] = [];
-  const blobs = new Map<string, Blob>();
-  const timers: (() => void)[] = [];
+/** A `document` stand-in that records what happens to the `<a>` it hands out. */
+function fakeDocument(log: string[]) {
   let attached = false;
   const a = {
     href: '', download: '',
-    click: () => log.push(`click ${a.href} ${a.download} attached=${attached}`),
+    click: () => log.push(`click ${a.download} attached=${attached}`),
     remove: () => { attached = false; log.push('remove'); },
   };
-  const env = {
-    document: { createElement: (tag: string) => { log.push(`create ${tag}`); return a; }, body: { append: () => { attached = true; } } },
-    URL: {
-      createObjectURL: (b: Blob) => { const u = `blob:${blobs.size + 1}`; blobs.set(u, b); return u; },
-      revokeObjectURL: (u: string) => { blobs.delete(u); log.push(`revoke ${u}`); },
-    },
-    setTimeout: (f: () => void) => { timers.push(f); },
-  };
-  return { env, log, blobs, flush: () => timers.splice(0).forEach((f) => f()) };
+  return { a, document: { createElement: (tag: string) => { log.push(`create ${tag}`); return a; }, body: { append: () => { attached = true; } } } };
 }
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('downloadFile', () => {
   it('downloads the blob through a temporary <a download> and frees the Blob URL afterwards', async () => {
-    const b = fakeBrowser();
-    downloadFile(new Blob(['{"a":1}'], { type: 'application/json' }), 'Рила.json', b.env);
-    expect(b.log).toEqual(['create a', 'click blob:1 Рила.json attached=true', 'remove']);
-    expect(await b.blobs.get('blob:1')!.text()).toBe('{"a":1}');
-    b.flush();
-    expect(b.log.at(-1)).toBe('revoke blob:1');
-    expect(b.blobs.size).toBe(0);
+    vi.useFakeTimers();
+    const log: string[] = [];
+    const { a, document } = fakeDocument(log);
+    vi.stubGlobal('document', document);
+    downloadFile(new Blob(['{"a":1}'], { type: 'application/json' }), 'Рила.json');
+    expect(log).toEqual(['create a', 'click Рила.json attached=true', 'remove']);
+    expect(await resolveObjectURL(a.href)!.text()).toBe('{"a":1}');
+    vi.runAllTimers();
+    expect(resolveObjectURL(a.href)).toBeUndefined();
   });
 });
 
