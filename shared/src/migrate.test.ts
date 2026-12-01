@@ -9,7 +9,7 @@ const oldWall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th:
 const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 7, layout, ...rest });
 /** A Рамка with one гнездо, as a socket of v5 becomes. */
 const socketFrame = { type: 'frame', slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko' }] };
-const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3' } };
+const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3', lampPower: 15, socketPower: 300, kc: { lighting: 1, socket: 0.6, special: 1 } } };
 /** No Апарати and no Вериги, as every schema before v7. */
 const NO_BOARDS = { breakers: [], circuits: [] };
 /** The Cables of an older schema as v7 reads them: without a Верига. */
@@ -197,7 +197,7 @@ describe('readProject', () => {
 
     it('gives a v5 document the Профил на поясите of Наредба № 3 and keeps its изключени Предупреждения', () => {
       const r = readProject({ ...v5, settings: { disabledWarnings: ['Л14'] } });
-      expect(r.ok && r.project.settings).toEqual({ disabledWarnings: ['Л14'], beltProfile: 'n3' });
+      expect(r.ok && r.project.settings).toEqual({ ...NO_CHECKS.settings, disabledWarnings: ['Л14'] });
     });
 
     it('turns a socket into a Рамка with one гнездо', () => {
@@ -363,7 +363,7 @@ describe('readProject', () => {
 
     it('reads the Профил на поясите, Наредба № 3 when a document has none, and rejects an unknown one', () => {
       const r = withChecks([]);
-      expect(r.ok && r.project.settings).toEqual({ disabledWarnings: [], beltProfile: 'n3' });
+      expect(r.ok && r.project.settings).toEqual(NO_CHECKS.settings);
       const din = readProject(doc({ walls: [] }, { settings: { disabledWarnings: [], beltProfile: 'din' } }));
       expect(din.ok && din.project.settings.beltProfile).toBe('din');
       expect(readProject(doc({ walls: [] }, { settings: { beltProfile: 'bs' } })).ok).toBe(false);

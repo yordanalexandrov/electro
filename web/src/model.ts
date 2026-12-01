@@ -1,6 +1,6 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
 import type { CablePoint, Device, DeviceType, Project, Room } from '@electro/shared';
-import { CABLE_TYPES, LAMP_POWER, LS_PREF, TYPES, WALL_T } from './constants.ts';
+import { CABLE_TYPES, LS_PREF, TYPES, WALL_T } from './constants.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
 import { roomAt, wallById, wallOff, type XY } from './geometry.ts';
 import { elevWall } from './elevSheet.ts';
@@ -64,7 +64,7 @@ function placeRoom(S: Project, snap: Placement): Room | undefined {
   const p = w && snap.t !== undefined ? wallOff(w, snap.t, snap.side, 0.05) : snap.x !== undefined && snap.y !== undefined ? { x: snap.x, y: snap.y } : null;
   return p ? roomAt(S, p.x, p.y) : undefined;
 }
-/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of 15 W. */
+/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of the Мощност на лампа of the Project. */
 function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
   const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
   if (kind === 'frame') {
@@ -73,7 +73,7 @@ function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
     return { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
   }
   const name = nextName(S, kind, TYPES[kind].short);
-  if (kind === 'light') return { ...at, type: kind, name, power: LAMP_POWER };
+  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower };
   return { ...at, type: kind, name };
 }
 /** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { explanationHtml } from './explanation.ts';
 import { buildGuide } from './guide/build.ts';
 import { cableShown, projectShown } from './shown.ts';
-import { circuitIB, circuitKind, deviceCircuits } from './circuits.ts';
+import { circuitIB, circuitKind, circuitName, deviceCircuits } from './circuits.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -44,10 +44,10 @@ describe('the computed values the panel shows', () => {
 describe('the computed values of the Вериги', () => {
   const P = sampleProject();
 
-  it('I_B, Вид на Верига and Веригата на устройството each have a derivation that leads into the Ръководство', () => {
+  it('I_B, Вид на Верига, the name by default and Веригата на устройството each have a derivation that leads into the Ръководство', () => {
     expect(P.circuits.length).toBeGreaterThan(0);
     const all = [
-      ...P.circuits.flatMap((c) => [circuitIB(P, c), circuitKind(P, c)]),
+      ...P.circuits.flatMap((c) => [circuitIB(P, c), circuitKind(P, c), circuitName(P, { ...c, name: '' })]),
       ...P.devices.map((d) => deviceCircuits(P, d)),
     ];
     for (const { derivation: d } of all) {

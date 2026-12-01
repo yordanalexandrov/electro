@@ -194,6 +194,8 @@ export const CircuitSchema = z.object({
   breakerId: z.string(),
   name: z.string().default(''),
   kc: z.number().min(0).max(1).nullable().default(null),
+  /** its colour on the Plan and in the Пакет, kept so it stays when another Верига goes; absent, it comes from the id */
+  color: z.string().optional(),
 });
 export type Circuit = z.infer<typeof CircuitSchema>;
 
@@ -251,6 +253,16 @@ export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
   disabledWarnings: z.array(z.string()).default([]),
   beltProfile: BeltProfileSchema.default('n3'),
+  /** Мощност на лампа, W: the power a new lamp gets */
+  lampPower: z.number().nonnegative().default(15),
+  /** Мощност на гнездо, W: what a гнездо adds to the I_B of its Верига */
+  socketPower: z.number().nonnegative().default(300),
+  /** Kс by Вид на Верига, while a Верига has none of its own */
+  kc: z.object({
+    lighting: z.number().min(0).max(1).default(1),
+    socket: z.number().min(0).max(1).default(0.6),
+    special: z.number().min(0).max(1).default(1),
+  }).default(() => ({ lighting: 1, socket: 0.6, special: 1 })),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -266,7 +278,7 @@ export const ProjectSchema = z.object({
   breakers: z.array(BreakerSchema).default([]),
   circuits: z.array(CircuitSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
-  settings: ProjectSettingsSchema.default(() => ({ disabledWarnings: [], beltProfile: 'n3' as const })),
+  settings: ProjectSettingsSchema.default(() => ProjectSettingsSchema.parse({})),
   accepted: z.array(AcceptedDeviationSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections

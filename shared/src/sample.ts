@@ -83,10 +83,10 @@ const SAMPLE = {
     {"id":"Q4","panelId":"d1","parentId":"F1","kind":"mcb","name":"Q4","In":20,"curve":"B"},
   ],
   circuits: [
-    {"id":"V1","breakerId":"Q1","name":"Осветление"},
-    {"id":"V2","breakerId":"Q2","name":"Контакти"},
-    {"id":"V3","breakerId":"Q3","name":"Печка"},
-    {"id":"V4","breakerId":"Q4","name":"Бойлер"},
+    {"id":"V1","breakerId":"Q1","name":"Осветление","color":"#f58231"},
+    {"id":"V2","breakerId":"Q2","name":"Контакти","color":"#4363d8"},
+    {"id":"V3","breakerId":"Q3","name":"Печка","color":"#e6194b"},
+    {"id":"V4","breakerId":"Q4","name":"Бойлер","color":"#911eb4"},
   ],
   seq: {"breakerQ":4,"breakerF":1,"wall":8,"panel":1,"box":4,"light":5,"switch":4,"socket":9,"cable":26},
 };

@@ -9,7 +9,7 @@ import { cleanPt } from './snap.ts';
 import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
-import { circuitColor } from './circuits.ts';
+import { circuitById, circuitColour } from './circuits.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {
@@ -91,7 +91,8 @@ export function renderPlan(sc: PlanScene): string {
   const onShown = new Set(shown === null ? [] : S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
   const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
   for (const c of S.cables) {
-    const color = byCircuit ? circuitColor(S, c.circuitId) ?? C.muted : c.color;
+    const circuit = circuitById(S, c.circuitId);
+    const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : c.color;
     faded(shown !== null && c.circuitId !== shown, () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   }
   for (const d of S.devices) faded(shown !== null && !onShown.has(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));

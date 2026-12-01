@@ -1,17 +1,15 @@
 // Вериги (spec #27, §6 т. 3–5): what is computed of a Верига and not kept: its
 // devices, its Вид, its Kс and I_B, the ДТЗ above it, the Верига of a device, and
 // the Верига a new Cable takes. Each shown value comes with its derivation (ADR 0001).
-import { BREAKER_KINDS_BG, num, RCD_KINDS, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project } from '@electro/shared';
-import { devById, devPos, roomAt } from './geometry.ts';
+import { BREAKER_KINDS_BG, num, RCD_KINDS, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from '@electro/shared';
+import { devById, devPos, roomAt, roomName } from './geometry.ts';
 
 /** Вид на Верига (§6 т. 4): осветителна, контактна или специална. */
 export type CircuitKind = 'lighting' | 'socket' | 'special';
 export const CIRCUIT_KINDS: Record<CircuitKind, string> = { lighting: 'осветителна', socket: 'контактна', special: 'специална' };
 
-/** Мощност на гнездо (spec #27, §5.1), W, while the Project has no setting for it. */
-export const SOCKET_POWER = 300;
-/** Kс by Вид на Верига (spec #27, §5.1), while the Project has no setting for it. */
-export const KC_DEFAULT: Record<CircuitKind, number> = { lighting: 1, socket: 0.6, special: 1 };
+/** The Вид in the default name of a Верига: „Осветление Хол“. */
+const KIND_NAMES: Record<CircuitKind, string> = { lighting: 'Осветление', socket: 'Контакти', special: 'Специална' };
 /** Kс of a Верига without consumers: its I_B is 0 anyway. */
 const KC_NONE = 1;
 /** The voltage of a single-phase Верига, V. */
@@ -22,10 +20,11 @@ const GUIDE = 'tabla-i-verigi';
 export const breakerById = (P: Project, id: string | null | undefined): Breaker | undefined => P.breakers.find((b) => b.id === id);
 export const circuitById = (P: Project, id: string | null | undefined): Circuit | undefined => P.circuits.find((c) => c.id === id);
 
-/** How a Верига reads: the name of its Апарат (its номер, Q1) and its own name. */
+/** The номер of a Верига: the name of its Апарат (Q1). */
+const circuitNumber = (P: Project, c: Circuit): string => breakerById(P, c.breakerId)?.name || '?';
+/** How a Верига reads: its номер and its name, the given one or the one from its Вид and Стаи. */
 export function circuitLabel(P: Project, c: Circuit): string {
-  const b = breakerById(P, c.breakerId);
-  return [b?.name || '?', c.name.trim()].filter(Boolean).join(' ');
+  return [circuitNumber(P, c), circuitName(P, c).value].filter(Boolean).join(' ');
 }
 /** How an Апарат reads: its name, its kind and, for a токова защита, I_n with the характеристика. */
 export function breakerLabel(b: Breaker): string {
@@ -44,20 +43,23 @@ export function circuitDevices(P: Project, c: Circuit): Device[] {
 }
 
 /** The power a device draws on its Верига (§6 т. 5), W, and where it comes from; null for what is not a consumer. */
-function consumption(d: Device): { power: number; label: string; kind: 'lamp' | 'socket' } | null {
-  if (d.type === 'light') return { power: d.power, label: `Мощност на лампа ${d.name}`, kind: 'lamp' };
+type ConsumerKind = 'lamp' | 'socket';
+interface Consumption { power: number; source: Source; kind: ConsumerKind }
+/** The power a device draws (§6 т. 5): a lamp its own, a гнездо the Мощност на гнездо of the Project; null for what is not a consumer. */
+function consumption(P: Project, d: Device): Consumption | null {
+  if (d.type === 'light') return { power: d.power, source: { kind: 'field', label: `Мощност на лампа ${d.name}` }, kind: 'lamp' };
   if (d.type === 'frame') {
-    const n = d.modules.filter((m) => m.kind === 'socket').length;
-    if (n) return { power: n * SOCKET_POWER, label: `${n} × мощност на гнездо (подразбиране ${SOCKET_POWER} W)`, kind: 'socket' };
+    const n = d.modules.filter((m) => m.kind === 'socket').length, w = P.settings.socketPower;
+    if (n) return { power: n * w, source: { kind: 'setting', label: `${n} × Мощност на гнездо (${num(w, 0)} W)` }, kind: 'socket' };
   }
   return null;
 }
 /** A consumer: a lamp, or a Рамка with a гнездо. A ключ is not one (§10, Л2). */
-export const isConsumer = (d: Device): boolean => consumption(d) !== null;
+export const isConsumer = (d: Device): boolean => d.type === 'light' || (d.type === 'frame' && d.modules.some((m) => m.kind === 'socket'));
 
 /** The consumers of the Верига with their power. */
-function consumers(P: Project, c: Circuit): { d: Device; power: number; label: string; kind: 'lamp' | 'socket' }[] {
-  return circuitDevices(P, c).flatMap((d) => { const k = consumption(d); return k ? [{ d, ...k }] : []; });
+function consumers(P: Project, c: Circuit): ({ d: Device } & Consumption)[] {
+  return circuitDevices(P, c).flatMap((d) => { const k = consumption(P, d); return k ? [{ d, ...k }] : []; });
 }
 
 /**
@@ -72,7 +74,7 @@ export function circuitKind(P: Project, c: Circuit): Derived<CircuitKind | null>
   return {
     value,
     derivation: {
-      what: 'Вид на Верига ' + circuitLabel(P, c),
+      what: 'Вид на Верига ' + circuitNumber(P, c),
       formula: 'само лампи → осветителна; гнезда, сами или с лампи → контактна',
       calc,
       inputs: list.map((k) => ({ name: k.d.name, value: k.kind === 'lamp' ? 'лампа' : 'гнездо', source: { kind: 'field', label: `Кабелите на Веригата стигат до ${k.d.name}` } })),
@@ -81,14 +83,47 @@ export function circuitKind(P: Project, c: Circuit): Derived<CircuitKind | null>
   };
 }
 
-/** Kс of the Верига: the one set on it, else the default of its Вид (§5.1). */
+/** Kс of the Верига: the one set on it, else the Kс of its Вид from the Настройки на Проекта (§5.1). */
 export function circuitKc(P: Project, c: Circuit): { value: number; input: DerivationInput } {
   if (c.kc !== null) return { value: c.kc, input: { name: 'Kс', value: num(c.kc, 1), source: { kind: 'field', label: 'Kс, зададен на Веригата' } } };
-  const kind = circuitKind(P, c).value, value = kind ? KC_DEFAULT[kind] : KC_NONE;
-  return { value, input: { name: 'Kс', value: num(value, 1), source: { kind: 'setting', label: kind ? `Kс за ${CIRCUIT_KINDS[kind]} Верига (подразбиране)` : 'Верига без консуматори' } } };
+  const kind = circuitKind(P, c).value, value = kind ? P.settings.kc[kind] : KC_NONE;
+  return { value, input: { name: 'Kс', value: num(value, 1), source: kind ? { kind: 'setting', label: `Kс за ${CIRCUIT_KINDS[kind]} Верига` } : { kind: 'calc', label: 'Верига без консуматори' } } };
 }
 
-/** I_B = ΣP × Kс / 230 V (§6 т. 5), A: lamp 15 W, гнездо 300 W. */
+/**
+ * The name of a Верига (§5): the one given to it, else from its Вид and the Стаи of its
+ * consumers, the one with the most first: „Осветление Хол“, „Контакти Хол, Кухня“.
+ */
+export function circuitName(P: Project, c: Circuit): Derived<string> {
+  const what = 'Име на Верига ' + circuitNumber(P, c), guide = GUIDE + '#име-на-верига';
+  const formula = 'името, дадено на Веригата; иначе Видът и Стаите на консуматорите ѝ, първо с най-много';
+  if (c.name.trim()) {
+    const value = c.name.trim();
+    return { value, derivation: { what, formula, calc: `дадено = ${value}`, inputs: [{ name: 'Име', value, source: { kind: 'field', label: 'Името на Веригата' } }], guide } };
+  }
+  const kind = circuitKind(P, c).value, count = new Map<string, number>();
+  for (const { d } of consumers(P, c)) {
+    const p = devPos(P, d), r = roomAt(P, p.x, p.y);
+    if (r) { const n = roomName(P, r); count.set(n, (count.get(n) ?? 0) + 1); }
+  }
+  const rooms = [...count].sort((a, b) => b[1] - a[1]);
+  const word = kind ? KIND_NAMES[kind] : 'Верига';
+  const value = [word, rooms.map(([n]) => n).join(', ')].filter(Boolean).join(' ');
+  const calc = `${kind ? CIRCUIT_KINDS[kind] : 'без вид'} → ${word}${rooms.length ? '; ' + rooms.map(([n, k]) => `${n} (${k})`).join(', ') : ''} = ${value}`;
+  return {
+    value,
+    derivation: {
+      what, formula, calc,
+      inputs: [
+        { name: 'Вид', value: kind ? CIRCUIT_KINDS[kind] : 'без вид', source: { kind: 'calc', label: 'Вид на Верига' } },
+        ...rooms.map(([n, k]): DerivationInput => ({ name: n, value: `${k} консуматора`, source: { kind: 'field', label: 'Мястото на консуматорите на Веригата' } })),
+      ],
+      guide,
+    },
+  };
+}
+
+/** I_B = ΣP × Kс / 230 V (§6 т. 5), A: a lamp its power, a гнездо the Мощност на гнездо. */
 export function circuitIB(P: Project, c: Circuit): Derived<number> {
   const list = consumers(P, c), sum = list.reduce((s, k) => s + k.power, 0), kc = circuitKc(P, c);
   const value = sum * kc.value / VOLTAGE;
@@ -99,7 +134,7 @@ export function circuitIB(P: Project, c: Circuit): Derived<number> {
       formula: 'I_B = ΣP × Kс / 230 V',
       calc: `I_B = ${num(sum, 0)} W × ${num(kc.value, 1)} / ${VOLTAGE} V = ${num(value)} A`,
       inputs: [
-        ...list.map((k): DerivationInput => ({ name: k.d.name, value: num(k.power, 0) + ' W', source: { kind: 'field', label: k.label } })),
+        ...list.map((k): DerivationInput => ({ name: k.d.name, value: num(k.power, 0) + ' W', source: k.source })),
         kc.input,
         { name: 'U', value: VOLTAGE + ' V', source: { kind: 'standard', label: 'Еднофазно захранване 230 V (БДС EN 60038)' } },
       ],
@@ -154,10 +189,19 @@ export function newCableCircuit(P: Project, deviceId: string | null): { circuitI
   return { circuitId: options[0]?.id ?? null };
 }
 
-/** The colours of the Вериги on the Plan, in the order of the Вериги. */
-const PALETTE = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#9a6324', '#469990', '#808000', '#000075', '#bfef45'];
-/** The colour of a Верига on the Plan „по Верига“. */
-export function circuitColor(P: Project, id: string | null): string | null {
-  const i = P.circuits.findIndex((c) => c.id === id);
-  return i < 0 ? null : PALETTE[i % PALETTE.length]!;
+/** The colours of the Вериги, as far apart as the palette allows. */
+export const CIRCUIT_PALETTE = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#9a6324', '#469990', '#808000', '#000075', '#bfef45'];
+/**
+ * The colour of a Верига on the Plan, in the Пакет and everywhere else (§13 т. 4): the one kept
+ * on it since it was made, else one from its id, so deleting another Верига never changes it.
+ */
+export function circuitColour(_P: Project, c: Circuit): string {
+  if (c.color) return c.color;
+  let h = 0; for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CIRCUIT_PALETTE[h % CIRCUIT_PALETTE.length]!;
+}
+/** The colour a new Верига gets: the first of the palette no Верига has, else the next round. */
+export function freeCircuitColour(P: Project): string {
+  const used = P.circuits.map((c) => circuitColour(P, c));
+  return CIRCUIT_PALETTE.find((x) => !used.includes(x)) ?? CIRCUIT_PALETTE[used.length % CIRCUIT_PALETTE.length]!;
 }

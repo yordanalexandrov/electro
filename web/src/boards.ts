@@ -1,6 +1,7 @@
 // The tree of a Табло (spec #27, §6 т. 1, 6): Апарати under Апарати, Вериги on the
 // автомати and RCBO. The edits of the panel „Табла“ — „+“, „↳“ and „✕“ — as pure
 // functions of the Project; a Cable of a deleted Верига is left without one.
+import { freeCircuitColour } from './circuits.ts';
 import { breakerWidth, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Project } from '@electro/shared';
 
 /** A row of the tree: the Табло itself, an Апарат or a Верига. */
@@ -58,7 +59,7 @@ export function plus(P: Project, node: BoardNode): Breaker | Circuit | null {
   if (!canHaveChild(P, node)) return null;
   const parent = node.kind === 'breaker' ? breaker(P, node.id)! : null;
   if (parent && OVERCURRENT_KINDS.includes(parent.kind)) {
-    const c: Circuit = { id: freshId(P, 'circuit', 'V'), breakerId: parent.id, name: '', kc: null };
+    const c: Circuit = { id: freshId(P, 'circuit', 'V'), breakerId: parent.id, name: '', kc: null, color: freeCircuitColour(P) };
     P.circuits.push(c);
     return c;
   }

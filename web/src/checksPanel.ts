@@ -133,6 +133,30 @@ const SETTINGS: Setting[] = [{
   source: 'Решението „Автоматично трасиране: подход и правила“ (§5.1 и §9 т. 3 на спецификацията).',
   affects: 'Линиите, към които прилепва Кабел по стена, нивата „под тавана“ и „над пода“ в Плана, слоят с поясите и Проверката: Т2 (Грешка) по Наредба № 3 или Т4 (Предупреждение) по DIN 18015-3. Смяната на профила не мести Трасетата, а само преизчислява Проверките.',
   guide: 'chertane#пояси',
+}, {
+  id: 'lampPower',
+  label: 'Мощност на лампа',
+  what: 'Мощността, с която се слага нова лампа. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
+  byDefault: '15 W: типична LED лампа за жилище.',
+  source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията).',
+  affects: 'Мощността на новите лампи и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят.',
+  guide: 'tabla-i-verigi#i_b',
+}, {
+  id: 'socketPower',
+  label: 'Мощност на гнездо',
+  what: 'Мощността, с която всяко гнездо влиза в товара на Веригата си.',
+  byDefault: '300 W: обичайната стойност за изчисляване на контактни вериги в жилище.',
+  source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията).',
+  affects: 'I_B на всяка Верига с гнезда и Обяснението на I_B.',
+  guide: 'tabla-i-verigi#i_b',
+}, {
+  id: 'kc',
+  label: 'Kс по Вид на Верига',
+  what: 'Коефициентът на едновременност: каква част от мощността на консуматорите се включва едновременно. Kс, зададен на самата Верига, е с предимство.',
+  byDefault: '1,0 за осветителна, 0,6 за контактна и 1,0 за специална Верига.',
+  source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията): лампите и директно захранените Уреди светят и работят заедно, а от гнездата се ползват само някои.',
+  affects: 'I_B = ΣP × Kс / 230 V на всяка Верига без собствен Kс и Обяснението на I_B.',
+  guide: 'tabla-i-verigi#i_b',
 }];
 
 const PROFILES: { id: BeltProfile; label: string }[] = [
@@ -154,9 +178,14 @@ function settingHtml(s: Setting, control: string): string {
 export function openSettings(): void {
   const off = new Set(app.S.settings.disabledWarnings), ro = app.readOnly ? ' disabled' : '';
   const warnings = CHECKS.filter((c) => c.level === 'warning');
-  const profile = app.S.settings.beltProfile;
+  const profile = app.S.settings.beltProfile, set = app.S.settings;
+  const numIn = (key: string, v: number, unit: string, step: number, max?: number) =>
+    `<label class="setnum"><input type="number" data-set="${key}" min="0"${max ? ` max="${max}"` : ''} step="${step}" value="${v}"${ro}> ${unit}</label>`;
   openModal(`<h2>Настройки на Проекта</h2>
     ${settingHtml(SETTINGS[1]!, `<div class="setlist">${PROFILES.map((p) => `<label><input type="radio" name="beltProfile" value="${p.id}"${p.id === profile ? ' checked' : ''}${ro}> ${esc(p.label)}</label>`).join('<br>')}</div>`)}
+    ${settingHtml(SETTINGS[2]!, numIn('lampPower', set.lampPower, 'W', 1))}
+    ${settingHtml(SETTINGS[3]!, numIn('socketPower', set.socketPower, 'W', 10))}
+    ${settingHtml(SETTINGS[4]!, `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -175,8 +204,19 @@ export function openSettings(): void {
     // the Трасета stay as they are: only the Проверки are run again (§9 т. 5)
     pushHistory(); app.S.settings.beltProfile = r.value as BeltProfile; commit(); runChecks();
   });
+  box.querySelectorAll<HTMLInputElement>('[data-set]').forEach((inp) => inp.onchange = () => {
+    const v = parseFloat(inp.value.replace(',', '.'));
+    if (!editable() || !Number.isFinite(v) || v < 0) { openSettings(); return; }
+    pushHistory();
+    const key = inp.dataset.set!;
+    if (key === 'lampPower' || key === 'socketPower') set[key] = v;
+    else { const k = key.slice(3) as keyof typeof set.kc; set.kc[k] = Math.min(1, v); }
+    commit();
+  });
   $('mNo').onclick = closeModal;
 }
+
+const KIND_LABEL = { lighting: 'осветителна', socket: 'контактна', special: 'специална' } as const;
 
 export function initChecks(): void {
   $('btnChecks').onclick = () => { showTab('checks'); $('side').classList.add('open'); };

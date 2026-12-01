@@ -4,7 +4,7 @@
 import { BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, type BoardNode } from './boards.ts';
 import {
-  breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColor, circuitDevices, circuitIB, circuitInBathroom,
+  breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
   circuitKc, circuitKind, circuitLabel, deviceCircuits, rcdOf,
 } from './circuits.ts';
 import { calcRow, textRow } from './explanation.ts';
@@ -43,7 +43,7 @@ function panelTree(d: Device): string {
   const S = app.S;
   const rows = boardTree(S, d.id).map((r) => {
     const node: BoardNode = r.kind === 'breaker' ? { kind: 'breaker', id: r.breaker.id } : { kind: 'circuit', id: r.circuit.id };
-    const label = r.kind === 'breaker' ? esc(breakerLabel(r.breaker)) : `<span class="swatch" style="background:${circuitColor(S, r.circuit.id)}"></span>Верига ${esc(circuitLabel(S, r.circuit))}`;
+    const label = r.kind === 'breaker' ? esc(breakerLabel(r.breaker)) : `<span class="swatch" style="background:${circuitColour(S, r.circuit)}"></span>Верига ${esc(circuitLabel(S, r.circuit))}`;
     return row(node, label, r.depth + 1);
   });
   return `<div class="tree" role="tree" aria-label="Табло ${esc(d.name)}">${row({ kind: 'panel', id: d.id }, `<b>Табло ${esc(d.name)}</b>`, 0)}${rows.join('')}</div>`;
@@ -87,11 +87,12 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
       <div class="full row"><button id="bDel" class="danger">Изтрий с всичко под него</button></div></div>`;
   }
   const c = circuitById(S, sel.id)!, b = breakerById(S, c.breakerId);
-  const kind = circuitKind(S, c), ib = circuitIB(S, c), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
+  const name = circuitName(S, c), kind = circuitKind(S, c), ib = circuitIB(S, c), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
   // the Kс the Верига takes while none is set on it, as I_B takes it
   const kcDefault = circuitKc(S, { ...c, kc: null }).value;
-  return `<h3><span class="swatch" style="background:${circuitColor(S, c.id)}"></span>Верига ${esc(circuitLabel(S, c))}</h3><div class="props">
-    <label for="vName">Име</label><input type="text" id="vName" value="${esc(c.name)}" placeholder="напр. Контакти хол">
+  return `<h3><span class="swatch" style="background:${circuitColour(S, c)}"></span>Верига ${esc(circuitLabel(S, c))}</h3><div class="props">
+    <label for="vName">Име</label><input type="text" id="vName" value="${esc(c.name)}" placeholder="${esc(name.value)}">
+    ${c.name.trim() ? '' : textRow('name:' + c.id, 'По подразбиране', name.value, name.derivation)}
     <label>Апарат</label><div>${b ? esc(breakerLabel(b)) : '?'}</div>
     ${textRow('kind:' + c.id, 'Вид', (kind.value ? CIRCUIT_KINDS[kind.value] : 'без консуматори') + (circuitInBathroom(S, c) ? ' · баня' : ''), kind.derivation)}
     <label for="vKc">Kс</label><div><input type="number" id="vKc" min="0" max="1" step="0.1" value="${c.kc ?? ''}" placeholder="${num(kcDefault, 1)}"> <span class="small muted">${c.kc === null ? 'по Вида' : 'зададен'}</span></div>
@@ -144,7 +145,7 @@ export function cableCircuitSelect(circuitId: string | null): string {
 export function askCableCircuit(cableId: string, options: string[]): void {
   const S = app.S;
   openModal(`<h2>На коя Верига е Кабелът?</h2><p class="small muted">Кабелът тръгва от устройство с няколко Вериги. Изберете Веригата му; може да я смените и после в свойствата на Кабела.</p>
-    <div class="col">${options.map((id) => { const c = circuitById(S, id); return c ? `<button data-circ="${esc(id)}"><span class="swatch" style="background:${circuitColor(S, id)}"></span>${esc(circuitLabel(S, c))}</button>` : ''; }).join('')}
+    <div class="col">${options.map((id) => { const c = circuitById(S, id); return c ? `<button data-circ="${esc(id)}"><span class="swatch" style="background:${circuitColour(S, c)}"></span>${esc(circuitLabel(S, c))}</button>` : ''; }).join('')}
     <button data-circ="">Без Верига</button></div>`);
   $('modalBox').querySelectorAll<HTMLElement>('[data-circ]').forEach((b) => b.onclick = () => {
     const cab = S.cables.find((c) => c.id === cableId);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Device, type Project } from '@electro/shared';
+import { emptyProject, type Circuit, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
-import { circuitIB, circuitKind, deviceCircuits, newCableCircuit, rcdOf } from './circuits.ts';
+import { plus, remove } from './boards.ts';
+import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, newCableCircuit, rcdOf } from './circuits.ts';
 
 /** A device of `type` at (x, 0); a Рамка holds one гнездо, or a ключ with `tpl` 'switch1'. */
 function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2' | 'switch1' = 'socket1'): Device {
@@ -128,5 +129,78 @@ describe('the Верига of a new Cable', () => {
   it('is the one Верига of a Табло that has one', () => {
     const P = board(); P.circuits = P.circuits.filter((c) => c.id !== 'V2'); P.cables.forEach((c) => { if (c.circuitId === 'V2') c.circuitId = null; });
     expect(newCableCircuit(P, 'T')).toEqual({ circuitId: 'V1' });
+  });
+});
+
+describe('the colour of a Верига', () => {
+  it('is kept on it and does not change when another Верига is deleted', () => {
+    const P = board(); P.circuits = []; P.breakers = P.breakers.slice(0, 2);
+    const made = [1, 2, 3].map(() => {
+      const mcb = plus(P, { kind: 'breaker', id: 'F1' })!;
+      return plus(P, { kind: 'breaker', id: mcb.id }) as Circuit;
+    });
+    const before = made.map((c) => circuitColour(P, c));
+    expect(new Set(before).size).toBe(3);
+    remove(P, { kind: 'circuit', id: made[0]!.id });
+    expect(made.slice(1).map((c) => circuitColour(P, c))).toEqual(before.slice(1));
+  });
+
+  it('comes from its id when none is kept, so it does not depend on the other Вериги', () => {
+    const P = board(), v2 = circuit(P, 'V2');
+    const colour = circuitColour(P, v2);
+    P.circuits = P.circuits.filter((c) => c.id !== 'V1');
+    expect(circuitColour(P, v2)).toBe(colour);
+    expect(colour).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('the name of a Верига', () => {
+  /** Хол over x 0–2.5 and Кухня over x 2.5–5: K and L are in the Хол, L2 and L3 in the Кухня. */
+  function withRooms(): Project {
+    const P = board();
+    P.layout.rooms.push(
+      { id: 'r1', name: 'Хол', kind: 'living', pts: [[0, 0], [2.5, 0], [2.5, 1], [0, 1]] },
+      { id: 'r2', name: 'Кухня', kind: 'kitchen', pts: [[2.5, 0], [5, 0], [5, 1], [2.5, 1]] },
+    );
+    P.circuits.forEach((c) => { c.name = ''; });
+    return P;
+  }
+
+  it('is the one given to it', () => {
+    const P = board(), n = circuitName(P, circuit(P, 'V1'));
+    expect(n.value).toBe('Хол');
+    expect(n.derivation.inputs[0]!.source.kind).toBe('field');
+  });
+
+  it('is by default from its Вид and the Стая of its consumers', () => {
+    const P = withRooms();
+    expect(circuitName(P, circuit(P, 'V1')).value).toBe('Контакти Хол');
+    expect(circuitName(P, circuit(P, 'V2')).value).toBe('Осветление Кухня');
+  });
+
+  it('names the Стаи with the most consumers first, and says why', () => {
+    const P = withRooms(); link(P, 'c6', 'B', 'L2', 'V1');
+    const n = circuitName(P, circuit(P, 'V1'));
+    expect(n.value).toBe('Контакти Хол, Кухня');
+    expect(n.derivation.calc).toBe('контактна → Контакти; Хол (2), Кухня (1) = Контакти Хол, Кухня');
+  });
+
+  it('is only the Вид without consumers in a Стая', () => {
+    const P = board(); circuit(P, 'V2').name = '';
+    expect(circuitName(P, circuit(P, 'V2')).value).toBe('Осветление');
+  });
+});
+
+describe('Настройки на Проекта for I_B', () => {
+  it('take the power of a гнездо and Kс of a Вид from the settings', () => {
+    const P = board(); P.settings.socketPower = 200; P.settings.kc.socket = 0.5;
+    const ib = circuitIB(P, circuit(P, 'V1'));
+    expect(ib.value).toBeCloseTo((400 + 15) * 0.5 / 230, 6);
+    expect(ib.derivation.inputs.map((i) => `${i.name} ${i.value} ${i.source.kind}`)).toEqual(['K 400 W setting', 'L 15 W field', 'Kс 0,5 setting', 'U 230 V standard']);
+  });
+
+  it('leave a Kс set on the Верига over the setting', () => {
+    const P = board(); P.settings.kc.socket = 0.5; circuit(P, 'V1').kc = 0.9;
+    expect(circuitIB(P, circuit(P, 'V1')).value).toBeCloseTo(615 * 0.9 / 230, 6);
   });
 });

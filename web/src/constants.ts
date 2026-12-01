@@ -26,8 +26,6 @@ export const TYPES: Record<DeviceType, DeviceKind> = {
  * and where a Cable drawn along a wall in the Плана runs.
  */
 export const TOP_BAND = 0.2;
-/** Мощност на лампа (spec #27, §5.1), W. */
-export const LAMP_POWER = 15;
 
 /** Вид на Стая in words, in the order the select offers them. */
 export const ROOM_KINDS: Record<RoomKind, string> = { bathroom: 'баня', kitchen: 'кухня', corridor: 'коридор', living: 'жилищна', other: 'друга' };
