@@ -77,7 +77,7 @@ describe('Планът като SVG', () => {
     });
 
     it('cuts a door out of its wall and marks it in the accent colour', () => {
-      const p = room(); p.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.5, w: 1, h: 2 });
+      const p = room(); p.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.5, w: 1, h: 2, kind: 'door', z: 0 });
       const lines = tags(renderPlan(scene(p)), 'line');
       expect(lines.find((l) => l.stroke === '#paper')).toMatchObject({ x1: '85', x2: '135', 'stroke-width': '8', 'stroke-linecap': 'butt' });
       expect(lines.find((l) => l.stroke === '#acc')).toMatchObject({ x1: '85', x2: '135', 'stroke-width': '2' });

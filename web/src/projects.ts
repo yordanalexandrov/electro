@@ -14,6 +14,7 @@ import { READ_ONLY_TEXT, redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
 import { showPocOffer } from './pocOffer.ts';
+import { askSh3d } from './sh3dDialog.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitBtn, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
@@ -491,6 +492,11 @@ export function initProjects(): void {
   $('pNewEmpty').onclick = () => askName('Нов празен проект', 'Нов проект', 'Създай', (name) => createAndOpen({ from: 'empty', name }));
   $('pNewSample').onclick = () => askName('Нов примерен проект', sampleProject().name, 'Създай', (name) => createAndOpen({ from: 'sample', name }));
   $('pNewJson').onclick = newFromJson;
+  $('pNewSh3d').onclick = () => askSh3d(async (data) => {
+    try { await createAndOpen({ from: 'json', data }); } catch (err) {
+      throw new Error(err instanceof ApiError && err.body.errors ? 'Сървърът не прие Проекта.' : errText(err));
+    }
+  });
   $('pBack').onclick = () => go(app.projectId);
   $('btnProjects').onclick = () => go(null);
   initHistory({ savedNow, load });

@@ -325,7 +325,7 @@ describe('Проверки за разположение', () => {
   it('report a ключ by a door on the side of the hinges as Р3', () => {
     // a 0,8 m door at 2–2,8 m on the 4 m wall: the hinges by the nearer end (4 m), the handle at 2 m
     const P = room();
-    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 2 });
+    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 2, kind: 'door', z: 0 });
     frame(P, 'k1', 'switch1', 0.75, 1.0); // 3 m: on the side of the hinges
     frame(P, 'k2', 'socket2', 0.8, 0.3);
     expect(placement(P)).toEqual(['Р3 k1 0,2 m от вратата, откъм пантите']);
@@ -336,12 +336,12 @@ describe('Проверки за разположение', () => {
     expect(placement(P)).toEqual([]);
   });
 
-  it('take an opening lower than 1,8 m for a window, not a door, in Р3', () => {
+  it('leave the windows out of Р3, however high', () => {
     const P = room();
-    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 1.4 });
+    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 2.2, kind: 'window', z: 0.1 });
     frame(P, 'k1', 'switch1', 0.75, 1.0); // 3 m: on the side of the „hinges“ of the window
     expect(placement(P)).toEqual([]);
-    P.layout.doors[0]!.h = 2.0;
+    P.layout.doors[0]!.kind = 'door';
     expect(placement(P)).toEqual(['Р3 k1 0,2 m от вратата, откъм пантите']);
   });
 });

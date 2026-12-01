@@ -1,4 +1,4 @@
-// Project document, schema v7. Plan coordinates in metres:
+// Project document, schema v8. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { checkById } from './checks.ts';
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
@@ -31,9 +31,16 @@ export const WallSchema = z.object({
   y2: z.number(),
   th: z.number(),
   material: WallMaterialSchema.default('brick'),
+  /** the `id` of the wall in Sweet Home 3D, kept for the Повторен внос (§14 т. 10) */
+  sh3dId: z.string().optional(),
 });
 export type Wall = z.infer<typeof WallSchema>;
 
+/** Врата или прозорец: Sweet Home 3D has one element for both (§14 т. 5). */
+export const OpeningKindSchema = z.enum(['door', 'window']);
+export type OpeningKind = z.infer<typeof OpeningKindSchema>;
+
+/** A door or a window in a wall: the opening from `z` up to `z + h`. */
 export const DoorSchema = z.object({
   id: z.string(),
   wallId: z.string(),
@@ -41,6 +48,10 @@ export const DoorSchema = z.object({
   t: z.number(),
   w: z.number(),
   h: z.number(),
+  kind: OpeningKindSchema.default('door'),
+  /** the bottom of the opening from the floor: 0 for a door, the sill for a window */
+  z: z.number().default(0),
+  sh3dId: z.string().optional(),
 });
 export type Door = z.infer<typeof DoorSchema>;
 
@@ -58,6 +69,7 @@ export const RoomSchema = z.object({
   kind: RoomKindSchema.nullable().default(null),
   area: z.number().optional(),
   pts: z.array(z.tuple([z.number(), z.number()])),
+  sh3dId: z.string().optional(),
 });
 export type Room = z.infer<typeof RoomSchema>;
 
@@ -69,6 +81,7 @@ export const FurnitureSchema = z.object({
   d: z.number(),
   h: z.number(),
   a: z.number().optional(),
+  sh3dId: z.string().optional(),
 });
 export type Furniture = z.infer<typeof FurnitureSchema>;
 
@@ -227,6 +240,61 @@ export const OriginSchema = z.object({
 export type Origin = z.infer<typeof OriginSchema>;
 
 /**
+ * The file of Sweet Home 3D the layout came from (§14 т. 7): its name, the
+ * `home@version` it was written with, the level taken and the origin of the
+ * coordinates, in cm of the file, that became (0, 0) here.
+ */
+export const Sh3dSourceSchema = z.object({
+  file: z.string(),
+  version: z.number().nullable(),
+  /** the `id` of the level; null for a file without levels */
+  level: z.string().nullable(),
+  origin: z.tuple([z.number(), z.number()]),
+});
+export type Sh3dSource = z.infer<typeof Sh3dSourceSchema>;
+
+/**
+ * A line of the Доклад от вноса (§14 т. 18). For now one kind: a door or a
+ * window that no wall took (§14 т. 5). It keeps where it was, in plan metres,
+ * so it is not lost.
+ */
+export const ReportRowSchema = z.object({
+  kind: z.literal('unattached'),
+  what: OpeningKindSchema,
+  name: z.string(),
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  sh3dId: z.string().optional(),
+  reviewed: z.boolean().default(false),
+});
+export type ReportRow = z.infer<typeof ReportRowSchema>;
+
+/** What an import from Sweet Home 3D brought, as counted in its preview (§14 т. 8). */
+export const ImportCountsSchema = z.object({
+  walls: z.number(),
+  /** walls in the file with `arcExtent`, each brought in as several straight ones */
+  arcWalls: z.number(),
+  doors: z.number(),
+  windows: z.number(),
+  rooms: z.number(),
+  furniture: z.number(),
+  /** doors and windows no wall took: they are rows of the Доклад */
+  unattached: z.number(),
+});
+export type ImportCounts = z.infer<typeof ImportCountsSchema>;
+
+/** Доклад от вноса: what the last import brought, kept until the next one (§14 т. 18). */
+export const ImportReportSchema = z.object({
+  /** ISO time of the import */
+  at: z.string(),
+  file: z.string(),
+  counts: ImportCountsSchema,
+  rows: z.array(ReportRowSchema),
+});
+export type ImportReport = z.infer<typeof ImportReportSchema>;
+
+/**
  * Прието отклонение (spec #27, §10 т. 2): a Грешка or Предупреждение the user
  * has accepted for one object. A Грешка needs a reason. It lasts while the
  * Проверка still fails for the object; the app drops it once it passes.
@@ -293,6 +361,9 @@ export const ProjectSchema = z.object({
   seq: z.record(z.string(), z.number()).default({}),
   settings: ProjectSettingsSchema.default(defaultSettings),
   accepted: z.array(AcceptedDeviationSchema).default([]),
+  /** set on a Project whose layout came from Sweet Home 3D */
+  sh3d: Sh3dSourceSchema.optional(),
+  report: ImportReportSchema.optional(),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();

@@ -96,12 +96,6 @@ function distRect(p: XY, f: Furniture): number {
 /** How far from a door Р3 looks for a ключ, m. */
 const DOOR_REACH = 1;
 /**
- * The lowest opening Р3 takes for a door, m. The layout keeps doors and windows alike, with no
- * kind; a door is at least ~2 m high, a window rarely over 1,6 m, so a lower opening is a window.
- */
-const DOOR_MIN_H = 1.8;
-
-/**
  * Р3: a ключ on the wall of a door, within 1 m of it, on the side of the hinges. The layout
  * has no side of the hinges, so they are taken to be by the nearer end of the wall: a door
  * is hung so that it opens against the wall beside it. A door as near one end as the other is left out.
@@ -112,7 +106,7 @@ function hingeSide(P: Project, f: Frame): string | null {
   const L = wallLen(w), u = f.t * L;
   let near: { gap: number; hinge: boolean } | null = null;
   for (const o of P.layout.doors) {
-    if (o.wallId !== w.id || o.h < DOOR_MIN_H) continue;
+    if (o.wallId !== w.id || o.kind !== 'door') continue;
     const a = o.t * L - o.w / 2, b = o.t * L + o.w / 2;
     if (Math.abs(a - (L - b)) < 0.01 || (u >= a && u <= b)) continue;
     const before = u < a, gap = before ? a - u : u - b;

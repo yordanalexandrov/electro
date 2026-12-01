@@ -131,10 +131,10 @@ export function rebuild3D(): void {
   const edgeMat = mat3('edge', () => new THREE.LineBasicMaterial({ color: C.wall, transparent: true, opacity: 0.55 }));
   for (const w of S.layout.walls) {
     const L = wallLen(w); if (L < 0.02) continue; const th = w.th || WALL_T; const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
-    // split the wall into solid pieces around door openings (a lintel stays above each door)
-    const ops = S.layout.doors.filter((o) => o.wallId === w.id).map((o) => ({ a: o.t * L - o.w / 2, b: o.t * L + o.w / 2, h: Math.min(o.h, H) })).sort((p, q) => p.a - q.a);
+    // split the wall into solid pieces around the openings (a lintel stays above each, and the wall under a window)
+    const ops = S.layout.doors.filter((o) => o.wallId === w.id).map((o) => ({ a: o.t * L - o.w / 2, b: o.t * L + o.w / 2, z: Math.min(o.z, H), h: Math.min(o.z + o.h, H) })).sort((p, q) => p.a - q.a);
     const pieces: [number, number, number, number][] = []; let cur = -th / 2;
-    for (const o of ops) { if (o.a > cur) pieces.push([cur, o.a, 0, H]); pieces.push([Math.max(cur, o.a), o.b, o.h, H]); cur = Math.max(cur, o.b); }
+    for (const o of ops) { if (o.a > cur) pieces.push([cur, o.a, 0, H]); pieces.push([Math.max(cur, o.a), o.b, o.h, H]); if (o.z > 0) pieces.push([Math.max(cur, o.a), o.b, 0, o.z]); cur = Math.max(cur, o.b); }
     if (cur < L + th / 2) pieces.push([cur, L + th / 2, 0, H]);
     const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, rot = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
     for (const [a, b, z0, z1] of pieces) {

@@ -250,8 +250,8 @@ export function renderElevation(sc: ElevScene): string {
     for (let u = 0.5; u < f.L - 1e-6; u += 0.5) out.push(el('line', { x1: X(u), y1: Y(0), x2: X(u), y2: Y(f.H), stroke: C.gm, 'stroke-width': 1 }));
   }
   for (const o of S.layout.doors) {
-    if (o.wallId !== f.wall.id) continue; const a = uOf(f, clamp(o.t - o.w / 2 / f.L, 0, 1)), b = uOf(f, clamp(o.t + o.w / 2 / f.L, 0, 1)); const h = Math.min(o.h, f.H);
-    out.push(el('rect', { x: X(Math.min(a, b)), y: Y(h), width: Math.abs(b - a) * view.s, height: h * view.s, fill: C.dev, stroke: C.acc, 'stroke-width': 1.5 }));
+    if (o.wallId !== f.wall.id) continue; const a = uOf(f, clamp(o.t - o.w / 2 / f.L, 0, 1)), b = uOf(f, clamp(o.t + o.w / 2 / f.L, 0, 1)); const z = Math.min(o.z, f.H), h = Math.min(o.z + o.h, f.H);
+    out.push(el('rect', { x: X(Math.min(a, b)), y: Y(h), width: Math.abs(b - a) * view.s, height: (h - z) * view.s, fill: C.dev, stroke: C.acc, 'stroke-width': 1.5 }));
   }
   if (sc.belts) belts();
   out.push(el('rect', { x: X(0), y: Y(f.H), width: f.L * view.s, height: f.H * view.s, fill: 'none', stroke: C.wall, 'stroke-width': 2 }));
