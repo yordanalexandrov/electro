@@ -335,4 +335,13 @@ describe('Проверки за разположение', () => {
     move(0.975); // 3,9 m: more than 1 m from the door
     expect(placement(P)).toEqual([]);
   });
+
+  it('take an opening lower than 1,8 m for a window, not a door, in Р3', () => {
+    const P = room();
+    P.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.6, w: 0.8, h: 1.4 });
+    frame(P, 'k1', 'switch1', 0.75, 1.0); // 3 m: on the side of the „hinges“ of the window
+    expect(placement(P)).toEqual([]);
+    P.layout.doors[0]!.h = 2.0;
+    expect(placement(P)).toEqual(['Р3 k1 0,2 m от вратата, откъм пантите']);
+  });
 });
