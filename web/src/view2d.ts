@@ -177,7 +177,8 @@ export function init2D(): void {
     const { sx, sy } = evPos(e); const w = toWorld(sx, sy);
     if (e.button === 1 || e.button === 2 || app.tool === 'pan' || app.spaceDown) { press = { mode: 'pan', sx: e.clientX, sy: e.clientY, ox0: view.ox, oy0: view.oy }; return; }
     press = { mode: 'tool', sx: e.clientX, sy: e.clientY, wx: w.x, wy: w.y, moved: false, pushed: false, drag: null };
-    if (app.tool === 'select') press.drag = pickDrag2(w.x, w.y);
+    // an Изтрит Проект is only read: a drag over it moves the view, not the element
+    if (app.tool === 'select' && !app.readOnly) press.drag = pickDrag2(w.x, w.y);
     if (e.pointerType !== 'touch') app.hover = { wx: w.x, wy: w.y, snap: computeSnap2(w.x, w.y) };
   });
   cv.addEventListener('pointermove', (e) => {

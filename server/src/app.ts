@@ -40,6 +40,7 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
 
   const sql = {
     get: db.prepare('SELECT * FROM projects WHERE id = ?'),
+    rev: db.prepare('SELECT rev, deleted_at FROM projects WHERE id = ?'),
     list: db.prepare('SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at FROM projects ORDER BY updated_at DESC'),
     insert: db.prepare('INSERT INTO projects (id, name, data, rev, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)'),
     write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ? WHERE id = ? AND rev = ?'),
@@ -110,6 +111,14 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     if (!read.ok) return storedInvalid(reply, read.errors);
     sql.opened.run(now(), row.id);
     return { ...meta(row), data: read.project };
+  });
+
+  // what the open Project polls every 30 s and on focus (§4.3 т. 3): its rev and whether it is deleted, not
+  // the document nor the whole list; not an opening, so it does not hold off the 90-day cleanup of an Изтрит Проект
+  app.get<IdParams>('/api/projects/:id/rev', async (req, reply) => {
+    const row = sql.rev.get(req.params.id) as Pick<Row, 'rev' | 'deleted_at'> | undefined;
+    if (!row) return notFound(reply);
+    return { rev: row.rev, deletedAt: row.deleted_at };
   });
 
   app.put<IdParams & { Body: { data?: unknown; baseRev?: unknown; device?: unknown; keep?: unknown } }>('/api/projects/:id', async (req, reply) => {

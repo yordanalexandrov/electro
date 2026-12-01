@@ -29,8 +29,13 @@ export interface SyncOptions<T> {
  * (`current`), load it quietly (`reload`), or look again later (`wait`: a
  * write is in flight or the Project was refused). `conflict`: something here
  * is unsaved, and it has been sent so the server answers with the Конфликт.
+ * `deleted`: the Project was deleted from another device and nothing here is
+ * unsaved; it is only read from now on (§4.4 т. 3–4).
  */
-export type Verdict = 'current' | 'reload' | 'conflict' | 'wait';
+export type Verdict = 'current' | 'reload' | 'conflict' | 'deleted' | 'wait';
+
+/** What the server says of the open Project (`GET /api/projects/:id/rev`). */
+export interface Remote { rev: number; deletedAt: string | null }
 
 export interface Sync {
   /** starts tracking a freshly loaded Project at `rev` */
@@ -40,12 +45,14 @@ export interface Sync {
   /** writes what is unsaved now; resolves once nothing is unsaved or a write failed */
   flush(keepalive?: boolean): Promise<void>;
   /**
-   * The server is at `remoteRev`. When it is ahead and something here is
+   * The server is at `remote.rev`. When it is ahead and something here is
    * unsaved, that is a Конфликт: what is unsaved is sent at once, so the
    * Конфликт comes back as the server's 409 through `onRejected`, the same as
-   * one found by a write.
+   * one found by a write. A deleted Project with something unsaved is sent
+   * the same way (`wait`): the server keeps it as an Автоматична Версия and
+   * its 410 comes through `onRejected`.
    */
-  check(remoteRev: number): Verdict;
+  check(remote: Remote): Verdict;
   readonly status: SyncStatus;
   readonly rev: number;
 }
@@ -103,9 +110,14 @@ export function createSync<T>({ read, put, onStatus, onRejected, onSaved, delay 
       schedule(status === 'offline' ? retry : delay);
     },
     flush: (keepalive = false) => write(keepalive),
-    check(remoteRev) {
+    check(remote) {
       if (inFlight || stopped) return 'wait';
-      if (remoteRev <= rev) return 'current';
+      if (remote.deletedAt) {
+        if (!dirty) return 'deleted';
+        void write(false);
+        return 'wait';
+      }
+      if (remote.rev <= rev) return 'current';
       if (!dirty) return 'reload';
       // sent now, not after the delay: the server answers with its 409 and keeps the state it refuses
       void write(false);

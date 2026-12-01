@@ -1,10 +1,11 @@
 // Drawing actions shared by 2D and 3D: walls and cables are drafted point by point.
-import { addCable, addWalls } from './model.ts';
+import { addCable, addWalls, editable } from './model.ts';
 import { cleanPt, samePt } from './snap.ts';
 import { app, type Snap } from './state.ts';
 import { render, toast, updateUI } from './ui.ts';
 
 export function wallTap(p: Snap): void {
+  if (!editable()) return;
   const draft = app.draft;
   if (!draft || draft.type !== 'wall') { app.draft = { type: 'wall', pts: [{ x: p.x!, y: p.y! }] }; }
   else {
@@ -14,6 +15,7 @@ export function wallTap(p: Snap): void {
   updateUI(); render();
 }
 export function cableTap(p: Snap): void {
+  if (!editable()) return;
   const pt = cleanPt(p); const draft = app.draft;
   if (!draft || draft.type !== 'cable') { app.draft = { type: 'cable', pts: [pt] }; if (p.kind !== 'device') toast('Кабелът не започва от елемент. Може да го свържете после.'); }
   else {
