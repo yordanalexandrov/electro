@@ -1,13 +1,16 @@
 // Side panel (bottom sheet on phones): properties, list with Проверки and cable totals, Разгъвка of a wall.
 import type { CablePoint, Wall } from '@electro/shared';
 import { CABLE_TYPES, CEIL_EPS, TYPES, WALL_T } from './constants.ts';
-import { cableById, cableLength, devById, devPos, deviceCables, isCeil, projWall, ptPos, totalsByType, wallById, wallLen, ceilH } from './geometry.ts';
+import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.ts';
+import { cableById, devById, devPos, deviceCables, isCeil, projWall, ptPos, wallById, wallLen, ceilH } from './geometry.ts';
+import { openGuide } from './guide/view.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
 import { originText } from './origin.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { render, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
+import { cableShown, projectShown } from './shown.ts';
 import { validate, type SelKind } from './validate.ts';
 
 // wall elevation (unfolded view)
@@ -54,10 +57,14 @@ export function drawElevation(canvas: HTMLCanvasElement, w: Wall): void {
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
-export function renderSide(): void { renderProps(); if (app.readOnly) lockProps(); renderList(); }
+export function renderSide(): void {
+  renderProps(); if (app.readOnly) lockProps(); renderList();
+  for (const tab of ['props', 'list']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
+}
 /** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
 function lockProps(): void {
-  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button').forEach((el) => { el.disabled = true; });
+  // ⓘ only unfolds an Обяснение, so it stays on
+  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button:not([data-explain])').forEach((el) => { el.disabled = true; });
 }
 function renderProps(): void {
   const S = app.S;
@@ -67,10 +74,10 @@ function renderProps(): void {
   if (sel && sel.kind === 'device' && !devById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'cable' && !cableById(S, sel.id)) sel = app.sel = null;
   if (!sel) {
-    const tot = totalsByType(S);
+    const tot = projectShown(S).total;
     el.innerHTML = `<h3>Проект</h3>
       <div class="props"><label>Стени</label><div class="num">${S.layout.walls.length}</div><label>Елементи</label><div class="num">${S.devices.length}</div><label>Кабели</label><div class="num">${S.cables.length}</div>
-      <label>Общо кабел</label><div class="num">${fmt(tot.all)} м</div><label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
+      ${calcRow('total', 'Общо кабел', tot.length)}<label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
       ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}</div>
       <h3 class="sec">Как да започнете</h3>
       <p class="small muted">Маркирайте стена, елемент или кабел, за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Списък“ показва метража и проверките.</p>`;
@@ -120,12 +127,13 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p));
+    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pType">Тип</label><select id="pType">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === c.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
-      <label>Дължина</label><div class="num">${fmt(cableLength(S, c))} м <span class="muted small">с 10 % резерв ${fmt(cableLength(S, c) * 1.1)} м</span></div>
+      ${calcRow('cable:length', 'Дължина', L.length)}
+      ${calcRow('cable:reserve', 'Със запас', L.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
       <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см"><button id="pAllHBtn">Приложи</button></div>
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger">Изтрий</button></div></div>
@@ -148,17 +156,17 @@ function renderProps(): void {
 }
 function renderList(): void {
   const S = app.S;
-  const el = $('tab-list'); const tot = totalsByType(S); const warns = validate(S);
+  const el = $('tab-list'); const shown = projectShown(S); const tot = shown.total; const warns = validate(S);
   const selIs = (k: SelKind, id: string) => app.sel && app.sel.kind === k && app.sel.id === id ? 'sel' : '';
   el.innerHTML = `<h3>Проверки</h3>
     <ul class="warnlist">${warns.length ? warns.map((w, i) => `<li data-w="${i}">${esc(w.msg)}</li>`).join('') : '<li class="ok">Всички елементи са свързани, кабелите имат два края.</li>'}</ul>
     <h3 class="sec">Кабели по тип</h3>
     <table class="list"><tr><th>Тип</th><th class="num">м</th><th class="num">+10 %</th></tr>
-    ${Object.entries(tot.by).map(([k, L]) => { const t = CABLE_TYPES.find((x) => x.id === k) || { label: k, color: '#888888' }; return `<tr><td><span class="swatch" style="background:${t.color}"></span>${esc(t.label)}</td><td class="num">${fmt(L)}</td><td class="num">${fmt(L * 1.1)}</td></tr>`; }).join('')}
-    <tr><td><b>Общо</b></td><td class="num"><b>${fmt(tot.all)}</b></td><td class="num"><b>${fmt(tot.all * 1.1)}</b></td></tr></table>
+    ${shown.byType.map(([k, L]) => { const t = CABLE_TYPES.find((x) => x.id === k) || { label: k, color: '#888888' }; return `<tr><td><span class="swatch" style="background:${t.color}"></span>${esc(t.label)}</td>${calcCell('type:' + k, L.length)}${calcCell('type+:' + k, L.withReserve)}</tr>${calcDetail(3, [['type:' + k, L.length], ['type+:' + k, L.withReserve]])}`; }).join('')}
+    <tr><td><b>Общо</b></td>${calcCell('all', tot.length, true)}${calcCell('all+', tot.withReserve, true)}</tr>${calcDetail(3, [['all', tot.length], ['all+', tot.withReserve]])}</table>
     <h3 class="sec">Кабели</h3>
     <table class="list"><tr><th>Име</th><th>Трасе</th><th class="num">м</th></tr>
-    ${S.cables.map((c) => { const a = c.points[0]!, b = c.points[c.points.length - 1]!; const n = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отв.</span>'; return `<tr data-sel="cable:${c.id}" class="${selIs('cable', c.id)}"><td><span class="swatch" style="background:${c.color}"></span>${esc(c.name)}</td><td>${n(a)} → ${n(b)}</td><td class="num">${fmt(cableLength(S, c))}</td></tr>`; }).join('') || '<tr><td colspan="3" class="muted">Няма кабели</td></tr>'}</table>
+    ${shown.cables.map(([c, L]) => { const a = c.points[0]!, b = c.points[c.points.length - 1]!; const n = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отв.</span>'; return `<tr data-sel="cable:${c.id}" class="${selIs('cable', c.id)}"><td><span class="swatch" style="background:${c.color}"></span>${esc(c.name)}</td><td>${n(a)} → ${n(b)}</td>${calcCell('len:' + c.id, L.length)}</tr>${calcDetail(3, [['len:' + c.id, L.length]])}`; }).join('') || '<tr><td colspan="3" class="muted">Няма кабели</td></tr>'}</table>
     <h3 class="sec">Елементи</h3>
     <table class="list"><tr><th>Име</th><th>Вид</th><th>Място</th><th class="num">h см</th></tr>
     ${S.devices.map((d) => { const p = devPos(S, d); const w = d.wallId ? wallById(S, d.wallId) : null; return `<tr data-sel="device:${d.id}" class="${selIs('device', d.id)}"><td>${esc(d.name)}</td><td>${esc(TYPES[d.type].label)}</td><td>${w ? esc(w.name) : 'таван'}</td><td class="num">${cm(p.z)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Няма елементи</td></tr>'}</table>`;
@@ -169,6 +177,8 @@ export function showTab(name: string): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   ['props', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
 }
+/** The tab the side panel shows now. */
+export const currentTab = (): string => document.querySelector<HTMLElement>('.tabs button.on')?.dataset.tab ?? 'props';
 export function closeSide(): void { $('side').classList.remove('open'); }
 export function initPanel(): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.onclick = () => showTab(b.dataset.tab!));

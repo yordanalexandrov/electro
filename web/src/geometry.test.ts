@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Project } from '@electro/shared';
-import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, totalsByType } from './geometry.ts';
+import { emptyProject, type Cable, type Project } from '@electro/shared';
+import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve } from './geometry.ts';
 
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
@@ -22,7 +22,7 @@ describe('cable length', () => {
       { kind: 'ceiling', x: 1, y: 2 },              // 2 across the ceiling
       { kind: 'device', deviceId: 'd2' },          // 2 more to the light
     ] } as const;
-    expect(cableLength(p, { ...c, points: [...c.points] })).toBeCloseTo(5.1, 9);
+    expect(cableLength(p, { ...c, points: [...c.points] }).value).toBeCloseTo(5.1, 9);
   });
 
   it('caps heights at the ceiling', () => {
@@ -38,7 +38,42 @@ describe('cable length', () => {
       { id: 'b', name: 'b', type: '3x2.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 4 }] },
       { id: 'c', name: 'c', type: '3x1.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 0, y: 2 }] },
     );
-    expect(totalsByType(p)).toEqual({ all: 6, by: { '3x1.5': 3, '3x2.5': 3 } });
+    const t = totalsByType(p);
+    expect(t.all.value).toBe(6);
+    expect(Object.fromEntries(Object.entries(t.by).map(([k, d]) => [k, d.value]))).toEqual({ '3x1.5': 3, '3x2.5': 3 });
+    expect(t.by['3x1.5']!.derivation.calc).toBe('Σ L = 2,00 + 1,00 = 3,00 m');
+    expect(t.by['3x1.5']!.derivation.inputs.map((i) => [i.name, i.value, i.source.kind])).toEqual([['a', '2,00 m', 'calc'], ['c', '1,00 m', 'calc']]);
+    expect(t.all.derivation.calc).toBe('Σ L = 2,00 + 3,00 + 1,00 = 6,00 m');
+  });
+
+  it('explains its length with the formula, the numbers of every segment and where they come from', () => {
+    const p = room();
+    p.devices.push(
+      { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null },
+    );
+    const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', type: '3x1.5', color: '', points: [
+      { kind: 'device', deviceId: 'd1' },
+      { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.6 },
+      { kind: 'ceiling', x: 1, y: 2 },
+      { kind: 'device', deviceId: 'd2' },
+    ] });
+    expect(derivation.calc).toBe('L = 1,10 + 2,00 + 2,00 = 5,10 m');
+    expect(derivation.inputs.map((i) => [i.name, i.value])).toEqual([
+      ['Т1 → таван до стена С1', '0,00 + 1,10 m'],
+      ['таван до стена С1 → таван', '2,00 + 0,00 m'],
+      ['таван → Л1', '2,00 + 0,00 m'],
+    ]);
+    expect(derivation.inputs[0]!.source).toEqual({ kind: 'field', label: 'Трасето на Кабел Каб1 и мястото на Т1' });
+  });
+
+  it('explains the length with the reserve from the 10 % default', () => {
+    const p = room();
+    const c = { id: 'c', name: 'К', type: '3x1.5', color: '', points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
+    const r = withReserve(cableLength(p, c));
+    expect(r.value).toBeCloseTo(2.2, 9);
+    expect(r.derivation.calc).toBe('Lз = 2,00 m × 1,10 = 2,20 m');
+    expect(r.derivation.inputs.map((i) => i.source.kind)).toEqual(['calc', 'setting']);
   });
 });
 
@@ -73,6 +108,14 @@ describe('walls', () => {
 describe('plan helpers', () => {
   it('finds the centroid of a room polygon', () => {
     expect(polyCentroid([[0, 0], [4, 0], [4, 2], [0, 2]])).toEqual({ x: 2, y: 1 });
+  });
+
+  it('tells an empty Project: no walls, no devices and no cables', () => {
+    expect(isEmptyProject(emptyProject())).toBe(true);
+    expect(isEmptyProject(room())).toBe(false);
+    const p = emptyProject();
+    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null });
+    expect(isEmptyProject(p)).toBe(false);
   });
 
   it('bounds an empty Project with a default 6 × 4 m area', () => {
