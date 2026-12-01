@@ -33,3 +33,16 @@ export function openDb(path: string): Db {
   `);
   return db;
 }
+
+/** runs `fn` in one transaction: all of its writes, or none when it throws */
+export function transaction<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}

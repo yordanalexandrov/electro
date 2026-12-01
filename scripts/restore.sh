@@ -2,20 +2,24 @@
 # Puts a backup from scripts/backup.sh back as the database on homesrv (spec #27, §4.6).
 # Without an argument it lists the backups, newest first. With one it stops the
 # container, keeps the current database as backups/before-restore-<UTC time>.db,
-# copies the backup in its place and starts the container again.
+# copies the backup in its place and starts the container again, also when a step
+# in between fails.
 #
 #   scripts/restore.sh                              # list
 #   scripts/restore.sh electro-20261201T033000Z.db  # a name in backups/ or a path
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-db=$root/data/electro.db
+db=${DB_FILE:-$root/data/electro.db}
 dir=${BACKUP_DIR:-$root/backups}
 port=18097
 
 if [ $# -eq 0 ]; then
   echo "restore: backup-и в $dir (най-новият е първи):"
-  find "$dir" -maxdepth 1 -name '*.db' -printf '%f\n' 2>/dev/null | sort -r
+  if [ -d "$dir" ]; then
+    find "$dir" -maxdepth 1 -name 'electro-[0-9]*.db' -printf '%f\n' | sort -r
+    find "$dir" -maxdepth 1 -name 'before-restore-*.db' -printf '%f\n' | sort -r
+  fi
   echo "restore: пусни scripts/restore.sh <име>"
   exit 0
 fi
@@ -30,6 +34,8 @@ check=$(sqlite3 "$file" 'PRAGMA integrity_check')
 cd "$root"
 echo "restore: спирам контейнера"
 docker compose stop electro
+# whatever happens from here on, the container runs again at the end
+trap 'docker compose start electro' EXIT
 
 if [ -f "$db" ]; then
   mkdir -p "$dir"
@@ -38,13 +44,16 @@ if [ -f "$db" ]; then
   sqlite3 "$db" ".backup '$kept'"
   echo "restore: текущата база е запазена в $kept"
 fi
-rm -f "$db" "$db-wal" "$db-shm"
-cp "$file" "$db"
+# copied next to it first, so a failed copy leaves the current database in place
+cp "$file" "$db.restore"
+rm -f "$db-wal" "$db-shm"
+mv "$db.restore" "$db"
 echo "restore: $file → $db"
 
+trap - EXIT
 docker compose start electro
 for _ in $(seq 30); do
-  if body=$(curl -fsS --max-time 5 "http://127.0.0.1:$port/api/health" 2>/dev/null); then
+  if body=$(curl -fsS --max-time 5 "http://127.0.0.1:$port/api/health" 2>/dev/null) && [[ $body == *'"ok":true'* ]]; then
     echo "restore: /api/health → $body"
     exit 0
   fi

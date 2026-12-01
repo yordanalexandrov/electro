@@ -122,4 +122,17 @@ describe('чистене на Изтрити Проекти', () => {
     prune(db, new Date(START + 95 * DAY));
     expect(await names()).toEqual(['жив', 'изтрит наскоро', 'отворен']);
   });
+
+  it('counts the deletion like an opening, so an Изтрит Проект always has 90 days to come back', async () => {
+    clock = START;
+    const { id } = await req('POST', '/api/projects', { name: 'отворен отдавна', from: 'empty' });
+    await req('GET', `/api/projects/${id}`);
+    clock = START + 200 * DAY;
+    await req('DELETE', `/api/projects/${id}`);
+
+    prune(db, new Date(START + 289 * DAY));
+    expect(await names()).toEqual(['отворен отдавна']);
+    prune(db, new Date(START + 291 * DAY));
+    expect(await names()).toEqual([]);
+  });
 });
