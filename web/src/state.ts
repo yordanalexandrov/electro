@@ -6,8 +6,12 @@ import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
 import type { XY } from './geometry.ts';
 import type { Selection } from './validate.ts';
+import type { Face } from './elevation.ts';
 
 export type { Selection };
+
+/** „3D | План | Разгъвка“ (§9 т. 2) */
+export type ViewMode = '3d' | '2d' | 'elev';
 
 export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[] };
 
@@ -36,7 +40,9 @@ export const app = {
   /** the list from the server, as last read; null until it is */
   projects: null as ProjectMeta[] | null,
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets
-  viewMode: '3d' as '3d' | '2d',
+  viewMode: '3d' as ViewMode,
+  /** Разгъвка: the wall and the face of it on the stage, and its own px per metre and offsets */
+  elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
   tool: 'select' as ToolId,
   sel: null as Selection | null,
   draft: null as Draft | null,

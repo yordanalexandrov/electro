@@ -94,6 +94,8 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 #tip3{position:absolute;left:0;top:0;transform:translate(14px,-130%);font:12px/1.2 var(--font);color:var(--fg);background:var(--panel);border:1px solid var(--accent);border-radius:4px;padding:2px 7px;white-space:nowrap;pointer-events:none}
 .hud{position:absolute;left:10px;top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 20px);pointer-events:none}
 .hud>*{pointer-events:auto}
+/* while drawing, „Готово“ and the rest sit top right: the options wrap before them */
+.stage:has(#draftbar:not([hidden])) .hud{max-width:calc(100% - 300px)}
 .hud .opt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:5px 8px;font-size:12px;color:var(--muted)}
 .hud .opt input,.hud .opt select{font-size:12px;padding:2px 5px}
 .hud .opt .seg button{font-size:12px;padding:3px 8px}
@@ -126,7 +128,9 @@ table.list tr[data-sel]{cursor:pointer}
 table.list td.num,table.list th.num{text-align:right}
 .ptlist{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-size:12px}
 .ptlist input{width:4.5em;padding:2px 5px}
-canvas#elev{width:100%;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);display:block}
+.elevmini{width:100%;padding:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);display:block;cursor:zoom-in;overflow:hidden}
+.elevmini:hover{border-color:var(--accent)}
+.elevmini svg{display:block;width:100%}
 .warnlist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
 .warnlist li{display:flex;gap:6px;align-items:flex-start;font-size:12px;cursor:pointer}
 .warnlist li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:5px;flex:none}

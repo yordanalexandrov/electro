@@ -1,32 +1,47 @@
-// План: the 2D top view as SVG (drawn by planSvg.ts), with hit testing and pointer input.
-import { CABLE_TYPES, isDeviceTool } from './constants.ts';
+// The 2D sheets on the stage: the План (top view, drawn by planSvg.ts) and the Разгъвка
+// (a face of a wall, drawn by elevation.ts), with hit testing and pointer input.
+// Both are SVG with a px-per-metre view; on the Разгъвка the world point is (u, H − z).
+import { CABLE_TYPES, isDeviceTool, TYPES } from './constants.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type FaceDrag, type Frame } from './elevation.ts';
 import { bounds, cableById, distSeg, nearestWall, ptRP, wallById } from './geometry.ts';
 import { addDevice, commit, pushHistory } from './model.ts';
 import { renderPlan } from './planSvg.ts';
-import { applyDrag2, nearestDevice2, snapCable, snapDevicePlace, snapWallPoint, thr, type Drag } from './snap.ts';
+import { applyDrag2, lastDraftPt, nearestDevice2, snapCable, snapDevicePlace, snapWallPoint, thr, type Drag } from './snap.ts';
 import { app, type Snap } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
-import { $, clamp, fmt } from './util.ts';
+import { $, clamp, cm, fmt } from './util.ts';
 
 /** The Plan's box on the stage: it takes the pointer, and its size is the drawing's. */
 export let planEl: HTMLElement;
 let svg: SVGSVGElement;
 
-function toWorld(sx: number, sy: number) { const v = app.view; return { x: (sx - v.ox) / v.s, y: (sy - v.oy) / v.s }; }
+const isElev = () => app.viewMode === 'elev';
+/** The view of the sheet on the stage. */
+const sheetView = () => (isElev() ? app.elev.view : app.view);
+function toWorld(sx: number, sy: number) { const v = sheetView(); return { x: (sx - v.ox) / v.s, y: (sy - v.oy) / v.s }; }
 function evPos(e: { clientX: number; clientY: number }) { const r = planEl.getBoundingClientRect(); return { sx: e.clientX - r.left, sy: e.clientY - r.top }; }
-export function zoomAt(f: number, sx: number, sy: number): void { const view = app.view; const w = toWorld(sx, sy); view.s = clamp(view.s * f, 15, 600); view.ox = sx - w.x * view.s; view.oy = sy - w.y * view.s; draw2D(); }
+export function zoomAt(f: number, sx: number, sy: number): void { const view = sheetView(); const w = toWorld(sx, sy); view.s = clamp(view.s * f, 15, 600); view.ox = sx - w.x * view.s; view.oy = sy - w.y * view.s; draw2D(); }
 export function fit2D(): void {
+  if (isElev()) { const f = elevFrame(); if (f && planEl.clientWidth && planEl.clientHeight) Object.assign(app.elev.view, fitFace(f, planEl.clientWidth, planEl.clientHeight, 48)); draw2D(); return; }
   const view = app.view; const b = bounds(app.S), W = planEl.clientWidth, Hh = planEl.clientHeight; if (!W || !Hh) return;
   const bw = Math.max(1, b.maxx - b.minx), bh = Math.max(1, b.maxy - b.miny);
   view.s = clamp(Math.min((W - 80) / bw, (Hh - 80) / bh), 15, 600);
   view.ox = (W - bw * view.s) / 2 - b.minx * view.s; view.oy = (Hh - bh * view.s) / 2 - b.miny * view.s; draw2D();
 }
 export function draw2D(): void {
-  if (app.viewMode !== '2d') return;
+  if (app.viewMode === '3d') return;
   readColors();
   const ct = CABLE_TYPES.find((c) => c.id === app.cableType) || CABLE_TYPES[0]!;
+  if (isElev()) {
+    const f = elevFrame();
+    svg.innerHTML = f ? renderElevation({
+      S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
+      sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
+    }) : '';
+    return;
+  }
   svg.innerHTML = renderPlan({
     S: app.S, view: app.view, W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
     sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
@@ -86,13 +101,44 @@ function pickDrag2(wx: number, wy: number): Drag | null {
   return null;
 }
 
+// Разгъвка
+/**
+ * The wall on the Разгъвка: the chosen one while it exists, else the selected wall, else the first.
+ * Null when there are no walls.
+ */
+export function elevFrame(): Frame | null {
+  const S = app.S, e = app.elev;
+  if (!frameOf(S, e.wallId, e.side)) e.wallId = (app.sel?.kind === 'wall' && frameOf(S, app.sel.id, 1) ? app.sel.id : S.layout.walls[0]?.id) ?? null;
+  return frameOf(S, e.wallId, e.side);
+}
+/** The pointer's reach on the sheet, m: 12 px. */
+const reach = () => 12 / sheetView().s;
+function snapElev(f: Frame, wx: number, wy: number): Snap | null {
+  const tool = app.tool, u = wx, z = f.H - wy;
+  if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { tol: reach(), ortho: app.ortho, last: lastDraftPt(), ceiling: app.cableMode === 'ceiling', fixH: app.fixCabH ? app.cableH : null });
+  if (isDeviceTool(tool)) {
+    const s = placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null);
+    return s.ok ? { kind: 'wall', wallId: s.wallId!, t: s.t!, z: s.z!, side: s.side!, label: s.label } : null;
+  }
+  return null;
+}
+function tapElev(f: Frame, wx: number, wy: number): void {
+  const tool = app.tool, u = wx, z = f.H - wy;
+  if (tool === 'select') { app.sel = hitFace(app.S, f, u, z, reach()) ?? { kind: 'wall', id: f.wall.id }; commit(); return; }
+  if (tool === 'wall') { toast('Стените се чертаят в Плана или в 3D'); return; }
+  if (isDeviceTool(tool)) { const s = placeOnFace(app.S, f, tool, u, z, app.fixDevH ? app.placeH[tool] ?? TYPES[tool].z : null); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
+  if (tool === 'cable') { const s = snapElev(f, wx, wy); if (s) cableTap(s); }
+}
+
 // 2D pointer input
-interface Press { mode: 'pan' | 'tool'; sx: number; sy: number; ox0?: number; oy0?: number; wx?: number; wy?: number; moved?: boolean; pushed?: boolean; drag?: Drag | null; panning?: boolean }
+type SheetDrag = { plan: Drag } | { face: FaceDrag };
+interface Press { mode: 'pan' | 'tool'; sx: number; sy: number; ox0?: number; oy0?: number; wx?: number; wy?: number; moved?: boolean; pushed?: boolean; drag?: SheetDrag | null; panning?: boolean }
 const pointers = new Map<number, { x: number; y: number }>();
 let gesture: { d0: number; mid0: { x: number; y: number }; s0: number; ox0: number; oy0: number } | null = null;
 let press: Press | null = null;
 
 function computeSnap2(wx: number, wy: number): Snap | null {
+  if (isElev()) { const f = elevFrame(); return f ? snapElev(f, wx, wy) : null; }
   const tool = app.tool;
   if (tool === 'wall') return snapWallPoint(wx, wy);
   if (tool === 'cable') return snapCable(wx, wy);
@@ -100,6 +146,7 @@ function computeSnap2(wx: number, wy: number): Snap | null {
   return null;
 }
 function tap2(wx: number, wy: number): void {
+  if (isElev()) { const f = elevFrame(); if (f) tapElev(f, wx, wy); return; }
   const tool = app.tool;
   if (tool === 'select') { app.sel = hitTest2(wx, wy); commit(); return; }
   if (tool === 'wall') { wallTap(snapWallPoint(wx, wy)); return; }
@@ -107,11 +154,23 @@ function tap2(wx: number, wy: number): void {
   if (tool === 'cable') { cableTap(snapCable(wx, wy)); }
 }
 
+function pickSheetDrag(wx: number, wy: number): SheetDrag | null {
+  if (!isElev()) { const d = pickDrag2(wx, wy); return d && { plan: d }; }
+  const f = elevFrame(); const d = f && pickFaceDrag(app.S, f, app.sel, wx, f.H - wy, reach());
+  return d && { face: d };
+}
+function applySheetDrag(d: SheetDrag, wx: number, wy: number, start: { x: number; y: number }): void {
+  if ('plan' in d) { applyDrag2(d.plan, wx, wy, start); return; }
+  const f = elevFrame(); if (!f) return;
+  dragOnFace(app.S, f, d.face, wx, f.H - wy);
+  if (d.face.kind === 'device') app.sel = { kind: 'device', id: d.face.id };
+}
+
 export function init2D(): void {
   planEl = $('plan'); svg = planEl.querySelector('svg')!;
   planEl.addEventListener('contextmenu', (e) => e.preventDefault());
   planEl.addEventListener('pointerdown', (e) => {
-    const view = app.view;
+    const view = sheetView();
     app.isTouchOnly = e.pointerType === 'touch';
     planEl.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { press = null; const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }]; gesture = { d0: Math.hypot(a.x - b.x, a.y - b.y), mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, s0: view.s, ox0: view.ox, oy0: view.oy }; return; }
@@ -120,11 +179,11 @@ export function init2D(): void {
     if (e.button === 1 || e.button === 2 || app.tool === 'pan' || app.spaceDown) { press = { mode: 'pan', sx: e.clientX, sy: e.clientY, ox0: view.ox, oy0: view.oy }; return; }
     press = { mode: 'tool', sx: e.clientX, sy: e.clientY, wx: w.x, wy: w.y, moved: false, pushed: false, drag: null };
     // an Изтрит Проект is only read: a drag over it moves the view, not the element
-    if (app.tool === 'select' && !app.readOnly) press.drag = pickDrag2(w.x, w.y);
+    if (app.tool === 'select' && !app.readOnly) press.drag = pickSheetDrag(w.x, w.y);
     if (e.pointerType !== 'touch') app.hover = { wx: w.x, wy: w.y, snap: computeSnap2(w.x, w.y) };
   });
   planEl.addEventListener('pointermove', (e) => {
-    const view = app.view;
+    const view = sheetView();
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (gesture && pointers.size >= 2) {
       const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }]; const d = Math.hypot(a.x - b.x, a.y - b.y); const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -133,12 +192,13 @@ export function init2D(): void {
       view.s = ns; view.ox = (mid.x - r.left) - wx * ns; view.oy = (mid.y - r.top) - wy * ns; draw2D(); return;
     }
     const { sx, sy } = evPos(e); const w = toWorld(sx, sy);
-    $('coords').textContent = `x ${fmt(w.x)}  y ${fmt(w.y)} м`;
+    const f = isElev() ? elevFrame() : null;
+    $('coords').textContent = f ? `по стената ${fmt(w.x)} м  h ${cm(f.H - w.y)} см` : `x ${fmt(w.x)}  y ${fmt(w.y)} м`;
     if (press && press.mode === 'pan') { view.ox = press.ox0! + (e.clientX - press.sx); view.oy = press.oy0! + (e.clientY - press.sy); draw2D(); return; }
     if (press && press.mode === 'tool') {
       if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > (e.pointerType === 'touch' ? 8 : 4)) press.moved = true;
       if (press.moved) {
-        if (press.drag) { if (!press.pushed) { pushHistory(); press.pushed = true; } applyDrag2(press.drag, w.x, w.y, { x: press.wx!, y: press.wy! }); draw2D(); return; }
+        if (press.drag) { if (!press.pushed) { pushHistory(); press.pushed = true; } applySheetDrag(press.drag, w.x, w.y, { x: press.wx!, y: press.wy! }); draw2D(); return; }
         if (!press.panning) { press.panning = true; press.ox0 = view.ox - (e.clientX - press.sx); press.oy0 = view.oy - (e.clientY - press.sy); }
         view.ox = press.ox0! + (e.clientX - press.sx); view.oy = press.oy0! + (e.clientY - press.sy); draw2D(); return;
       }
