@@ -58,7 +58,8 @@ describe('POST /api/projects', () => {
   });
 
   it('refuses an unknown source with 400', async () => {
-    expect((await create({ from: 'version' })).status).toBe(400);
+    expect((await create({ from: 'nope' })).status).toBe(400);
+    expect((await create({ from: 'version' })).status).toBe(400); // without versionId
   });
 
   it('creates the sample flat', async () => {

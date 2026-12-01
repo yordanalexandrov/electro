@@ -107,6 +107,8 @@ export const OriginSchema = z.object({
   at: z.string(),
   /** the Версия it was made from; absent when made from the current state */
   versionId: z.string().optional(),
+  /** how that Версия was named when the Вариант was made (its name, or its time), so it still reads after the Версия is gone */
+  versionName: z.string().optional(),
 });
 export type Origin = z.infer<typeof OriginSchema>;
 
