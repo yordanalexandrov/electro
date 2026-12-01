@@ -36,6 +36,8 @@ async function call<T>(method: string, url: string, body?: unknown, init?: Reque
 export type NewProject = { name?: string } & ({ from: 'empty' | 'sample' } | { from: 'json'; data: unknown });
 
 export const api = {
+  /** `schema` is the schema version the server writes; a client that knows an older one must reload */
+  health: () => call<{ ok: boolean; schema: number }>('GET', '/api/health'),
   list: () => call<ProjectMeta[]>('GET', '/api/projects'),
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),

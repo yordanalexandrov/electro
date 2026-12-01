@@ -1,0 +1,57 @@
+import { emptyProject } from '@electro/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { dropUnsaved, loadUnsaved, saveUnsaved } from './buffer.ts';
+
+/** localStorage as the browser has it, with a size cap to stand in for the quota */
+function memoryStorage(cap = Infinity): Storage {
+  const m = new Map<string, string>();
+  return {
+    get length() { return m.size; },
+    key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => { if (v.length > cap) throw new DOMException('full', 'QuotaExceededError'); m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+    clear: () => m.clear(),
+  };
+}
+
+let store: Storage;
+beforeEach(() => { store = memoryStorage(); });
+
+describe('the unsaved buffer', () => {
+  it('keeps what is unsaved in a Project with the rev it was based on', () => {
+    const p = { ...emptyProject(), name: 'Кухня' };
+    saveUnsaved(store, 'a', p, 7);
+    expect(loadUnsaved(store, 'a')).toEqual({ data: p, baseRev: 7 });
+    expect(loadUnsaved(store, 'b')).toBeNull();
+  });
+
+  it('reads a buffer written before a deploy through the migration chain', () => {
+    // a v3 buffer, as a client from before the v4 schema left it
+    const wall = { id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 3, y2: 0, th: 0.1 };
+    store.setItem('electro.unsaved.a', JSON.stringify({ baseRev: 4, data: { v: 3, name: 'Стар', H: 2.6, walls: [wall] } }));
+    expect(loadUnsaved(store, 'a')).toMatchObject({ baseRev: 4, data: { v: 4, layout: { H: 2.6, walls: [wall] } } });
+  });
+
+  it('is gone once dropped, and only for that Project', () => {
+    saveUnsaved(store, 'a', emptyProject(), 1);
+    saveUnsaved(store, 'b', emptyProject(), 2);
+    dropUnsaved(store, 'a');
+    expect(loadUnsaved(store, 'a')).toBeNull();
+    expect(loadUnsaved(store, 'b')).toMatchObject({ baseRev: 2 });
+  });
+
+  it('says so, without throwing, when the browser will not take it', () => {
+    expect(saveUnsaved(memoryStorage(10), 'a', emptyProject(), 1)).toBe(false);
+  });
+
+  it('sets aside an entry it cannot read, so the next change does not overwrite it', () => {
+    const bad = JSON.stringify({ baseRev: 1, data: { v: 4, layout: { walls: 'x' } } });
+    store.setItem('electro.unsaved.a', bad);
+    expect(loadUnsaved(store, 'a')).toBe('unreadable');
+    expect(loadUnsaved(store, 'a')).toBeNull();
+    expect(store.getItem('electro.unreadable.a')).toBe(bad);
+    store.setItem('electro.unsaved.b', '{not json');
+    expect(loadUnsaved(store, 'b')).toBe('unreadable');
+  });
+});

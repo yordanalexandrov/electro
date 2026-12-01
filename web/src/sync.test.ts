@@ -149,5 +149,73 @@ describe('sync', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(calls).toHaveLength(1);
   });
-});
 
+  it('reports every write the server took, with the new rev and whether anything is still unsaved', async () => {
+    const saved: [number, boolean][] = [];
+    const sync = createSync({
+      read: () => doc,
+      put: (data, baseRev, keepalive) => new Promise<{ rev: number }>((res, reject) => {
+        calls.push({ data, baseRev, keepalive, resolve: (rev) => res({ rev }), reject });
+      }),
+      onStatus: () => {},
+      onSaved: (rev, clean) => saved.push([rev, clean]),
+    });
+    sync.open(1);
+    sync.changed();
+    await vi.advanceTimersByTimeAsync(1000);
+    sync.changed();
+    calls[0]!.resolve(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    calls[1]!.resolve(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saved).toEqual([[2, false], [3, true]]);
+  });
+
+  describe('a change from another device (check)', () => {
+    it('reloads when the server is ahead and nothing here is unsaved', () => {
+      const sync = setup();
+      sync.open(3);
+      expect(sync.check(3)).toBe('current');
+      expect(sync.check(4)).toBe('reload');
+    });
+
+    it('is a Конфликт when the server is ahead and something here is unsaved, and stops writing', async () => {
+      const sync = setup();
+      sync.open(3);
+      sync.changed();
+      expect(sync.check(4)).toBe('conflict');
+      expect(sync.status).toBe('rejected');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('is a Конфликт while there is no connection and something is unsaved', async () => {
+      const sync = setup();
+      sync.open(3);
+      sync.changed();
+      await vi.advanceTimersByTimeAsync(1000);
+      calls[0]!.reject(new TypeError('Failed to fetch'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sync.check(4)).toBe('conflict');
+    });
+
+    it('waits while a write is in flight, since the newer rev may be its own', async () => {
+      const sync = setup();
+      sync.open(3);
+      sync.changed();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sync.check(4)).toBe('wait');
+      calls[0]!.resolve(4);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sync.check(4)).toBe('current');
+    });
+
+    it('does nothing more once the Project was refused', async () => {
+      const sync = createSync({ read: () => doc, put: () => Promise.reject({ status: 409 }), onStatus: () => {} });
+      sync.open(3);
+      sync.changed();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sync.check(9)).toBe('wait');
+    });
+  });
+});
