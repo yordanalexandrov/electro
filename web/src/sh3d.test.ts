@@ -78,6 +78,12 @@ describe('importSh3d', () => {
     });
   });
 
+  it('takes the height most walls have for the ceiling when the file says no other', () => {
+    const walls = wall('a', 0, 0, 400, 0, 'height="270"') + wall('b', 400, 0, 400, 300, 'height="265"') + wall('c', 400, 300, 0, 300, 'height="265"');
+    const r = read(sh3d(walls, ''));
+    expect(r.project.layout.H).toBe(2.65);
+  });
+
   describe('levels (§14 т. 4)', () => {
     const levels = '<level id="a" name="Вариант A" elevation="0" floorThickness="12" height="270" elevationIndex="0"/>'
       + '<level id="b" name="Вариант C" elevation="0" floorThickness="12" height="255" elevationIndex="1"/>';

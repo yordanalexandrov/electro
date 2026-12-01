@@ -270,12 +270,26 @@ export const ReportRowSchema = z.object({
 });
 export type ReportRow = z.infer<typeof ReportRowSchema>;
 
+/** What an import from Sweet Home 3D brought, as counted in its preview (§14 т. 8). */
+export const ImportCountsSchema = z.object({
+  walls: z.number(),
+  /** walls in the file with `arcExtent`, each brought in as several straight ones */
+  arcWalls: z.number(),
+  doors: z.number(),
+  windows: z.number(),
+  rooms: z.number(),
+  furniture: z.number(),
+  /** doors and windows no wall took: they are rows of the Доклад */
+  unattached: z.number(),
+});
+export type ImportCounts = z.infer<typeof ImportCountsSchema>;
+
 /** Доклад от вноса: what the last import brought, kept until the next one (§14 т. 18). */
 export const ImportReportSchema = z.object({
   /** ISO time of the import */
   at: z.string(),
   file: z.string(),
-  counts: z.record(z.string(), z.number()),
+  counts: ImportCountsSchema,
   rows: z.array(ReportRowSchema),
 });
 export type ImportReport = z.infer<typeof ImportReportSchema>;

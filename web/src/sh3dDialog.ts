@@ -1,7 +1,8 @@
 // „От Sweet Home 3D“ in the list of Projects (spec #27, §14 т. 1–5, 8): the
 // user picks a .sh3d, sees what it brings, and „Приложи“ makes a new Project
 // from it; „Откажи“ leaves nothing behind.
-import type { Project, ReportRow } from '@electro/shared';
+import type { Project } from '@electro/shared';
+import { reportRowHtml } from './report.ts';
 import { importSh3d, Sh3dError, type Sh3dImport } from './sh3d.ts';
 import { closeModal, openModal } from './ui.ts';
 import { $, esc } from './util.ts';
@@ -54,10 +55,4 @@ function previewHtml(r: Sh3dImport): string {
     ${row('Врати', c.doors)}${row('Прозорци', c.windows)}${row('Стаи', c.rooms)}${row('Мебели', c.furniture)}
     <label>Таван</label><div class="num">${Math.round(r.project.layout.H * 100)} см</div></div>
     ${c.unattached ? `<p class="small"><b>${c.unattached} ${c.unattached === 1 ? 'врата или прозорец не се закачи' : 'врати и прозорци не се закачиха'} към стена.</b> Остават в Доклада от вноса:</p><ul class="small">${r.project.report!.rows.map(reportRowHtml).join('')}</ul>` : ''}`;
-}
-
-/** One line of the Доклад от вноса. */
-export function reportRowHtml(row: ReportRow): string {
-  const [what, taken] = row.what === 'window' ? ['Прозорец', 'закачен'] : ['Врата', 'закачена'];
-  return `<li>${what}${row.name ? ` „${esc(row.name)}“` : ''}, ${Math.round(row.w * 100)} см, при (${row.x.toFixed(2)}; ${row.y.toFixed(2)}) м: не е ${taken} към стена</li>`;
 }

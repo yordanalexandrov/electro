@@ -8,7 +8,7 @@ import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wa
 import { openGuide } from './guide/view.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
 import { fmtDate, originText } from './origin.ts';
-import { reportRowHtml } from './sh3dDialog.ts';
+import { reportRowHtml } from './report.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { openElevation, render, toast, updateUI } from './ui.ts';

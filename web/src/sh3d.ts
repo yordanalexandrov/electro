@@ -6,29 +6,16 @@
 // lengths are divided by 100 and the origin moves to the corner of the walls.
 // A door has no reference to its wall in the file, so it is attached by
 // geometry (§14 т. 5); one that no wall takes goes to the Доклад от вноса.
-import { emptyProject, type Door, type Furniture, type OpeningKind, type Project, type ReportRow, type Room, type Wall } from '@electro/shared';
+import { emptyProject, type Door, type Furniture, type ImportCounts, type OpeningKind, type Project, type ReportRow, type Room, type Wall } from '@electro/shared';
 import { unzipSync } from 'fflate';
 
 /** A level of the file, for the choice when it has several. */
 export interface Sh3dLevel { id: string; name: string; elevation: number; elevationIndex: number }
 
-/** What the preview shows before „Приложи“ (§14 т. 8). */
-export interface Sh3dCounts {
-  walls: number;
-  /** walls in the file with `arcExtent`, each brought in as several straight ones */
-  arcWalls: number;
-  doors: number;
-  windows: number;
-  rooms: number;
-  furniture: number;
-  /** doors and windows no wall took: they are in the Доклад */
-  unattached: number;
-}
-
 export interface Sh3dImport {
   /** the new Project, with the layout, where it came from and the Доклад от вноса */
   project: Project;
-  counts: Sh3dCounts;
+  counts: ImportCounts;
   /** every level of the file; empty for a file without levels */
   levels: Sh3dLevel[];
   /** the level taken: its id, or null for a file without levels */
@@ -51,6 +38,8 @@ export class Sh3dError extends Error {}
 
 // the tolerances of §14 т. 5
 const PARALLEL = (5 * Math.PI) / 180;
+/** a piece of a curved wall turns by up to ARC_STEP/2 under an opening: 10°, as Sweet Home 3D allows for curved walls */
+const PARALLEL_ARC = (10 * Math.PI) / 180;
 const MIN_GAP = 2; // cm
 const MIN_OVERLAP = 0.5;
 /** a curved wall becomes straight walls of at most this angle each */
@@ -74,15 +63,15 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
   const raw = children(home, 'wall').filter((w) => onLevel(attr(w, 'level')));
   if (!raw.length) throw new Sh3dError(levels.length ? 'На избраното ниво няма стени.' : 'Във файла няма стени.');
   let arcWalls = 0;
-  const pieces: { sh3dId: string | null; a: Pt; b: Pt; th: number }[] = [];
+  const pieces: Segment[] = [];
   for (const w of raw) {
     const a = { x: num(w, 'xStart') ?? 0, y: num(w, 'yStart') ?? 0 }, b = { x: num(w, 'xEnd') ?? 0, y: num(w, 'yEnd') ?? 0 };
     const th = num(w, 'thickness') ?? 10, arc = num(w, 'arcExtent') ?? 0, sh3dId = attr(w, 'id');
     if (arc && Math.hypot(b.x - a.x, b.y - a.y) > 1e-5) {
       arcWalls++;
       const pts = arcPoints(a, b, arc);
-      for (let i = 1; i < pts.length; i++) pieces.push({ sh3dId, a: pts[i - 1]!, b: pts[i]!, th });
-    } else pieces.push({ sh3dId, a, b, th });
+      for (let i = 1; i < pts.length; i++) pieces.push({ sh3dId, a: pts[i - 1]!, b: pts[i]!, th, arc: true });
+    } else pieces.push({ sh3dId, a, b, th, arc: false });
   }
   const ox = Math.min(...pieces.flatMap((p) => [p.a.x, p.b.x])), oy = Math.min(...pieces.flatMap((p) => [p.a.y, p.b.y]));
   const m = (v: number) => round(v / 100);
@@ -96,13 +85,13 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
 
   // the ceiling: the height of the level, else of the walls of the home (§14 т. 4)
   const lv = levels.find((l) => l.id === level);
-  const H = lv?.height ?? wallHeight;
+  const H = lv?.height ?? wallHeight ?? commonest(raw.map((w) => num(w, 'height')));
   if (H) P.layout.H = m(H);
 
   // doors and windows, also in groups (§14 т. 5), and the furniture
   const doors: Door[] = [], rows: ReportRow[] = [], furniture: Furniture[] = [];
   let doorN = 0, windowN = 0;
-  for (const { el, level: pl } of pieces3(home)) {
+  for (const { el, level: pl } of furnitureOf(home)) {
     if (!onLevel(pl) || attr(el, 'visible') === 'false') continue;
     if (isOpening(el)) {
       const o = opening(el);
@@ -110,7 +99,7 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
       if (o.kind === 'door') doorN++; else windowN++;
       if (hit) {
         const p = pieces[hit.i]!, L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y);
-        doors.push({ id: `o${doors.length + 1}`, wallId: walls[hit.i]!.id, t: round(hit.s / L, 4), w: m(o.w), h: m(o.top - o.bottom), kind: o.kind, z: m(o.bottom), ...(o.sh3dId ? { sh3dId: o.sh3dId } : {}) });
+        doors.push({ id: `o${doors.length + 1}`, wallId: walls[hit.i]!.id, t: round(Math.min(1, Math.max(0, hit.s / L)), 4), w: m(o.w), h: m(o.top - o.bottom), kind: o.kind, z: m(o.bottom), ...(o.sh3dId ? { sh3dId: o.sh3dId } : {}) });
       } else rows.push({ kind: 'unattached', what: o.kind, name: o.name, x: m(o.c.x - ox), y: m(o.c.y - oy), w: m(o.w), ...(o.sh3dId ? { sh3dId: o.sh3dId } : {}), reviewed: false });
     } else {
       const id = attr(el, 'id');
@@ -126,7 +115,7 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
   P.layout.walls = walls; P.layout.doors = doors; P.layout.rooms = rooms; P.layout.furniture = furniture;
   const version = num(home, 'version');
   P.sh3d = { file: opts.file, version: version ?? null, level, origin: [ox, oy] };
-  const counts: Sh3dCounts = { walls: walls.length, arcWalls, doors: doorN, windows: windowN, rooms: rooms.length, furniture: furniture.length, unattached: rows.length };
+  const counts: ImportCounts = { walls: walls.length, arcWalls, doors: doorN, windows: windowN, rooms: rooms.length, furniture: furniture.length, unattached: rows.length };
   P.report = { at: opts.now ?? new Date().toISOString(), file: opts.file, counts: { ...counts }, rows };
   return { project: P, counts, levels: levels.map(({ height: _, ...l }) => l), level };
 }
@@ -164,7 +153,7 @@ function pickLevel(home: Element, levels: { id: string; elevation: number; eleva
 }
 
 /** Every piece of furniture, door and light, also inside groups at any depth, with the level it is on. */
-function pieces3(home: Element): { el: Element; level: string | null }[] {
+function furnitureOf(home: Element): { el: Element; level: string | null }[] {
   const out: { el: Element; level: string | null }[] = [];
   const walk = (parent: Element, level: string | null) => {
     for (const el of children(parent)) {
@@ -229,14 +218,14 @@ function opening(el: Element): Opening {
  * further from the axis than th/2 + max(2 cm, depth/2), and at least half of its
  * width on the wall. The largest overlap wins, then the nearest. Null when none.
  */
-function attach(o: Opening, walls: { a: Pt; b: Pt; th: number }[]): { i: number; s: number } | null {
+function attach(o: Opening, walls: Segment[]): { i: number; s: number } | null {
   let best: { i: number; s: number; overlap: number; d: number } | null = null;
   walls.forEach((w, i) => {
     const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L = Math.hypot(dx, dy);
     if (L < 1e-6) return;
     let da = Math.abs(Math.atan2(dy, dx) - o.angle) % Math.PI;
     da = Math.min(da, Math.PI - da);
-    if (da > PARALLEL) return;
+    if (da > (w.arc ? PARALLEL_ARC : PARALLEL)) return;
     const ux = dx / L, uy = dy / L, rx = o.c.x - w.a.x, ry = o.c.y - w.a.y;
     const s = rx * ux + ry * uy, d = Math.abs(rx * uy - ry * ux);
     if (d > w.th / 2 + Math.max(MIN_GAP, o.halfDepth)) return;
@@ -250,6 +239,18 @@ function attach(o: Opening, walls: { a: Pt; b: Pt; th: number }[]): { i: number;
 // --- geometry
 
 interface Pt { x: number; y: number }
+
+/** A straight wall of the file, or a piece of a curved one, in cm. */
+interface Segment { sh3dId: string | null; a: Pt; b: Pt; th: number; arc: boolean }
+
+/** The value most of them have, null when none has one. */
+function commonest(values: (number | null)[]): number | null {
+  const n = new Map<number, number>();
+  for (const v of values) if (v !== null) n.set(v, (n.get(v) ?? 0) + 1);
+  let best: number | null = null;
+  for (const [v, k] of n) if (best === null || k > n.get(best)!) best = v;
+  return best;
+}
 
 /**
  * The points of a curved wall from `a` to `b`. Its circle has the centre on the
