@@ -5,13 +5,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  BROWSERS, browserOf, buildReport, DEVICES, POINTS, reportFileName, RESULTS,
-  type Answer, type Browser, type Device, type Env, type RecordedEvent, type Report, type Result, type Viewport,
+  BROWSERS, browserOf, buildReport, createObserver, DEVICES, POINTS, reportFileName, RESULTS,
+  type Answer, type Browser, type Env, type RecordedEvent, type Report, type Result, type Surface, type TestDevice, type Viewport,
 } from './spenReport.ts';
 import { $, downloadFile, esc } from './util.ts';
 
-/** enough for a long session; the oldest go first */
-const MAX_EVENTS = 20000;
+/** the tail of the log that goes into the report; the observer keeps the counts for the whole session */
+const LOG_SIZE = 300;
 const POINTER_EVENTS = [
   'pointerover', 'pointerenter', 'pointerdown', 'pointermove', 'pointerrawupdate',
   'pointerup', 'pointercancel', 'pointerout', 'pointerleave',
@@ -23,7 +23,10 @@ const MEDIA = [
 const COLORS: Record<string, string> = { pen: '#2563eb', touch: '#c23b3b', mouse: '#2e8b57' };
 
 const t0 = performance.now();
-const events: RecordedEvent[] = [];
+let observer = createObserver();
+/** the last events except `pointerrawupdate`, which would drown them */
+const log: RecordedEvent[] = [];
+let eventCount = 0;
 const viewports: Viewport[] = [];
 const active = new Map<number, string>();
 /** the log on the page is redrawn only when something other than a move came */
@@ -39,7 +42,8 @@ const browserSel = $<HTMLSelectElement>('browser');
 deviceSel.innerHTML = Object.entries(DEVICES).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
 browserSel.innerHTML = Object.entries(BROWSERS).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
 deviceSel.value = storage.get('electro.sPenTest.device') ?? (/Mobile/.test(navigator.userAgent) ? 's24' : 'tab');
-browserSel.value = browserOf(navigator.userAgent);
+// each browser has its own storage, so a corrected choice (e.g. a desktop user agent in DeX) can be kept
+browserSel.value = storage.get('electro.sPenTest.browser') ?? browserOf(navigator.userAgent);
 
 const answersKey = () => `electro.sPenTest.answers.${deviceSel.value}.${browserSel.value}`;
 let answers: Partial<Record<number, Answer>> = {};
@@ -49,12 +53,15 @@ function loadAnswers(): void {
 }
 const saveAnswers = () => storage.set(answersKey(), JSON.stringify(answers));
 deviceSel.addEventListener('change', () => { storage.set('electro.sPenTest.device', deviceSel.value); loadAnswers(); });
-browserSel.addEventListener('change', loadAnswers);
+browserSel.addEventListener('change', () => { storage.set('electro.sPenTest.browser', browserSel.value); loadAnswers(); });
 
 function record(e: RecordedEvent): void {
-  events.push(e);
-  if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS);
-  if (e.type !== 'pointerrawupdate' && e.type !== 'pointermove') logDirty = true;
+  observer.add(e);
+  eventCount++;
+  if (e.type === 'pointerrawupdate') return;
+  log.push(e);
+  if (log.length > LOG_SIZE) log.shift();
+  logDirty = true;
 }
 const now = () => Math.round(performance.now() - t0);
 const round3 = (v: number | undefined) => (v === undefined ? v : Math.round(v * 1000) / 1000);
@@ -62,12 +69,14 @@ const round3 = (v: number | undefined) => (v === undefined ? v : Math.round(v * 
 // ---- pointers on the 2D canvas and in the 3D scene ----
 
 const hoverBox = $('hoverBox');
-function listen(surface: HTMLElement, name: '2d' | '3d', onPointer?: (e: PointerEvent) => void): void {
+function listen(surface: HTMLElement, name: Surface, onPointer?: (e: PointerEvent) => void): void {
   for (const type of POINTER_EVENTS) {
     surface.addEventListener(type, (ev) => {
       const e = ev as PointerEvent;
       // enter/leave do not bubble, but a capturing listener also sees the ones sent to the children
       if ((type === 'pointerenter' || type === 'pointerleave') && e.target !== surface) return;
+      // and over/out come also when the pen moves between the children; keep only crossing the surface's border
+      if ((type === 'pointerover' || type === 'pointerout') && e.relatedTarget instanceof Node && surface.contains(e.relatedTarget)) return;
       if (type === 'pointerdown') active.set(e.pointerId, e.pointerType);
       if (type === 'pointerup' || type === 'pointercancel') active.delete(e.pointerId);
       record({
@@ -75,7 +84,7 @@ function listen(surface: HTMLElement, name: '2d' | '3d', onPointer?: (e: Pointer
         pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
         button: e.button, buttons: e.buttons, pressure: round3(e.pressure),
         tiltX: e.tiltX, tiltY: e.tiltY, altitudeAngle: round3((e as PointerEvent & { altitudeAngle?: number }).altitudeAngle),
-        x: Math.round(e.clientX), y: Math.round(e.clientY),
+        x: Math.round(e.clientX), y: Math.round(e.clientY), view: { width: window.innerWidth, height: window.innerHeight },
         coalesced: type === 'pointermove' && e.getCoalescedEvents ? e.getCoalescedEvents().length : undefined,
         hoverCss: name === '2d' && type === 'pointermove' ? hoverBox.matches(':hover') : undefined,
       });
@@ -144,7 +153,7 @@ function init3d(): void {
   (function loop() { requestAnimationFrame(loop); if (!surface3d.hidden) render3d?.(); })();
 }
 
-function show(which: '2d' | '3d'): void {
+function show(which: Exclude<Surface, 'page'>): void {
   surface2d.hidden = which !== '2d';
   surface3d.hidden = which !== '3d';
   $('show2d').classList.toggle('on', which === '2d');
@@ -159,6 +168,7 @@ $('show3d').addEventListener('click', () => show('3d'));
 window.addEventListener('keydown', (e) => {
   record({ t: now(), type: 'keydown', surface: 'page', key: e.key, shiftKey: e.shiftKey });
   const inField = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  // on purpose: Tab must not move the focus and Esc must not leave fullscreen, so we see whether they arrive (point 10)
   if (!inField && (e.key === 'Tab' || e.key === 'Escape')) e.preventDefault();
 });
 // one history entry to step back into, so a Back from Esc or a system action shows as popstate instead of leaving
@@ -177,10 +187,12 @@ function noteViewport(): void {
 window.addEventListener('resize', noteViewport);
 document.addEventListener('fullscreenchange', noteViewport);
 noteViewport();
+// the visible canvas goes fullscreen, so a stroke can start at every edge of the screen (point 8)
 $('fullscreen').addEventListener('click', () => {
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void document.documentElement.requestFullscreen?.().catch(() => toast('Браузърът не позволи цял екран'));
+  const surface = surface2d.hidden ? surface3d : surface2d;
+  void surface.requestFullscreen?.().catch(() => toast('Браузърът не позволи цял екран'));
 });
+document.querySelectorAll('.fsExit').forEach((b) => b.addEventListener('click', () => void document.exitFullscreen()));
 
 // ---- environment and media ----
 
@@ -235,15 +247,15 @@ $('points').addEventListener('input', (ev) => {
 
 function report(): Report {
   return buildReport({
-    device: deviceSel.value as Device,
+    device: deviceSel.value as TestDevice,
     browser: browserSel.value as Browser,
     createdAt: new Date().toISOString(),
     env: env(),
     media: media(),
     viewports,
     answers,
-    events,
-    viewport: { width: window.innerWidth, height: window.innerHeight },
+    observed: observer.result(),
+    log,
   });
 }
 
@@ -255,14 +267,14 @@ function renderLive(): void {
   });
   const types = [...active.values()].reduce<Record<string, number>>((m, t) => ({ ...m, [t]: (m[t] ?? 0) + 1 }), {});
   $('status').textContent = [
-    `secure context: ${window.isSecureContext ? 'да' : 'НЕ (pointerrawupdate няма да дойде)'}`,
-    `viewport: ${window.innerWidth}×${window.innerHeight} CSS px, DPR ${window.devicePixelRatio}`,
+    `HTTPS (secure context): ${window.isSecureContext ? 'да' : 'НЕ, pointerrawupdate няма да дойде'}`,
+    `прозорец: ${window.innerWidth}×${window.innerHeight} CSS px, DPR ${window.devicePixelRatio}`,
     `натиснати: ${Object.entries(types).map(([t, c]) => `${t} ${c}`).join(', ') || 'няма'}`,
-    `събития: ${events.length}`,
+    `събития: ${eventCount}`,
   ].join(' · ');
   if (logDirty) {
     logDirty = false;
-    $('log').textContent = events.filter((e) => e.type !== 'pointerrawupdate').slice(-60).reverse().map(line).join('\n');
+    $('log').textContent = log.slice(-60).reverse().map(line).join('\n');
   }
 }
 function line(e: RecordedEvent): string {
@@ -299,7 +311,9 @@ $('download').addEventListener('click', () => {
   downloadFile(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }), reportFileName(r));
 });
 $('clear').addEventListener('click', () => {
-  events.length = 0; logDirty = true;
+  observer = createObserver();
+  log.length = 0; eventCount = 0; logDirty = true;
+  viewports.length = 0; noteViewport();
   ctx.clearRect(0, 0, cv.width, cv.height);
   toast('Записът е изчистен; отговорите остават');
 });

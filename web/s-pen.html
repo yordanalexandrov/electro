@@ -22,6 +22,10 @@
   #hoverBox { position:absolute; left:24px; top:24px; width:120px; height:120px; border-radius:6px; background:#9aa3b0; display:grid; place-items:center; color:#1d232c; font-size:12px; text-align:center; }
   #hoverBox:hover { background:var(--accent); }
   #surface3d[hidden], #surface2d[hidden] { display:none; }
+  .surface:fullscreen { height:100%; border:0; border-radius:0; }
+  .fsExit { display:none; position:absolute; left:50%; top:72px; transform:translateX(-50%); }
+  .surface:fullscreen .fsExit { display:block; }
+  #surface3d canvas { position:absolute; inset:0; }
   table { border-collapse:collapse; font:12px ui-monospace, monospace; }
   td, th { border:1px solid var(--line); padding:2px 8px; text-align:left; }
   .yes { color:var(--mouse); font-weight:600; }
@@ -46,19 +50,19 @@
   <button id="fullscreen">Цял екран</button>
   <button id="copy">Копирай JSON</button>
   <button id="download">Свали JSON</button>
-  <button id="clear">Изчисти записа</button>
+  <button id="clear" title="Нулира наблюденията и лога; отговорите остават">Изчисти записа</button>
 </header>
 <main>
   <section>
     <div id="status"></div>
   </section>
   <section>
-    <div id="surface2d" class="surface"><canvas id="cv"></canvas><div id="hoverBox">CSS :hover<br>(оранжево при hover)</div></div>
-    <div id="surface3d" class="surface" hidden></div>
+    <div id="surface2d" class="surface"><canvas id="cv"></canvas><div id="hoverBox">CSS :hover<br>(оранжево при hover)</div><button class="fsExit">Изход от цял екран</button></div>
+    <div id="surface3d" class="surface" hidden><button class="fsExit">Изход от цял екран</button></div>
   </section>
   <section>
     <h2>Десетте точки</h2>
-    <p>Отбележете за всяка точка какво се вижда на това устройство и в този браузър. Под всяка точка е това, което страницата е записала сама. Отговорите се пазят в браузъра за устройството и браузъра.</p>
+    <p>Отбележете за всяка точка какво се вижда на това устройство и в този браузър. Под всяка точка е това, което страницата е записала сама от отварянето ѝ (или от „Изчисти записа“). Отговорите се пазят в браузъра, отделно за всяко устройство.</p>
     <div id="points" class="points"></div>
   </section>
   <section>
