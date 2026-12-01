@@ -1,4 +1,4 @@
-// Project document, schema v4. Plan coordinates in metres:
+// Project document, schema v5. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -10,8 +10,9 @@
 // required fields, unique ids and references to existing objects. The
 // normative Проверки live elsewhere and never block a save (spec #27, §4.1).
 import { z } from 'zod';
+import { checkById } from './checks.ts';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'socket', 'switch', 'light']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
@@ -112,6 +113,27 @@ export const OriginSchema = z.object({
 });
 export type Origin = z.infer<typeof OriginSchema>;
 
+/**
+ * Прието отклонение (spec #27, §10 т. 2): a Грешка or Предупреждение the user
+ * has accepted for one object. A Грешка needs a reason. It lasts while the
+ * Проверка still fails for the object; the app drops it once it passes.
+ */
+export const AcceptedDeviationSchema = z.object({
+  /** the id of the Проверка in the catalog: „Л15“ */
+  check: z.string(),
+  /** the id of the object the Проверка fails for */
+  objectId: z.string(),
+  reason: z.string().default(''),
+});
+export type AcceptedDeviation = z.infer<typeof AcceptedDeviationSchema>;
+
+/** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */
+export const ProjectSettingsSchema = z.object({
+  /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
+  disabledWarnings: z.array(z.string()).default([]),
+});
+export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
+
 export const ProjectSchema = z.object({
   v: z.literal(SCHEMA_VERSION),
   name: z.string().default('Нов проект'),
@@ -121,6 +143,8 @@ export const ProjectSchema = z.object({
   devices: z.array(DeviceSchema).default([]),
   cables: z.array(CableSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
+  settings: ProjectSettingsSchema.default(() => ({ disabledWarnings: [] })),
+  accepted: z.array(AcceptedDeviationSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
@@ -155,6 +179,12 @@ export const ProjectSchema = z.object({
     for (const k of needed) {
       if (d[k] === undefined) ctx.addIssue({ code: 'custom', path: ['devices', i, k], message: 'Липсва задължително поле.' });
     }
+  });
+  // a Грешка is accepted only with a reason (§10 т. 2). An id that is not in the
+  // catalog, or a Грешка among the turned-off Предупреждения, is not an error of
+  // the document: the app leaves them out, so a renamed Проверка never stops a Project.
+  p.accepted.forEach((a, i) => {
+    if (checkById(a.check)?.level === 'error' && !a.reason.trim()) ctx.addIssue({ code: 'custom', path: ['accepted', i, 'reason'], message: 'Прието отклонение на Грешка иска причина.' });
   });
 });
 export type Project = z.infer<typeof ProjectSchema>;

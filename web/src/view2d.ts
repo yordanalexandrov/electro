@@ -13,6 +13,7 @@ import { C, readColors } from './theme.ts';
 import { cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
+import { checkMarks } from './validate.ts';
 
 /** The Plan's box on the stage: it takes the pointer, and its size is the drawing's. */
 export let planEl: HTMLElement;
@@ -31,6 +32,10 @@ export function fit2D(): void {
   view.s = clamp(Math.min((W - 80) / bw, (Hh - 80) / bh), 15, 600);
   view.ox = (W - bw * view.s) / 2 - b.minx * view.s; view.oy = (Hh - bh * view.s) / 2 - b.miny * view.s; draw2D();
 }
+/** Moves the Plan so that (x, y) is in the middle of it. */
+export function center2D(x: number, y: number): void {
+  const view = app.view; view.ox = planEl.clientWidth / 2 - x * view.s; view.oy = planEl.clientHeight / 2 - y * view.s; draw2D();
+}
 export function draw2D(): void {
   if (app.viewMode === '3d') return;
   readColors();
@@ -46,6 +51,7 @@ export function draw2D(): void {
   svg.innerHTML = renderPlan({
     S: app.S, view: app.view, W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
     sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
+    marks: checkMarks(app.checks, app.sel, app.showAllWarnings),
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */

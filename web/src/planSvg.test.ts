@@ -4,7 +4,7 @@ import { renderPlan, type PlanScene } from './planSvg.ts';
 
 const colors = {
   paper: '#paper', gm: '#gm', gM: '#gM', fg: '#fg', muted: '#muted', wall: '#wall', wall3: '#wall3',
-  acc: '#acc', dev: '#dev', floor: '#floor', font: '"Sans",sans-serif', mono: 'Mono',
+  acc: '#acc', dev: '#dev', floor: '#floor', bad: '#bad', warn: '#warn', font: '"Sans",sans-serif', mono: 'Mono',
 };
 
 // One 4 m wall along the x axis, ceiling at 2.6 m.
@@ -121,6 +121,15 @@ describe('Планът като SVG', () => {
       expect(texts(svg)).toEqual(['Т']);
       expect(tags(svg, 'g').filter((g) => g.transform)).toHaveLength(5);
     });
+
+    it('has an outline and a badge in the colour of its mark: red, yellow, grey', () => {
+      for (const [mark, colour] of [['error', '#bad'], ['warning', '#warn'], ['accepted', '#muted']] as const) {
+        const svg = renderPlan(scene(withSocket(), { marks: new Map([['d1', mark]]) }));
+        expect(tags(svg, 'circle').filter((c) => c.stroke === colour && c.fill === 'none'), mark).toHaveLength(1);
+        expect(tags(svg, 'circle').filter((c) => c.fill === colour), mark).toHaveLength(1);
+      }
+      expect(tags(renderPlan(scene(withSocket())), 'circle').filter((c) => c.stroke === '#bad' || c.fill === '#bad')).toEqual([]);
+    });
   });
 
   describe('a Cable', () => {
@@ -154,6 +163,12 @@ describe('Планът като SVG', () => {
       expect(tags(svg, 'line').filter((l) => l.stroke === '#acc' && l['stroke-width'] === '7')).toHaveLength(2);
       expect(segments(svg).every((l) => l['stroke-width'] === '3')).toBe(true);
       expect(texts(svg)).toContain('110');
+    });
+
+    it('has an outline along every segment and one badge in the colour of its mark', () => {
+      const svg = renderPlan(scene(cabled(), { marks: new Map([['c1', 'warning']]) }));
+      expect(tags(svg, 'line').filter((l) => l.stroke === '#warn')).toHaveLength(2);
+      expect(tags(svg, 'circle').filter((c) => c.fill === '#warn')).toHaveLength(1);
     });
   });
 

@@ -6,7 +6,7 @@ import {
 
 const colors = {
   paper: '#paper', gm: '#gm', gM: '#gM', fg: '#fg', muted: '#muted', wall: '#wall', wall3: '#wall3',
-  acc: '#acc', dev: '#dev', floor: '#floor', font: '"Sans",sans-serif', mono: 'Mono',
+  acc: '#acc', dev: '#dev', floor: '#floor', bad: '#bad', warn: '#warn', font: '"Sans",sans-serif', mono: 'Mono',
 };
 
 // One 4 m wall along the x axis, ceiling at 2.5 m, with a socket 1 m from its start at 30 cm.

@@ -1,0 +1,165 @@
+// Панел „Проверки“ (spec #27, §10 т. 2–6): the Проверки run ~300 ms after the
+// last change, their rows in Грешки, Предупреждения and Приети отклонения, the
+// counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
+// where a Предупреждение is turned off for the whole Project.
+import { CHECK_DELAY_MS, CHECKS, LEVEL_BG } from '@electro/shared';
+import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
+import { checkPlace, sourceText } from './guide/build.ts';
+import { openGuide } from './guide/view.ts';
+import { commit, editable, pushHistory, saveChange, savePref } from './model.ts';
+import { currentTab, showTab } from './panel.ts';
+import { app } from './state.ts';
+import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
+import { $, debounce, esc } from './util.ts';
+import { acceptDeviation, canAccept, checkReport, MARK_SIGN, type CheckReport, type CheckRow } from './validate.ts';
+
+/** Runs the Проверки ~300 ms after the last call (§10 т. 4). */
+export const scheduleChecks: () => void = debounce(runChecks, CHECK_DELAY_MS);
+
+/** What the panel and the marks show of a report, to tell whether it changed. */
+const shownOf = (r: CheckReport) => JSON.stringify([r.errors, r.warnings, r.accepted].map((g) => g.map((x) => [x.check.id, x.sel?.id, x.name, x.accepted?.reason])));
+
+/**
+ * Runs the Проверки now and shows them: the panel, the counter and the marks,
+ * redrawn only when they changed. An Прието отклонение whose Проверка passes,
+ * or whose object is gone, is dropped (§10 т. 2); undo brings it back with the
+ * change that made it pass.
+ */
+export function runChecks(): void {
+  const r = checkReport(app.S), changed = shownOf(r) !== shownOf(app.checks);
+  app.checks = r;
+  if (!app.readOnly && r.keep.length !== app.S.accepted.length) { app.S.accepted = r.keep; saveChange(); }
+  renderCounter();
+  if (changed) { rebuild(); renderChecks(); }
+}
+
+const GROUPS = [
+  { key: 'errors', title: 'Грешки', cls: 'err', none: 'Няма Грешки.' },
+  { key: 'warnings', title: 'Предупреждения', cls: 'warn', none: 'Няма Предупреждения.' },
+  { key: 'accepted', title: 'Приети отклонения', cls: 'acc', none: 'Няма приети отклонения.' },
+] as const;
+
+/** A row's key, the same from one run to the next: the Проверка and its object. */
+const rowKey = (row: CheckRow) => `${row.check.id}:${row.sel?.id ?? ''}`;
+
+function rowHtml(row: CheckRow, ref: string, cls: string): string {
+  const c = row.check, key = 'chk:' + ref;
+  const ro = app.readOnly;
+  const accept = row.accepted
+    ? `<dt>Причина за приемането</dt><dd>${row.accepted.reason ? esc(row.accepted.reason) : '<span class="muted">без причина</span>'}</dd></dl>
+       <div class="row"><button type="button" data-unaccept="${ref}"${ro ? ' disabled' : ''}>Отмени приемането</button></div>`
+    : `</dl>${row.sel && !ro ? `<details class="accept"><summary>Приеми…</summary>
+       <label class="small" for="r-${ref}">Причина${c.level === 'error' ? ' (задължителна при Грешка)' : ' (по желание)'}</label>
+       <textarea id="r-${ref}" data-reason="${ref}" rows="2"></textarea>
+       <div class="row"><button type="button" class="primary" data-accept="${ref}"${c.level === 'error' ? ' disabled' : ''}>Приеми</button></div></details>` : ''}`;
+  return `<li class="crow ${cls}" data-row="${ref}">
+    <div class="chead"><span class="cdot" aria-hidden="true">${MARK_SIGN[row.accepted ? 'accepted' : c.level]}</span><span class="ctext"><b>${esc(row.name)}</b> · ${esc(c.title)}</span>${infoButton(key, c.title)}</div>
+    <div class="explain" ${explainAttrs(key)}>
+      <div class="formula">${esc(c.id)} · ${esc(LEVEL_BG[c.level])}</div>
+      <dl><dt>Защо</dt><dd>${esc(c.why)}</dd><dt>Как да се поправи</dt><dd>${esc(c.fix)}</dd><dt>Източник</dt><dd>${esc(sourceText(c.source))}</dd>
+      ${accept}
+      <a href="#" data-guide="${esc(checkPlace(c))}">Повече…</a>
+    </div></li>`;
+}
+
+/** The tab „Проверки“ of the side panel. An open „Приеми…“ stays open, with what was typed in it. */
+export function renderChecks(): void {
+  const el = $('tab-checks'); const r = app.checks;
+  const rows = new Map<string, CheckRow>();
+  const typed = new Map([...el.querySelectorAll<HTMLTextAreaElement>('[data-reason]')].map((t) => [t.dataset.reason!, { text: t.value, open: !!t.closest('details')?.open }]));
+  el.innerHTML = `<h3>Проверки</h3>
+    <label class="small"><input type="checkbox" id="chkAll"${app.showAllWarnings ? ' checked' : ''}> Предупрежденията на всички обекти</label>
+    ${GROUPS.map((g) => `<h4>${g.title} <span class="num muted">${r[g.key].length}</span></h4>
+      <ul class="checklist">${r[g.key].map((row) => { const ref = rowKey(row); rows.set(ref, row); return rowHtml(row, ref, g.cls); }).join('') || `<li class="muted small">${g.none}</li>`}</ul>`).join('')}
+    <p class="small muted">Изключените Предупреждения не се показват. Те се избират в <a href="#" id="chkSettings">Настройки на Проекта</a>.</p>`;
+  const field = (attr: string, ref: string) => el.querySelector<HTMLElement>(`[${attr}="${CSS.escape(ref)}"]`);
+  for (const [ref, t] of typed) {
+    const area = field('data-reason', ref) as HTMLTextAreaElement | null; if (!area) continue;
+    area.value = t.text; area.closest('details')!.open = t.open;
+    (field('data-accept', ref) as HTMLButtonElement).disabled = !canAccept(rows.get(ref)!, t.text);
+  }
+  bindExplanations(el, (place) => openGuide(place, 'checks'));
+  $<HTMLInputElement>('chkAll').onchange = (e) => { app.showAllWarnings = (e.target as HTMLInputElement).checked; savePref(); rebuild(); };
+  $('chkSettings').onclick = (e) => { e.preventDefault(); openSettings(); };
+  el.querySelectorAll<HTMLElement>('.chead').forEach((h) => h.onclick = (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const row = rows.get(h.parentElement!.dataset.row!);
+    if (!row?.sel) return;
+    app.sel = row.sel; focusSel(); commit();
+  });
+  el.querySelectorAll<HTMLTextAreaElement>('[data-reason]').forEach((t) => t.oninput = () => {
+    const row = rows.get(t.dataset.reason!)!;
+    (field('data-accept', t.dataset.reason!) as HTMLButtonElement).disabled = !canAccept(row, t.value);
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-accept]').forEach((b) => b.onclick = () => {
+    const ref = b.dataset.accept!, row = rows.get(ref)!;
+    const reason = (field('data-reason', ref) as HTMLTextAreaElement).value;
+    if (!canAccept(row, reason)) { toast('При Грешка причината е задължителна.'); return; }
+    if (!editable()) return;
+    pushHistory(); acceptDeviation(app.S, row, reason); commit(); runChecks();
+    toast('Приетото отклонение е записано');
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-unaccept]').forEach((b) => b.onclick = () => {
+    const a = rows.get(b.dataset.unaccept!)!.accepted!;
+    if (!editable()) return;
+    pushHistory(); app.S.accepted = app.S.accepted.filter((x) => x.check !== a.check || x.objectId !== a.objectId); commit(); runChecks();
+  });
+}
+
+/** The counter in the top bar: Грешки and Предупреждения; a click opens the panel. */
+export function renderCounter(): void {
+  const e = app.checks.errors.length, w = app.checks.warnings.length;
+  const b = $('btnChecks');
+  b.innerHTML = `Проверки <span class="cnt err${e ? '' : ' zero'}">${e}</span><span class="cnt warn${w ? '' : ' zero'}">${w}</span>`;
+  b.title = b.ariaLabel = `Проверки: ${e} ${e === 1 ? 'Грешка' : 'Грешки'}, ${w} ${w === 1 ? 'Предупреждение' : 'Предупреждения'}`;
+}
+
+/** A setting of the Project with its Обяснение: what it is, its default and where that comes from, and what depends on it. */
+interface Setting { id: string; label: string; what: string; byDefault: string; source: string; affects: string; guide: string }
+
+const SETTINGS: Setting[] = [{
+  id: 'disabledWarnings',
+  label: 'Изключени Предупреждения',
+  what: 'Предупреждения, които не се показват никъде в този Проект. Грешка не може да се изключи, а само да се приеме за конкретен обект с причина.',
+  byDefault: 'няма: всички Предупреждения са включени.',
+  source: 'Решението „Кои проверки и колко строги“ (§5.1 и §10 т. 3 на спецификацията): Предупреждение може да се изключи за целия Проект, Грешка не може.',
+  affects: 'Панелът „Проверки“, броячът в горната лента и значките по обектите.',
+  guide: 'proverki',
+}];
+
+function settingHtml(s: Setting, control: string): string {
+  const key = 'set:' + s.id;
+  return `<div class="setting"><div>${infoButton(key, s.label, s.label)}</div>
+    <div class="explain" ${explainAttrs(key)}>
+      <div class="formula">${esc(s.what)}</div>
+      <dl><dt>Подразбиране</dt><dd>${esc(s.byDefault)}</dd><dt>Откъде идва</dt><dd>${esc(s.source)}</dd><dt>Какво зависи от нея</dt><dd>${esc(s.affects)}</dd></dl>
+      <a href="#" data-guide="${esc(s.guide)}">Повече…</a>
+    </div>${control}</div>`;
+}
+
+/** Настройки на Проекта (§5.1): every setting with its Обяснение. */
+export function openSettings(): void {
+  const off = new Set(app.S.settings.disabledWarnings), ro = app.readOnly ? ' disabled' : '';
+  const warnings = CHECKS.filter((c) => c.level === 'warning');
+  openModal(`<h2>Настройки на Проекта</h2>
+    ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
+    <div class="row"><button id="mNo">Затвори</button></div>`);
+  const box = $('modalBox');
+  const guide = (place: string) => { closeModal(); openGuide(place, currentTab()); };
+  bindExplanations(box, guide);
+  box.querySelectorAll<HTMLAnchorElement>('.setlist a[data-guide]').forEach((a) => a.onclick = (e) => { e.preventDefault(); guide(a.dataset.guide!); });
+  box.querySelectorAll<HTMLInputElement>('[data-off]').forEach((cb) => cb.onchange = () => {
+    if (!editable()) { cb.checked = !cb.checked; return; }
+    pushHistory();
+    const list = app.S.settings.disabledWarnings.filter((id) => id !== cb.dataset.off);
+    app.S.settings.disabledWarnings = cb.checked ? [...list, cb.dataset.off!] : list;
+    commit(); runChecks();
+  });
+  $('mNo').onclick = closeModal;
+}
+
+export function initChecks(): void {
+  $('btnChecks').onclick = () => { showTab('checks'); $('side').classList.add('open'); };
+  $('btnSettings').onclick = openSettings;
+  renderCounter();
+}

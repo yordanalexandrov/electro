@@ -1,14 +1,14 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
 import { readProject, type Project, type ProjectError } from '@electro/shared';
 import { CABLE_TYPES, GRID, TOOLS, type ToolId } from './constants.ts';
-import { ceilH, isEmptyProject } from './geometry.ts';
+import { cableById, ceilH, devById, devPos, isEmptyProject, ptPos, wallById } from './geometry.ts';
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { app, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
-import { draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
-import { clearHover3, dolly3, fit3D, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
+import { center2D, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
+import { clearHover3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
 export function rebuild(): void { if (app.viewMode === '3d' && T3.ok) rebuild3D(); render(); }
@@ -118,6 +118,17 @@ export function setView(mode: ViewMode): void {
 export function openElevation(wallId: string): void {
   if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = 1; }
   fittedE = null; setView('elev');
+}
+
+/** Brings the selected object to the middle of the view: the camera in 3D, the Plan in 2D. */
+export function focusSel(): void {
+  const S = app.S, sel = app.sel; if (!sel) return;
+  let p: { x: number; y: number; z: number } | null = null;
+  if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = devPos(S, d); }
+  else if (sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) p = ptPos(S, c.points[Math.floor((c.points.length - 1) / 2)]!); }
+  else { const w = wallById(S, sel.id); if (w) p = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2, z: ceilH(S) / 2 }; }
+  if (!p) return;
+  if (app.viewMode === '3d' && T3.ok) focus3(p.x, p.y, p.z); else if (app.viewMode === '2d') center2D(p.x, p.y);
 }
 
 export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }

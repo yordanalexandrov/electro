@@ -1,28 +1,120 @@
-// Проверки: the POC's logical checks on the installation. Pure function of the Project.
-import type { Project } from '@electro/shared';
+// Проверки (spec #27, §10): the rules that find where a Project breaks a
+// Проверка, the report the panel „Проверки“ shows, Приети отклонения, and the
+// marks on the objects. Pure functions of the Project. The title, level,
+// „защо“, поправка and source of each Проверка are in the catalog in shared/.
+import { checkById, type AcceptedDeviation, type CheckDef, type Project } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { devById, deviceCables } from './geometry.ts';
 
 export type SelKind = 'wall' | 'device' | 'cable';
 export interface Selection { kind: SelKind; id: string }
-export interface Finding { msg: string; sel: Selection | null }
+
+/** One place where a Проверка fails: for an object, or for the whole Project (`sel` null). */
+export interface Finding {
+  /** the id of the Проверка in the catalog */
+  check: string;
+  sel: Selection | null;
+  /** the object as the panel names it: „Каб1“, „Контакт К1“ */
+  name: string;
+}
 
 export function validate(P: Project): Finding[] {
   const out: Finding[] = [];
-  if (!P.devices.some((d) => d.type === 'panel')) out.push({ msg: 'Няма електрическо табло.', sel: null });
+  const at = (check: string, kind: SelKind, id: string, name: string) => out.push({ check, sel: { kind, id }, name });
+  if (!P.devices.some((d) => d.type === 'panel')) out.push({ check: 'Л13', sel: null, name: 'Проект' });
   for (const c of P.cables) {
     const a = c.points[0]!, b = c.points[c.points.length - 1]!;
-    if (a.kind !== 'device' || b.kind !== 'device') out.push({ msg: `${c.name}: има отворен край, не стига до елемент.`, sel: { kind: 'cable', id: c.id } });
+    if (a.kind !== 'device' || b.kind !== 'device') at('Л1', 'cable', c.id, c.name);
     else {
       const da = devById(P, a.deviceId), db = devById(P, b.deviceId);
-      if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type)) out.push({ msg: `${c.name}: нито единият край не е табло или кутия.`, sel: { kind: 'cable', id: c.id } });
+      if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type)) at('Л14', 'cable', c.id, c.name);
     }
   }
   for (const d of P.devices) {
-    const n = deviceCables(P, d).length;
-    if (n === 0 && d.type !== 'panel') out.push({ msg: `${TYPES[d.type].label} ${d.name} не е свързан с кабел.`, sel: { kind: 'device', id: d.id } });
-    if (d.type === 'box' && n === 1) out.push({ msg: `Кутия ${d.name} има само един кабел.`, sel: { kind: 'device', id: d.id } });
-    if (d.type === 'panel' && n === 0 && P.cables.length) out.push({ msg: `Табло ${d.name} няма изходящи кабели.`, sel: { kind: 'device', id: d.id } });
+    const n = deviceCables(P, d).length, name = `${TYPES[d.type].label} ${d.name}`;
+    if (n === 0 && d.type !== 'panel') at('Л15', 'device', d.id, name);
+    if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
+    if (d.type === 'panel' && n === 0 && P.cables.length) at('Л17', 'device', d.id, name);
   }
+  return out;
+}
+
+/** A row of the panel „Проверки“: a finding with its Проверка, and its acceptance if it is accepted. */
+export interface CheckRow extends Omit<Finding, 'check'> {
+  check: CheckDef;
+  accepted?: AcceptedDeviation;
+}
+
+export interface CheckReport {
+  errors: CheckRow[];
+  warnings: CheckRow[];
+  /** Приети отклонения, Грешки and Предупреждения alike */
+  accepted: CheckRow[];
+  /**
+   * the Project's acceptances to keep: those whose Проверка still fails for their object, and those
+   * of a Проверка the catalog does not know while their object exists; the rest are to be dropped
+   */
+  keep: AcceptedDeviation[];
+}
+
+/**
+ * The panel „Проверки“ (§10 т. 2, 3, 5): the findings in Грешки, Предупреждения
+ * and Приети отклонения, without the Предупреждения turned off for the Project.
+ */
+export function checkReport(P: Project): CheckReport {
+  const r: CheckReport = { errors: [], warnings: [], accepted: [], keep: [] };
+  const off = new Set(P.settings.disabledWarnings);
+  const kept = new Set<AcceptedDeviation>();
+  for (const f of validate(P)) {
+    const check = checkById(f.check);
+    if (!check) continue;
+    const accepted = f.sel ? P.accepted.find((a) => a.check === f.check && a.objectId === f.sel!.id) : undefined;
+    if (accepted) kept.add(accepted);
+    // a Предупреждение turned off is not shown at all, accepted or not
+    if (check.level === 'warning' && off.has(check.id)) continue;
+    const row = { ...f, check };
+    if (accepted) r.accepted.push({ ...row, accepted });
+    else (check.level === 'error' ? r.errors : r.warnings).push(row);
+  }
+  // an unknown Проверка (renamed, or from a newer catalog) is not known to pass, so its acceptance stays with its object
+  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.devices, ...P.cables].map((o) => o.id));
+  r.keep = P.accepted.filter((a) => kept.has(a) || (!checkById(a.check) && objects.has(a.objectId)));
+  return r;
+}
+
+/**
+ * Accepts the finding of `row` for its object (§10 т. 2). A Грешка needs a
+ * reason; without one, or without an object, nothing is kept and it says false.
+ */
+export function acceptDeviation(P: Project, row: CheckRow, reason: string): boolean {
+  if (!canAccept(row, reason)) return false;
+  P.accepted.push({ check: row.check.id, objectId: row.sel!.id, reason: reason.trim() });
+  return true;
+}
+
+/** Whether `row` can be accepted with `reason`: it has an object, and a Грешка has a reason. */
+export function canAccept(row: CheckRow, reason: string): boolean {
+  return !!row.sel && (row.check.level !== 'error' || !!reason.trim());
+}
+
+/** The mark on an object: red for a Грешка, yellow for a Предупреждение, grey for an Прието отклонение. */
+export type CheckMark = 'error' | 'warning' | 'accepted';
+/** The sign in the badge of a mark. */
+export const MARK_SIGN: Record<CheckMark, string> = { error: '!', warning: '!', accepted: '✓' };
+
+/**
+ * The marks on the objects (§10 т. 6), by object id: the most severe one each
+ * has. Грешки are always shown; Предупреждения and Приети отклонения on the
+ * selected object, or everywhere with `showAll`.
+ */
+export function checkMarks(r: CheckReport, sel: Selection | null, showAll: boolean): Map<string, CheckMark> {
+  const out = new Map<string, CheckMark>();
+  const shown = (id: string) => showAll || sel?.id === id;
+  const put = (rows: CheckRow[], mark: CheckMark, always = false) => {
+    for (const row of rows) if (row.sel && !out.has(row.sel.id) && (always || shown(row.sel.id))) out.set(row.sel.id, mark);
+  };
+  put(r.errors, 'error', true);
+  put(r.warnings, 'warning');
+  put(r.accepted, 'accepted');
   return out;
 }

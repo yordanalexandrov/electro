@@ -8,6 +8,7 @@ import { api, ApiError, errText, type NewProject, type ProjectMeta } from './api
 import { dropUnsaved, loadUnsaved, saveUnsaved, toSend } from './buffer.ts';
 import { deviceName } from './device.ts';
 import { initHistory } from './history.ts';
+import { runChecks } from './checksPanel.ts';
 import { READ_ONLY_TEXT, redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
@@ -191,7 +192,7 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
   sync.open(p.rev);
   setConflict(null);
   keepLabel = null;
-  rebuild(); setReadOnly(!!p.deletedAt);
+  rebuild(); setReadOnly(!!p.deletedAt); runChecks();
 }
 
 /**

@@ -1,12 +1,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+import { CHECKS } from '@electro/shared';
 import { buildGuide } from './src/guide/build.ts';
 
 const GUIDE_DIR = fileURLToPath(new URL('../docs/guide/', import.meta.url));
 const GLOSSARY = fileURLToPath(new URL('../GLOSSARY.md', import.meta.url));
 
-/** `virtual:guide`: the Ръководство as HTML, built from docs/guide/*.md and GLOSSARY.md (spec #27, §15 т. 5–6). */
+/** `virtual:guide`: the Ръководство as HTML, built from docs/guide/*.md, the catalog of Проверки and GLOSSARY.md (spec #27, §15 т. 5–6). */
 function guide(): Plugin {
   const id = 'virtual:guide', resolved = '\0' + id;
   const isSource = (f: string) => f === GLOSSARY || (f.startsWith(GUIDE_DIR) && f.endsWith('.md'));
@@ -18,7 +19,7 @@ function guide(): Plugin {
       const files = readdirSync(GUIDE_DIR).filter((f) => f.endsWith('.md')).map((file) => ({ file, md: readFileSync(GUIDE_DIR + file, 'utf8') }));
       for (const f of files) this.addWatchFile(GUIDE_DIR + f.file);
       this.addWatchFile(GLOSSARY);
-      return 'export default ' + JSON.stringify(buildGuide(files, readFileSync(GLOSSARY, 'utf8')));
+      return 'export default ' + JSON.stringify(buildGuide(files, readFileSync(GLOSSARY, 'utf8'), CHECKS));
     },
     configureServer(server) {
       server.watcher.add([GUIDE_DIR, GLOSSARY]);

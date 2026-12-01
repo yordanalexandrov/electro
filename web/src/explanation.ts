@@ -16,9 +16,13 @@ export function explanationHtml(d: Derivation): string {
 // which Обяснения are open, so they stay open when the panel is drawn again
 const open = new Set<string>();
 
-const info = (key: string, d: Derivation, label = '') =>
-  `<button type="button" class="${label ? 'term' : 'info'}" data-explain="${esc(key)}" aria-expanded="${open.has(key)}" title="Обяснение: ${esc(d.what)}"${label ? '' : ` aria-label="Обяснение: ${esc(d.what)}"`}>${label ? esc(label) + ' ' : ''}<span aria-hidden="true">ⓘ</span></button>`;
-const body = (key: string) => `data-explain-for="${esc(key)}"${open.has(key) ? '' : ' hidden'}`;
+/** ⓘ that unfolds the Обяснение `key` of `what`, after `label` when there is one. */
+export const infoButton = (key: string, what: string, label = ''): string =>
+  `<button type="button" class="${label ? 'term' : 'info'}" data-explain="${esc(key)}" aria-expanded="${open.has(key)}" title="Обяснение: ${esc(what)}"${label ? '' : ` aria-label="Обяснение: ${esc(what)}"`}>${label ? esc(label) + ' ' : ''}<span aria-hidden="true">ⓘ</span></button>`;
+/** The attributes of the element that holds the Обяснение `key`: hidden until its ⓘ unfolds it. */
+export const explainAttrs = (key: string): string => `data-explain-for="${esc(key)}"${open.has(key) ? '' : ' hidden'}`;
+const info = (key: string, d: Derivation, label = '') => infoButton(key, d.what, label);
+const body = explainAttrs;
 
 /** A row of a `.props` grid: the label with ⓘ, the value, and the Обяснение under them. */
 export function calcRow(key: string, label: string, v: Derived<number>, unit = 'м'): string {

@@ -8,12 +8,14 @@ import {
 import { addDevice, commit, pushHistory } from './model.ts';
 import { cleanPt, dragWall, lastDraftPt, orthoCeil, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, type Snap } from './state.ts';
-import { C, readColors } from './theme.ts';
+import { C, markColour, readColors } from './theme.ts';
 import { cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
+import { checkMarks, MARK_SIGN, type CheckMark } from './validate.ts';
 
-interface Label3 { el: HTMLDivElement; pos: THREE.Vector3 }
+/** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
+interface Label3 { el: HTMLDivElement; pos: THREE.Vector3; badge?: boolean }
 interface T3State {
   ok: boolean;
   renderer: THREE.WebGLRenderer;
@@ -152,6 +154,9 @@ export function rebuild3D(): void {
     const m = new THREE.Mesh(T3.G.box, furnMat); m.scale.set(f.w, f.h, f.d); m.position.set(f.x, f.h / 2, f.y); m.rotation.y = -(f.a || 0); T3.gFloor.add(m);
     addLabel3(f.name, V3(f.x, f.h + 0.05, f.y), false, 'furn');
   }
+  // the marks of the Проверки (§10 т. 6): an outline and a badge in the colour of the most severe one
+  const marks = checkMarks(app.checks, sel, app.showAllWarnings);
+  const markMat = (m: CheckMark) => mat3('mark-' + m, () => new THREE.MeshBasicMaterial({ color: markColour(m), transparent: true, opacity: 0.45, depthWrite: false }));
   // devices
   const inv = mat3('inv', () => new THREE.MeshBasicMaterial({ visible: false }));
   const halo = mat3('halo', () => new THREE.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -167,6 +172,11 @@ export function rebuild3D(): void {
     else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, lambert('#ffd27a', { emissive: '#ffb43a', emissiveIntensity: 0.6 })); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
     const isSel = !!sel && sel.kind === 'device' && sel.id === d.id;
     if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(h); }
+    const mark = marks.get(d.id);
+    if (mark) {
+      const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(o);
+      g.updateMatrixWorld(); addBadge3(mark, o.getWorldPosition(new THREE.Vector3()));
+    }
     const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
     T3.gDev.add(g);
     addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(ceilH(S) - (d.type === 'light' ? 0.32 : 0.08)), isSel);
@@ -178,12 +188,22 @@ export function rebuild3D(): void {
     const P = path3(c.points); const r = isSel ? 0.016 : 0.011;
     for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }
     for (const p of P) ball3(T3.gCab, p, r, m);
+    const mark = marks.get(c.id);
+    if (mark && P.length > 1) {
+      const mm = markMat(mark);
+      for (let i = 1; i < P.length; i++) seg3(T3.gCab, P[i - 1]!, P[i]!, 0.04, mm);
+      const k = Math.floor((P.length - 1) / 2); addBadge3(mark, P[k]!.clone().lerp(P[k + 1]!, 0.5));
+    }
   }
   // handles for the selection
   const hm = mat3('handle', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false, transparent: true, opacity: 0.9 }));
   if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
   if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
   overlay3D();
+}
+function addBadge3(m: CheckMark, pos: THREE.Vector3): void {
+  const el = document.createElement('div'); el.className = 'lbl badge ' + m; el.textContent = MARK_SIGN[m]; $('labels').appendChild(el);
+  T3.labels.push({ el, pos, badge: true });
 }
 function addLabel3(text: string, pos: THREE.Vector3, isSel: boolean, cls?: string): void {
   const el = document.createElement('div'); el.className = 'lbl' + (isSel ? ' sel' : '') + (cls ? ' ' + cls : ''); el.textContent = text; $('labels').appendChild(el);
@@ -194,7 +214,7 @@ function updateLabels3(): void {
   const occRay = T3.occ || (T3.occ = new THREE.Raycaster()); const wallMeshes = T3.gWalls.children.filter((o) => (o as THREE.Mesh).isMesh);
   const dist = cam.position.distanceTo(T3.controls.target);
   for (const l of T3.labels) {
-    if (!app.showLabels || app.viewMode !== '3d') { l.el.style.display = 'none'; continue; }
+    if ((!app.showLabels && !l.badge) || app.viewMode !== '3d') { l.el.style.display = 'none'; continue; }
     v.copy(l.pos).project(cam);
     const dl = cam.position.distanceTo(l.pos); const far = dl > Math.max(14, dist * 1.6);
     if (v.z > 1 || v.z < -1 || far) { l.el.style.display = 'none'; continue; }
@@ -392,6 +412,11 @@ export function fit3D(top: boolean): void {
   if (top) cam.position.set(cx, dist * 0.8 + ceilH(S), cy + 0.001);
   else { const s = new THREE.Spherical(dist * 1.02, 0.72, 0.5); const off = new THREE.Vector3().setFromSpherical(s); cam.position.copy(c.target).add(off); }
   cam.lookAt(c.target); c.update(); dirty3 = true;
+}
+/** Turns the camera to look at (x, y) on the plan at height z, from where it looks now. */
+export function focus3(x: number, y: number, z: number): void {
+  if (!T3.ok) return; const c = T3.controls, cam = T3.camera;
+  const off = cam.position.clone().sub(c.target); c.target.set(x, z, y); cam.position.copy(c.target).add(off); c.update(); dirty3 = true;
 }
 export function orbit3(dAz: number, dPol: number): void { const c = T3.controls, cam = T3.camera; const off = cam.position.clone().sub(c.target); const s = new THREE.Spherical().setFromVector3(off); s.theta += dAz; s.phi = clamp(s.phi + dPol, 0.02, Math.PI * 0.495); off.setFromSpherical(s); cam.position.copy(c.target).add(off); c.update(); dirty3 = true; }
 export function dolly3(f: number): void { const c = T3.controls, cam = T3.camera; const off = cam.position.clone().sub(c.target); const L = clamp(off.length() / f, c.minDistance, c.maxDistance); off.setLength(L); cam.position.copy(c.target).add(off); c.update(); dirty3 = true; }

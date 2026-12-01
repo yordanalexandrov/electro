@@ -5,7 +5,7 @@ import type { ProjectMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
 import type { XY } from './geometry.ts';
-import type { Selection } from './validate.ts';
+import type { CheckReport, Selection } from './validate.ts';
 import type { Face } from './elevation.ts';
 
 export type { Selection };
@@ -45,6 +45,10 @@ export const app = {
   elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
   tool: 'select' as ToolId,
   sel: null as Selection | null,
+  /** the Проверки as last run, ~300 ms after the last change (§10 т. 4) */
+  checks: { errors: [], warnings: [], accepted: [], keep: [] } as CheckReport,
+  /** show the Предупреждения on every object, not only on the selected one (§10 т. 6) */
+  showAllWarnings: false,
   draft: null as Draft | null,
   hover: null as { wx: number; wy: number; snap: Snap | null } | null, // 2D
   showGrid: true,

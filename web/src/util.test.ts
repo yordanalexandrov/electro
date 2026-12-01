@@ -1,6 +1,6 @@
 import { resolveObjectURL } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dataUrlToBlob, downloadFile } from './util.ts';
+import { dataUrlToBlob, debounce, downloadFile } from './util.ts';
 
 /** A `document` stand-in that records what happens to the `<a>` it hands out. */
 function fakeDocument(log: string[]) {
@@ -34,5 +34,20 @@ describe('dataUrlToBlob', () => {
     const blob = dataUrlToBlob('data:image/png;base64,iVBORw0K');
     expect(blob.type).toBe('image/png');
     expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+  });
+});
+
+describe('debounce', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('runs once, `ms` after the last call', () => {
+    vi.useFakeTimers();
+    const run = vi.fn();
+    const later = debounce(run, 300);
+    later(); vi.advanceTimersByTime(200);
+    later(); vi.advanceTimersByTime(299);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

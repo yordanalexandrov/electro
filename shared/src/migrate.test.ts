@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MIGRATIONS, readProject } from './migrate.ts';
+import { emptyProject } from './project.ts';
 
 const wall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th: 0.12 });
-/** A v4 document with the given layout and the rest of the fields. */
-const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 4, layout, ...rest });
+/** A document in the current schema (v5) with the given layout and the rest of the fields. */
+const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 5, layout, ...rest });
+const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [] } };
 
 describe('readProject', () => {
   it('fills the fields a stored Project lacks with the empty defaults', () => {
@@ -11,9 +13,9 @@ describe('readProject', () => {
     expect(r).toEqual({
       ok: true,
       project: {
-        v: 4, name: 'Стар',
+        v: 5, name: 'Стар',
         layout: { H: 2.6, walls: [{ id: 'w1', name: 'w1', x1: 0, y1: 0, x2: 1, y2: 0, th: 0.12 }], doors: [], rooms: [], furniture: [] },
-        devices: [], cables: [], seq: {},
+        devices: [], cables: [], seq: {}, ...NO_CHECKS,
       },
     });
   });
@@ -24,9 +26,9 @@ describe('readProject', () => {
     expect(r.ok && r.project.seq).toEqual({ wall: 41 });
   });
 
-  it('reads a v4 document as it is', () => {
-    const v4 = doc({ H: 2.7, walls: [wall('w1')], doors: [], rooms: [], furniture: [] }, { name: 'Рила', devices: [], cables: [], seq: { wall: 1 } });
-    expect(readProject(v4)).toEqual({ ok: true, project: v4 });
+  it('reads a document in the current schema as it is', () => {
+    const v5 = doc({ H: 2.7, walls: [wall('w1')], doors: [], rooms: [], furniture: [] }, { name: 'Рила', devices: [], cables: [], seq: { wall: 1 }, ...NO_CHECKS });
+    expect(readProject(v5)).toEqual({ ok: true, project: v5 });
   });
 
   it('rejects anything that is not a Project object', () => {
@@ -118,9 +120,9 @@ describe('readProject', () => {
       expect(readProject(v3)).toEqual({
         ok: true,
         project: {
-          v: 4, name: 'Рила',
+          v: 5, name: 'Рила',
           layout: { H: 2.7, walls: v3.walls, doors: v3.doors, rooms: v3.rooms, furniture: v3.furniture },
-          devices: v3.devices, cables: v3.cables, seq: v3.seq,
+          devices: v3.devices, cables: v3.cables, seq: v3.seq, ...NO_CHECKS,
         },
       });
     });
@@ -141,6 +143,46 @@ describe('readProject', () => {
     });
   });
 
+  describe('v4 → v5', () => {
+    it('gives a v4 document no Приети отклонения and no изключени Предупреждения', () => {
+      const r = readProject({ v: 4, name: 'Рила', layout: { walls: [wall('w1')] } });
+      expect(r.ok && r.project).toMatchObject({ v: 5, name: 'Рила', ...NO_CHECKS });
+    });
+
+    it('keeps what a v4 document already has', () => {
+      const accepted = [{ check: 'Л16', objectId: 'd1', reason: '' }];
+      const r = readProject({ v: 4, layout: { walls: [] }, accepted, settings: { disabledWarnings: ['Л14'] } });
+      expect(r.ok && r.project).toMatchObject({ accepted, settings: { disabledWarnings: ['Л14'] } });
+    });
+  });
+
+  describe('Приети отклонения и изключени Предупреждения', () => {
+    const withChecks = (accepted: unknown[], disabledWarnings: string[] = []) => readProject(doc({ walls: [] }, { accepted, settings: { disabledWarnings } }));
+
+    it('keeps a Грешка accepted with a reason and a Предупреждение accepted without one', () => {
+      const r = withChecks([{ check: 'Л15', objectId: 'd1', reason: 'Захранва се отвън.' }, { check: 'Л16', objectId: 'd2' }]);
+      expect(r.ok && r.project.accepted).toEqual([
+        { check: 'Л15', objectId: 'd1', reason: 'Захранва се отвън.' },
+        { check: 'Л16', objectId: 'd2', reason: '' },
+      ]);
+    });
+
+    it('rejects a Грешка accepted without a reason', () => {
+      const r = withChecks([{ check: 'Л15', objectId: 'd1', reason: '  ' }]);
+      expect(!r.ok && r.errors).toEqual([{ path: 'accepted[0].reason', message: 'Прието отклонение на Грешка иска причина.' }]);
+    });
+
+    it('reads a Проверка that is not in the catalog, or a Грешка turned off, without an error', () => {
+      expect(withChecks([{ check: 'Х1', objectId: 'd1' }], ['Х2', 'Л15']).ok).toBe(true);
+    });
+
+    it('gives every empty Project its own settings', () => {
+      const a = emptyProject(), b = emptyProject();
+      a.settings.disabledWarnings.push('Л14'); a.accepted.push({ check: 'Л16', objectId: 'd1', reason: '' });
+      expect([b.settings.disabledWarnings, b.accepted]).toEqual([[], []]);
+    });
+  });
+
   describe('migrations', () => {
     // A made-up older schema: v1 stored walls as `segments` and v2 had the ceiling height in cm.
     const chain = {
@@ -151,7 +193,7 @@ describe('readProject', () => {
 
     it('runs every step from the stored version up to the current one', () => {
       const r = readProject({ v: 1, name: 'Стар', H: 270, segments: [wall('w1')] }, chain);
-      expect(r.ok && r.project).toMatchObject({ v: 4, layout: { H: 2.7, walls: [wall('w1')] } });
+      expect(r.ok && r.project).toMatchObject({ v: 5, layout: { H: 2.7, walls: [wall('w1')] } });
     });
 
     it('validates the migrated document', () => {
@@ -165,9 +207,9 @@ describe('readProject', () => {
     });
 
     it('rejects a document from a newer schema than the app knows', () => {
-      const r = readProject({ v: 5, layout: { walls: [] } }, chain);
+      const r = readProject({ v: 6, layout: { walls: [] } }, chain);
       expect(!r.ok && r.errors).toEqual([
-        { path: 'v', message: 'Проектът е от по-нова схема (v5), а приложението познава v4. Презаредете страницата.' },
+        { path: 'v', message: 'Проектът е от по-нова схема (v6), а приложението познава v5. Презаредете страницата.' },
       ]);
     });
   });

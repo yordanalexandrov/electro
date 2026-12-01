@@ -21,6 +21,7 @@
       <button id="btnImport" title="Отвори JSON">Отвори</button>
       <button id="btnExport" title="Запази като JSON">Запази</button>
       <button id="btnPng" class="hideM" title="Снимка на изгледа (PNG)">PNG</button>
+      <button id="btnSettings" title="Настройки на Проекта">Настройки</button>
     </div>
     <div class="sep hideM"></div>
     <div class="group">
@@ -30,6 +31,7 @@
     </div>
     <label class="hideM">Таван <input type="number" id="ceilH" step="5" min="200" max="500"> см</label>
     <span style="flex:1"></span>
+    <button id="btnChecks" class="checks">Проверки</button>
     <button id="btnSide">Свойства</button>
   </header>
 
@@ -69,10 +71,12 @@
     <button class="closer" id="btnSideClose">Затвори</button>
     <div class="tabs">
       <button data-tab="props" class="on">Свойства</button>
+      <button data-tab="checks">Проверки</button>
       <button data-tab="list">Списък</button>
       <button data-tab="help">Помощ</button>
     </div>
     <div class="tabbody" id="tab-props"></div>
+    <div class="tabbody" id="tab-checks" hidden></div>
     <div class="tabbody" id="tab-list" hidden></div>
     <div class="tabbody help" id="tab-help" hidden></div>
   </aside>
