@@ -15,6 +15,8 @@ import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { renderChecks } from './checksPanel.ts';
 import type { SelKind } from './validate.ts';
+import { bindNodeProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, renderBoards } from './boardsPanel.ts';
+import { breakerById, circuitById } from './circuits.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {
@@ -31,7 +33,7 @@ function drawElevationPreview(box: HTMLElement, w: Wall): void {
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
 export function renderSide(): void {
-  renderProps(); if (app.readOnly) lockProps(); renderList(); renderChecks();
+  renderProps(); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBoards();
   for (const tab of ['props', 'list']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
 }
 /** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
@@ -47,6 +49,8 @@ function renderProps(): void {
   if (sel && sel.kind === 'device' && !devById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'cable' && !cableById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'room' && !roomById(S, sel.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'breaker' && !breakerById(S, sel.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'circuit' && !circuitById(S, sel.id)) sel = app.sel = null;
   if (!sel) {
     const tot = projectShown(S).total;
     el.innerHTML = `<h3>Проект</h3>
@@ -60,6 +64,7 @@ function renderProps(): void {
     return;
   }
   if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
+  if (sel.kind === 'breaker' || sel.kind === 'circuit') { const node = { kind: sel.kind, id: sel.id }; el.innerHTML = nodePropsHtml(node); bindNodeProps(el, node); return; }
   if (sel.kind === 'wall') {
     const w = wallById(S, sel.id)!; const devs = S.devices.filter((d) => d.wallId === w.id);
     el.innerHTML = `<h3>Стена</h3><div class="props">
@@ -92,6 +97,7 @@ function renderProps(): void {
       ${d.type === 'box' && w ? `<label>Монтаж</label><div><button id="pToCeil">Премести на тавана</button></div>` : ''}
       ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>` : ''}
       ${d.type === 'frame' ? frameProps(d) : ''}
+      ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
       <div class="full row"><button id="pCable" class="primary">Нов кабел от тук</button><button id="pDel" class="danger">Изтрий</button></div></div>
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
@@ -116,6 +122,7 @@ function renderProps(): void {
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pType">Тип</label><select id="pType">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === c.type ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
+      ${cableCircuitSelect(c.circuitId)}
       ${calcRow('cable:' + c.id, 'Дължина', L.length)}
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
@@ -130,6 +137,7 @@ function renderProps(): void {
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
     $('pType').onchange = (e) => { pushHistory(); c.type = val(e); c.color = (CABLE_TYPES.find((t) => t.id === c.type) || { color: '' }).color || c.color; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
+    $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); c.points.reverse(); commit(); };
     $('pDel').onclick = deleteSelected;
@@ -214,7 +222,7 @@ function renderList(): void {
 }
 export function showTab(name: string): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  ['props', 'checks', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
+  ['props', 'boards', 'checks', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
 }
 /** The tab the side panel shows now. */
 export const currentTab = (): string => document.querySelector<HTMLElement>('.tabs button.on')?.dataset.tab ?? 'props';

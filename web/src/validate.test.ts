@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { checkById, emptyProject, type Device, type Project } from '@electro/shared';
+import { checkById, emptyProject as newProject, sampleProject, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkMarks, checkReport, validate } from './validate.ts';
 
-/** A device of `type` at the origin; a Рамка holds one гнездо. */
-function dev(id: string, type: Device['type'], name: string): Device {
+/** A device of `type` at the origin; a Рамка holds one гнездо, or a ключ with `tpl` 'switch1'. */
+function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 'switch1' = 'socket1'): Device {
   const at = { id, name, wallId: null, x: 0, y: 0, z: null };
-  if (type === 'frame') return { ...at, type, ...frameFromTemplate('socket1', null) };
+  if (type === 'frame') return { ...at, type, ...frameFromTemplate(tpl, null) };
   if (type === 'light') return { ...at, type, power: 15 };
   return { ...at, type };
 }
-const link = (P: Project, id: string, a: string, b: string) =>
-  P.cables.push({ id, name: id, type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
+/** An empty Project whose Табло `t` (not placed yet) has the автомати Q1 and Q2 with the Вериги V and V2. */
+function emptyProject(): Project {
+  const P = newProject();
+  const mcb = (id: string) => ({ id, panelId: 't', parentId: null, kind: 'mcb' as const, name: id, In: 16, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
+  P.breakers.push(mcb('Q1'), mcb('Q2'));
+  P.circuits.push({ id: 'V', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q2', name: '', kc: null });
+  return P;
+}
+const link = (P: Project, id: string, a: string, b: string, circuitId: string | null = 'V') =>
+  P.cables.push({ id, name: id, type: '3x2.5', color: '', circuitId, points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
 const found = (P: Project) => validate(P).map((f) => `${f.check} ${f.name}`);
 
 /** A panel, a box with one cable (Л16), and a Рамка without a cable (Л15). */
@@ -37,8 +45,38 @@ describe('Проверки', () => {
   it('report a cable with an open end and point at it', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'));
-    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1 }] });
+    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1 }] });
     expect(validate(P)).toContainEqual({ check: 'Л1', sel: { kind: 'cable', id: 'c1' }, name: 'Каб1' });
+  });
+
+  it('report a Cable without a Верига as hanging (Л1)', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k1', 'frame', 'К1'), dev('k2', 'frame', 'К2'));
+    link(P, 'c1', 't', 'b'); link(P, 'c2', 'b', 'k1'); link(P, 'c3', 'b', 'k2', null);
+    expect(found(P)).toEqual(['Л1 c3']);
+  });
+
+  it('report a Cable whose Верига does not reach its Табло along Cables of the same Верига (Л1)', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('k1', 'frame', 'К1'), dev('k2', 'frame', 'К2'), dev('t2', 'panel', 'Т2'));
+    // V2 reaches the box, but V does not: К1 hangs on V from the box
+    link(P, 'c1', 't', 'b', 'V2'); link(P, 'c2', 'b', 'k1', 'V'); link(P, 'c3', 'b', 'k2', 'V2');
+    // V from another Табло is not V from its own
+    link(P, 'c4', 't2', 'k2', 'V');
+    expect(found(P)).toEqual(['Л1 c2', 'Л1 c4', 'Л2 Рамка К2']);
+  });
+
+  it('report a consumer on two Вериги (Л2), but not a ключ or a кутия', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('l', 'light', 'Л1'), dev('s', 'frame', 'Кл1', 'switch1'));
+    link(P, 'c1', 't', 'b', 'V'); link(P, 'c2', 't', 'b', 'V2');
+    link(P, 'c3', 'b', 'l', 'V'); link(P, 'c4', 'b', 'l', 'V2');
+    link(P, 'c5', 'b', 's', 'V'); link(P, 'c6', 'b', 's', 'V2');
+    expect(validate(P)).toEqual([{ check: 'Л2', sel: { kind: 'device', id: 'l' }, name: 'Лампа Л1' }]);
+  });
+
+  it('find every Cable of the sample flat on its Верига and no consumer on two', () => {
+    expect(found(sampleProject()).filter((f) => /^Л[12] /.test(f))).toEqual([]);
   });
 
   it('report a cable where neither end is a panel or a box', () => {
@@ -52,7 +90,7 @@ describe('Проверки', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('l', 'light', 'Л1'), dev('k', 'frame', 'К1'));
     link(P, 'c1', 'b', 'l');
-    expect(found(P)).toEqual(['Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Рамка К1']);
+    expect(found(P)).toEqual(['Л1 c1', 'Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Рамка К1']);
   });
 
   it('report a Стая without a Вид, and point at it', () => {
@@ -86,7 +124,7 @@ describe('Проверки на Трасето', () => {
     const P = emptyProject();
     P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
     P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'w1', t: 0.25, side: 1, z: 1.5 }, { ...dev('b', 'box', 'РК1'), wallId: 'w1', t: 0.75, side: 1, z: 2.3 });
-    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', points: [{ kind: 'device', deviceId: 't' }, ...points, { kind: 'device', deviceId: 'b' }] });
+    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, ...points, { kind: 'device', deviceId: 'b' }] });
     return P;
   }
   // the box has one Cable (Л16): only the Проверки of the Трасе are looked at here

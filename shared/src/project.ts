@@ -1,4 +1,4 @@
-// Project document, schema v6. Plan coordinates in metres:
+// Project document, schema v7. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { checkById } from './checks.ts';
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
@@ -138,9 +138,61 @@ export const CableSchema = z.object({
   name: z.string(),
   type: z.string(),
   color: z.string(),
+  /** the Верига the Cable is on; null until it is put on one (spec #27, §5.3) */
+  circuitId: z.string().nullable().default(null),
   points: z.array(CablePointSchema).min(2, 'Кабелът трябва да има поне 2 точки.'),
 });
 export type Cable = z.infer<typeof CableSchema>;
+
+/** Вид на Апарат (spec #27, §5): главен прекъсвач, автомат, ДТЗ, RCBO или SPD. */
+export const BreakerKindSchema = z.enum(['main', 'mcb', 'rcd', 'rcbo', 'spd']);
+export type BreakerKind = z.infer<typeof BreakerKindSchema>;
+/** The Апарати a Верига hangs on: those with токова защита (§6 т. 1). */
+export const OVERCURRENT_KINDS: readonly BreakerKind[] = ['mcb', 'rcbo'];
+/** The Апарати under which other Апарати go: главен прекъсвач and ДТЗ. */
+export const PARENT_KINDS: readonly BreakerKind[] = ['main', 'rcd'];
+/** The Апарати with a ДТЗ in them: a Верига under one is protected by a ДТЗ (§6 т. 1). */
+export const RCD_KINDS: readonly BreakerKind[] = ['rcd', 'rcbo'];
+
+/**
+ * Апарат in a Табло (spec #27, §5, §6 т. 1). The Апарати of a Табло make a tree:
+ * `parentId` is the Апарат it is under, null at the top. Every field is kept for
+ * every kind; the panel shows the ones that kind has.
+ */
+export const BreakerSchema = z.object({
+  id: z.string(),
+  /** the Табло (a device of type `panel`) */
+  panelId: z.string(),
+  parentId: z.string().nullable().default(null),
+  kind: BreakerKindSchema,
+  name: z.string().default(''),
+  /** I_n, A */
+  In: z.number().positive().default(16),
+  /** характеристика B или C */
+  curve: z.enum(['B', 'C']).default('B'),
+  /** I_Δn, mA */
+  idn: z.number().positive().default(30),
+  /** тип на ДТЗ: AC или A */
+  rcdType: z.enum(['AC', 'A']).default('A'),
+  poles: z.enum(['1P', '1P+N', '2P']).default('1P+N'),
+  /** ширина в DIN модули; по подразбиране автомат 1, останалите 2 */
+  width: z.int().min(1).optional(),
+}).transform((b) => ({ ...b, width: b.width ?? (b.kind === 'mcb' ? 1 : 2) }));
+export type Breaker = z.infer<typeof BreakerSchema>;
+/** Вид на Апарат in words. */
+export const BREAKER_KINDS_BG: Record<BreakerKind, string> = { main: 'главен прекъсвач', mcb: 'автомат', rcd: 'ДТЗ', rcbo: 'RCBO', spd: 'SPD' };
+
+/**
+ * Верига (spec #27, §5, §6): hangs on one Апарат with токова защита. Its Вид, its
+ * devices and its I_B are computed; Kс is the default of its Вид while `kc` is null.
+ */
+export const CircuitSchema = z.object({
+  id: z.string(),
+  breakerId: z.string(),
+  name: z.string().default(''),
+  kc: z.number().min(0).max(1).nullable().default(null),
+});
+export type Circuit = z.infer<typeof CircuitSchema>;
 
 export const LayoutSchema = z.object({
   /** ceiling height, m */
@@ -207,6 +259,9 @@ export const ProjectSchema = z.object({
   layout: LayoutSchema,
   devices: z.array(DeviceSchema).default([]),
   cables: z.array(CableSchema).default([]),
+  /** Апаратите of every Табло */
+  breakers: z.array(BreakerSchema).default([]),
+  circuits: z.array(CircuitSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
   settings: ProjectSettingsSchema.default(() => ({ disabledWarnings: [], beltProfile: 'n3' as const })),
   accepted: z.array(AcceptedDeviationSchema).default([]),
@@ -219,6 +274,8 @@ export const ProjectSchema = z.object({
     [['layout', 'rooms'], p.layout.rooms],
     [['devices'], p.devices],
     [['cables'], p.cables],
+    [['breakers'], p.breakers],
+    [['circuits'], p.circuits],
   ] as const;
   for (const [path, items] of collections) {
     items.forEach((o, i) => {
@@ -239,6 +296,29 @@ export const ProjectSchema = z.object({
     if (pt.kind === 'wall') requireRef(walls, 'стена', pt.wallId, ['cables', i, 'points', j, 'wallId']);
     else if (pt.kind === 'device') requireRef(devices, 'елемент', pt.deviceId, ['cables', i, 'points', j, 'deviceId']);
   }));
+  // the Апарати of a Табло make a tree, and a Верига hangs on an автомат or an RCBO (§6 т. 1)
+  const breakers = new Map(p.breakers.map((b) => [b.id, b]));
+  p.breakers.forEach((b, i) => {
+    const panel = p.devices.find((d) => d.id === b.panelId);
+    if (panel?.type !== 'panel') ctx.addIssue({ code: 'custom', path: ['breakers', i, 'panelId'], message: `Няма Табло „${b.panelId}“.` });
+    if (b.parentId === null) return;
+    const parent = breakers.get(b.parentId);
+    if (!parent || parent.panelId !== b.panelId) ctx.addIssue({ code: 'custom', path: ['breakers', i, 'parentId'], message: `Няма Апарат „${b.parentId}“ в същото Табло.` });
+  });
+  for (const [i, b] of p.breakers.entries()) {
+    const seen = new Set<string>();
+    for (let at: string | null = b.id; at !== null; at = breakers.get(at)?.parentId ?? null) {
+      if (seen.has(at)) { ctx.addIssue({ code: 'custom', path: ['breakers', i, 'parentId'], message: 'Апаратите образуват цикъл.' }); break; }
+      seen.add(at);
+    }
+  }
+  p.circuits.forEach((c, i) => {
+    const b = breakers.get(c.breakerId);
+    if (!b) ctx.addIssue({ code: 'custom', path: ['circuits', i, 'breakerId'], message: `Няма Апарат „${c.breakerId}“.` });
+    else if (!OVERCURRENT_KINDS.includes(b.kind)) ctx.addIssue({ code: 'custom', path: ['circuits', i, 'breakerId'], message: `Верига виси само на автомат или RCBO, а „${b.name || b.id}“ е ${BREAKER_KINDS_BG[b.kind]}.` });
+  });
+  const circuits = new Set(p.circuits.map((c) => c.id));
+  p.cables.forEach((c, i) => { if (c.circuitId !== null) requireRef(circuits, 'Верига', c.circuitId, ['cables', i, 'circuitId']); });
   // a device on a wall sits at `t` along it; one on the ceiling at (x, y)
   p.devices.forEach((d, i) => {
     const needed = d.wallId !== null ? (['t'] as const) : (['x', 'y'] as const);

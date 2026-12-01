@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { explanationHtml } from './explanation.ts';
 import { buildGuide } from './guide/build.ts';
 import { cableShown, projectShown } from './shown.ts';
+import { circuitIB, circuitKind, deviceCircuits } from './circuits.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -36,6 +37,28 @@ describe('the computed values the panel shows', () => {
       expect(d.inputs.length).toBeGreaterThan(0);
       for (const i of d.inputs) expect(i.source.label).not.toBe('');
       expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('the computed values of the Вериги', () => {
+  const P = sampleProject();
+
+  it('I_B, Вид на Верига and Веригата на устройството each have a derivation that leads into the Ръководство', () => {
+    expect(P.circuits.length).toBeGreaterThan(0);
+    const all = [
+      ...P.circuits.flatMap((c) => [circuitIB(P, c), circuitKind(P, c)]),
+      ...P.devices.map((d) => deviceCircuits(P, d)),
+    ];
+    for (const { derivation: d } of all) {
+      expect(d.what).not.toBe('');
+      expect(d.formula).not.toBe('');
+      expect(d.calc).not.toBe('');
+      expect(places).toContain(d.guide);
+    }
+    for (const c of P.circuits) {
+      const ib = circuitIB(P, c);
+      expect(ib.derivation.calc.endsWith('= ' + num(ib.value) + ' A')).toBe(true);
     }
   });
 });

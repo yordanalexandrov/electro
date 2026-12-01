@@ -1,5 +1,8 @@
 // Drawing actions shared by 2D and 3D: walls and cables are drafted point by point.
+import type { CablePoint } from '@electro/shared';
 import { cornerPoints } from './belts.ts';
+import { askCableCircuit } from './boardsPanel.ts';
+import { newCableCircuit } from './circuits.ts';
 import { addCable, addWalls, editable } from './model.ts';
 import { cleanPt, samePt } from './snap.ts';
 import { app, snapOn, type Snap } from './state.ts';
@@ -28,9 +31,15 @@ export function cableTap(p: Snap): void {
 }
 export function finishDraft(): void {
   const draft = app.draft; if (!draft) return;
-  if (draft.pts.length >= 2) { if (draft.type === 'wall') addWalls(draft.pts); else addCable(draft.pts); }
+  if (draft.pts.length >= 2) { if (draft.type === 'wall') addWalls(draft.pts); else addCableFrom(draft.pts); }
   else toast('Нужни са поне две точки');
   app.draft = null; updateUI(); render();
+}
+/** A new Cable takes the Верига of the device it starts from; from one with several, the user is asked (§6 т. 3). */
+function addCableFrom(pts: CablePoint[]): void {
+  const first = pts[0]!, pick = newCableCircuit(app.S, first.kind === 'device' ? first.deviceId : null);
+  const c = addCable(pts, 'circuitId' in pick ? pick.circuitId : null);
+  if (c && 'ask' in pick) askCableCircuit(c.id, pick.ask);
 }
 export function cancelDraft(): void { app.draft = null; updateUI(); render(); }
 export function undoPoint(): void { const draft = app.draft; if (!draft) return; draft.pts.pop(); if (!draft.pts.length) app.draft = null; updateUI(); render(); }

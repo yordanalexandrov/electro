@@ -7,7 +7,7 @@ import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versio
 /**
  * A 4 m wall along the x axis with a panel (1 m) and a Рамка with a гнездо (3 m, 30 cm)
  * on it, a lamp on the ceiling, a wall Cable panel → Рамка in the belt over the floor and a ceiling Cable
- * panel → lamp. Every Проверка passes.
+ * panel → lamp, each on its Верига. Every Проверка passes.
  */
 function flat(): Project {
   const P = emptyProject();
@@ -19,10 +19,13 @@ function flat(): Project {
     { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
     { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15 },
   );
+  const mcb = (id: string) => ({ id, panelId: 't', parentId: null, kind: 'mcb' as const, name: id, In: 16, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
+  P.breakers.push(mcb('Q1'), mcb('Q2'));
+  P.circuits.push({ id: 'V1', breakerId: 'Q1', name: 'Контакти', kc: null }, { id: 'V2', breakerId: 'Q2', name: 'Осветление', kc: null });
   P.cables.push(
     // down from the panel, along the belt over the floor and up to the Рамка (Т1, Т2)
-    { id: 'c1', name: 'Каб1', type: '3x2.5', color: '#2f7fd9', points: [{ kind: 'device', deviceId: 't' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 0.2, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.2, side: 1 }, { kind: 'device', deviceId: 'k' }] },
-    { id: 'c2', name: 'Каб2', type: '3x1.5', color: '#d98a2b', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1.5 }, { kind: 'device', deviceId: 'l' }] },
+    { id: 'c1', name: 'Каб1', type: '3x2.5', color: '#2f7fd9', circuitId: 'V1', points: [{ kind: 'device', deviceId: 't' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 0.2, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.2, side: 1 }, { kind: 'device', deviceId: 'k' }] },
+    { id: 'c2', name: 'Каб2', type: '3x1.5', color: '#d98a2b', circuitId: 'V2', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1.5 }, { kind: 'device', deviceId: 'l' }] },
   );
   return P;
 }

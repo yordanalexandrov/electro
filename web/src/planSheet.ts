@@ -55,5 +55,5 @@ export const planSheet: Sheet<Drag> = {
     return null;
   },
   drag: (d, w, start) => applyDrag2(d, w.x, w.y, start),
-  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings) }),
+  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), colorBy: app.planColor }),
 };
