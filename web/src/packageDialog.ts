@@ -24,8 +24,8 @@ const unresolvedCount = (): number => 0;
 export function initPackage(h: PackageHooks): void {
   hooks = h;
   $('btnPackage').onclick = openPackage;
-  // the sheets are only for the print; they go once it is done
-  window.addEventListener('afterprint', () => { $('printRoot').innerHTML = ''; });
+  // the sheets are only for the print of the Пакет; they go once it is done, and a plain print shows the app again
+  window.addEventListener('afterprint', () => { document.body.classList.remove('printing-package'); $('printRoot').innerHTML = ''; });
 }
 
 function openPackage(): void {
@@ -72,6 +72,7 @@ async function print(sections: Set<SectionId>): Promise<void> {
     });
     closeModal();
     await fontsLoaded();
+    document.body.classList.add('printing-package');
     window.print();
   } finally { btn.disabled = false; }
 }

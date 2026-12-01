@@ -1,14 +1,16 @@
 /* Пакет за изпълнение (spec #27, §13 т. 1, 4–5): the sheets in #printRoot, printed on named pages,
-   A3 landscape for the drawings and A4 portrait for the rest. Only the print shows them. */
-@page{size:A3 landscape;margin:0}
+   A3 landscape for the drawings and A4 portrait for the rest. Only the print of the Пакет shows them:
+   `body.printing-package` is on from „Печат“ to `afterprint`, so a plain Ctrl+P prints the app as before. */
+@page a3{size:A3 landscape;margin:0}
 @page a4{size:A4 portrait;margin:0}
 #printRoot{display:none}
 @media print{
-  html,body{height:auto;overflow:visible;background:#fff}
-  body>:not(#printRoot){display:none!important}
-  #printRoot{display:block}
+  body.printing-package{height:auto;overflow:visible;background:#fff}
+  body.printing-package>:not(#printRoot){display:none!important}
+  body.printing-package #printRoot{display:block}
 }
-.sheet{position:relative;width:420mm;height:297mm;overflow:hidden;background:#fff;color:#111;break-after:page;
+/* every sheet is on a named page; an A3 one is A3 whatever the browser's default page */
+.sheet{page:a3;position:relative;width:420mm;height:297mm;overflow:hidden;background:#fff;color:#111;break-after:page;
   font:3.2mm/1.35 "Noto Sans",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet.a4{page:a4;width:210mm;height:297mm}
 .sheet:last-child{break-after:auto}
