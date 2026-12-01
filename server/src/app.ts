@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
-import type { Db } from './db.ts';
+import { transaction, type Db } from './db.ts';
 import { createVersions, type VersionMeta } from './versions.ts';
 
 export interface AppOptions {
@@ -185,15 +185,10 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     if (!find(id)) return notFound(reply);
     if (req.query.forever === '1') {
       // „Изтрий завинаги“ takes the Версии with it
-      db.exec('BEGIN');
-      try {
+      transaction(db, () => {
         versions.removeAll(id);
         sql.hardDelete.run(id);
-        db.exec('COMMIT');
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
+      });
     } else sql.softDelete.run(now(), id);
     return reply.code(204).send();
   });
