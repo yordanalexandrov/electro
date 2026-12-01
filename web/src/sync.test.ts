@@ -179,14 +179,28 @@ describe('sync', () => {
       expect(sync.check(4)).toBe('reload');
     });
 
-    it('is a Конфликт when the server is ahead and something here is unsaved, and stops writing', async () => {
-      const sync = setup();
+    it('sends what is unsaved at once when the server is ahead, so the Конфликт comes from the server with its 409', async () => {
+      const rejected: unknown[] = [];
+      const sync = createSync({
+        read: () => doc,
+        put: (data, baseRev, keepalive) => new Promise<{ rev: number }>((res, reject) => {
+          calls.push({ data, baseRev, keepalive, resolve: (rev) => res({ rev }), reject });
+        }),
+        onStatus: () => {},
+        onRejected: (e) => rejected.push(e),
+      });
       sync.open(3);
+      doc = { name: 'моето' };
       sync.changed();
       expect(sync.check(4)).toBe('conflict');
+      // no waiting for the delay: the server keeps mine as an Автоматична Версия and answers with theirs
+      expect(calls).toMatchObject([{ data: { name: 'моето' }, baseRev: 3 }]);
+      calls[0]!.reject({ status: 409, body: { error: 'conflict', rev: 4 } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rejected).toEqual([{ status: 409, body: { error: 'conflict', rev: 4 } }]);
       expect(sync.status).toBe('rejected');
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(calls).toHaveLength(0);
+      expect(calls).toHaveLength(1);
     });
 
     it('is a Конфликт while there is no connection and something is unsaved', async () => {

@@ -26,8 +26,9 @@ export interface SyncOptions<T> {
 
 /**
  * What to do about the rev the server has now (§4.3 т. 3): nothing
- * (`current`), load it quietly (`reload`), ask the user (`conflict`), or look
- * again later (`wait`: a write is in flight or the Project was refused).
+ * (`current`), load it quietly (`reload`), or look again later (`wait`: a
+ * write is in flight or the Project was refused). `conflict`: something here
+ * is unsaved, and it has been sent so the server answers with the Конфликт.
  */
 export type Verdict = 'current' | 'reload' | 'conflict' | 'wait';
 
@@ -40,7 +41,9 @@ export interface Sync {
   flush(keepalive?: boolean): Promise<void>;
   /**
    * The server is at `remoteRev`. When it is ahead and something here is
-   * unsaved, that is a Конфликт: writing stops until the Project is opened again.
+   * unsaved, that is a Конфликт: what is unsaved is sent at once, so the
+   * Конфликт comes back as the server's 409 through `onRejected`, the same as
+   * one found by a write.
    */
   check(remoteRev: number): Verdict;
   readonly status: SyncStatus;
@@ -104,7 +107,8 @@ export function createSync<T>({ read, put, onStatus, onRejected, onSaved, delay 
       if (inFlight || stopped) return 'wait';
       if (remoteRev <= rev) return 'current';
       if (!dirty) return 'reload';
-      clearTimeout(timer); stopped = true; set('rejected');
+      // sent now, not after the delay: the server answers with its 409 and keeps the state it refuses
+      void write(false);
       return 'conflict';
     },
     get status() { return status; },

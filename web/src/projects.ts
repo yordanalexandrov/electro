@@ -153,7 +153,11 @@ function show(data: Project, rev: number): void {
 
 // --- changes from another device, Конфликт, a new version of the app (§4.3 т. 2–3, §4.1 т. 5)
 
-/** Asks the server for the rev of the open Project and loads it quietly, or asks the user, when it is ahead. */
+/**
+ * Asks the server for the rev of the open Project and loads it quietly when it
+ * is ahead. With something unsaved here, `sync.check` sends it instead: the
+ * server keeps it as an Автоматична Версия and its 409 opens the dialog.
+ */
 async function checkRemote(): Promise<void> {
   const id = app.projectId;
   // not while the list covers the Project, nor while a Конфликт waits for an answer
@@ -163,15 +167,13 @@ async function checkRemote(): Promise<void> {
   const m = list.find((p) => p.id === id);
   if (app.projectId !== id || !m) return;
   const verdict = sync.check(m.rev);
-  if (verdict === 'conflict') { showConflict(m.rev, null); return; }
   // a wall or a Кабел half drawn is not in the document yet; it is not pulled away under the pen
   if (verdict !== 'reload' || app.draft) return;
   let p;
   try { p = await api.get(id); } catch { return; }
   if (app.projectId !== id) return;
   // something may have changed here while it was loading
-  const again = sync.check(p.rev);
-  if (again === 'reload') { show(p.data, p.rev); toast('Проектът е обновен с промени от друго устройство'); } else if (again === 'conflict') showConflict(p.rev, p.data);
+  if (sync.check(p.rev) === 'reload') { show(p.data, p.rev); toast('Проектът е обновен с промени от друго устройство'); }
 }
 
 /** A Конфликт waiting for an answer: the rev the server had, and its state when the answer had it. */
@@ -190,7 +192,7 @@ function setConflict(c: Conflict | null): void {
  */
 function showConflict(rev: number, theirs: Project | null): void {
   setConflict({ rev, theirs });
-  openModal(`<h2>Проектът е променен от друго устройство</h2><p>Тук има промени, които не са записани, а на сървъра вече има по-ново състояние. Двете не се сливат: изберете кое да остане. Другото се губи.</p><div class="row"><button id="cfTheirs">Зареди тяхното</button><button id="cfMine" class="primary">Презапиши с моето</button></div>`);
+  openModal(`<h2>Проектът е променен от друго устройство</h2><p>Тук има промени, които не са записани, а на сървъра вече има по-ново състояние. Двете не се сливат: изберете кое да остане. Другото остава във „Версии“.</p><div class="row"><button id="cfTheirs">Зареди тяхното</button><button id="cfMine" class="primary">Презапиши с моето</button></div>`);
   $('cfTheirs').onclick = () => { closeModal(); void loadTheirs(); };
   $('cfMine').onclick = () => { closeModal(); overwriteWithMine(); };
 }
