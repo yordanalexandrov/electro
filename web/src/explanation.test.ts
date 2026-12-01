@@ -1,0 +1,66 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { num, sampleProject, type Derived } from '@electro/shared';
+import { describe, expect, it } from 'vitest';
+import { explanationHtml } from './explanation.ts';
+import { buildGuide } from './guide/build.ts';
+import { cableShown, projectShown } from './shown.ts';
+
+const root = new URL('../../', import.meta.url);
+const guide = buildGuide(
+  readdirSync(new URL('docs/guide/', root)).filter((f) => f.endsWith('.md')).map((file) => ({ file, md: readFileSync(new URL('docs/guide/' + file, root), 'utf8') })),
+  readFileSync(new URL('GLOSSARY.md', root), 'utf8'),
+);
+const places = new Set(guide.flatMap((a) => [a.id, ...a.sections.map((s) => a.id + '#' + s.id)]));
+
+/** Every value in what the panel shows, however deep. Any that is not a Derived fails the test below. */
+function leaves(x: unknown): unknown[] {
+  if (typeof x === 'number' || (x && typeof x === 'object' && 'value' in x)) return [x];
+  if (Array.isArray(x)) return x.flatMap(leaves);
+  if (x && typeof x === 'object') return Object.values(x).flatMap(leaves);
+  return [];
+}
+
+describe('the computed values the panel shows', () => {
+  const P = sampleProject();
+  const { cables, ...rest } = projectShown(P);
+  const shown = [...leaves(rest), ...cables.flatMap(([c, v]) => [...leaves(v), ...leaves(cableShown(P, c))])];
+
+  it('each have a derivation that ends in the shown number and leads into the Ръководство', () => {
+    expect(shown.length).toBeGreaterThan(50);
+    for (const s of shown) {
+      expect(s, 'a shown value without a derivation').toHaveProperty('derivation');
+      const { value, derivation: d } = s as Derived<number>;
+      expect(d.what).not.toBe('');
+      expect(d.formula).not.toBe('');
+      expect(d.calc.endsWith('= ' + num(value) + ' м')).toBe(true);
+      expect(d.inputs.length).toBeGreaterThan(0);
+      for (const i of d.inputs) expect(i.source.label).not.toBe('');
+      expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('the panel', () => {
+  it('takes its computed lengths only from shown.ts, so none is shown without a derivation', () => {
+    const src = readFileSync(new URL('panel.ts', import.meta.url), 'utf8');
+    const geometry = /import \{([^}]*)\} from '\.\/geometry\.ts'/.exec(src)?.[1] ?? '';
+    expect(geometry).not.toMatch(/\b(cableLength|totalsByType|withReserve)\b/);
+    // a Derived is shown through calcRow or calcCell, never by its bare value
+    expect(src).not.toMatch(/\.(length|withReserve)\.value\b/);
+  });
+});
+
+describe('Обяснение', () => {
+  it('shows the formula, the current numbers, the source of each input and „Повече…“ into the Ръководство', () => {
+    const html = explanationHtml({
+      what: 'Дължина на Кабел', formula: 'L = Σ (хоризонтално + вертикално)', calc: 'L = 1,10 + 2,00 = 3,10 м',
+      inputs: [{ name: 'Т1 → таван', value: '0,00 + 1,10 м', source: { kind: 'field', label: 'Трасето на Кабел <Каб1>' } }],
+      guide: 'chertane#дължина-на-кабел',
+    });
+    expect(html).toContain('L = Σ (хоризонтално + вертикално)');
+    expect(html).toContain('L = 1,10 + 2,00 = 3,10 м');
+    expect(html).toContain('Т1 → таван');
+    expect(html).toContain('поле: Трасето на Кабел &lt;Каб1&gt;');
+    expect(html).toContain('data-guide="chertane#дължина-на-кабел">Повече…</a>');
+  });
+});

@@ -1,6 +1,6 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import type { Cable, CablePoint, Device, Project, Wall } from '@electro/shared';
-import { CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Project, type Wall } from '@electro/shared';
+import { CABLE_RESERVE, CABLE_TYPES, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { clamp, cm } from './util.ts';
 
 export interface XY { x: number; y: number }
@@ -57,17 +57,76 @@ export function ptRP(P: Project, p: CablePoint): XYZ {
 }
 export function isCeil(P: Project, z: number): boolean { return z >= ceilH(P) - CEIL_EPS; }
 
-/** Length of a Cable: horizontal run plus every vertical drop between its points. */
-export function cableLength(P: Project, c: Cable): number {
-  let L = 0;
-  for (let i = 1; i < c.points.length; i++) { const a = ptPos(P, c.points[i - 1]!), b = ptPos(P, c.points[i]!); L += Math.hypot(b.x - a.x, b.y - a.y) + Math.abs(b.z - a.z); }
-  return L;
+/** How a point of a Трасе reads in an Обяснение. */
+function ptLabel(P: Project, p: CablePoint): string {
+  if (p.kind === 'device') return devById(P, p.deviceId)?.name ?? '?';
+  if (p.kind === 'wall') { const w = wallById(P, p.wallId); return w ? wallPtLabel(P, w, Math.min(p.z, ceilH(P))) : 'стена ?'; }
+  return 'таван';
 }
-export interface Totals { all: number; by: Record<string, number> }
+/** Length of a Cable: horizontal run plus every vertical drop between its points, with its derivation. */
+export function cableLength(P: Project, c: Cable): Derived<number> {
+  let L = 0; const runs: number[] = []; const inputs: DerivationInput[] = [];
+  for (let i = 1; i < c.points.length; i++) {
+    const pa = c.points[i - 1]!, pb = c.points[i]!; const a = ptPos(P, pa), b = ptPos(P, pb);
+    const h = Math.hypot(b.x - a.x, b.y - a.y), v = Math.abs(b.z - a.z);
+    L += h + v; runs.push(h + v);
+    const devs = [pa, pb].flatMap((p) => (p.kind === 'device' ? [ptLabel(P, p)] : []));
+    inputs.push({
+      name: ptLabel(P, pa) + ' → ' + ptLabel(P, pb),
+      value: num(h) + ' + ' + num(v) + ' м',
+      source: { kind: 'field', label: 'Трасето на Кабел ' + c.name + (devs.length ? ' и мястото на ' + devs.join(' и ') : '') },
+    });
+  }
+  return {
+    value: L,
+    derivation: {
+      what: 'Дължина на Кабел',
+      formula: 'L = Σ (хоризонтално + вертикално) по отсечките на Трасето',
+      calc: 'L = ' + (runs.length ? runs.map((r) => num(r)).join(' + ') : '0') + ' = ' + num(L) + ' м',
+      inputs,
+      guide: 'chertane#дължина-на-кабел',
+    },
+  };
+}
+/** A length with the reserve for cable and conduit on top (spec #27, §5.1 „Запас за кабел и гофре“). */
+export function withReserve(L: Derived<number>): Derived<number> {
+  const k = 1 + CABLE_RESERVE, value = L.value * k;
+  return {
+    value,
+    derivation: {
+      what: L.derivation.what + ' със запас',
+      formula: 'Lз = L × (1 + запас)',
+      calc: 'Lз = ' + num(L.value) + ' м × ' + num(k) + ' = ' + num(value) + ' м',
+      inputs: [
+        { name: 'L', value: num(L.value) + ' м', source: { kind: 'calc', label: L.derivation.what } },
+        { name: 'запас', value: num(CABLE_RESERVE * 100, 0) + ' %', source: { kind: 'setting', label: 'Запас за кабел и гофре (подразбиране)' } },
+      ],
+      guide: 'chertane#запас',
+    },
+  };
+}
+/** The sum of the lengths of `cables`, with each Cable as an input. */
+function sumOfCables(P: Project, cables: Cable[], what: string): Derived<number> {
+  const Ls = cables.map((c) => cableLength(P, c).value), value = Ls.reduce((a, b) => a + b, 0);
+  return {
+    value,
+    derivation: {
+      what,
+      formula: 'Σ L = сборът от дължините на Кабелите',
+      calc: 'Σ L = ' + (Ls.length ? Ls.map((L) => num(L)).join(' + ') : '0') + ' = ' + num(value) + ' м',
+      inputs: cables.map((c, i) => ({ name: c.name, value: num(Ls[i]!) + ' м', source: { kind: 'calc', label: 'Дължина на Кабел' } })),
+      guide: 'chertane#общо-кабел',
+    },
+  };
+}
+export interface Totals { all: Derived<number>; by: Record<string, Derived<number>> }
+/** The cable of the Project in all and by cable type. */
 export function totalsByType(P: Project): Totals {
-  const t: Totals = { all: 0, by: {} };
-  for (const c of P.cables) { const L = cableLength(P, c); t.all += L; t.by[c.type] = (t.by[c.type] || 0) + L; }
-  return t;
+  const types = [...new Set(P.cables.map((c) => c.type))];
+  return {
+    all: sumOfCables(P, P.cables, 'Общо кабел'),
+    by: Object.fromEntries(types.map((t) => [t, sumOfCables(P, P.cables.filter((c) => c.type === t), 'Кабел ' + (CABLE_TYPES.find((x) => x.id === t)?.label ?? t))])),
+  };
 }
 
 export function polyCentroid(pts: [number, number][]): XY {
@@ -81,6 +140,8 @@ export function distSeg(px: number, py: number, ax: number, ay: number, bx: numb
   let t = L2 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0; t = clamp(t, 0, 1);
   return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
 }
+/** Nothing drawn yet: no walls, no devices and no cables. It shows the card „Първи стъпки“ (spec #27, §15 т. 7). */
+export const isEmptyProject = (P: Project): boolean => !P.layout.walls.length && !P.devices.length && !P.cables.length;
 export interface Bounds { minx: number; miny: number; maxx: number; maxy: number; empty?: boolean }
 export function bounds(P: Project): Bounds {
   const pts: [number, number][] = [];
