@@ -32,9 +32,9 @@ export function fit2D(): void {
   view.s = clamp(Math.min((W - 80) / bw, (Hh - 80) / bh), 15, 600);
   view.ox = (W - bw * view.s) / 2 - b.minx * view.s; view.oy = (Hh - bh * view.s) / 2 - b.miny * view.s; draw2D();
 }
-/** Moves the Plan so that (x, y) is in the middle of it. */
+/** Moves the sheet so that its world point (x, y) is in the middle of it: (u, H − z) on the Разгъвка. */
 export function center2D(x: number, y: number): void {
-  const view = app.view; view.ox = planEl.clientWidth / 2 - x * view.s; view.oy = planEl.clientHeight / 2 - y * view.s; draw2D();
+  const view = sheetView(); view.ox = planEl.clientWidth / 2 - x * view.s; view.oy = planEl.clientHeight / 2 - y * view.s; draw2D();
 }
 export function draw2D(): void {
   if (app.viewMode === '3d') return;
@@ -45,6 +45,7 @@ export function draw2D(): void {
     svg.innerHTML = f ? renderElevation({
       S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
       sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, isTouchOnly: app.isTouchOnly, draftColor: ct.color,
+      marks: checkMarks(app.checks, app.sel, app.showAllWarnings),
     }) : '';
     return;
   }

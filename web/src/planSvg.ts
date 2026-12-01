@@ -6,7 +6,7 @@ import type { Draft, Selection, Snap } from './state.ts';
 import { markColour, type C } from './theme.ts';
 import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { cleanPt } from './snap.ts';
-import { attrs, el, num, text } from './svg.ts';
+import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
 
@@ -117,10 +117,7 @@ export function renderPlan(sc: PlanScene): string {
   }
 
   /** The badge of a Проверка: a dot in its colour with „!“, or „✓“ when accepted. */
-  function badge(x: number, y: number, m: Mark): void {
-    out.push(el('circle', { cx: x, cy: y, r: 7, fill: m.colour, stroke: C.paper, 'stroke-width': 1.5 }));
-    out.push(text(x, y + 0.5, m.text, { fill: C.paper, size: 10, family: C.font, align: 'center', base: 'middle', bold: true }));
-  }
+  function badge(x: number, y: number, m: Mark): void { out.push(badgeSvg(x, y, m.colour, m.text, C)); }
 
   /** A device as its symbol; wall devices are turned to face out of their wall. */
   function device(d: Device, isSel: boolean, mark?: Mark): void {

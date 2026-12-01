@@ -11,9 +11,10 @@ import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wal
 import type { PlanView } from './planSvg.ts';
 import { cleanPt, type PlaceSnap } from './snap.ts';
 import type { Draft, Selection, Snap } from './state.ts';
-import { el, num, text } from './svg.ts';
-import type { C } from './theme.ts';
+import { badge as badgeSvg, el, num, text } from './svg.ts';
+import { markColour, type C } from './theme.ts';
 import { clamp, cm, fmt } from './util.ts';
+import { MARK_SIGN, type CheckMark } from './validate.ts';
 
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
 export type Face = 1 | -1;
@@ -67,6 +68,40 @@ export function faceCable(S: Project, f: Frame, pts: CablePoint[]): FaceCable {
     }
   }
   return out;
+}
+
+/** The face of `Device.side` or `CablePoint.side`: 1 unless it is negative. */
+const toFace = (side: number | undefined): Face => (side && side < 0 ? -1 : 1);
+/** The wall and face a point of a Трасе is on: its own, or its device's; null on the ceiling. */
+export function faceOfPoint(S: Project, p: CablePoint | null): { wallId: string; side: Face } | null {
+  if (p?.kind === 'wall') return { wallId: p.wallId, side: toFace(p.side) };
+  const d = p?.kind === 'device' ? devById(S, p.deviceId) : null;
+  return d?.wallId ? { wallId: d.wallId, side: toFace(d.side) } : null;
+}
+/** Where the Разгъвка goes to show an object: (u, z) on the face shown, another face, or the Plan. */
+export type FaceGoal = { go: 'center'; u: number; z: number } | { go: 'face'; wallId: string; side: Face } | { go: 'plan' };
+/**
+ * Where the Разгъвка goes to show an object (a row of „Проверки“, §10 т. 5): to it on the face
+ * shown when it is there, else to the face of its wall, else to the Plan when it is on no wall.
+ */
+export function goToOnFace(S: Project, f: Frame | null, sel: Selection): FaceGoal {
+  const elsewhere = (wallId: string, side: Face): FaceGoal => ({ go: 'face', wallId, side });
+  if (sel.kind === 'wall') {
+    if (f?.wall.id === sel.id) return { go: 'center', u: f.L / 2, z: f.H / 2 };
+    return wallById(S, sel.id) ? elsewhere(sel.id, 1) : { go: 'plan' };
+  }
+  if (sel.kind === 'device') {
+    const d = devById(S, sel.id), on = d && faceOfPoint(S, { kind: 'device', deviceId: d.id });
+    if (!d || !on) return { go: 'plan' };
+    return f && f.wall.id === on.wallId && f.side === on.side ? { go: 'center', u: uOf(f, d.t!), z: devPos(S, d).z } : elsewhere(on.wallId, on.side);
+  }
+  const c = S.cables.find((x) => x.id === sel.id); if (!c) return { go: 'plan' };
+  const here = f ? c.points.map((p) => onFace(S, f, p)).filter((q): q is FacePt => !!q && !q.back) : [];
+  // the middle of the box around its points on this face
+  const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+  if (here.length) return { go: 'center', u: mid(here.map((q) => q.u)), z: mid(here.map((q) => q.z)) };
+  for (const p of c.points) { const on = faceOfPoint(S, p); if (on) return elsewhere(on.wallId, on.side); }
+  return { go: 'plan' };
 }
 
 /** The view that fits the face into W × H px with `pad` px around it. */
@@ -174,6 +209,8 @@ export interface ElevScene {
   isTouchOnly: boolean;
   /** colour of the Cable being drafted */
   draftColor: string;
+  /** the marks of the Проверки by object id (§10 т. 6) */
+  marks?: Map<string, CheckMark>;
 }
 
 export function renderElevation(sc: ElevScene): string {
@@ -195,24 +232,31 @@ export function renderElevation(sc: ElevScene): string {
   out.push(text(X(f.L / 2), Y(0) + 6, fmt(f.L) + ' м', { ...small, align: 'center', base: 'top' }));
   out.push(text(X(0) - 4, Y(f.H), String(cm(f.H)), { ...small, align: 'right', base: 'middle' }));
   out.push(text(X(0) - 4, Y(0), '0', { ...small, align: 'right', base: 'middle' }));
-  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id);
+  const markOf = (id: string) => sc.marks?.get(id);
+  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
   // what is on the other face shows faintly, as seen through the wall
-  for (const o of faceDevices(S, f)) device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id);
+  for (const o of faceDevices(S, f)) device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id));
   if (sc.draft?.type === 'cable') cable(sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
   if (sc.snap?.kind && (!sc.isTouchOnly || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
-  function cable(color: string, pts: CablePoint[], isSel: boolean): void {
+  /** The badge of a Проверка in the colour of its mark. */
+  function badge(x: number, y: number, m: CheckMark): void { out.push(badgeSvg(x, y, markColour(m, C), MARK_SIGN[m], C)); }
+  function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark): void {
     const fc = faceCable(S, f!, pts);
     for (const r of fc.runs) {
       const faint = r.back ? BACK_OPACITY : undefined;
+      if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': 0.4 }));
       if (isSel) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
       out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': r.back ? BACK_DASH : undefined }));
     }
     for (const r of fc.stubs) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-opacity': r.back ? BACK_OPACITY : undefined }));
     for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));
+    // the badge on the middle of the first stretch of its first run on the face, or on its point here when it only touches it
+    const run = fc.runs[0]?.pts, at = run ? { u: (run[0]!.u + run[1]!.u) / 2, z: (run[0]!.z + run[1]!.z) / 2 } : fc.marks[0];
+    if (mark && at) badge(X(at.u), Y(at.z), mark);
   }
-  function device(d: Device, at: FacePt, isSel: boolean): void {
+  function device(d: Device, at: FacePt, isSel: boolean, mark?: CheckMark): void {
     const x = X(at.u), y = Y(at.z), z = at.z;
     if (at.back) out.push(`<g opacity="${BACK_OPACITY}" stroke-dasharray="${BACK_DASH}">`);
     const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.5 };
@@ -220,8 +264,10 @@ export function renderElevation(sc: ElevScene): string {
     if (d.type === 'panel') out.push(el('rect', { x: x - 9, y: y - 12, width: 18, height: 24, fill: C.fg }));
     else if (d.type === 'box') out.push(el('rect', { x: x - 5, y: y - 5, width: 10, height: 10, transform: `rotate(45 ${num(x)} ${num(y)})`, ...sym }));
     else out.push(el('circle', { cx: x, cy: y, r: 6, ...sym }));
+    const ring = d.type === 'panel' ? 16 : 10;
+    if (mark) { out.push(el('circle', { cx: x, cy: y, r: ring, fill: 'none', stroke: markColour(mark, C), 'stroke-width': 2.5 })); badge(x + ring * 0.75, y - ring * 0.75, mark); }
     if (sc.showLabels) {
-      const below = d.type === 'panel' ? 14 : 8;
+      const below = mark ? ring + 3 : d.type === 'panel' ? 14 : 8;
       out.push(text(x, y + below, d.name, { fill: C.fg, size: 10, family: C.mono, align: 'center', base: 'top' }));
       out.push(text(x, y + below + 12, cm(z) + ' см', { ...small, align: 'center', base: 'top' }));
     }
