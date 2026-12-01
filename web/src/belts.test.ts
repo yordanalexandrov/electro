@@ -12,7 +12,7 @@ function room(): Project {
   p.layout.H = 2.5;
   p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
   p.layout.walls.push({ id: 'w2', name: 'С2', x1: 4, y1: 0, x2: 4, y2: 3, th: 0.1, material: 'brick' });
-  p.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.75, w: 1, h: 2 });
+  p.layout.doors.push({ id: 'o1', wallId: 'w1', t: 0.75, w: 1, h: 2, kind: 'door', z: 0 });
   p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
   p.devices.push({ id: 't1', type: 'panel', name: 'Т1', wallId: 'w2', t: 0.5, side: 1, z: 1.5 });
   return p;

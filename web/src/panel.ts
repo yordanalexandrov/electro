@@ -1,5 +1,5 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { FRAME_SLOTS_MAX, RoomKindSchema, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type Room, type Wall } from '@electro/shared';
+import { FRAME_SLOTS_MAX, RoomKindSchema, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, CABLE_TYPES, ROOM_KINDS, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
@@ -7,7 +7,8 @@ import { bindExplanations, calcCell, calcDetail, calcRow } from './explanation.t
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, deleteSelected, pushHistory } from './model.ts';
-import { originText } from './origin.ts';
+import { fmtDate, originText } from './origin.ts';
+import { reportRowHtml } from './sh3dDialog.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { openElevation, render, toast, updateUI } from './ui.ts';
@@ -58,6 +59,7 @@ function renderProps(): void {
       ${calcRow('total', 'Общо кабел', tot.length)}<label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
       ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}
       ${S.layout.rooms.length ? `<label>Стаи</label><div>${S.layout.rooms.map((r) => `<button class="pill${r.kind ? '' : ' warn'}" data-room="${esc(r.id)}" title="${r.kind ? esc(ROOM_KINDS[r.kind]) : 'без вид'}">${esc(roomName(S, r))}</button>`).join(' ')}</div>` : ''}</div>
+      ${S.report ? reportHtml(S.report) : ''}
       <h3 class="sec">Как да започнете</h3>
       <p class="small muted">Маркирайте стена, елемент, кабел или Стая (в Плана), за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Проверки“ показва какво не е наред, а „Списък“ показва метража.</p>`;
     el.querySelectorAll<HTMLElement>('[data-room]').forEach((b) => b.onclick = () => { app.sel = { kind: 'room', id: b.dataset.room! }; commit(); });
@@ -231,4 +233,10 @@ export function initPanel(): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.onclick = () => showTab(b.dataset.tab!));
   $('btnSide').onclick = () => { $('side').classList.toggle('open'); };
   $('btnSideClose').onclick = closeSide;
+}
+
+/** The Доклад от вноса (§14 т. 18): where the layout came from and what did not come in. */
+function reportHtml(r: ImportReport): string {
+  return `<h3 class="sec">Доклад от вноса</h3><p class="small muted">${esc(r.file)}, ${esc(fmtDate(r.at))}</p>
+    ${r.rows.length ? `<ul class="small">${r.rows.map(reportRowHtml).join('')}</ul>` : '<p class="small muted">Всички врати и прозорци са закачени към стени.</p>'}`;
 }

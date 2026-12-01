@@ -49,6 +49,9 @@ export const MIGRATIONS: Migrations = {
   },
   // v6 → v7 (spec #27, §6): Табла get Апарати and Вериги, none yet; the Cables stay without a Верига.
   6: (d) => ({ ...d, breakers: d.breakers ?? [], circuits: d.circuits ?? [], cables: mapDocs(d.cables, (c) => ({ ...c, circuitId: c.circuitId ?? null })) }),
+  // v7 → v8 (#63): doors get a kind and the height of their bottom, both filled by the schema,
+  // and the layout may keep the ids of Sweet Home 3D. Nothing to move.
+  7: (d) => d,
 };
 
 /** A device of v5 in v6: a socket or a switch as a Рамка with one Модул, a lamp with 15 W. */

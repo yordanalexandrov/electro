@@ -24,10 +24,10 @@ const DEVICE_REACH = 0.05;
  */
 export interface Zone { dir: 'h' | 'v'; u0: number; u1: number; z0: number; z1: number; at: number; label: string }
 
-/** The doors of the wall as [from, to, height] along it. */
+/** The doors of the wall as [from, to, height] along it. Windows give no belts yet. */
 function openings(P: Project, w: Wall): [number, number, number][] {
   const L = wallLen(w), H = ceilH(P);
-  return P.layout.doors.filter((o) => o.wallId === w.id).map((o) => [o.t * L - o.w / 2, o.t * L + o.w / 2, Math.min(o.h, H)]);
+  return P.layout.doors.filter((o) => o.wallId === w.id && o.kind === 'door').map((o) => [o.t * L - o.w / 2, o.t * L + o.w / 2, Math.min(o.h, H)]);
 }
 
 /**
