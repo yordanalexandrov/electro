@@ -386,7 +386,7 @@ export interface ElevScene {
   draftColor: string;
   /** the draft is a way at an obstacle, pointed at on its card (§9 т. 4): drawn dashed */
   draftDashed?: boolean;
-  /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said */
+  /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said, 0 for none (a phone, §16 т. 9) */
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
@@ -435,7 +435,7 @@ export function renderElevation(sc: ElevScene): string {
   const fcav = faceCavities(S, f);
   const edgeHandles = (b: FaceBox, ends: boolean) => {
     const hs = [[b.u0, (b.z0 + b.z1) / 2], [b.u1, (b.z0 + b.z1) / 2], ...(ends ? [] : [[(b.u0 + b.u1) / 2, b.z0], [(b.u0 + b.u1) / 2, b.z1]])] as [number, number][];
-    const size = sc.handle ?? 8;
+    const size = sc.handle ?? 8; if (size <= 0) return;
     for (const [hu, hz] of hs) out.push(el('rect', { x: X(hu) - size / 2, y: Y(hz) - size / 2, width: size, height: size, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' }));
   };
   for (const b of fcav.linings) {

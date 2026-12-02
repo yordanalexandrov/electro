@@ -9,7 +9,7 @@ import { liningCorners, zoneCorners } from './cavity.ts';
 import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from './frames.ts';
 import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from './geometry.ts';
-import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
+import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
 import { app, penMode, snapOn, type ViewMode } from './state.ts';
@@ -20,6 +20,7 @@ import { center2D, clearPreview2, draw2D, elevFrame, fit2D, planEl, planPng, she
 import { commandBarShown, commandsFor, type Command } from './input.ts';
 import { frontCentre } from './front.ts';
 import { setPenMode } from './pointer.ts';
+import { toolOnPhone } from './phone.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -31,7 +32,7 @@ export function render(): void { if (app.viewMode === '3d' && T3.ok) overlay3D()
 export const toolsOf = (mode: Mode): Tool[] => (mode === 'construction' ? STRUCTURE_TOOLS : TOOLS);
 export function buildRail(): void {
   const r = $('rail'); r.innerHTML = '';
-  toolsOf(app.mode).forEach((t) => {
+  toolsOf(app.mode).filter((t) => !app.phone || toolOnPhone(t.id)).forEach((t) => {
     if (t.id === 'pan') { const g = document.createElement('div'); g.className = 'gap'; r.appendChild(g); }
     const b = document.createElement('button'); b.dataset.tool = t.id; b.title = t.label + ' (' + t.key + ')'; b.setAttribute('aria-label', t.label);
     b.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg><span class="t">${t.label}</span>`; b.onclick = () => setTool(t.id); r.appendChild(b);
@@ -56,6 +57,8 @@ export function clearPointer(): void { clearPreview2(); clearPreview3(); closeWh
 export function setTool(id: ToolId): void {
   // a drawing tool is not taken up in an Изтрит Проект, whether from the rail or a key
   if (!isViewTool(id) && !editable()) return;
+  // on a phone nothing is drawn (§16 т. 9): the tools for it are not there
+  if (!toolOnPhone(id) && !geometryEditable()) return;
   if (app.draft) app.draft = null; app.tool = id; app.hover = null; clearHover3(); clearPointer();
   setTool3(id === 'pan');
   updateUI(); render();
@@ -71,7 +74,7 @@ export function updateUI(): void {
   const ro = app.readOnly;
   document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = ro && !isViewTool(b.dataset.tool); });
   for (const id of ['projName', 'ceilH', 'btnImport']) $<HTMLInputElement>(id).disabled = ro;
-  const bar = commandBarShown(app.tool, app.pointer) && !ro;
+  const bar = commandBarShown(app.tool, app.pointer) && !ro && !app.phone;
   // the Лента с команди has the buttons of the draft bar, for a pen and a finger (§16 т. 7)
   $('draftbar').hidden = !app.draft || bar;
   renderCommands(bar);
@@ -349,7 +352,7 @@ function bindKeyboard(): void {
     const k = e.key.toUpperCase();
     if (k === 'F') { fitBtn(e.shiftKey); return; }
     if (e.shiftKey) return;
-    const t = toolsOf(app.mode).find((t) => t.key === k); if (t) { setTool(t.id); return; }
+    const t = toolsOf(app.mode).find((t) => t.key === k); if (t) { if (!app.phone || toolOnPhone(t.id)) setTool(t.id); return; }
     if (k === 'G') { app.showGrid = !app.showGrid; setGrid3(app.showGrid); draw2D(); }
     if (k === 'O') { app.ortho = !app.ortho; updateUI(); }
     if (k === 'X') { toggleXray(); }

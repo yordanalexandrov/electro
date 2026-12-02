@@ -53,6 +53,12 @@ describe('Планът като SVG', () => {
     expect(r(20)).toEqual(['11', '11']); // a finger
   });
 
+  it('draws no handles in Телефонна подредба, where nothing is moved (§16 т. 9)', () => {
+    expect(tags(renderPlan(scene(room(), { sel: { kind: 'wall', id: 'w1' }, handle: 0 })), 'circle')).toHaveLength(0);
+    const p = room(); p.columns.push({ id: 'k1', name: 'К1', x: 1, y: 1, w: 0.4, d: 0.2, a: 0 });
+    expect(tags(renderPlan(scene(p, { sel: { kind: 'column', id: 'k1' }, handle: 0 })), 'rect').filter((r) => r.class === 'handle')).toHaveLength(0);
+  });
+
   it('labels a wall with its name and length once zoomed in enough', () => {
     expect(texts(renderPlan(scene(room())))).toContain('С1 · 4,00 м');
     expect(texts(renderPlan(scene(room(), { view: { s: 25, ox: 0, oy: 0 } })))).not.toContain('С1 · 4,00 м');

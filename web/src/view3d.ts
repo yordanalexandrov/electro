@@ -14,7 +14,7 @@ import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectab
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
-import { app, beltsShown, penMode, snapOn, zone, type Snap } from './state.ts';
+import { app, beltsShown, geometryOff, penMode, snapOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { toast } from './ui.ts';
@@ -325,8 +325,9 @@ export function rebuild3D(): void {
   // handles for the selection, as big as the last pointer wants them (§16 т. 3): a mouse's are as they were
   const hsz = zone().handle / ZONES.mouse.handle;
   const hm = mat3('handle', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false, transparent: true, opacity: 0.9 }));
-  if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045 * hsz, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
-  if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09 * hsz, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
+  // on a phone there are no handles (§16 т. 9)
+  if (sel && sel.kind === 'cable' && !geometryOff()) { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045 * hsz, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
+  if (sel && sel.kind === 'wall' && !geometryOff()) { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09 * hsz, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
   overlay3D();
 }
 function addBadge3(m: CheckMark, pos: THREE.Vector3): void {
@@ -694,7 +695,7 @@ function bindPointer3(el: HTMLCanvasElement): void {
     if (kind === 'mouse' && e.button !== 0) { p3 = null; return; }
     cast3(e);
     // a finger only turns the view (§16 т. 4); an Изтрит Проект is only read: a drag over it turns the camera, not the element
-    const drag = (pressMode(kind, { role: r, tool: app.tool, button: e.button, space: app.spaceDown }) === 'tool' && app.tool === 'select' && !app.readOnly) ? pickDrag3() : null;
+    const drag = (pressMode(kind, { role: r, tool: app.tool, button: e.button, space: app.spaceDown }) === 'tool' && app.tool === 'select' && !app.readOnly && !geometryOff()) ? pickDrag3() : null;
     const p = p3 = { id: e.pointerId, track: new PressTrack(kind), x: e.clientX, y: e.clientY, t: performance.now(), drag, mark: null as HistoryMark | null, cam: camNow(), long: undefined as ReturnType<typeof setTimeout> | undefined };
     if (drag) { T3.controls.enabled = false; try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
     // „Кое?“ with a long press of a mouse or a pen; the press still drags after it

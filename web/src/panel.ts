@@ -6,13 +6,14 @@ import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { addRoomCeiling, commit, deleteSelected, editable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
+import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
 import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from './cavityChecks.ts';
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from './cavity.ts';
 import { isStructureKind, structureEditableIn } from './structure.ts';
 import { fmtDate, originText } from './origin.ts';
 import { reportRowHtml } from './report.ts';
 import { app } from './state.ts';
+import { noteSelection, setSheet } from './layout.ts';
 import { C, readColors } from './theme.ts';
 import { openElevation, rebuild, render, setMode, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
@@ -48,6 +49,7 @@ const val = (e: Event) => (e.target as HTMLInputElement).value;
 export function renderSide(): void {
   renderProps(); bindUnresolved($('tab-props')); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBom(); renderBoards(); renderGroups();
   for (const tab of ['props', 'list', 'groups']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
+  noteSelection();
 }
 /** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
 function lockProps(): void {
@@ -98,10 +100,10 @@ function renderProps(): void {
       <label>Дължина</label><div class="num">${fmt(wallLen(w))} м</div>
       <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}"> см</div>
       <label for="pMat">Материал</label><div class="row"><select id="pMat" ${structureEditableIn(app.mode) ? '' : 'disabled'}>${WallMaterialSchema.options.map((m) => `<option value="${m}" ${m === w.material ? 'selected' : ''}>${WALL_MATERIALS[m]}</option>`).join('')}</select>${structureEditableIn(app.mode) ? '' : toConstruction}</div>
-      ${structureEditableIn(app.mode) ? `<label>Конструкция</label><div class="row"><button id="pMarkBeam" title="Греда по оста на стената, колкото нея">Отбележи греда</button><button id="pMarkColumn" title="Колона колкото стената в плана">Отбележи колона</button></div>` : ''}
+      ${structureEditableIn(app.mode) ? `<label class="geom">Конструкция</label><div class="row geom"><button id="pMarkBeam" title="Греда по оста на стената, колкото нея">Отбележи греда</button><button id="pMarkColumn" title="Колона колкото стената в плана">Отбележи колона</button></div>` : ''}
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
       <label>Елементи</label><div>${devs.length ? devs.map((d) => `<span class="pill">${esc(d.name)}</span>`).join(' ') : '<span class="muted">няма</span>'}</div>
-      <div class="full row"><button id="pDel" class="danger">Изтрий стената</button></div></div>
+      <div class="full row"><button id="pDel" class="danger geom">Изтрий стената</button></div></div>
       <h4>Разгъвка</h4><button id="elevMini" class="elevmini" title="Отвори голямата Разгъвка" aria-label="Отвори голямата Разгъвка на стената"></button>
       <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
@@ -133,7 +135,7 @@ function renderProps(): void {
       ${d.type === 'panel' ? panelPropsHtml(d) : ''}
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
-      <div class="full row"><button id="pCable" class="primary">Нов кабел от тук</button><button id="pDel" class="danger">Изтрий</button></div></div>
+      <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
     $('pName').onchange = (e) => { pushHistory(); d.name = val(e); commit(); };
     if (w) {
@@ -152,7 +154,7 @@ function renderProps(): void {
     if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
     if (d.type === 'panel') bindPanelProps(el, d);
     if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); d.access = (e.target as HTMLInputElement).checked; commit(); };
-    $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
+    $('pCable').onclick = () => { if (!geometryEditable()) return; app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
     $('pDel').onclick = deleteSelected;
     return;
   }
@@ -177,7 +179,7 @@ function renderProps(): void {
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
       <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см"><button id="pAllHBtn">Приложи</button></div>
-      <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger">Изтрий</button></div></div>
+      <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
       <h4>Точки на трасето</h4><div class="ptlist">
       ${c.points.map((p, i) => {
         const q = P[i]!; const kind = p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : p.kind === 'wall' ? 'стена ' + esc((wallById(S, p.wallId) || { name: '?' }).name) : p.kind === 'floor' ? 'под' : p.kind === 'hole' ? 'Отвор ' + esc(S.holes.find((o) => o.id === p.holeId)?.name ?? '?') : 'таван';
@@ -243,7 +245,7 @@ function structureKit() {
   const show = (title: string, o: { name: string }, fields: string, note: string, bind: () => void, after = '') => {
     const el = $('tab-props');
     el.innerHTML = `<h3>${title}</h3><div class="props"><label for="pName">Име</label><input type="text" id="pName" value="${esc(o.name)}" ${dis}>${fields}
-      <div class="full row">${edit ? '<button id="pDel" class="danger">Изтрий</button>' : toConstruction}</div></div>
+      <div class="full row">${edit ? '<button id="pDel" class="danger geom">Изтрий</button>' : toConstruction}</div></div>
       <p class="small muted">${edit ? note : 'Конструкцията тук е само за четене. Променя се в режим „Конструкция“.'}</p>${after}`;
     const nameIn = $<HTMLInputElement>('pName');
     nameIn.onchange = () => { if (!structureEditable()) { renderSide(); return; } pushHistory(); o.name = nameIn.value; commit(); };
@@ -465,7 +467,7 @@ function renderRoom(r: Room): void {
     <label for="pKind">Вид</label><select id="pKind"><option value="" ${r.kind ? '' : 'selected'}>без вид (жилищна)</option>${RoomKindSchema.options.map((k) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${ROOM_KINDS[k]}</option>`).join('')}</select>
     <label for="pBond">Изравняване</label><label class="small"><input type="checkbox" id="pBond" ${r.bonding ? 'checked' : ''}> допълнително изравняване на потенциалите</label>
     ${r.area ? `<label>Площ</label><div class="num">${fmt(r.area)} м²</div>` : ''}</div>
-    ${structureEditableIn(app.mode) && !app.readOnly ? `<div class="full row"><button id="pRoomCeiling" title="Окачен таван по контура на Стаята, 20 см под плочата">Окачен таван в цялата Стая</button></div>` : ''}
+    ${structureEditableIn(app.mode) && !app.readOnly ? `<div class="full row geom"><button id="pRoomCeiling" title="Окачен таван по контура на Стаята, 20 см под плочата">Окачен таван в цялата Стая</button></div>` : ''}
     <p class="small muted">Видът решава подразбиранията и Проверките за устройствата в Стаята: гнездо и лампа в баня например са IP44. Стая без вид се смята за жилищна и дава Предупреждение Л7. Баня без допълнително изравняване на потенциалите дава Грешка Б6.</p>`;
   document.getElementById('pRoomCeiling')?.addEventListener('click', () => addRoomCeiling(r));
   $('pName').onchange = (e) => { pushHistory(); r.name = val(e).trim(); commit(); };
@@ -498,7 +500,10 @@ export function showTab(name: string): void {
 }
 /** The tab the side panel shows now. */
 export const currentTab = (): string => document.querySelector<HTMLElement>('.tabs button.on')?.dataset.tab ?? 'props';
-export function closeSide(): void { $('side').classList.remove('open'); }
+/** Opens the side panel: the bottom sheet on a narrow screen, at least to half in Телефонна подредба (§16 т. 8). */
+export function openSide(): void { $('side').classList.add('open'); if (app.phone && app.sheet === 'min') setSheet('half'); }
+/** Folds the side panel away, to its grip in Телефонна подредба. */
+export function closeSide(): void { $('side').classList.remove('open'); if (app.phone) setSheet('min'); }
 export function initPanel(): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.onclick = () => showTab(b.dataset.tab!));
   $('btnSide').onclick = () => { $('side').classList.toggle('open'); };

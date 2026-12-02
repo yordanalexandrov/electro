@@ -37,7 +37,7 @@ export interface PlanScene {
   draftColor: string;
   /** the draft is a way at an obstacle, pointed at on its card (§9 т. 4): drawn dashed */
   draftDashed?: boolean;
-  /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said */
+  /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said, 0 for none (a phone, §16 т. 9) */
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
@@ -107,7 +107,7 @@ export function renderPlan(sc: PlanScene): string {
       let ra = ang; if (ra > Math.PI / 2 || ra < -Math.PI / 2) ra += Math.PI;
       out.push(text(px, py, w.name + ' · ' + fmt(wallLen(w)) + ' м', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle', transform: `rotate(${num(deg(ra))} ${num(px)} ${num(py)})` }));
     }
-    if (isSel) for (const p of [a, b]) out.push(el('circle', { cx: p.x, cy: p.y, r: hs / 2 + 1, fill: C.dev, stroke: C.acc, 'stroke-width': 2 }));
+    if (isSel && hs > 0) for (const p of [a, b]) out.push(el('circle', { cx: p.x, cy: p.y, r: hs / 2 + 1, fill: C.dev, stroke: C.acc, 'stroke-width': 2 }));
   }
   for (const o of S.layout.doors) { // a gap in the wall, crossed by an accent line
     const w = wallById(S, o.wallId); if (!w) continue; const L = wallLen(w);
@@ -170,7 +170,7 @@ export function renderPlan(sc: PlanScene): string {
     }
   }
   /** A square handle on a screen point, as the corners and ends of the Конструкция have. */
-  function handle(p: XY): void { out.push(el('rect', { x: p.x - hs / 2, y: p.y - hs / 2, width: hs, height: hs, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
+  function handle(p: XY): void { if (hs > 0) out.push(el('rect', { x: p.x - hs / 2, y: p.y - hs / 2, width: hs, height: hs, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
   /**
    * Окачени тавани (an outline in long dashes, with their height), Обшивки (a strip in front of the
    * wall), Забранени зони (red), Греди (dashed: they hang under the ceiling), Колони (filled) and

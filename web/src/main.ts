@@ -15,8 +15,9 @@ import { currentTab, initPanel, renderSide } from './panel.ts';
 import { initProjects } from './projects.ts';
 import { app } from './state.ts';
 import { readColors } from './theme.ts';
-import { fitBtn, initUI, markFitted2, rebuild, setView, toast, updateUI } from './ui.ts';
+import { buildRail, fitBtn, initUI, markFitted2, rebuild, setView, toast, updateUI } from './ui.ts';
 import { initPointer } from './pointer.ts';
+import { initLayout } from './layout.ts';
 import { initWhich } from './which.ts';
 import { $ } from './util.ts';
 import { draw2D, init2D, planEl } from './view2d.ts';
@@ -25,6 +26,8 @@ import { applyTheme3, init3D, resize3D, T3 } from './view3d.ts';
 // the zones, the handles and the Лента с команди go by the last pointer (§16 т. 1)
 initPointer(() => { rebuild(); updateUI(); }, () => toast('Режим писалка: чертае само писалката, а пръстите местят. Изключва се от бутона „Писалка“.'));
 initWhich();
+// Телефонна подредба (§16 т. 8–10): before the rail is built, since on a phone it has no drawing tools
+initLayout(() => { buildRail(); renderSide(); setView(app.viewMode); requestAnimationFrame(() => { resize3D(); draw2D(); }); });
 init2D();
 initPanel();
 initGuide();
@@ -32,6 +35,8 @@ initChecks();
 $('btnFirstSteps').onclick = () => openGuide('parvi-stapki', currentTab());
 initUI();
 loadPref();
+// on a phone the Plan opens by default (§16 т. 8)
+if (app.phone) app.viewMode = '2d';
 const has3D = init3D();
 if (!has3D) app.viewMode = '2d';
 new ResizeObserver(() => draw2D()).observe(planEl);

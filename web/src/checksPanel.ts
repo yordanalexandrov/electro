@@ -9,7 +9,8 @@ import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
 import { checkPlace, sourceText, UNRESOLVED_PLACE } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, editable, pushHistory, saveChange, savePref } from './model.ts';
-import { currentTab, showTab } from './panel.ts';
+import { currentTab, openSide, showTab } from './panel.ts';
+import { phoneTickShown, setPhoneLayout } from './layout.ts';
 import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
 import { fixCable } from './tools.ts';
@@ -282,7 +283,10 @@ export function openSettings(): void {
   const profile = app.S.settings.beltProfile, set = app.S.settings;
   const numIn = (key: string, v: number, unit: string, step: number, max?: number) =>
     `<label class="setnum"><input type="number" data-set="${key}" min="0"${max ? ` max="${max}"` : ''} step="${step}" value="${v}"${ro}> ${unit}</label>`;
-  openModal(`<h2>Настройки на Проекта</h2>
+  openModal(`${phoneTickShown() ? `<h2>На това устройство</h2>
+    <div class="setting"><label><input type="checkbox" id="setPhone"${app.phone ? ' checked' : ''}> Телефонна подредба</label>
+      <p class="small muted">Чертежът е на цял екран и само се разглежда, а свойствата са в долния панел. Включва се сама на малък екран. Изборът се пази на устройството, не в Проекта.</p></div>` : ''}
+    <h2>Настройки на Проекта</h2>
     ${settingHtml(SETTINGS[1]!, `<div class="setlist">${PROFILES.map((p) => `<label><input type="radio" name="beltProfile" value="${p.id}"${p.id === profile ? ' checked' : ''}${ro}> ${esc(p.label)}</label>`).join('<br>')}</div>`)}
     ${settingHtml(SETTINGS[2]!, numIn('lampPower', set.lampPower, 'W', 1))}
     ${settingHtml(SETTINGS[3]!, numIn('socketPower', set.socketPower, 'W', 10))}
@@ -361,13 +365,14 @@ export function openSettings(): void {
     if (!editable()) { openSettings(); return; }
     pushHistory(); app.S.settings.margin = v; commit();
   };
+  document.getElementById('setPhone')?.addEventListener('change', (e) => setPhoneLayout((e.target as HTMLInputElement).checked));
   $('mNo').onclick = closeModal;
 }
 
 const KIND_LABEL = { lighting: 'осветителна', socket: 'контактна', special: 'специална' } as const;
 
 export function initChecks(): void {
-  $('btnChecks').onclick = () => { showTab('checks'); $('side').classList.add('open'); };
+  $('btnChecks').onclick = () => { showTab('checks'); openSide(); };
   $('btnSettings').onclick = openSettings;
   renderCounter();
 }

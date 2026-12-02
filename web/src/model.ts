@@ -9,7 +9,7 @@ import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { dropPoints, newSegments } from './segments.ts';
 import { releaseGoneHoles } from './obstacles.ts';
-import { app } from './state.ts';
+import { app, geometryOff } from './state.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
@@ -27,6 +27,15 @@ export const READ_ONLY_TEXT = 'Проектът е изтрит и е само �
 export function editable(): boolean {
   if (!app.readOnly) return true;
   toast(READ_ONLY_TEXT);
+  return false;
+}
+
+/** What a change of the drawing is told in Телефонна подредба. */
+export const PHONE_TEXT = 'Телефонната подредба е за разглеждане и свойства. Чертежът се променя на таблет или компютър.';
+/** False, and says so, in Телефонна подредба: nothing is drawn, moved or deleted on the drawing (§16 т. 9). */
+export function geometryEditable(): boolean {
+  if (!geometryOff()) return true;
+  toast(PHONE_TEXT);
   return false;
 }
 
@@ -164,7 +173,7 @@ export function addHole(at: HoleAt, x: number, y: number, z: number | null): voi
 }
 /** An Окачен таван over the polygon `pts` (§8 т. 3), 20 cm under the slab. */
 export function addCeiling(pts: [number, number][]): void {
-  if (!structureEditable()) return;
+  if (!structureEditable() || !geometryEditable()) return;
   const S = app.S, c = newCeiling(S, pts);
   if (!c) { toast('Окаченият таван има поне три ъгъла'); return; }
   pushHistory();
@@ -202,7 +211,7 @@ export function setMaterial(w: Wall, m: WallMaterial): void {
 }
 /** „Отбележи греда“ and „Отбележи колона“ on a wall (§8 т. 3): a Греда or a Колона of its shape, on its own. */
 export function markOnWall(w: Wall, what: 'beam' | 'column'): void {
-  if (!structureEditable()) return;
+  if (!structureEditable() || !geometryEditable()) return;
   const S = app.S; pushHistory();
   if (what === 'beam') { const b = { id: uid('b'), name: nextName(S, 'beam', 'Г'), ...markBeam(w) }; S.beams.push(b); app.sel = { kind: 'beam', id: b.id }; }
   else { const c = { id: uid('k'), name: nextName(S, 'column', 'К'), ...markColumn(w) }; S.columns.push(c); app.sel = { kind: 'column', id: c.id }; }
@@ -237,6 +246,8 @@ export function linkActiveKey(memberId: string): void {
 export function deleteSelected(): void {
   // a Стая comes with the layout and is not deleted here
   const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return;
+  // the tree of a Табло and the групи are not the drawing: they are changed on a phone too (§16 т. 9)
+  if (sel.kind !== 'breaker' && sel.kind !== 'circuit' && sel.kind !== 'group' && !geometryEditable()) return;
   const isStructure = STRUCTURE_KINDS.includes(sel.kind);
   if (isStructure && !structureEditable()) return;
   pushHistory(); const S = app.S, holes = [...S.holes];
