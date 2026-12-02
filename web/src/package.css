@@ -84,3 +84,15 @@
 #modal .pkglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 #modal .pkg-sld{display:flex;flex-direction:column;gap:4px;margin:6px 0 0 24px;padding:0;border:none;min-width:0}
 #modal .pkg-sld:disabled{opacity:.5}
+/* the print of the panel „Сметка“ (§12 т. 9): only the сметка, flowing over A4 pages */
+.bomprint{page:a4;padding:12mm 12mm 12mm 18mm;color:#111;background:#fff;font:3.2mm/1.35 "Noto Sans",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bomprint h1{font-size:7mm;margin:0 0 2mm}
+.bomprint h3{font-size:4.2mm;margin:5mm 0 2mm;break-after:avoid}
+.bomprint .muted{color:#555}
+.bomprint .small{font-size:2.6mm}
+.bomprint table{border-collapse:collapse;width:100%;font-size:3mm}
+.bomprint th,.bomprint td{border:.25mm solid #333;padding:1mm 1.6mm;text-align:left;vertical-align:top}
+.bomprint th{background:#eee}
+.bomprint .num{text-align:right;white-space:nowrap}
+.bomprint tr{break-inside:avoid}
+.bomprint tr.unresolved td{background:#ffe066}

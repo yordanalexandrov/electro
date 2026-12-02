@@ -1,0 +1,78 @@
+// Панел „Сметка“ (spec #27, §12 т. 9): the Количествена сметка next to „Проверки“, computed again on every
+// change while it is shown. The breakdown is по Стаи (the default), по Вериги or обща; a click on a row lights
+// its objects on the Plan and in 3D and the rest fades; ⓘ by each quantity unfolds „Откъде идва количеството“;
+// the rows that hang on a Нерешена стойност are yellow (§11 т. 4); „Печат“ prints only this section.
+import { num } from '@electro/shared';
+import { bom, bomConsumers, type BomBy, type BomGroup, type BomLine } from './bom.ts';
+import { bindExplanations, explainAttrs, explanationHtml, infoButton } from './explanation.ts';
+import { openGuide } from './guide/view.ts';
+import { fmtDate } from './origin.ts';
+import { app } from './state.ts';
+import { rebuild } from './ui.ts';
+import { $, esc } from './util.ts';
+
+const BY: { id: BomBy; label: string }[] = [
+  { id: 'room', label: 'по Стаи' },
+  { id: 'circuit', label: 'по Вериги' },
+  { id: 'total', label: 'обща' },
+];
+
+/** The key of a row: its group and its Позиция, the same from one change to the next. */
+const rowKey = (g: BomGroup, l: BomLine) => `${g.id ?? '-'}|${l.key}`;
+/** The row lights its objects now. */
+const isLit = (l: BomLine) => !!app.lit && app.lit.size === l.ids.length && l.ids.every((id) => app.lit!.has(id));
+
+function lineHtml(g: BomGroup, l: BomLine): string {
+  const key = 'bom:' + rowKey(g, l);
+  return `<tr data-bom="${esc(rowKey(g, l))}" class="${[l.unresolved ? 'ures-line' : '', isLit(l) ? 'sel' : ''].filter(Boolean).join(' ')}"${l.unresolved ? ' title="Зависи от Нерешена стойност"' : ''}>
+    <td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)} ${infoButton(key, 'Откъде идва количеството: ' + l.name)}</td><td>${l.unit}</td></tr>
+    <tr class="explain" ${explainAttrs(key)}><td colspan="3"><div class="small muted">Откъде идва количеството</div>${explanationHtml(l.qty.derivation)}</td></tr>`;
+}
+
+function consumersHtml(): string {
+  const rows = bomConsumers(app.S);
+  return `<h4>Консуматори</h4><p class="small muted">Лампите и Уредите не са Позиции. Списъкът е само за сведение.</p>
+    <table class="list"><tr><th>Консуматор</th><th>Стая</th><th class="num">Мощност</th><th>Верига</th></tr>
+    ${rows.map((r) => `<tr${r.unresolved ? ' class="ures-line" title="Нерешена мощност"' : ''}><td>${esc(r.name)}</td><td>${esc(r.room)}</td><td class="num">${esc(r.power)}</td><td>${esc(r.circuit)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Няма лампи и Уреди.</td></tr>'}</table>`;
+}
+
+/** The tab „Сметка“ of the side panel; drawn only while it is shown, as it is computed from the whole Project. */
+export function renderBom(): void {
+  const el = $('tab-bom');
+  if (el.hidden) return;
+  const groups = bom(app.S, app.bomBy), lines = new Map<string, BomLine>();
+  for (const g of groups) for (const l of g.lines) lines.set(rowKey(g, l), l);
+  el.innerHTML = `<h3>Количествена сметка</h3>
+    <div class="seg" role="group" aria-label="Разбивка">${BY.map((b) => `<button type="button" data-bomby="${b.id}" class="${b.id === app.bomBy ? 'on' : ''}" aria-pressed="${b.id === app.bomBy}">${b.label}</button>`).join('')}</div>
+    <p class="small muted">Клик на ред осветява обектите му в Плана и в 3D. ⓘ показва откъде идва количеството. Жълтите редове зависят от Нерешена стойност.</p>
+    ${groups.map((g) => `<h4>${esc(g.title)}</h4>
+      <table class="list bom"><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th></tr>${g.lines.map((l) => lineHtml(g, l)).join('')}</table>`).join('') || '<p class="muted small">Няма Позиции.</p>'}
+    ${consumersHtml()}
+    <div class="row"><button type="button" id="bomPrint">Печат</button></div>`;
+  bindExplanations(el, (place) => openGuide(place, 'bom'));
+  el.querySelectorAll<HTMLButtonElement>('[data-bomby]').forEach((b) => b.onclick = () => { app.bomBy = b.dataset.bomby as BomBy; app.lit = null; rebuild(); renderBom(); });
+  el.querySelectorAll<HTMLElement>('tr[data-bom]').forEach((tr) => tr.onclick = (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const l = lines.get(tr.dataset.bom!)!;
+    app.lit = isLit(l) ? null : new Set(l.ids);
+    rebuild(); renderBom();
+  });
+  $('bomPrint').onclick = printBom;
+}
+
+/** „Печат“ (§12 т. 9): only the сметка, on A4, through the print of the browser. */
+function printBom(): void {
+  const S = app.S, groups = bom(S, app.bomBy), by = BY.find((b) => b.id === app.bomBy)!.label;
+  const consumers = bomConsumers(S);
+  $('printRoot').innerHTML = `<div class="bomprint">
+    <h1>Количествена сметка</h1>
+    <p class="muted">${esc(S.name)} · ${esc(fmtDate(new Date().toISOString()))} · разбивка ${esc(by)}</p>
+    ${groups.map((g) => `<h3>${esc(g.title)}</h3><table><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th><th>Откъде идва количеството</th></tr>
+      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="unresolved"' : ''}><td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(l.qty.derivation.calc)}: ${esc(l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; '))}</td></tr>`).join('')}</table>`).join('')}
+    <h3>Консуматори</h3><table><tr><th>Консуматор</th><th>Стая</th><th class="num">Мощност</th><th>Верига</th></tr>
+      ${consumers.map((r) => `<tr${r.unresolved ? ' class="unresolved"' : ''}><td>${esc(r.name)}</td><td>${esc(r.room)}</td><td class="num">${esc(r.power)}</td><td>${esc(r.circuit)}</td></tr>`).join('')}</table>
+  </div>`;
+  // the same print root and class as the Пакет: `afterprint` empties it and shows the app again
+  document.body.classList.add('printing-package');
+  window.print();
+}

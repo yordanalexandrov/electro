@@ -7,7 +7,7 @@ import { cableLength, totalsByType, withReserve } from './geometry.ts';
 export interface CableShown { length: Derived<number>; withReserve: Derived<number> }
 export function cableShown(P: Project, c: Cable): CableShown {
   const length = cableLength(P, c);
-  return { length, withReserve: withReserve(length) };
+  return { length, withReserve: withReserve(P, length) };
 }
 
 export interface ProjectShown {
@@ -18,7 +18,7 @@ export interface ProjectShown {
 }
 export function projectShown(P: Project): ProjectShown {
   const t = totalsByType(P);
-  const pair = (L: Derived<number>): CableShown => ({ length: L, withReserve: withReserve(L) });
+  const pair = (L: Derived<number>): CableShown => ({ length: L, withReserve: withReserve(P, L) });
   return {
     total: pair(t.all),
     byType: Object.entries(t.by).map(([k, L]) => [k, pair(L)]),
