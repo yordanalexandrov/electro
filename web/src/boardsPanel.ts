@@ -1,13 +1,14 @@
 // The tab „Табла“ of the side panel (spec #27, §6 т. 6): the tree of every Табло with
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
-import { BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
+import { amps, BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
   circuitKc, circuitKind, circuitLabel, deviceCircuits, rcdOf,
 } from './circuits.ts';
 import { calcRow, textRow } from './explanation.ts';
+import { circuitIZ, protection } from './rating.ts';
 import { devById } from './geometry.ts';
 import { commit, editable, pushHistory, savePref } from './model.ts';
 import { app } from './state.ts';
@@ -17,11 +18,11 @@ import { $, esc, numIn } from './util.ts';
 export function renderBoards(): void {
   const S = app.S, el = $('tab-boards');
   const panels = S.devices.filter((d) => d.type === 'panel');
-  const by = (v: 'type' | 'circuit', label: string) => `<button data-color="${v}" class="${app.planColor === v ? 'on' : ''}" aria-pressed="${app.planColor === v}">${label}</button>`;
-  el.innerHTML = `<div class="row seg"><span class="small muted">Цвят на плана</span>${by('type', 'по сечение')}${by('circuit', 'по Верига')}</div>
+  const by = (v: 'section' | 'circuit', label: string) => `<button data-color="${v}" class="${app.planColor === v ? 'on' : ''}" aria-pressed="${app.planColor === v}">${label}</button>`;
+  el.innerHTML = `<div class="row seg"><span class="small muted">Цвят на плана</span>${by('section', 'по сечение')}${by('circuit', 'по Верига')}</div>
     ${panels.map(panelTree).join('') || '<p class="small muted">Няма Табло. Сложете го с инструмента „Табло“ върху стена.</p>'}
     <p class="small muted">„+“ добавя Апарат под реда (под автомат или RCBO: Верига), „↳“ го мести под друг, а „✕“ го изтрива с всичко под него. Кабелите на изтрита Верига остават без Верига. Избраната Верига се оцветява на плана.</p>`;
-  el.querySelectorAll<HTMLElement>('[data-color]').forEach((b) => b.onclick = () => { app.planColor = b.dataset.color === 'circuit' ? 'circuit' : 'type'; savePref(); renderBoards(); render(); });
+  el.querySelectorAll<HTMLElement>('[data-color]').forEach((b) => b.onclick = () => { app.planColor = b.dataset.color === 'circuit' ? 'circuit' : 'section'; savePref(); renderBoards(); render(); });
   el.querySelectorAll<HTMLElement>('[data-node]').forEach((row) => {
     const node = parseNode(row.dataset.node!);
     row.onclick = () => { if (node.kind !== 'panel') { app.sel = { kind: node.kind, id: node.id }; commit(); } };
@@ -88,6 +89,7 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
   }
   const c = circuitById(S, sel.id)!, b = breakerById(S, c.breakerId);
   const name = circuitName(S, c), kind = circuitKind(S, c), ib = circuitIB(S, c), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
+  const iz = circuitIZ(S, c), pr = protection(S, c);
   // the Kс the Верига takes while none is set on it, as I_B takes it
   const kcDefault = circuitKc(S, { ...c, kc: null }).value;
   return `<h3><span class="swatch" style="background:${circuitColour(S, c)}"></span>Верига ${esc(circuitLabel(S, c))}</h3><div class="props">
@@ -97,10 +99,12 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
     ${textRow('kind:' + c.id, 'Вид', (kind.value ? CIRCUIT_KINDS[kind.value] : 'без консуматори') + (circuitInBathroom(S, c) ? ' · баня' : ''), kind.derivation)}
     <label for="vKc">Kс</label><div><input type="number" id="vKc" min="0" max="1" step="0.1" value="${c.kc ?? ''}" placeholder="${num(kcDefault, 1)}"> <span class="small muted">${c.kc === null ? 'по Вида' : 'зададен'}</span></div>
     ${calcRow('ib:' + c.id, 'I_B', ib, 'A')}
+    ${iz ? textRow('iz:' + c.id, 'I_Z', amps(iz.value), iz.derivation) : '<label>I_Z</label><div class="muted">няма Кабели</div>'}
+    ${textRow('prot:' + c.id, 'I_B ≤ I_n ≤ I_Z', `${amps(pr.IB)} ≤ ${amps(pr.In)}${pr.IZ === null ? '' : ` ≤ ${amps(pr.IZ)}`} ${pr.holds ? '✓' : '✗ ' + pr.detail}`, pr.derivation)}
     <label>ДТЗ</label><div>${rcd ? esc(breakerLabel(rcd)) : '<span class="pill warn">няма</span>'}</div>
     <label>Устройства</label><div>${devs.length ? devs.map((d) => `<button class="pill" data-dev="${esc(d.id)}">${esc(d.name)}</button>`).join(' ') : '<span class="muted">няма</span>'}</div>
     <div class="full row"><button id="vDel" class="danger">Изтрий Веригата</button></div></div>
-    <p class="small muted">Устройствата и Видът идват от Кабелите на Веригата: сменете Веригата на Кабел в свойствата му. I_Z и проверката I_B ≤ I_n ≤ I_Z идват със сеченията на Кабелите.</p>`;
+    <p class="small muted">Устройствата и Видът идват от Кабелите на Веригата: сменете Веригата на Кабел в свойствата му. I_Z е по най-слабия Кабел на Веригата, а неговото по най-лошия му Участък.</p>`;
 }
 export function bindNodeProps(el: HTMLElement, sel: { kind: 'breaker' | 'circuit'; id: string }): void {
   const S = app.S, val = (e: Event) => (e.target as HTMLInputElement).value;

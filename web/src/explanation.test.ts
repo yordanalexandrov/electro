@@ -1,10 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { num, sampleProject, type Derived } from '@electro/shared';
+import { amps, mm2, num, sampleProject, type Derived } from '@electro/shared';
 import { describe, expect, it } from 'vitest';
 import { explanationHtml } from './explanation.ts';
 import { buildGuide } from './guide/build.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { circuitIB, circuitKind, circuitName, deviceCircuits } from './circuits.ts';
+import { cableIZ, circuitIZ, minSection, protection } from './rating.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -59,6 +60,35 @@ describe('the computed values of the Вериги', () => {
     for (const c of P.circuits) {
       const ib = circuitIB(P, c);
       expect(ib.derivation.calc.endsWith('= ' + num(ib.value) + ' A')).toBe(true);
+    }
+  });
+});
+
+describe('I_Z and the минимално сечение', () => {
+  const P = sampleProject();
+
+  it('each have a derivation that ends in the shown number and leads into the Ръководство', () => {
+    const all = [...P.cables.flatMap((c) => [cableIZ(c), minSection(P, c)]), ...P.circuits.flatMap((c) => circuitIZ(P, c) ?? [])];
+    expect(all.length).toBeGreaterThan(P.cables.length * 2);
+    for (const { value, derivation: d } of all) {
+      expect(d.what).not.toBe('');
+      expect(d.formula).not.toBe('');
+      expect(d.inputs.length).toBeGreaterThan(0);
+      for (const i of d.inputs) expect(i.source.label).not.toBe('');
+      expect([amps(value), mm2(value)].some((v) => d.calc.endsWith(v))).toBe(true);
+      expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('I_B ≤ I_n ≤ I_Z', () => {
+  it('has a derivation with the three currents and their sources that leads into the Ръководство', () => {
+    const P = sampleProject();
+    for (const c of P.circuits) {
+      const d = protection(P, c).derivation;
+      expect(d.inputs.map((i) => i.name)).toEqual(['I_B', 'I_n', 'I_Z', 'Условие']);
+      expect(d.calc).toMatch(/→ изпълнено$/);
+      expect(places).toContain(d.guide);
     }
   });
 });

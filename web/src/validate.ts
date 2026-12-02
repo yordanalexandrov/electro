@@ -2,12 +2,13 @@
 // Проверка, the report the panel „Проверки“ shows, Приети отклонения, and the
 // marks on the objects. Pure functions of the Project. The title, level,
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
-import { checkById, type AcceptedDeviation, type CheckDef, type Project, type Room } from '@electro/shared';
+import { amps, checkById, mm2, type AcceptedDeviation, type CheckDef, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
 import { bathChecks } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
-import { circuitById, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
+import { circuitById, circuitKind, circuitLabel, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
+import { minSection, protection } from './rating.ts';
 import { placementFindings } from './placement.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, or a row of the tree of a Табло (an Апарат or a Верига). */
@@ -25,6 +26,9 @@ export interface Finding {
   detail?: string;
 }
 
+/** The most an осветителна Верига may have, A (Н3 чл. 1876, В3). */
+const LIGHTING_MAX = 16;
+
 /** A Стая as the panel names it: „Стая Хол“, or „Стая 2“ while it has no name. */
 const roomLabel = (P: Project, r: Room) => (r.name.trim() ? `Стая ${r.name.trim()}` : roomName(P, r));
 
@@ -41,6 +45,14 @@ export function validate(P: Project): Finding[] {
       if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type)) at('Л14', 'cable', c.id, c.name);
     }
     for (const check of routeFindings(P, c)) at(check, 'cable', c.id, c.name);
+    const min = minSection(P, c).value;
+    if (c.section < min) out.push({ check: 'В1', sel: { kind: 'cable', id: c.id }, name: c.name, detail: `${mm2(c.section)} < ${mm2(min)}` });
+  }
+  for (const v of P.circuits) {
+    const name = 'Верига ' + circuitLabel(P, v), sel = { kind: 'circuit' as const, id: v.id };
+    const p = protection(P, v);
+    if (!p.holds) out.push({ check: 'В2', sel, name, detail: p.detail });
+    if (circuitKind(P, v).value === 'lighting' && p.In > LIGHTING_MAX) out.push({ check: 'В3', sel, name, detail: `${amps(p.In)} > ${amps(LIGHTING_MAX)}` });
   }
   const bath = bathChecks(P);
   for (const d of P.devices) {

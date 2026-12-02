@@ -54,7 +54,7 @@ describe('Разгъвката като SVG', () => {
 
   it('draws a Cable along the wall with the corner where its height changes, dashed where it leaves for the ceiling', () => {
     const p = room();
-    p.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [
+    p.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [
       { kind: 'ceiling', x: 3, y: 1 },
       { kind: 'wall', wallId: 'w1', t: 0.75, z: 2.0, side: 1 },
       { kind: 'device', deviceId: 'd1' },
@@ -105,7 +105,7 @@ describe('чертане в Разгъвката', () => {
 
   it('snaps a dragged Cable point as a drawn one', () => {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
     dragOnFace(S, face(S), { kind: 'cablePt', id: 'c1', idx: 1 }, 1.1, 2.25, opts());
     expect(S.cables[0]!.points[1]).toMatchObject({ t: 0.25, z: 2.3 });
   });
@@ -127,7 +127,7 @@ describe('чертане в Разгъвката', () => {
 
   it('selects a device, else a Cable that runs on the face, else nothing', () => {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
     expect(hitFace(S, face(S), 1, 0.3, 0.1)).toEqual({ kind: 'device', id: 'd1' });
     expect(hitFace(S, face(S), 2, 0.33, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
     expect(hitFace(S, face(S), 2, 1.5, 0.1)).toBeNull();
@@ -135,14 +135,14 @@ describe('чертане в Разгъвката', () => {
 
   it('selects a Cable that only touches the face, by its point or where it leaves for the ceiling', () => {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }, { kind: 'ceiling', x: 3, y: 1 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.75, z: 1 }, { kind: 'ceiling', x: 3, y: 1 }] });
     expect(hitFace(S, face(S), 3, 1, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
     expect(hitFace(S, face(S), 3, 2, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
   });
 
   it('drags a device and a point of the selected Cable over the face', () => {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
     const pt = pickFaceDrag(S, face(S), { kind: 'cable', id: 'c1' }, 3, 0.3, 0.1)!;
     expect(pt).toEqual({ kind: 'cablePt', id: 'c1', idx: 1 });
     dragOnFace(S, face(S), pt, 3.6, 1.52);
@@ -157,7 +157,7 @@ describe('другото лице на стената', () => {
   // the Рамка К1 is on face 1; a Cable runs on face 1 from it to a point at 3 m, 30 cm
   function cabled(): Project {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }] });
     return S;
   }
 
@@ -195,7 +195,7 @@ describe('другото лице на стената', () => {
 describe('значки на Проверките в Разгъвката', () => {
   const cabled = (): Project => {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 1.3, side: 1 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 1.3, side: 1 }] });
     return S;
   };
 
@@ -222,7 +222,7 @@ describe('значки на Проверките в Разгъвката', () =>
 
   it('puts the badge of a Cable that only touches the face on its point there', () => {
     const S = room();
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'ceiling', x: 1, y: 1 }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'ceiling', x: 1, y: 1 }] });
     const svg = renderElevation(scene(S, { marks: new Map([['c1', 'error']]) }));
     expect(tags(svg, 'circle').find((c) => c.fill === '#bad')).toMatchObject({ cx: '110', cy: '240' });
   });
@@ -235,9 +235,9 @@ describe('отиване до обект от Разгъвката', () => {
     S.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 0, y2: 3, th: 0.12, material: 'brick' });
     S.devices.push({ id: 'd2', type: 'frame', name: 'Кл1', wallId: 'w2', t: 0.5, side: -1, z: 1.1, ...frameFromTemplate('switch1', null) });
     S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15, ip: 'IP20' });
-    S.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.5, side: 1 }, { kind: 'ceiling', x: 1, y: 1 }] });
-    S.cables.push({ id: 'c2', name: 'Каб2', type: '3x1.5', color: '#cab', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'wall', wallId: 'w2', t: 0.5, z: 2.5, side: -1 }, { kind: 'device', deviceId: 'd2' }] });
-    S.cables.push({ id: 'c3', name: 'Каб3', type: '3x1.5', color: '#cab', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'device', deviceId: 'l1' }] });
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.5, side: 1 }, { kind: 'ceiling', x: 1, y: 1 }] });
+    S.cables.push({ id: 'c2', name: 'Каб2', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'wall', wallId: 'w2', t: 0.5, z: 2.5, side: -1 }, { kind: 'device', deviceId: 'd2' }] });
+    S.cables.push({ id: 'c3', name: 'Каб3', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'device', deviceId: 'l1' }] });
     return S;
   }
 

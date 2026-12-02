@@ -19,7 +19,7 @@ function emptyProject(): Project {
   return P;
 }
 const link = (P: Project, id: string, a: string, b: string, circuitId: string | null = 'V') =>
-  P.cables.push({ id, name: id, type: '3x2.5', color: '', circuitId, points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
+  P.cables.push({ id, name: id, kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId, points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
 const found = (P: Project) => validate(P).map((f) => `${f.check} ${f.name}`);
 
 /** A panel, a box with one cable (Л16), and a Рамка without a cable (Л15). */
@@ -45,7 +45,7 @@ describe('Проверки', () => {
   it('report a cable with an open end and point at it', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'));
-    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1 }] });
+    P.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, { kind: 'ceiling', x: 1, y: 1 }] });
     expect(validate(P)).toContainEqual({ check: 'Л1', sel: { kind: 'cable', id: 'c1' }, name: 'Каб1' });
   });
 
@@ -64,6 +64,44 @@ describe('Проверки', () => {
     // V from another Табло is not V from its own
     link(P, 'c4', 't2', 'k2', 'V');
     expect(found(P)).toEqual(['Л1 c2', 'Л1 c4', 'Л2 Рамка К2']);
+  });
+
+  describe('сечение и защита (В1, В2, В3)', () => {
+    /** Т1 → Рамка К1 on V (Q1, B16), a Cable 3 × `section` in a тръба в мазилка. */
+    function socket(section: number): Project {
+      const P = emptyProject();
+      P.devices.push(dev('t', 'panel', 'Т1'), dev('k', 'frame', 'К1'));
+      link(P, 'c1', 't', 'k');
+      P.cables[0]!.section = section;
+      return P;
+    }
+    const detail = (P: Project, check: string) => validate(P).filter((f) => f.check === check).map((f) => [f.name, f.detail]);
+
+    it('pass for 2,5 mm² in a тръба behind a B16', () => {
+      expect(validate(socket(2.5))).toEqual([]);
+    });
+
+    it('find 1,5 mm² to a контакт (В1), and I_n over I_Z (В2) on the Верига', () => {
+      const P = socket(1.5);
+      expect(detail(P, 'В1')).toEqual([['c1', '1,5 mm² < 2,5 mm²']]);
+      P.cables[0]!.section = 2.5; P.breakers[0]!.In = 25;
+      expect(validate(P)).toEqual([{ check: 'В2', sel: { kind: 'circuit', id: 'V' }, name: 'Верига Q1 Контакти', detail: 'I_n 25 A > I_Z 23 A' }]);
+    });
+
+    it('find I_n over I_Z when one Участък of a Cable is in the изолация without a тръба (В2)', () => {
+      const P = socket(2.5);
+      P.cables[0]!.segments = [{ place: 'insulation', conduit: false }];
+      P.breakers[0]!.In = 20;
+      expect(detail(P, 'В2')).toEqual([['Верига Q1 Контакти', 'I_n 20 A > I_Z 19,5 A']]);
+    });
+
+    it('find an осветителна Верига over 16 A (В3)', () => {
+      const P = emptyProject();
+      P.devices.push(dev('t', 'panel', 'Т1'), dev('l', 'light', 'Л1'));
+      link(P, 'c1', 't', 'l');
+      P.breakers[0]!.In = 20;
+      expect(detail(P, 'В3')).toEqual([['Верига Q1 Осветление', '20 A > 16 A']]);
+    });
   });
 
   it('report a consumer on two Вериги (Л2), but not a ключ or a кутия', () => {
@@ -227,7 +265,7 @@ describe('Проверки на Трасето', () => {
     const P = emptyProject();
     P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
     P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'w1', t: 0.25, side: 1, z: 1.5 }, { ...dev('b', 'box', 'РК1'), wallId: 'w1', t: 0.75, side: 1, z: 2.3 });
-    P.cables.push({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, ...points, { kind: 'device', deviceId: 'b' }] });
+    P.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, ...points, { kind: 'device', deviceId: 'b' }] });
     return P;
   }
   // the box has one Cable (Л16): only the Проверки of the Трасе are looked at here

@@ -20,7 +20,7 @@ function room(): Project {
 const wall = (P: Project, id = 'w1') => P.layout.walls.find((w) => w.id === id)!;
 const din = (P: Project) => { P.settings.beltProfile = 'din'; return P; };
 const W = (t: number, z: number, wallId = 'w1'): CablePoint => ({ kind: 'wall', wallId, t, z, side: 1 });
-const cable = (P: Project, points: CablePoint[]) => ({ id: 'c1', name: 'Каб1', type: '3x2.5', color: '', circuitId: null, points });
+const cable = (P: Project, points: CablePoint[]) => ({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: null, points });
 const round = (o: { u: number; z: number }) => ({ u: Math.round(o.u * 1000) / 1000, z: Math.round(o.z * 1000) / 1000 });
 
 describe('Поясите на стена', () => {
