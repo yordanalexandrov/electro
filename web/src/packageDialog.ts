@@ -31,9 +31,9 @@ export function initPackage(h: PackageHooks): void {
 }
 
 /** The подредба of the еднолинейна схема (§13 т. 3), picked at the print: E unless the user says otherwise. */
-function layoutPicker(): string {
-  return `<div class="pkg-sld small">Подредба на еднолинейната схема:${SLD_LAYOUTS.map((l, i) => `
-    <label><input type="radio" name="pkgSld" value="${l.id}"${i === 0 ? ' checked' : ''}> ${esc(l.title)} <span class="muted">· ${esc(l.what)}</span></label>`).join('')}</div>`;
+function layoutPicker(on: boolean): string {
+  return `<fieldset class="pkg-sld small"${on ? '' : ' disabled'}>Подредба на еднолинейната схема:${SLD_LAYOUTS.map((l, i) => `
+    <label><input type="radio" name="pkgSld" value="${l.id}"${i === 0 ? ' checked' : ''}> ${esc(l.title)} <span class="muted">· ${esc(l.what)}</span></label>`).join('')}</fieldset>`;
 }
 
 function openPackage(): void {
@@ -47,7 +47,7 @@ function openPackage(): void {
     const on = s.ready && (picked.has(s.id) || forced);
     return `<li><label><input type="checkbox" data-section="${s.id}"${on ? ' checked' : ''}${!s.ready || forced ? ' disabled' : ''}>
       <b>${i + 1}. ${esc(s.title)}</b>${s.ready ? '' : ' <span class="muted small">(предстои)</span>'}</label>
-      <div class="muted small">${esc(s.what)}</div>${s.id === 'board' ? layoutPicker() : ''}</li>`;
+      <div class="muted small">${esc(s.what)}</div>${s.id === 'board' ? layoutPicker(on) : ''}</li>`;
   };
   openModal(`<h2>Пакет за изпълнение</h2>
     <p class="small muted">Изберете разделите. „Печат“ отваря печата на браузъра: изберете „Запази като PDF“. Ако има промени след последната Версия, печатът прави Автоматична Версия, а заглавният лист я назовава.</p>
@@ -56,6 +56,9 @@ function openPackage(): void {
     <ul class="pkglist">${PACKAGE_SECTIONS.map(row).join('')}</ul>
     <div class="row"><button id="pkgPrint" class="primary">Печат</button><button id="mNo">Отказ</button></div>`);
   $('mNo').onclick = closeModal;
+  // the подредба is for the „Табло“ only: off with it
+  const board = $('modalBox').querySelector<HTMLInputElement>('[data-section="board"]'), picker = $('modalBox').querySelector<HTMLFieldSetElement>('.pkg-sld');
+  if (board && picker) board.onchange = () => { picker.disabled = !board.checked; };
   $('pkgPrint').onclick = () => {
     const sections = new Set([...$('modalBox').querySelectorAll<HTMLInputElement>('[data-section]:checked')].map((c) => c.dataset.section as SectionId));
     if (!sections.size) { toast('Изберете поне един раздел.'); return; }

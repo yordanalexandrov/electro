@@ -21,7 +21,7 @@ import { fmtDate } from './origin.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 import { el, num, text } from './svg.ts';
 import { PRINT_INK as INK } from './theme.ts';
-import { clamp, cm, esc, fmt } from './util.ts';
+import { clamp, cm, esc, fmt, swatch } from './util.ts';
 import { checkMarks, circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
 
 export type SectionId = 'cover' | 'plans' | 'board' | 'rooms' | 'circuits' | 'bom' | 'notes';
@@ -333,8 +333,6 @@ function elevationSvg(S: Project, { f, u0, u1 }: RoomWall, k: number, checks: Ch
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num((u1 - u0) * 1000 / k)}mm" height="${num(f.H * 1000 / k + ELEV_FOOT)}mm" viewBox="0 0 ${num(W)} ${num(H)}">${body}${edge}</svg>`;
 }
 
-/** A small square in `colour`, before the name of a Cable or a Верига. */
-const swatch = (colour: string) => `<span class="swatch" style="background:${esc(colour)}"></span>`;
 
 /**
  * The devices of a Стая or a Верига as its sheet lists them: where each is, how high and

@@ -8,15 +8,15 @@
 // When it does not fit, it goes on to the next sheet, and the group of a ДТЗ is not split between sheets.
 import { BREAKER_KINDS_BG, breakerUnresolved as unresolvedOf, enclosureText, mm2, num, OVERCURRENT_KINDS, unresolvedOr, type Breaker, type Cable, type Circuit, type Project } from '@electro/shared';
 import { boardTree } from './boards.ts';
-import { breakerLabel, circuitColour, circuitIB, circuitLabel, circuitName, consumers, CIRCUIT_KINDS, circuitKind, fedPanels, feedOf, panelIB, rcdsAboveBreaker } from './circuits.ts';
+import { breakerLabel, circuitColour, circuitIB, circuitLabel, circuitName, circuitOfBreaker, consumers, CIRCUIT_KINDS, circuitKind, fedPanels, feedOf, panelIB, rcdInPanel } from './circuits.ts';
 import { frontLayout, frontScene, placesIn, type Panel } from './front.ts';
 import { renderFront } from './frontSvg.ts';
 import type { Sheet } from './package.ts';
 import { circuitIZ } from './rating.ts';
-import { PRINT_INK, UNRESOLVED_YELLOW } from './theme.ts';
+import { PRINT_INK, PRINT_OK, UNRESOLVED_YELLOW } from './theme.ts';
 import { derivedOver, unresolvedReach, unresolvedValues, type UnresolvedField } from './unresolved.ts';
 import { num as attr } from './svg.ts';
-import { esc } from './util.ts';
+import { esc, swatch } from './util.ts';
 import { checkMarks, circuitProtection, type CheckReport } from './validate.ts';
 
 /** The подредба of the еднолинейна схема (§13 т. 3), picked at the print. */
@@ -58,8 +58,10 @@ interface SldBlock {
 /** What is above the groups: the захранване, the главен прекъсвач and the SPD. */
 interface SldHead { supply: string; main: Cell | null; spd: string | null }
 
-/** The yellow of a Нерешена стойност, as `.unresolved` in package.css. */
-const TONE: Record<NonNullable<Cell['tone']>, string> = { ok: '#2e7d32', bad: '#c62828', unresolved: '#111' };
+/** The ink of a value by its tone: a Проверка in green or red; a Нерешена стойност stays black, on its yellow (see `cellTxt`). */
+const TONE: Record<NonNullable<Cell['tone']>, string> = { ok: PRINT_OK, bad: PRINT_INK.bad, unresolved: PRINT_INK.fg };
+/** The lines and the text of the схема. */
+const INK = PRINT_INK.fg, GREY = PRINT_INK.muted;
 
 /** The rating of an Апарат without its name and kind: „B16“, „B10 | B16“, „40 A / 30 mA A“. */
 const rating = (b: Breaker): string => breakerLabel({ ...b, name: '' }).slice(BREAKER_KINDS_BG[b.kind].length).trim();
@@ -81,7 +83,7 @@ const CHECK: Record<ReturnType<typeof circuitProtection>['verdict'], Cell> = {
 };
 
 function column(S: Project, checks: CheckReport, b: Breaker, rcd: Breaker | null): SldColumn {
-  const c = S.circuits.find((x) => x.breakerId === b.id);
+  const c = circuitOfBreaker(S, b.id);
   const ap: Cell = { text: rating(b), tone: b.unresolved?.In || b.unresolved?.curve ? 'unresolved' : undefined };
   const base = { number: b.name || b.id, rcbo: b.kind === 'rcbo', rcd: rcd ? rcd.name || rcd.id : '—', ap };
   if (!c) {
@@ -105,15 +107,10 @@ function column(S: Project, checks: CheckReport, b: Breaker, rcd: Breaker | null
 
 /** The groups of the Табло in the order of its tree: each ДТЗ with the автомати and RCBO under it, then those on their own. */
 function sldBlocks(S: Project, checks: CheckReport, panelId: string): SldBlock[] {
-  const byId = new Map(S.breakers.map((b) => [b.id, b]));
-  const rcdAbove = (b: Breaker): Breaker | null => {
-    for (let p = byId.get(b.parentId ?? ''); p; p = byId.get(p.parentId ?? '')) if (p.kind === 'rcd') return p;
-    return null;
-  };
   const blocks = new Map<string, SldBlock>();
   for (const row of boardTree(S, panelId)) {
     if (row.kind !== 'breaker' || !OVERCURRENT_KINDS.includes(row.breaker.kind)) continue;
-    const b = row.breaker, rcd = rcdAbove(b), key = rcd?.id ?? b.id;
+    const b = row.breaker, rcd = rcdInPanel(S, b) ?? null, key = rcd?.id ?? b.id;
     if (!blocks.has(key)) {
       const title: Cell = rcd ? { text: breakerLabel(rcd), tone: breakerUnresolved(rcd) ? 'unresolved' : undefined } : { text: breakerLabel(b), tone: breakerUnresolved(b) ? 'unresolved' : undefined };
       blocks.set(key, { rcd, title, cols: [] });
@@ -165,32 +162,32 @@ function txt(x: number, y: number, s: string, o: { size?: number; anchor?: 'star
   const size = o.size ?? 2.5, wide = o.max !== undefined && s.length * size * 0.56 > o.max;
   const fit = wide ? ` textLength="${attr(o.max!)}" lengthAdjust="spacingAndGlyphs"` : '';
   const rot = o.rotate ? ` transform="rotate(-90 ${attr(x)} ${attr(y)})"` : '';
-  return `<text x="${attr(x)}" y="${attr(y)}" font-size="${size}"${o.anchor && o.anchor !== 'start' ? ` text-anchor="${o.anchor}"` : ''}${o.bold ? ' font-weight="700"' : ''} fill="${o.fill ?? '#111'}"${fit}${rot}>${esc(s)}</text>`;
+  return `<text x="${attr(x)}" y="${attr(y)}" font-size="${size}"${o.anchor && o.anchor !== 'start' ? ` text-anchor="${o.anchor}"` : ''}${o.bold ? ' font-weight="700"' : ''} fill="${o.fill ?? INK}"${fit}${rot}>${esc(s)}</text>`;
 }
 /** A cell: its text in its tone, on yellow when it is a Нерешена стойност. */
 function cellTxt(x: number, y: number, c: Cell, w: number, o: { anchor?: 'start' | 'middle'; bold?: boolean } = {}): string {
   const left = o.anchor === 'middle' ? x - w / 2 : x - 0.5;
   const bg = c.tone === 'unresolved' ? `<rect x="${attr(left)}" y="${attr(y - 3)}" width="${attr(w)}" height="4" fill="${UNRESOLVED_YELLOW}"/>` : '';
-  return bg + txt(x, y, c.text, { anchor: o.anchor, bold: o.bold, fill: c.tone ? TONE[c.tone] : '#111', max: w - 1 });
+  return bg + txt(x, y, c.text, { anchor: o.anchor, bold: o.bold, fill: c.tone ? TONE[c.tone] : INK, max: w - 1 });
 }
-const ln = (x1: number, y1: number, x2: number, y2: number, w = 0.5, colour = '#111') => `<line x1="${attr(x1)}" y1="${attr(y1)}" x2="${attr(x2)}" y2="${attr(y2)}" stroke="${colour}" stroke-width="${w}"/>`;
+const ln = (x1: number, y1: number, x2: number, y2: number, w = 0.5, colour = INK) => `<line x1="${attr(x1)}" y1="${attr(y1)}" x2="${attr(x2)}" y2="${attr(y2)}" stroke="${colour}" stroke-width="${w}"/>`;
 
 /** A breaker drawn top down from (x, y), 16 mm long; with `rcd` the ДТЗ part as an ellipse over the contact. */
 function brkV(x: number, y: number, rcd: boolean): string {
   return ln(x, y, x, y + 4) + ln(x, y + 4, x + 4, y + 11) + ln(x, y + 12, x, y + 16)
-    + (rcd ? `<ellipse cx="${x}" cy="${y + 8}" rx="4" ry="2" fill="none" stroke="#111" stroke-width=".35"/>` : `<path d="M${x - 1.2} ${y + 2.8}l2.4 2.4m0 -2.4l-2.4 2.4" stroke="#111" stroke-width=".4" fill="none"/>`);
+    + (rcd ? `<ellipse cx="${x}" cy="${y + 8}" rx="4" ry="2" fill="none" stroke="${INK}" stroke-width=".35"/>` : `<path d="M${x - 1.2} ${y + 2.8}l2.4 2.4m0 -2.4l-2.4 2.4" stroke="${INK}" stroke-width=".4" fill="none"/>`);
 }
 /** A breaker drawn left to right from (x, y), 13 mm long. */
 function brkH(x: number, y: number, rcd: boolean): string {
   return ln(x, y, x + 3, y) + ln(x + 3, y, x + 9, y - 3.5) + ln(x + 10, y, x + 13, y)
-    + (rcd ? `<ellipse cx="${x + 6.5}" cy="${y - 1}" rx="3.2" ry="1.7" fill="none" stroke="#111" stroke-width=".35"/>` : `<path d="M${x + 1.5} ${y - 1}l2 2m0 -2l-2 2" stroke="#111" stroke-width=".4" fill="none"/>`);
+    + (rcd ? `<ellipse cx="${x + 6.5}" cy="${y - 1}" rx="3.2" ry="1.7" fill="none" stroke="${INK}" stroke-width=".35"/>` : `<path d="M${x + 1.5} ${y - 1}l2 2m0 -2l-2 2" stroke="${INK}" stroke-width=".4" fill="none"/>`);
 }
 /** The SPD on a branch to the right of (x, y). */
-const spd = (x: number, y: number, label: string) => ln(x, y, x + 8, y) + `<rect x="${x + 8}" y="${y - 3}" width="6" height="6" fill="#fff" stroke="#111" stroke-width=".4"/><path d="M${x + 11} ${y - 2.4}v2.4l-1.5 1h3l-1.5 1v.4" stroke="#111" stroke-width=".3" fill="none"/>` + txt(x + 16, y + 1, label, { size: 2.6 });
+const spd = (x: number, y: number, label: string) => ln(x, y, x + 8, y) + `<rect x="${x + 8}" y="${y - 3}" width="6" height="6" fill="${PRINT_INK.paper}" stroke="${INK}" stroke-width=".4"/><path d="M${x + 11} ${y - 2.4}v2.4l-1.5 1h3l-1.5 1v.4" stroke="${INK}" stroke-width=".3" fill="none"/>` + txt(x + 16, y + 1, label, { size: 2.6 });
 
 /** The head over the bus at `bx`: the захранване, the главен прекъсвач and the SPD; on a sheet that goes on, only that it does. Ends at y = 34. */
 function headSvg(h: SldHead, bx: number, first: boolean): string {
-  if (!first) return txt(bx + 3, 5, 'продължение от предходния лист', { size: 2.6, fill: '#555' }) + ln(bx, 2, bx, 34);
+  if (!first) return txt(bx + 3, 5, 'продължение от предходния лист', { size: 2.6, fill: GREY }) + ln(bx, 2, bx, 34);
   return txt(bx + 3, 5, h.supply, { size: 2.8, bold: true })
     + (h.main ? ln(bx, 2, bx, 10) + brkV(bx, 10, false) + cellTxt(bx + 5, 18, h.main, 90, { bold: true }) : ln(bx, 2, bx, 26))
     + ln(bx, 26, bx, 34) + (h.spd ? spd(bx, 30, h.spd) : '');
@@ -219,14 +216,14 @@ function eSvg(h: SldHead, blocks: SldBlock[], first: boolean): string {
         + cellTxt(gx + 5, 51, { ...b.title, text: rating(b.rcd) }, Math.max(20, E_COL * (z - a + 1) / 2));
     }
     for (const c of b.cols) {
-      const x = cx(i), colour = c.colour ?? '#999';
+      const x = cx(i), colour = c.colour ?? GREY;
       s += ln(x, b.rcd ? 60 : 34, x, 66) + brkV(x, 66, c.rcbo) + ln(x, 82, x, 92, 0.8, colour) + `<path d="M${x - 1.6} 91h3.2l-1.6 2.6z" fill="${colour}"/>`;
       i++;
     }
   }
   let y = 96;
   const row = (label: string, cell: (c: SldColumn) => Cell, bold = false) => {
-    s += `<rect x="2" y="${y}" width="${W - 4}" height="6.5" fill="none" stroke="#333" stroke-width=".2"/>` + txt(3.5, y + 4.4, label, { size: 2.6, fill: '#333' });
+    s += `<rect x="2" y="${y}" width="${W - 4}" height="6.5" fill="none" stroke="${GREY}" stroke-width=".2"/>` + txt(3.5, y + 4.4, label, { size: 2.6, fill: GREY });
     cols.forEach((c, k) => { s += cellTxt(cx(k), y + 4.4, cell(c), E_COL, { anchor: 'middle', bold }); });
     y += 6.5;
   };
@@ -258,7 +255,7 @@ function dTreeSvg(h: SldHead, blocks: SldBlock[], first: boolean): string {
   let s = headSvg(h, xBus, first);
   let x = D_XT;
   for (const [label, w] of D_COLS) { s += txt(x + 1, D_TOP - 1.5, label, { size: 2.6, bold: true }); x += w; }
-  s += ln(D_XT, D_TOP, right, D_TOP, 0.3, '#333');
+  s += ln(D_XT, D_TOP, right, D_TOP, 0.3, GREY);
   let y = D_TOP + 1.5;
   for (const b of blocks) {
     const y0 = y, mid = y0 + D_ROW * b.cols.length / 2;
@@ -270,13 +267,13 @@ function dTreeSvg(h: SldHead, blocks: SldBlock[], first: boolean): string {
     }
     b.cols.forEach((c, i) => {
       const yy = y0 + D_ROW * i + D_ROW / 2;
-      if (i % 2 === 0) s += `<rect x="${D_XT}" y="${attr(yy - D_ROW / 2)}" width="${right - D_XT}" height="${D_ROW}" fill="#f5f5f5"/>`;
-      s += ln(b.rcd ? xSub : xBus, yy, xBrk, yy) + brkH(xBrk, yy, c.rcbo) + ln(xBrk + 13, yy, D_XT, yy, 0.8, c.colour ?? '#999');
+      if (i % 2 === 0) s += `<rect x="${D_XT}" y="${attr(yy - D_ROW / 2)}" width="${right - D_XT}" height="${D_ROW}" fill="${PRINT_INK.floor}"/>`;
+      s += ln(b.rcd ? xSub : xBus, yy, xBrk, yy) + brkH(xBrk, yy, c.rcbo) + ln(xBrk + 13, yy, D_XT, yy, 0.8, c.colour ?? GREY);
       let cx = D_XT;
       for (const [label, w, cell] of D_COLS) { s += cellTxt(cx + 1, yy + 1, cell(c), w - 1, { bold: label === 'Верига' }); cx += w; }
     });
     y += D_ROW * b.cols.length + D_GAP;
-    s += ln(D_XT, y - D_GAP / 2, right, y - D_GAP / 2, 0.2, '#ccc');
+    s += ln(D_XT, y - D_GAP / 2, right, y - D_GAP / 2, 0.2, PRINT_INK.wall3);
   }
   s += ln(xBus, 34, xBus, y - D_GAP - D_ROW / 2, 1);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${right + 2}mm" height="${attr(y + 2)}mm" viewBox="0 0 ${right + 2} ${attr(y + 2)}" font-family="inherit">${s}</svg>`;
@@ -303,10 +300,10 @@ function overviewSvgs(h: SldHead, blocks: SldBlock[]): string[] {
       s += ln(xBus, 34, xBus, y, 1) + ln(xBus, y, last, y, 1);
       row.forEach((b, i) => {
         const x = OV_X0 + i * (OV_W + OV_GAP), cx = x + OV_W / 2;
-        s += ln(cx, y, cx, y + 6) + `<rect x="${x}" y="${y + 6}" width="${OV_W}" height="${8 + b.cols.length * 6}" fill="#fff" stroke="#111" stroke-width=".4"/>`
+        s += ln(cx, y, cx, y + 6) + `<rect x="${x}" y="${y + 6}" width="${OV_W}" height="${8 + b.cols.length * 6}" fill="${PRINT_INK.paper}" stroke="${INK}" stroke-width=".4"/>`
           + cellTxt(x + 2, y + 11.5, b.title, OV_W - 3, { bold: true });
         b.cols.forEach((c, k) => {
-          s += `<rect x="${x + 2}" y="${y + 14 + k * 6}" width="1.6" height="4" fill="${c.colour ?? '#999'}"/>`
+          s += `<rect x="${x + 2}" y="${y + 14 + k * 6}" width="1.6" height="4" fill="${c.colour ?? GREY}"/>`
             + txt(x + 5, y + 17.2 + k * 6, `${c.number} ${c.ap.text} · ${c.name}`, { size: 2.5, max: OV_W - 6 });
         });
       });
@@ -316,8 +313,6 @@ function overviewSvgs(h: SldHead, blocks: SldBlock[]): string[] {
   });
 }
 
-/** A small square in `colour`, before the name of a Верига. */
-const swatch = (colour: string) => `<span class="swatch" style="background:${esc(colour)}"></span>`;
 const LEGEND = '<p class="note">В жълто са стойностите за уточняване. Цветът на Веригата е същият като на плановете.</p>';
 
 /** „Еднолинейна схема Т1“, with „(1/2)“ when it goes on over sheets. */
@@ -342,8 +337,8 @@ function sldSheets(S: Project, checks: CheckReport, panel: Panel, layout: SldLay
 
 /** A DIN модул, mm (§6 т. 7): the unit the Изглед отпред is drawn in. */
 const DIN_MM = 18;
-/** The scales the Изглед отпред may take, the first one that fits: М 1:2 by §13 т. 2. */
-const FRONT_SCALES = [2, 3, 4, 5];
+/** The scales the Изглед отпред may take, the first one that fits: М 1:2 by §13 т. 2; 1:10 so that even a very large Табло is not cut off. */
+const FRONT_SCALES = [2, 3, 4, 5, 10];
 /** The space for the Изглед отпред on an A3 sheet, clear of the title block, mm. */
 const FRONT_BOX = { w: 385, h: 225 };
 
@@ -354,8 +349,9 @@ function frontSheet(S: Project, checks: CheckReport, panel: Panel): Sheet {
   const b = frontScene(one)[0]!;
   const k = FRONT_SCALES.find((x) => b.w * DIN_MM / x <= FRONT_BOX.w && b.h * DIN_MM / x <= FRONT_BOX.h) ?? FRONT_SCALES[FRONT_SCALES.length - 1]!;
   const s = 10, W = b.w * s, H = b.h * s, title = `Изглед отпред ${panel.name}`;
+  // the DIN шина in light grey: the print colours have no grid
   const body = renderFront({
-    S: one, view: { s, ox: 0, oy: 0 }, W, H, colors: { ...PRINT_INK, gM: '#bbbbbb' }, sel: null,
+    S: one, view: { s, ox: 0, oy: 0 }, W, H, colors: { ...PRINT_INK, gM: PRINT_INK.wall3 }, sel: null,
     // the yellow dot on each Апарат with a Нерешена стойност
     marks: checkMarks(checks, null, false), dots: new Set(S.breakers.filter(breakerUnresolved).map((x) => x.id)),
   });
@@ -376,7 +372,7 @@ const LEGEND_FIRST = 32, LEGEND_NEXT = 45;
 function legendSheets(S: Project, panel: Panel): Sheet[] {
   const L = frontLayout(S, panel.id), feed = feedOf(S, panel.id), title = `Легенда ${panel.name}`;
   const rows = L.rows.flatMap((r, i) => r.items.map(({ breaker: b, col }) => {
-    const c = S.circuits.find((x) => x.breakerId === b.id), rcd = rcdsAboveBreaker(S, b).find((x) => x.panelId === panel.id && x.kind === 'rcd');
+    const c = circuitOfBreaker(S, b.id), rcd = rcdInPanel(S, b);
     const label = breakerUnresolved(b) ? `<span class="unresolved">${esc(breakerLabel(b))}</span>` : esc(breakerLabel(b));
     const circuit = c ? `${swatch(circuitColour(S, c))}${esc(circuitLabel(S, c))}` : OVERCURRENT_KINDS.includes(b.kind) ? 'резерва' : '—';
     const places = b.width > 1 ? `${col + 1}–${col + b.width}` : `${col + 1}`;

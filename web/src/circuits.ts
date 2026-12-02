@@ -22,6 +22,8 @@ const A = (v: number) => num(v) + ' A';
 
 export const breakerById = (P: Project, id: string | null | undefined): Breaker | undefined => P.breakers.find((b) => b.id === id);
 export const circuitById = (P: Project, id: string | null | undefined): Circuit | undefined => P.circuits.find((c) => c.id === id);
+/** The Верига that hangs on the Апарат `breakerId`, if any. */
+export const circuitOfBreaker = (P: Project, breakerId: string): Circuit | undefined => P.circuits.find((c) => c.breakerId === breakerId);
 
 /** The номер of a Верига: the name of its Апарат (Q1). */
 const circuitNumber = (P: Project, c: Circuit): string => breakerById(P, c.breakerId)?.name || '?';
@@ -293,6 +295,10 @@ export function rcdsAboveBreaker(P: Project, b: Breaker): Breaker[] {
   // from the top of its Табло the way goes up its захранваща Верига; a cycle (Л4) must not bring it back below `b`
   if (b.parentId !== null) return rcdChain(P, b.parentId);
   return rcdChain(P, feedOf(P, b.panelId)?.breakerId ?? null, new Set([b.panelId]));
+}
+/** The nearest ДТЗ above the Апарат in its own Табло, as its Табло shows it; none when it hangs on no ДТЗ there. */
+export function rcdInPanel(P: Project, b: Breaker): Breaker | undefined {
+  return rcdsAboveBreaker(P, b).find((x) => x.panelId === b.panelId && x.kind === 'rcd');
 }
 /** An Апарат as a finding names it: Q1, or „Q1 (Табло Т1)“ when it is in another Табло than `panelId`. */
 export function breakerRef(P: Project, b: Breaker, panelId: string | undefined): string {

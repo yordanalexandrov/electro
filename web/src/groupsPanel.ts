@@ -6,9 +6,8 @@ import { explainAttrs, explanationHtml, infoButton, textRow } from './explanatio
 import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, type Member } from './lighting.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
-import { $, esc } from './util.ts';
+import { $, esc, swatch } from './util.ts';
 
-const swatch = (colour: string) => `<span class="swatch" style="background:${colour}"></span>`;
 /** A change to the групи: one step of undo, the групи left with nothing dropped, then everything is drawn again. */
 function change(fn: () => unknown): void { if (!editable()) return; pushHistory(); fn(); pruneGroups(app.S); commit(); }
 

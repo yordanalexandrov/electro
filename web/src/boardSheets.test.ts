@@ -146,6 +146,13 @@ describe('Изглед отпред и легенда на Таблото', () =
     expect(renderPackage(input(P)).split('<section').find((s) => s.includes('Изглед отпред Т1'))).toContain('<div class="v">1:3</div>');
   });
 
+  it('draws a very large Табло at М 1:10 rather than cut it off at the edge of the sheet', () => {
+    const P = big(6, 12);
+    const t = P.devices.find((d) => d.id === 't')!;
+    if (t.type === 'panel') t.enclosure = { count: 6, rows: 8, modules: 24 };
+    expect(sheets(P).find((s) => s.title === 'Изглед отпред Т1')!.scale).toBe('1:10');
+  });
+
   it('lists every Апарат in the legend with its row and DIN модули, its Верига and its ДТЗ', () => {
     const legend = plain(sheets(board())[2]!.html);
     expect(legend).toContain('Корпус 1×12');

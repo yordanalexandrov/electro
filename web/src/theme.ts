@@ -19,6 +19,9 @@ export const PRINT_INK: typeof C = {
   font: '"Noto Sans",sans-serif', mono: '"Noto Sans",sans-serif',
 };
 
+/** The green of a Проверка that holds on the Пакет, as `.ok` in package.css. */
+export const PRINT_OK = '#2e7d32';
+
 /** The colour of a mark of the Проверки (§10 т. 6): red Грешка, yellow Предупреждение, grey Прието отклонение. */
 export function markColour(m: CheckMark, c: Pick<typeof C, 'bad' | 'warn' | 'muted'> = C): string {
   return m === 'error' ? c.bad : m === 'warning' ? c.warn : c.muted;
