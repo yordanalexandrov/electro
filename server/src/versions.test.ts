@@ -290,6 +290,12 @@ describe('Автоматична Версия при печат на Пакет�
     expect(await versions(p.id)).toHaveLength(1);
   });
 
+  it('names the Автоматична Версия for the CSV of the сметка when that is what it is for', async () => {
+    const p = await project();
+    const { body } = await req('POST', `/api/projects/${p.id}/print`, { what: 'bom' });
+    expect(body).toMatchObject({ kind: 'auto', label: 'изтегляне на Количествена сметка', rev: 1 });
+  });
+
   it('makes one for a Project with no Версии yet', async () => {
     const p = await project();
     const { body } = await req('POST', `/api/projects/${p.id}/print`);
