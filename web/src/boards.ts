@@ -86,7 +86,7 @@ export function setBreakerKind(P: Project, id: string, kind: BreakerKind): boole
 }
 
 /** The Апарат `id` and every Апарат under it. */
-function branch(P: Project, id: string): Set<string> {
+export function branch(P: Project, id: string): Set<string> {
   const out = new Set([id]);
   for (let grew = true; grew;) {
     grew = false;
@@ -130,9 +130,20 @@ function dropCircuits(P: Project, ids: Set<string>): void {
   // a подтабло fed by a deleted Верига becomes a Входно Табло
   for (const d of P.devices) if (d.type === 'panel' && d.feed !== undefined && ids.has(d.feed)) delete d.feed;
 }
-/** Drops the Апарати `gone` with the Вериги on them. */
+/** The DIN редове of the Изглед отпред without the empty ones at the end. */
+export function trimRows(rows: string[][]): string[][] {
+  while (rows.length && !rows[rows.length - 1]!.length) rows.pop();
+  return rows;
+}
+/** Drops the Апарати `gone` with the Вериги on them, and from the ръчни места of their Табло (§6 т. 7). */
 function dropBreakers(P: Project, gone: Set<string>): void {
   P.breakers = P.breakers.filter((b) => !gone.has(b.id));
+  for (const d of P.devices) {
+    if (d.type !== 'panel' || !d.front) continue;
+    const rows = trimRows(d.front.map((r) => r.filter((id) => !gone.has(id))));
+    // with no Апарат left on a ръчно място, the подредба is the tree's again
+    if (rows.length) d.front = rows; else delete d.front;
+  }
   dropCircuits(P, new Set(P.circuits.filter((c) => gone.has(c.breakerId)).map((c) => c.id)));
 }
 

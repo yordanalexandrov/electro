@@ -90,6 +90,11 @@ export const MIGRATIONS: Migrations = {
   // v16 → v17 (spec #27, §5.2, §9 т. 4–6): a point of a Трасе may be in an Отвор, a Участък may carry a
   // Пробив, and the settings get Запълване на Отвор (К7), 40 % from the schema. Nothing to move.
   16: (d) => d,
+  // v17 → v18 (spec #27, §5, §6 т. 7, §5.1): a Табло may have its Корпус and the ръчни места of its Апарати
+  // in the Изглед отпред, and the settings get Свободни места в Корпуса (Л9), 20 % from the schema. Every
+  // Табло gets the smallest Корпус its Апарати fit in, until one is chosen, and the подредба from its tree.
+  // Nothing to move.
+  17: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

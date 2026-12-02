@@ -18,6 +18,7 @@ import {
   type UnresolvedValue,
 } from './unresolved.ts';
 import { boardFindings } from './boardChecks.ts';
+import { frontFindings } from './front.ts';
 import { obstacleFindings } from './obstacles.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
@@ -64,7 +65,7 @@ export function validate(P: Project): Finding[] {
     if (circuitKind(P, v).value === 'lighting' && p.In > LIGHTING_MAX) out.push({ check: 'В3', sel, name, detail: `${amps(p.In)} > ${amps(LIGHTING_MAX)}` });
   }
   // the Табла, the ДТЗ and the подтабла: Л4, В1 for the захранващ кабел, В4–В8 and В10
-  out.push(...boardFindings(P));
+  out.push(...boardFindings(P), ...frontFindings(P));
   const bath = bathChecks(P);
   for (const d of P.devices) {
     const n = deviceCables(P, d).length, name = `${TYPES[d.type].label} ${d.name}`;

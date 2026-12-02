@@ -1,7 +1,8 @@
 // The tab „Табла“ of the side panel (spec #27, §6 т. 6): the tree of every Табло with
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
-import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, mm2, num, SECTIONS, SUPPLY_MIN_MM2, type Breaker, type Circuit, type Device } from '@electro/shared';
+import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, enclosureText, mm2, num, SECTIONS, SUPPLY_MIN_MM2, type Breaker, type Circuit, type Device, type Enclosure } from '@electro/shared';
+import { autoArrange, enclosureOf, enclosureOffers, frontLayout, overflows, placesIn, type Panel } from './front.ts';
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, setFeed, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
@@ -14,7 +15,7 @@ import { circuitProtection, protectionVerdict } from './validate.ts';
 import { devById } from './geometry.ts';
 import { commit, editable, pushHistory, savePref } from './model.ts';
 import { app } from './state.ts';
-import { closeModal, openModal, render } from './ui.ts';
+import { closeModal, openModal, render, setView } from './ui.ts';
 import { $, esc, numIn } from './util.ts';
 import { unresolvedControl } from './unresolvedPanel.ts';
 
@@ -157,7 +158,38 @@ export function panelPropsHtml(d: Extract<Device, { type: 'panel' }>): string {
     : `<label for="pSupLen">Захранващ кабел</label><div><input type="number" id="pSupLen" min="0" step="0.5" value="${d.supplyLength ?? ''}" placeholder="дължина"> м</div>
       <label for="pSupSec">Сечение</label><div><select id="pSupSec"><option value="" ${d.supplySection === undefined ? 'selected' : ''}>не е въведено</option>${SECTIONS.map((v) => `<option value="${v}" ${v === d.supplySection ? 'selected' : ''}>${mm2(v)}</option>`).join('')}</select> <span class="small muted">поне ${mm2(SUPPLY_MIN_MM2)}</span></div>`;
   return `<label for="pFeed">Захранване</label><select id="pFeed"><option value="" ${feed ? '' : 'selected'}>Входно Табло</option>${options.join('')}</select>
-    ${supply}`;
+    ${supply}
+    ${enclosureHtml(d)}`;
+}
+
+/**
+ * The Корпус of a Табло in its properties (§6 т. 7): automatic, the smallest that is enough, until one is
+ * chosen; how many side by side, DIN редове × DIN модули на ред (changing one fixes the Корпус), the places taken, the smallest Корпуси that are enough when the Апарати do not fit (Л8), and
+ * „Подреди отново автоматично“ once an Апарат has been dragged in the Изглед отпред.
+ */
+function enclosureHtml(d: Panel): string {
+  const S = app.S, L = frontLayout(S, d.id), e = L.enclosure;
+  const n = (id: string, v: number, label: string) => `<input type="number" id="${id}" min="1" step="1" value="${v}" aria-label="${label}" style="width:4em">`;
+  const over = overflows(L);
+  return `<label>Корпус</label><div>${esc(enclosureText(e))} ${L.auto ? '<span class="small muted">(автоматично)</span>' : '<button type="button" class="small" id="pEncAuto" title="Най-малкият обичаен Корпус, в който се събират Апаратите и остава резервата на Л9">Автоматично</button>'}</div>
+    <label for="pEncCount">Размер</label><div>${n('pEncCount', e.count, 'Брой Корпуси един до друг')} × ${n('pEncRows', e.rows, 'DIN редове')} реда × ${n('pEncMods', e.modules, 'DIN модула на ред')} модула</div>
+    <label>Места</label><div>${L.used} от ${placesIn(e)} DIN модула${over ? ' <span class="pill err">не се побират</span>' : ''}</div>
+    ${over ? `<label>Стига</label><div>${enclosureOffersHtml(d.id)}</div>` : ''}
+    <div class="full row"><button id="pFront">Изглед отпред</button><button id="pAuto" ${L.manual ? '' : 'disabled'} title="Връща всички Апарати на местата им по дървото">Подреди отново автоматично</button></div>`;
+}
+
+/** The buttons with the smallest Корпуси that are enough for the Апарати of the Табло (Л8). */
+export function enclosureOffersHtml(panelId: string): string {
+  const offers = enclosureOffers(app.S, panelId);
+  return offers.length ? offers.map((e) => `<button type="button" class="small" data-enc="${esc(panelId)}" data-count="${e.count}" data-rows="${e.rows}" data-modules="${e.modules}" title="${placesIn(e)} DIN модула">${esc(enclosureText(e))}</button>`).join(' ') : '<span class="muted small">няма от обичайните размери</span>';
+}
+/** Binds the buttons of `enclosureOffersHtml` in `el`: one gives its Табло that Корпус, in one step of undo. */
+export function bindEnclosureOffers(el: HTMLElement): void {
+  el.querySelectorAll<HTMLElement>('[data-enc]').forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const d = app.S.devices.find((x) => x.id === b.dataset.enc), { count, rows, modules } = b.dataset;
+    if (d?.type === 'panel') change(() => { d.enclosure = { count: Number(count), rows: Number(rows), modules: Number(modules) }; });
+  });
 }
 export function bindPanelProps(el: HTMLElement, d: Extract<Device, { type: 'panel' }>): void {
   const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -165,6 +197,15 @@ export function bindPanelProps(el: HTMLElement, d: Extract<Device, { type: 'pane
   on('pFeed', (e) => setFeed(app.S, d.id, val(e) || null));
   on('pSupLen', (e) => { const v = numIn(val(e)); if (Number.isFinite(v) && v >= 0) d.supplyLength = v; else delete d.supplyLength; });
   on('pSupSec', (e) => { const v = parseFloat(val(e)); if ((SECTIONS as readonly number[]).includes(v)) d.supplySection = v; else delete d.supplySection; });
+  const encField = (id: string, key: keyof Enclosure) => on(id, (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) d.enclosure = { ...enclosureOf(app.S, d), [key]: v }; });
+  encField('pEncCount', 'count'); encField('pEncRows', 'rows'); encField('pEncMods', 'modules');
+  bindEnclosureOffers(el);
+  const encAuto = el.querySelector<HTMLElement>('#pEncAuto');
+  if (encAuto) encAuto.onclick = () => change(() => { delete d.enclosure; });
+  const auto = el.querySelector<HTMLElement>('#pAuto');
+  if (auto) auto.onclick = () => change(() => autoArrange(app.S, d.id));
+  const front = el.querySelector<HTMLElement>('#pFront');
+  if (front) front.onclick = () => setView('front');
 }
 
 /** The Верига of a device in its properties: computed from its Cables, with its Обяснение (§6 т. 3). */
