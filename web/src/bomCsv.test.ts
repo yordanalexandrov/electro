@@ -111,9 +111,9 @@ describe('the name of the CSV file', () => {
     expect(bomFileName('Рила', { id: 'v', kind: 'named', label: 'за оферта', rev: 3, createdAt: '2026-12-02T12:30:00Z' })).toBe('Рила – за оферта-сметка.csv');
   });
 
-  it('names an Автоматична Версия by its date and time, and leaves out what a file name cannot have', () => {
+  it('names an Автоматична Версия as the Пакет does, „незапазено състояние от <дата час>“, and leaves out what a file name cannot have', () => {
     const at = new Date(2026, 11, 2, 14, 5).toISOString();
-    expect(bomFileName('Рила', { id: 'v', kind: 'auto', label: 'изтегляне на Количествена сметка', rev: 3, createdAt: at })).toBe('Рила – 02.12.2026 14.05-сметка.csv');
+    expect(bomFileName('Рила', { id: 'v', kind: 'auto', label: 'изтегляне на Количествена сметка', rev: 3, createdAt: at })).toBe('Рила – незапазено състояние от 02.12.2026 14.05-сметка.csv');
     expect(bomFileName('А/Б: "В"?', { id: 'v', kind: 'named', label: 'v1*', rev: 3, createdAt: at })).toBe('АБ В – v1-сметка.csv');
   });
 });

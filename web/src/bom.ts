@@ -90,14 +90,14 @@ const upToWhole = (v: number) => Math.ceil(v - 1e-6);
 /** A value a field may take: „?“ for a Нерешена стойност with no possibilities. */
 type Maybe<T> = T | '?';
 /** The values a field may take: its possibilities while it is a Нерешена стойност („?“ without any), else its value. */
-const mayBe = <T>(u: Unresolved<T> | undefined, v: T): Maybe<T>[] => (!u ? [v] : u.options.length ? u.options : ['?']);
+const valuesOf = <T>(u: Unresolved<T> | undefined, v: T): Maybe<T>[] => (!u ? [v] : u.options.length ? u.options : ['?']);
 /** Every combination of one value from each list. */
 const product = <T>(lists: T[][]): T[][] => lists.reduce<T[][]>((acc, l) => acc.flatMap((a) => l.map((x) => [...a, x])), [[]]);
 
 /** The end of the ключ of a Позиция „за уточняване“: it never sums with the one that is resolved. */
-const OPEN = ':нерешено';
+const UNRESOLVED_KEY = ':нерешено';
 /** Where a name splits into words: at a space, and at a comma before one („B16, 1P+N“), not in „2,5“. */
-const WORDS = /(\s+|,(?=\s))/;
+const NAME_WORDS = /(\s+|,(?=\s))/;
 /**
  * Texts that differ in a part as one (§12 т. 8): what is the same in each stays once, and what differs is
  * between „ / “, „Кабел СВТ 3×2,5 mm²“ and „Кабел СВТ 3×4 mm²“ are „Кабел СВТ 3×2,5 / 3×4 mm²“. `sep` (with a
@@ -116,7 +116,7 @@ function alternatives(texts: string[], sep: RegExp, or = ' / '): string {
 interface Position { key: string; name: string; unresolved: boolean }
 function positionOver(ps: { key: string; name: string }[], unresolved: boolean): Position {
   if (!unresolved) return { ...ps[0]!, unresolved };
-  return { key: alternatives(ps.map((p) => p.key), /(:)/, '/') + OPEN, name: alternatives(ps.map((p) => p.name), WORDS), unresolved };
+  return { key: alternatives(ps.map((p) => p.key), /(:)/, '/') + UNRESOLVED_KEY, name: alternatives(ps.map((p) => p.name), NAME_WORDS), unresolved };
 }
 
 /** The Стая of a device, by its id; null outside every Стая. */
@@ -154,7 +154,7 @@ const unresolvedCable = (c: Cable) => !!(c.unresolved?.section || c.unresolved?.
 /** The Позиция of a Кабел by its вид, Жила and сечение: „Кабел СВТ 3×2,5 mm²“, or every possibility of them. */
 function cablePosition(c: Cable): Position {
   const one = (cores: Maybe<number>, section: Maybe<number>) => ({ key: `cable:${c.kind}:${cores}x${section}`, name: `Кабел ${c.kind} ${cores}×${section === '?' ? '? mm²' : mm2(section)}` });
-  return positionOver(product<Maybe<number>>([mayBe(c.unresolved?.cores, c.cores), mayBe(c.unresolved?.section, c.section)]).map(([k, s]) => one(k!, s!)), unresolvedCable(c));
+  return positionOver(product<Maybe<number>>([valuesOf(c.unresolved?.cores, c.cores), valuesOf(c.unresolved?.section, c.section)]).map(([k, s]) => one(k!, s!)), unresolvedCable(c));
 }
 
 function cableItems(P: Project): BomItem[] {
@@ -194,7 +194,7 @@ function autoDia(cables: Cable[]): { dia: number; why: string } {
 function diaOptions(cables: Cable[]): Maybe<number>[] {
   if (cables.length !== 1 || !unresolvedCable(cables[0]!)) return [autoDia(cables).dia];
   const c = cables[0]!;
-  const dias = product<Maybe<number>>([mayBe(c.unresolved?.cores, c.cores), mayBe(c.unresolved?.section, c.section)])
+  const dias = product<Maybe<number>>([valuesOf(c.unresolved?.cores, c.cores), valuesOf(c.unresolved?.section, c.section)])
     .map(([cores, section]) => (cores === '?' || section === '?' ? '?' : autoDia([{ ...c, cores, section }]).dia));
   return [...new Set(dias)];
 }
@@ -367,7 +367,7 @@ function breakerPosition(b: Breaker): { key: string; name: string } {
 /** The Позиция of an Апарат, or every possibility of its нерешени fields: „Автомат B10 / B16, 1P+N“. */
 function breakerPositionOver(b: Breaker): Position {
   const fields = BREAKER_FIELDS[b.kind].filter((f) => b.unresolved?.[f]);
-  const combos = product<Maybe<number | string>>(fields.map((f) => mayBe<number | string>(b.unresolved?.[f], b[f])));
+  const combos = product<Maybe<number | string>>(fields.map((f) => valuesOf<number | string>(b.unresolved?.[f], b[f])));
   // „?“ for a field with no possibilities stands in its place in the name: „Автомат B?, 1P+N“
   return positionOver(combos.map((vs) => breakerPosition({ ...b, ...Object.fromEntries(fields.map((f, i) => [f, vs[i]])) } as Breaker)), fields.length > 0);
 }
@@ -420,6 +420,9 @@ const PLACE: Record<BomKind, string> = {
   'breaker-rcd': 'табла', 'breaker-rcbo': 'табла', 'breaker-mcb': 'табла', 'breaker-spd': 'табла', enclosure: 'табла', kit: 'табла',
 };
 
+/** The Нерешени стойности of `items` in words, each once. */
+export const unresolvedWordsIn = (items: BomItem[]) => [...new Set(items.map((i) => i.unresolvedWords).filter(Boolean))].join('; ');
+
 /** A Позиция made of `items`, all of one ключ: a length summed and up to a whole metre (§12 т. 2), a count summed. */
 function lineOf(P: Project, items: BomItem[]): BomLine {
   const first = items[0]!, sum = items.reduce((n, i) => n + i.qty, 0);
@@ -435,7 +438,7 @@ function lineOf(P: Project, items: BomItem[]): BomLine {
   return {
     kind: first.kind, key: first.key, name: first.name, unit: first.unit, qty: { value, derivation },
     ids: [...new Set(items.flatMap((i) => i.ids))], unresolved: items.some((i) => i.unresolved),
-    unresolvedWords: [...new Set(items.map((i) => i.unresolvedWords).filter(Boolean))].join('; '),
+    unresolvedWords: unresolvedWordsIn(items),
     fix: items.find((i) => i.unresolved && i.fix)?.fix ?? null,
   };
 }
