@@ -37,6 +37,13 @@ describe('Планът като SVG', () => {
     expect(wall).toMatchObject({ x1: '10', y1: '20', x2: '210', y2: '20', 'stroke-width': '6', 'stroke-linecap': 'square' });
   });
 
+  it('draws where a gone wall was as a thin red dash, not as a wall (§14 т. 14)', () => {
+    const p = room();
+    p.goneWalls.push({ id: 'w9', name: 'С9', x1: 0, y1: 1, x2: 4, y2: 1, th: 0.12, material: 'brick' });
+    const gone = tags(renderPlan(scene(p)), 'line').filter((l) => l['data-gone-wall']);
+    expect(gone).toEqual([expect.objectContaining({ x1: '10', y1: '70', x2: '210', y2: '70', stroke: '#bad', 'stroke-dasharray': '6 4' })]);
+  });
+
   it('draws the selected wall in the accent colour with a handle on each end', () => {
     const svg = renderPlan(scene(room(), { sel: { kind: 'wall', id: 'w1' } }));
     expect(tags(svg, 'line').filter((l) => l.stroke === '#wall')).toHaveLength(0);

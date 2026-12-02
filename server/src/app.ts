@@ -268,8 +268,9 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
   });
 
   /**
-   * The Версия a printed Пакет за изпълнение names (§13 т. 6), or the CSV of the
-   * сметка with `what: 'bom'` (§12 т. 10): the state on the server, kept as an
+   * The Версия a printed Пакет за изпълнение names (§13 т. 6), the CSV of the
+   * сметка with `what: 'bom'` (§12 т. 10), or the one a Повторен внос goes back to
+   * with `what: 'import'` (§14 т. 9): the state on the server, kept as an
    * Автоматична Версия when it changed since the newest Версия, or else that
    * newest Версия.
    */
@@ -277,7 +278,8 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     const row = find(req.params.id);
     if (!row) return notFound(reply);
     if (row.deleted_at) return deleted(reply);
-    const why = req.body?.what === 'bom' ? 'изтегляне на Количествена сметка' : 'печат на Пакет за изпълнение';
+    const what = req.body?.what;
+    const why = what === 'bom' ? 'изтегляне на Количествена сметка' : what === 'import' ? 'преди Повторен внос' : 'печат на Пакет за изпълнение';
     return versions.auto(row.id, row.rev, row.data, why) ?? versions.list(row.id)[0]!;
   });
 

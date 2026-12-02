@@ -139,6 +139,9 @@ aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--pan
 .pill.warn{color:var(--warn);border-color:var(--warn)}
 .pill.err{color:var(--bad);border-color:var(--bad)}
 button.pill{background:transparent;cursor:pointer}
+button.link{background:transparent;border:0;padding:0;text-align:left;color:inherit;text-decoration:underline dotted;cursor:pointer}
+.report{list-style:none;padding:0;margin:4px 0}
+.report li{display:flex;gap:6px;align-items:flex-start;margin:3px 0}
 /* the editor of the Модули of a Рамка: the places 1–5 */
 .slots{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:6px 0 8px}
 .slot{display:flex;align-items:center;justify-content:center;min-height:34px;padding:0;border:1px solid var(--line);border-radius:4px;font-size:11px;color:var(--muted);background:transparent}

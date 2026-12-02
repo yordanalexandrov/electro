@@ -20,6 +20,7 @@ import {
 import { boardFindings } from './boardChecks.ts';
 import { frontFindings } from './front.ts';
 import { obstacleFindings } from './obstacles.ts';
+import { detachedObjects } from './reimport.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
 export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone';
@@ -46,6 +47,8 @@ export function validate(P: Project): Finding[] {
   const out: Finding[] = [];
   const at = (check: string, kind: SelKind, id: string, name: string) => out.push({ check, sel: { kind, id }, name });
   if (!P.devices.some((d) => d.type === 'panel')) out.push({ check: 'Л13', sel: null, name: 'Проект' });
+  // Откачени обекти: their wall went with a Повторен внос (§14 т. 14)
+  for (const o of detachedObjects(P)) at('Л11', o.kind, o.id, o.kind === 'device' ? `${TYPES[devById(P, o.id)!.type].label} ${o.name}` : o.name);
   const fed = fedCables(P);
   for (const c of P.cables) {
     const a = c.points[0]!, b = c.points[c.points.length - 1]!;

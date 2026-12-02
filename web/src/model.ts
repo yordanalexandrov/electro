@@ -11,6 +11,7 @@ import { dropPoints, newSegments } from './segments.ts';
 import { releaseGoneHoles } from './obstacles.ts';
 import { app, geometryOff } from './state.ts';
 import { onDrawing } from './phone.ts';
+import { pruneGoneWalls } from './reimport.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
@@ -40,6 +41,15 @@ export function geometryEditable(): boolean {
   return false;
 }
 
+/** What a change to the layout of a Свързан Проект is told (ADR 0002). */
+export const LAYOUT_READ_ONLY = 'Стените идват от Sweet Home 3D: сменят се с „Повторен внос“ или след „Откачи от Sweet Home 3D“ в свойствата на Проекта.';
+/** False, and says so, unless the Project is editable and not a Свързан Проект, whose layout changes only with a Повторен внос (§14 т. 6). */
+export function layoutEditable(): boolean {
+  if (!editable()) return false;
+  if (!app.S.sh3d) return true;
+  toast(LAYOUT_READ_ONLY); return false;
+}
+
 export const undoStack: string[] = [];
 export const redoStack: string[] = [];
 /** Keeps the Project as it is (or as `before`, taken before a change that may not happen) for undo. */
@@ -64,6 +74,8 @@ let onCommit: () => void = () => {};
 /** Called after every commit; the open Project is saved from there (`projects.ts`). */
 export function setOnCommit(fn: () => void): void { onCommit = fn; }
 export function commit(): void {
+  // an Откачен обект dragged onto a wall or deleted lets its gone wall go (§14 т. 14)
+  pruneGoneWalls(app.S);
   onCommit();
   rebuild(); renderSide(); updateUI(); scheduleChecks();
 }
@@ -75,7 +87,7 @@ export function loadPref(): void {
 }
 
 export function addWalls(pts: XY[]): void {
-  if (!editable()) return;
+  if (!layoutEditable()) return;
   const S = app.S; pushHistory(); let last = null;
   for (let i = 1; i < pts.length; i++) { const a = pts[i - 1]!, b = pts[i]!; if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) continue; const w = { id: uid('w'), name: nextName(S, 'wall', 'С'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, th: WALL_T, material: 'brick' as const }; S.layout.walls.push(w); last = w; }
   if (last) app.sel = { kind: 'wall', id: last.id };
@@ -251,6 +263,7 @@ export function deleteSelected(): void {
   if (onDrawing(sel.kind) && !geometryEditable()) return;
   const isStructure = STRUCTURE_KINDS.includes(sel.kind);
   if (isStructure && !structureEditable()) return;
+  if (sel.kind === 'wall' && !layoutEditable()) return;
   pushHistory(); const S = app.S, holes = [...S.holes];
   if (isStructure) removeStructure(S, sel);
   else if (sel.kind === 'wall') {

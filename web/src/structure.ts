@@ -161,7 +161,8 @@ export function holePos(S: Project, o: Hole): XY & { z: number } {
     const c = S.columns.find((x) => x.id === o.hostId);
     if (c) return { ...columnPt(c, (o.t - 0.5) * c.w, 0), z: o.z };
   } else {
-    const w = S.layout.walls.find((x) => x.id === o.hostId);
+    // also on a wall a Повторен внос took away: the Отвор is Откачен there (§14 т. 14)
+    const w = S.layout.walls.find((x) => x.id === o.hostId) ?? S.goneWalls.find((x) => x.id === o.hostId);
     if (w) return { x: w.x1 + (w.x2 - w.x1) * o.t, y: w.y1 + (w.y2 - w.y1) * o.t, z: o.z };
   }
   return { x: 0, y: 0, z: o.z };
@@ -169,7 +170,7 @@ export function holePos(S: Project, o: Hole): XY & { z: number } {
 /** The direction an Отвор goes through its host in the plan: across a Греда or a wall, along the depth of a Колона. */
 export function holeDir(S: Project, o: Hole): XY {
   if (o.host === 'column') { const c = S.columns.find((x) => x.id === o.hostId); return c ? { x: -Math.sin(c.a), y: Math.cos(c.a) } : { x: 0, y: 1 }; }
-  const line = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId) : S.layout.walls.find((x) => x.id === o.hostId);
+  const line = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId) : S.layout.walls.find((x) => x.id === o.hostId) ?? S.goneWalls.find((x) => x.id === o.hostId);
   return line ? normal(line) : { x: 0, y: 1 };
 }
 /** Moves an Отвор to (x, y) in the plan and height z, on its own host, as a new one there would go. */

@@ -6,17 +6,19 @@ import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
+import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
 import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from './cavityChecks.ts';
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from './cavity.ts';
 import { isStructureKind, structureEditableIn } from './structure.ts';
 import { fmtDate, originText } from './origin.ts';
-import { reportRowHtml } from './report.ts';
+import { changesHtml, originWarningHtml, reportRowHtml, reportRowLive } from './report.ts';
+import { askReimport, detachSh3d, undoImport } from './sh3dDialog.ts';
 import { app, geometryOff } from './state.ts';
 import { noteSelection, setSheet } from './layout.ts';
 import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
-import { openElevation, rebuild, render, setMode, toast, updateUI } from './ui.ts';
+import { focusSel, openElevation, rebuild, render, setMode, setView, toast, updateUI } from './ui.ts';
+import { center2D } from './view2d.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
@@ -82,11 +84,13 @@ function renderProps(): void {
       ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}
       ${S.layout.rooms.length ? `<label>Стаи</label><div>${S.layout.rooms.map((r) => `<button class="pill${r.kind ? '' : ' warn'}" data-room="${esc(r.id)}" title="${r.kind ? esc(ROOM_KINDS[r.kind]) : 'без вид'}">${esc(roomName(S, r))}</button>`).join(' ')}</div>` : ''}
       ${appliancesOverview()}</div>
-      ${S.report ? reportHtml(S.report) : ''}
+      ${sh3dHtml(S)}
+      ${S.report ? reportHtml(S, S.report) : ''}
       <h3 class="sec">Как да започнете</h3>
       <p class="small muted">Маркирайте стена, елемент, кабел или Стая (в Плана), за да видите и промените свойствата му. Изберете инструмент от лентата и кликнете в 3D сцената, за да чертаете. Разделът „Проверки“ показва какво не е наред, а „Списък“ показва метража.</p>`;
     el.querySelectorAll<HTMLElement>('[data-room]').forEach((b) => b.onclick = () => { app.sel = { kind: 'room', id: b.dataset.room! }; commit(); });
     bindAppliancesOverview(el);
+    bindSh3d(el);
     return;
   }
   if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
@@ -99,21 +103,21 @@ function renderProps(): void {
     el.innerHTML = `<h3>Стена</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(w.name)}">
       <label>Дължина</label><div class="num">${fmt(wallLen(w))} м</div>
-      <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}" ${placeOff('wall', 'th')}> см</div>
+      <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}" ${placeOff('wall', 'th')}${S.sh3d ? ' disabled title="Идва от Sweet Home 3D"' : ''}> см</div>
       <label for="pMat">Материал</label><div class="row"><select id="pMat" ${structureEditableIn(app.mode) ? '' : 'disabled'}>${WallMaterialSchema.options.map((m) => `<option value="${m}" ${m === w.material ? 'selected' : ''}>${WALL_MATERIALS[m]}</option>`).join('')}</select>${structureEditableIn(app.mode) ? '' : toConstruction}</div>
       ${structureEditableIn(app.mode) ? `<label class="geom">Конструкция</label><div class="row geom"><button id="pMarkBeam" title="Греда по оста на стената, колкото нея">Отбележи греда</button><button id="pMarkColumn" title="Колона колкото стената в плана">Отбележи колона</button></div>` : ''}
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
       <label>Елементи</label><div>${devs.length ? devs.map((d) => `<span class="pill">${esc(d.name)}</span>`).join(' ') : '<span class="muted">няма</span>'}</div>
-      <div class="full row"><button id="pDel" class="danger geom">Изтрий стената</button></div></div>
+      ${S.sh3d ? '<p class="full small muted">Стената идва от Sweet Home 3D: мести се, сменя и изтрива там, а тук идва с „Повторен внос“.</p>' : '<div class="full row"><button id="pDel" class="danger geom">Изтрий стената</button></div>'}</div>
       <h4>Разгъвка</h4><button id="elevMini" class="elevmini" title="Отвори голямата Разгъвка" aria-label="Отвори голямата Разгъвка на стената"></button>
       <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
-    $('pTh').onchange = (e) => { if (!placeEditable('wall', 'th')) return; pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
+    $('pTh').onchange = (e) => { if (!placeEditable('wall', 'th') || !layoutEditable()) return; pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
     $('pMat').onchange = (e) => setMaterial(w, WallMaterialSchema.parse(val(e)));
     bindToConstruction(el);
     document.getElementById('pMarkBeam')?.addEventListener('click', () => markOnWall(w, 'beam'));
     document.getElementById('pMarkColumn')?.addEventListener('click', () => markOnWall(w, 'column'));
-    $('pDel').onclick = deleteSelected;
+    document.getElementById('pDel')?.addEventListener('click', deleteSelected);
     $('elevMini').onclick = () => { closeSide(); openElevation(w.id); };
     requestAnimationFrame(() => { const b = document.getElementById('elevMini'); if (b) drawElevationPreview(b, w); });
     return;
@@ -527,8 +531,47 @@ export function initPanel(): void {
   $('btnSideClose').onclick = closeSide;
 }
 
-/** The Доклад от вноса (§14 т. 18): where the layout came from and what did not come in. */
-function reportHtml(r: ImportReport): string {
-  return `<h3 class="sec">Доклад от вноса</h3><p class="small muted">${esc(r.file)}, ${esc(fmtDate(r.at))}</p>
-    ${r.rows.length ? `<ul class="small">${r.rows.map(reportRowHtml).join('')}</ul>` : '<p class="small muted">Всички врати и прозорци са закачени към стени.</p>'}`;
+/**
+ * Sweet Home 3D in the properties of the Project (§14 т. 6–7): the file of a Свързан Проект with „Повторен внос“ and
+ * „Откачи от Sweet Home 3D“; for a Project drawn by hand, the first import, which matches its walls by geometry.
+ */
+function sh3dHtml(S: Project): string {
+  const s = S.sh3d;
+  if (!s) return `<h3 class="sec">Sweet Home 3D</h3><p class="small muted">Стените на Проекта може да се заменят с тези от файл <code>.sh3d</code>. Елементите, Кабелите и Конструкцията се закачат към новите стени по геометрия.</p>
+    <div class="row"><button id="pReimport">Внос от Sweet Home 3D</button></div>`;
+  return `<h3 class="sec">Sweet Home 3D</h3><div class="props"><label>Файл</label><div>${esc(s.file)}</div>
+    ${s.version !== null ? `<label>Версия на файла</label><div class="num">${s.version}</div>` : ''}</div>
+    <p class="small muted">Разпределението (стени, врати, прозорци, Стаи, мебели) идва от файла и тук е само за четене. Сменя се с „Повторен внос“. „Откачи“ е еднопосочно: стените стават редактируеми, а връзката с файла се губи.</p>
+    <div class="row"><button id="pReimport">Повторен внос</button><button id="pDetach">Откачи от Sweet Home 3D</button></div>`;
+}
+function bindSh3d(el: HTMLElement): void {
+  el.querySelector<HTMLButtonElement>('#pReimport')?.addEventListener('click', askReimport);
+  el.querySelector<HTMLButtonElement>('#pDetach')?.addEventListener('click', detachSh3d);
+  el.querySelector<HTMLButtonElement>('#pUndoImport')?.addEventListener('click', () => { const v = app.S.report?.undo; if (v) void undoImport(v); });
+  const rows = app.S.report?.rows ?? [];
+  el.querySelectorAll<HTMLButtonElement>('[data-report-go]').forEach((b) => b.onclick = () => {
+    const row = rows[+b.dataset.reportGo!];
+    if (!row) return;
+    // a door no wall took has no object: its place in the Plan
+    if (row.kind === 'unattached') { setView('2d'); center2D(row.x, row.y); return; }
+    app.sel = { kind: row.object.kind, id: row.object.id }; commit();
+    // a selection of an object that is gone is dropped by the panel
+    if (!app.sel) { toast('Обектът вече го няма.'); return; }
+    focusSel();
+  });
+  el.querySelectorAll<HTMLInputElement>('[data-report-seen]').forEach((cb) => cb.onchange = () => {
+    const row = rows[+cb.dataset.reportSeen!];
+    if (!row || !editable()) { cb.checked = !cb.checked; return; }
+    pushHistory(); row.reviewed = cb.checked; commit();
+  });
+}
+
+/** The Доклад от вноса (§14 т. 18): where the layout came from, what changed, and the rows to review, each leading to its object. */
+function reportHtml(S: Project, r: ImportReport): string {
+  const left = r.rows.filter((x) => !x.reviewed).length;
+  return `<h3 class="sec">Доклад от вноса</h3><p class="small muted">${esc(r.file)}, ${esc(fmtDate(r.at))}${r.rows.length ? ` · за преглед ${left} от ${r.rows.length}` : ''}</p>
+    ${originWarningHtml(r.counts.changes)}
+    ${r.undo ? '<div class="row"><button id="pUndoImport" title="Връща Автоматичната Версия отпреди вноса">Отмени вноса</button></div>' : ''}
+    ${r.counts.changes ? `<div class="props small">${changesHtml(r.counts.changes)}</div>` : ''}
+    ${r.rows.length ? `<ul class="small report">${r.rows.map((row, i) => reportRowLive(S, row, i)).join('')}</ul>` : `<p class="small muted">${r.counts.changes ? 'Нищо не е откачено или преместено с повече от 5 см.' : 'Всички врати и прозорци са закачени към стени.'}</p>`}`;
 }
