@@ -2,19 +2,19 @@
 // Проверка, the report the panel „Проверки“ shows, Приети отклонения, and the
 // marks on the objects. Pure functions of the Project. The title, level,
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
-import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type CheckDef, type Device, type Project, type Room } from '@electro/shared';
+import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type CheckDef, type Circuit, type Derivation, type Device, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
 import { bathChecks, ipWater } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
-import { circuitById, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
-import { minSection, protection } from './rating.ts';
+import { breakerById, circuitById, circuitIB, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
+import { circuitIZ, minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
 import { groupById, groupLabel, lightingFindings } from './lighting.ts';
 import { cavityFindings } from './cavityChecks.ts';
 import {
-  optionText, ownerLabel, UNRESOLVED_FIELDS, unresolvedReach, unresolvedSel, unresolvedValues, withValues,
+  blockingWords, derivedOver, MAX_COMBINATIONS, optionText, ownerLabel, UNRESOLVED_FIELDS, unresolvedReach, unresolvedSel, unresolvedValues, withValues,
   type UnresolvedValue,
 } from './unresolved.ts';
 
@@ -196,8 +196,7 @@ export interface CheckReport {
   keep: AcceptedDeviation[];
 }
 
-/** At most how many combinations of possibilities the Проверки go through (§11 т. 2). Values past it are not checked. */
-export const MAX_COMBINATIONS = 64;
+export { MAX_COMBINATIONS };
 
 /** A finding over the combinations: `unresolved` are the possibilities it fails with, when it does not fail with all. */
 interface Resolved { f: Finding; unresolved?: string[] }
@@ -333,4 +332,41 @@ export function checkMarks(r: CheckReport, sel: Selection | null, showAll: boole
   put(r.warnings, 'warning');
   put(r.accepted, 'accepted');
   return out;
+}
+
+/**
+ * I_B ≤ I_n ≤ I_Z of a Верига as the panel and the Пакет show it (§6 т. 6, В2): the three currents over the
+ * combinations of the Нерешени стойности that reach it (§11), never the last value of a field, and the
+ * verdict from the report `r`, so the Пакет and „Проверки“ always agree.
+ */
+export interface CircuitProtection {
+  /** „0,07 A ≤ 10 A | 16 A ≤ 14,5 A“; I_Z left out for a Верига without Кабели */
+  text: string;
+  /** passes; fails (В2); fails, accepted; fails with only some possibilities; not checked for a value without possibilities */
+  verdict: 'ok' | 'bad' | 'accepted' | 'partial' | 'unchecked';
+  /** what breaks it, or which possibilities do, or what is unresolved */
+  detail: string;
+  derivation: Derivation;
+}
+export function circuitProtection(P: Project, r: CheckReport, c: Circuit): CircuitProtection {
+  const b = breakerById(P, c.breakerId), hasCables = P.cables.some((x) => x.circuitId === c.id);
+  const IB = derivedOver(P, c.id, ['power'], () => circuitIB(P, c), amps).text;
+  const In = derivedOver(P, c.id, ['In'], () => ({ value: b?.In ?? 0, derivation: protection(P, c).derivation }), amps).text;
+  const IZ = hasCables ? derivedOver(P, c.id, ['section'], () => circuitIZ(P, c)!, amps).text : null;
+  const all = derivedOver(P, c.id, ['In', 'section', 'power'], () => { const p = protection(P, c); return { value: p.holds, derivation: p.derivation }; }, String);
+  const text = `${IB} ≤ ${In}${IZ === null ? '' : ` ≤ ${IZ}`}`;
+  const at = (rows: CheckRow[]) => rows.find((x) => x.check.id === 'В2' && x.sel?.id === c.id);
+  const bad = at(r.errors), partial = at(r.warnings), accepted = at(r.accepted);
+  if (bad) return { text, verdict: 'bad', detail: bad.detail ?? '', derivation: all.derivation };
+  if (accepted) return { text, verdict: 'accepted', detail: accepted.detail ?? '', derivation: all.derivation };
+  if (partial) return { text, verdict: 'partial', detail: partial.detail ?? '', derivation: all.derivation };
+  const blocked = r.unresolved.some((u) => u.unchecked && UNRESOLVED_FIELDS[u.value.field].checks.includes('В2') && unresolvedReach(P, u.value).has(c.id));
+  if (blocked) return { text, verdict: 'unchecked', detail: blockingWords(P, c.id, ['In', 'section', 'power']), derivation: all.derivation };
+  return { text, verdict: 'ok', detail: '', derivation: all.derivation };
+}
+
+/** The verdict of `circuitProtection` in words: „✓“, „✗ I_n 16 A > I_Z 14,5 A“, „⚠ B16 не минава…“, „не може да се провери: нерешено I_n“. */
+export function protectionVerdict(p: CircuitProtection): string {
+  return p.verdict === 'ok' ? '✓' : p.verdict === 'bad' ? `✗ ${p.detail}` : p.verdict === 'accepted' ? `✗ ${p.detail} (прието отклонение)`
+    : p.verdict === 'partial' ? `⚠ ${p.detail}` : `не може да се провери: ${p.detail}`;
 }

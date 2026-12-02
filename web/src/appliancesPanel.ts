@@ -6,6 +6,7 @@ import {
   applianceById, applianceEndpoint, applianceTemplate, connectAppliance, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
   templatesOf, unconnectedAppliances, type Connection, type Endpoint,
 } from './appliances.ts';
+import { powerText } from './circuits.ts';
 import { addAppliance, commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { esc, numIn } from './util.ts';
@@ -66,7 +67,7 @@ export function appliancesOverview(): string {
   const rows = S.appliances.map((a) => {
     const ep = applianceEndpoint(S, a.id);
     const at = ep ? esc(endpointLabel(S, ep)) : `<span class="pill warn">несвързан</span> <button data-app-gone="${esc(a.id)}" class="danger" aria-label="Изтрий Уреда ${esc(a.name)}">✕</button>`;
-    return `<div class="modrow"><span>${esc(a.name)} · ${num(a.power / 1000, 1)} kW</span><span class="small">${at}</span></div>`;
+    return `<div class="modrow"><span>${esc(a.name)} · ${esc(a.unresolved?.power ? powerText(a) : `${num(a.power / 1000, 1)} kW`)}</span><span class="small">${at}</span></div>`;
   }).join('');
   return `<label>Уреди</label><div>${rows}</div>`;
 }

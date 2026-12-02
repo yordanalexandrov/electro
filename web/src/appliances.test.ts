@@ -39,8 +39,8 @@ describe('Шаблони на Уреди', () => {
     expect(makeAppliance('boiler', 'u9')).toEqual({ id: 'u9', name: 'Бойлер', template: 'boiler', power: 3000 });
   });
 
-  it('make подово отопление with no power, to be entered by hand, and say what to do', () => {
-    expect(makeAppliance('floorHeating', 'u9').power).toBe(0);
+  it('make подово отопление with its power unresolved, without possibilities, and say what to do (§11)', () => {
+    expect(makeAppliance('floorHeating', 'u9')).toMatchObject({ power: 0, unresolved: { power: { options: [], note: 'въведи мощността; зоните идват с #114' } } });
     expect(APPLIANCE_TEMPLATES.find((t) => t.id === 'floorHeating')!.note).toBe('въведи мощността; зоните идват с #114');
   });
 

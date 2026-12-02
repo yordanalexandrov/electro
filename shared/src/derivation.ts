@@ -62,3 +62,12 @@ export function unresolvedWords<T>(u: { options: T[]; note: string } | undefined
   if (!u) return '';
   return `; нерешено: ${u.options.length ? u.options.map(text).join(' | ') : 'без възможности'}${u.note ? ` (${u.note})` : ''}`;
 }
+
+/**
+ * A field as it is shown while it may be a Нерешена стойност (§11): its possibilities, „B10 | B16“, or
+ * „нерешено“ without any; its value, as `text` writes it, once it is resolved.
+ */
+export function unresolvedOr<T>(u: { options: T[]; note: string } | undefined, value: T, text: (v: T) => string): string {
+  if (!u) return text(value);
+  return u.options.length ? u.options.map(text).join(' | ') : 'нерешено';
+}

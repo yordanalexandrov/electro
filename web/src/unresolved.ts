@@ -2,12 +2,15 @@
 // and note, how a possibility reads, and resolving one. The field keeps its last value, which the
 // app shows and computes with; the Проверки go through the possibilities (validate.ts). Pure
 // functions of the Project.
-import { BREAKER_FIELDS, isSection, mm2, num, type Appliance, type Breaker, type Cable, type Project, type Unresolved } from '@electro/shared';
+import { BREAKER_FIELDS, isSection, mm2, num, type Derivation, type Derived, type Appliance, type Breaker, type Cable, type Project, type Unresolved } from '@electro/shared';
 import { applianceEndpoint } from './appliances.ts';
 import { breakerById, circuitById, circuitDevices, deviceCircuits } from './circuits.ts';
 import { devById } from './geometry.ts';
 import { setSection } from './constants.ts';
 import type { Selection } from './validate.ts';
+
+/** At most how many combinations of possibilities the Проверки go through (§11 т. 2). Values past it are not checked. */
+export const MAX_COMBINATIONS = 64;
 
 /** A field that may be a Нерешена стойност (§11 т. 1): I_n, характеристика, I_Δn, сечение, брой Жила, мощност. */
 export type UnresolvedField = 'In' | 'curve' | 'idn' | 'section' | 'cores' | 'power';
@@ -176,4 +179,52 @@ export function withValues<T>(P: Project, refs: readonly UnresolvedRef[], values
   refs.forEach((r, i) => { const h = holder(P, r.owner, r.id); if (h) h[r.field] = values[i]; });
   try { return fn(); }
   finally { refs.forEach((r, i) => { const h = holder(P, r.owner, r.id); if (h) h[r.field] = was[i]; }); }
+}
+
+/** One combination of the possibilities: what it reads as, „B16 с 1,5 mm²“, and what `fn` gave with it. */
+export interface Run<T> { label: string; value: T }
+/**
+ * `fn` over every combination of the possibilities of the Нерешени стойности of `fields` that reach the
+ * object `id` (§11 т. 2); one run with no label when none does. null when one of them has no possibilities,
+ * or the combinations are more than `MAX_COMBINATIONS`: then nothing can be computed for it.
+ */
+export function overCombinations<T>(P: Project, id: string, fields: readonly UnresolvedField[], fn: () => T): Run<T>[] | null {
+  const vals = unresolvedValues(P).filter((v) => fields.includes(v.field) && unresolvedReach(P, v).has(id));
+  if (vals.some((v) => !v.options.length)) return null;
+  const n = vals.reduce((s, v) => s * v.options.length, 1);
+  if (n > MAX_COMBINATIONS) return null;
+  return Array.from({ length: n }, (_, i) => {
+    const at = vals.map((v) => { const d = i % v.options.length; i = Math.floor(i / v.options.length); return v.options[d]!; });
+    return { label: vals.map((v, j) => optionText(P, v, at[j]!)).join(' с '), value: withValues(P, vals, at, fn) };
+  });
+}
+
+/** The Нерешени стойности of `fields` that reach `id` and have no possibilities, as „нерешено I_n“. */
+export function blockingWords(P: Project, id: string, fields: readonly UnresolvedField[]): string {
+  const labels = unresolvedValues(P).filter((v) => fields.includes(v.field) && unresolvedReach(P, v).has(id)).map((v) => UNRESOLVED_FIELDS[v.field].label);
+  return 'нерешено ' + [...new Set(labels)].join(', ');
+}
+
+/**
+ * A computed value with its derivation while Нерешени стойности of `fields` reach `id` (§11): the results of
+ * every combination, „0,07 A | 0,11 A“, never the last value of the field. The calc has a line per
+ * combination, and an input that differs between them shows each. Without possibilities it is „нерешено“.
+ */
+export function derivedOver<T>(P: Project, id: string, fields: readonly UnresolvedField[], fn: () => Derived<T>, text: (v: T) => string): { text: string; derivation: Derivation } {
+  const runs = overCombinations(P, id, fields, fn);
+  if (!runs) {
+    const base = fn(), why = blockingWords(P, id, fields);
+    return { text: why, derivation: { ...base.derivation, calc: `не може да се изчисли: ${why}` } };
+  }
+  const first = runs[0]!.value.derivation;
+  if (runs.length === 1) return { text: text(runs[0]!.value.value), derivation: first };
+  const distinct = (xs: string[]) => [...new Set(xs)].join(' | ');
+  return {
+    text: distinct(runs.map((r) => text(r.value.value))),
+    derivation: {
+      ...first,
+      calc: runs.map((r) => `${r.label}: ${r.value.derivation.calc}`).join('; '),
+      inputs: first.inputs.map((inp, k) => ({ ...inp, value: distinct(runs.map((r) => r.value.derivation.inputs[k]?.value ?? inp.value)) })),
+    },
+  };
 }

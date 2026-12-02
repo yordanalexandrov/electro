@@ -1,7 +1,7 @@
 // Вериги (spec #27, §6 т. 3–5): what is computed of a Верига and not kept: its
 // devices, its Вид, its Kс and I_B, the ДТЗ above it, the Верига of a device, and
 // the Верига a new Cable takes. Each shown value comes with its derivation (ADR 0001).
-import { BREAKER_KINDS_BG, num, RCD_KINDS, SMALL_APPLIANCE_W, unresolvedWords, type Appliance, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from '@electro/shared';
+import { BREAKER_KINDS_BG, num, RCD_KINDS, SMALL_APPLIANCE_W, unresolvedOr, unresolvedWords, type Appliance, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from '@electro/shared';
 import { devById, devPos, roomAt, roomName } from './geometry.ts';
 import { deviceEndpoints, endpointAppliance } from './appliances.ts';
 
@@ -27,9 +27,14 @@ const circuitNumber = (P: Project, c: Circuit): string => breakerById(P, c.break
 export function circuitLabel(P: Project, c: Circuit): string {
   return [circuitNumber(P, c), circuitName(P, c).value].filter(Boolean).join(' ');
 }
-/** How an Апарат reads: its name, its kind and, for a токова защита, I_n with the характеристика. */
+/**
+ * How an Апарат reads: its name, its kind and, for a токова защита, I_n with the характеристика. A Нерешена
+ * стойност reads as its possibilities (§11): „B10 | B16“, „B | C 16“, „40 A / 30 | 100 mA A“.
+ */
 export function breakerLabel(b: Breaker): string {
-  const rating = b.kind === 'mcb' || b.kind === 'rcbo' ? ` ${b.curve}${b.In}` : b.kind === 'main' ? ` ${b.In} A` : b.kind === 'rcd' ? ` ${b.In} A / ${b.idn} mA ${b.rcdType}` : '';
+  const u = b.unresolved, In = unresolvedOr(u?.In, b.In, String), idn = unresolvedOr(u?.idn, b.idn, String);
+  const curved = u?.curve ? ` ${unresolvedOr(u.curve, b.curve, String)} ${In} A` : u?.In ? ` ${unresolvedOr(u.In, b.In, (v) => b.curve + v)}` : ` ${b.curve}${b.In}`;
+  const rating = b.kind === 'mcb' || b.kind === 'rcbo' ? curved : b.kind === 'main' ? ` ${In} A` : b.kind === 'rcd' ? ` ${In} A / ${idn} mA ${b.rcdType}` : '';
   return `${b.name ? b.name + ' · ' : ''}${BREAKER_KINDS_BG[b.kind]}${rating}`;
 }
 
@@ -53,6 +58,8 @@ interface Consumption { power: number; kind: ConsumerKind; inputs: DerivationInp
 const watts = (w: number) => num(w, 0) + ' W';
 /** The power of a Уред as a source: a field of the Уред. */
 const appliancePower = (a: Appliance): Source => ({ kind: 'field', label: `Мощност на Уред ${a.name}${unresolvedWords(a.unresolved?.power, watts)}` });
+/** The power of a Уред as shown: its possibilities while it is a Нерешена стойност (§11). */
+export const powerText = (a: Appliance): string => unresolvedOr(a.unresolved?.power, a.power, watts);
 const EMPTY_OUTLET: Source = { kind: 'calc', label: 'Изводът няма Уред, затова 0 W' };
 /** A Уред over 500 W is a big one: on a Извод or a гнездо it makes the Верига специална (§6 т. 4). */
 const isBig = (a: Appliance): boolean => a.power > SMALL_APPLIANCE_W;
@@ -65,7 +72,7 @@ function consumption(P: Project, d: Device): Consumption | null {
   if (d.type === 'light') return { power: d.power, kind: 'lamp', inputs: [{ name: d.name, value: watts(d.power), source: { kind: 'field', label: `Мощност на лампа ${d.name}` } }], appliances: [], plain: false };
   if (d.type === 'outlet') {
     const a = endpointAppliance(P, { deviceId: d.id });
-    return { power: a?.power ?? 0, kind: 'outlet', inputs: [{ name: d.name, value: watts(a?.power ?? 0), source: a ? appliancePower(a) : EMPTY_OUTLET }], appliances: a ? [a] : [], plain: false };
+    return { power: a?.power ?? 0, kind: 'outlet', inputs: [{ name: d.name, value: a ? powerText(a) : watts(0), source: a ? appliancePower(a) : EMPTY_OUTLET }], appliances: a ? [a] : [], plain: false };
   }
   if (d.type === 'frame') {
     const eps = deviceEndpoints(d);
@@ -73,7 +80,7 @@ function consumption(P: Project, d: Device): Consumption | null {
     const own = eps.flatMap((ep) => { const a = endpointAppliance(P, ep); return a ? [a] : []; });
     const n = eps.length - own.length, w = P.settings.socketPower;
     const inputs: DerivationInput[] = [
-      ...own.map((a) => ({ name: `${d.name} · ${a.name}`, value: watts(a.power), source: appliancePower(a) })),
+      ...own.map((a) => ({ name: `${d.name} · ${a.name}`, value: powerText(a), source: appliancePower(a) })),
       ...(n ? [{ name: d.name, value: watts(n * w), source: { kind: 'setting' as const, label: `${n} × Мощност на гнездо (${watts(w)})` } }] : []),
     ];
     return { power: own.reduce((s, a) => s + a.power, 0) + n * w, kind: 'socket', inputs, appliances: own, plain: n > 0 || own.some((a) => !isBig(a)) };
@@ -93,7 +100,7 @@ function kindInput(k: { d: Device } & Consumption): DerivationInput {
   const what = k.kind === 'lamp' ? 'лампа' : k.kind === 'outlet' ? 'Извод за кабел' : 'гнездо';
   if (k.appliances.length) {
     const a = k.appliances;
-    return { name: k.d.name, value: `${what}, ${a.map((x) => `${x.name} ${watts(x.power)}`).join(', ')}`, source: a.length === 1 ? appliancePower(a[0]!) : { kind: 'field', label: 'Мощността на Уредите' } };
+    return { name: k.d.name, value: `${what}, ${a.map((x) => `${x.name} ${powerText(x)}`).join(', ')}`, source: a.length === 1 ? appliancePower(a[0]!) : { kind: 'field', label: 'Мощността на Уредите' } };
   }
   if (k.kind === 'outlet') return { name: k.d.name, value: 'Извод за кабел без Уред', source: EMPTY_OUTLET };
   return { name: k.d.name, value: what, source: { kind: 'field', label: `Кабелите на Веригата стигат до ${k.d.name}` } };

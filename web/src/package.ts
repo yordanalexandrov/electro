@@ -8,21 +8,20 @@
 // Верига, the title block on every sheet and the draft with its section „Нерешени
 // грешки“ (#59, #61). The other sections of §13 т. 2 are listed so the dialog can
 // show them, but print nothing yet.
-import { amps, emptyProject, type Device, type Project, type Room } from '@electro/shared';
+import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { cableTypeLabel, WALL_T } from './constants.ts';
-import { breakerById, breakerLabel, circuitColour, circuitIB, circuitLabel, rcdOf } from './circuits.ts';
+import { breakerById, breakerLabel, circuitColour, circuitLabel, rcdOf } from './circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
 import { deviceLabel, symbolKey } from './frames.ts';
 import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from './geometry.ts';
 import { sourceText } from './guide/build.ts';
 import { fmtDate } from './origin.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
-import { circuitIZ } from './rating.ts';
 import { el, num, text } from './svg.ts';
 import type { C } from './theme.ts';
 import { clamp, cm, esc, fmt } from './util.ts';
-import { checkMarks, type CheckReport } from './validate.ts';
+import { checkMarks, circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
 
 export type SectionId = 'cover' | 'plans' | 'board' | 'rooms' | 'circuits' | 'bom' | 'notes';
 
@@ -88,23 +87,22 @@ export interface PrintCircuit {
   breaker: string;
   /** the ДТЗ or RCBO that protects it; null when there is none */
   rcd: string | null;
-  /** I_B and I_n, A */
-  IB: number;
-  In: number;
-  /** I_Z, A, by the worst Участък of its Кабели; null for a Верига without Кабели */
-  IZ: number | null;
+  /** I_B ≤ I_n ≤ I_Z over the possibilities of its Нерешени стойности, with the verdict of „Проверки“ (§11) */
+  protection: CircuitProtection;
+  /** it has no Кабели, so no I_Z */
+  noCables: boolean;
   /** a Кабел is on one Верига */
   cableIds: readonly string[];
 }
 
 /** The Вериги of the Project as the package prints them, in their order. */
-export function printCircuits(S: Project): PrintCircuit[] {
+export function printCircuits(S: Project, checks: CheckReport): PrintCircuit[] {
   return S.circuits.map((c) => {
     const b = breakerById(S, c.breakerId), rcd = rcdOf(S, c);
     return {
       id: c.id, name: circuitLabel(S, c), colour: circuitColour(S, c),
       breaker: b ? breakerLabel(b) : '—', rcd: rcd ? breakerLabel(rcd) : null,
-      IB: circuitIB(S, c).value, In: b?.In ?? 0, IZ: circuitIZ(S, c)?.value ?? null,
+      protection: circuitProtection(S, checks, c), noCables: !S.cables.some((x) => x.circuitId === c.id),
       cableIds: S.cables.filter((x) => x.circuitId === c.id).map((x) => x.id),
     };
   });
@@ -384,6 +382,13 @@ function roomSheets(inp: Prepared): Sheet[] {
  * devices, at the scale of the general plans; in the margin its Апарат and ДТЗ,
  * I_B ≤ I_n ≤ I_Z, its devices and its Cables with their lengths.
  */
+/** I_B ≤ I_n ≤ I_Z on the sheet of a Верига: the currents and the verdict of „Проверки“, a Нерешена стойност in yellow (§11). */
+function verdictHtml(p: CircuitProtection): string {
+  const cls = p.verdict === 'ok' ? 'ok' : p.verdict === 'bad' || p.verdict === 'accepted' ? 'bad' : 'unresolved';
+  const words = p.verdict === 'bad' ? '✗ не е изпълнено' : p.verdict === 'accepted' ? '✗ не е изпълнено, прието отклонение' : protectionVerdict(p);
+  return `${esc(p.text)} <span class="${cls}">${esc(words)}</span>`;
+}
+
 function circuitSheets(inp: Prepared): Sheet[] {
   const { S, checks } = inp;
   const e = extent(S), k = planScale(e, CIRCUIT_BOX), scale = `1:${k}`;
@@ -393,7 +398,6 @@ function circuitSheets(inp: Prepared): Sheet[] {
     // the Project with only this Верига in it
     const circuitProject: Project = { ...S, cables, devices };
     const title = `Верига ${v.name}`;
-    const holds = v.IB <= v.In && (v.IZ === null || v.In <= v.IZ);
     const cableRows = cables.map((c) => {
       const L = cableLength(S, c);
       return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(cableTypeLabel(c))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(L).value)} м</td></tr>`;
@@ -404,7 +408,7 @@ function circuitSheets(inp: Prepared): Sheet[] {
         <div class="plan-row circuit"><div class="drawing">${planSvg(circuitProject, e, k, { labels: true, dims: false, checks })}</div>
         <div class="margin">
           <dl class="prov"><dt>Апарат</dt><dd>${esc(v.breaker)}</dd><dt>ДТЗ</dt><dd>${v.rcd ? esc(v.rcd) : 'няма'}</dd>
-            <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${amps(v.IB)} ≤ ${amps(v.In)}${v.IZ === null ? '' : ` ≤ ${amps(v.IZ)}`} ${holds ? '<span class="ok">✓</span>' : '<span class="bad">✗ не е изпълнено</span>'}${v.IZ === null ? '<br><span class="muted small">I_Z: Веригата няма Кабели</span>' : ''}</dd></dl>
+            <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${verdictHtml(v.protection)}${v.noCables ? '<br><span class="muted small">I_Z: Веригата няма Кабели</span>' : ''}</dd></dl>
           <h3>Устройства</h3>${devicesTable(circuitProject, devices, [])}
           <h3>Кабели</h3><table class="cables"><tr><th>Кабел</th><th>Тип</th><th>L</th><th>Lз</th></tr>${cableRows || '<tr><td colspan="4" class="muted">Няма Кабели</td></tr>'}</table>
           <p class="note">L е по Трасето, а Lз е със запаса за кабел и гофре.</p>
@@ -453,7 +457,7 @@ function cover(inp: PackageInput, toc: Sheet[]): Sheet {
 
 /** The sheets of the package, in order. With unresolved Грешки „Нерешени грешки“ is always there (§13 т. 5). */
 export function packageSheets(given: PackageInput): Sheet[] {
-  const inp = inCircuitColours({ ...given, circuits: printCircuits(given.S) });
+  const inp = inCircuitColours({ ...given, circuits: printCircuits(given.S, given.checks) });
   const on = (id: SectionId) => inp.sections.has(id);
   const body: Sheet[] = [];
   if (on('plans')) body.push(...plans(inp));

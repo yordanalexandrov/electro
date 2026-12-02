@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, num, type Device, type Project } from '@electro/shared';
-import { canAccept, checkMarks, checkReport, MAX_COMBINATIONS, validate, type CheckReport } from './validate.ts';
+import { canAccept, checkMarks, checkReport, circuitProtection, MAX_COMBINATIONS, validate, type CheckReport } from './validate.ts';
 import { cableIZ, protection } from './rating.ts';
 import { sectionColour } from './constants.ts';
-import { circuitIB } from './circuits.ts';
+import { makeAppliance } from './appliances.ts';
+import { packageSheets } from './package.ts';
+import { breakerLabel, circuitIB } from './circuits.ts';
 import { optionText, parseOptions, resolveValue, setUnresolved, unresolvedDots, unresolvedReach, unresolvedValues, type UnresolvedRef } from './unresolved.ts';
 
 /**
@@ -196,6 +198,57 @@ describe('Нерешени стойности (§11)', () => {
     const P = lamp();
     expect([...unresolvedReach(P, In)]).toEqual(['Q1', 'V']);
     expect([...unresolvedReach(P, { owner: 'cable', id: 'c1', field: 'section' })]).toEqual(['c1', 'V']);
+  });
+});
+
+describe('the possibilities in place of the last value (§11)', () => {
+  it('an Апарат reads with its possibilities', () => {
+    const P = lamp(), b = P.breakers[0]!;
+    expect(breakerLabel(b)).toBe('Q1 · автомат B16');
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    expect(breakerLabel(b)).toBe('Q1 · автомат B10 | B16');
+    setUnresolved(P, { owner: 'breaker', id: 'Q1', field: 'curve' }, { options: ['B', 'C'], note: '' });
+    expect(breakerLabel(b)).toBe('Q1 · автомат B | C 10 | 16 A');
+    setUnresolved(P, In, { options: [], note: '' });
+    expect(breakerLabel(b)).toBe('Q1 · автомат B | C нерешено A');
+  });
+
+  it('I_B ≤ I_n ≤ I_Z of a Верига shows each possibility and the verdict of „Проверки“: never the last value', () => {
+    const P = lamp(), V = P.circuits[0]!;
+    P.breakers[0]!.In = 20; // the last value, not among the possibilities
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    const p = circuitProtection(P, checkReport(P), V);
+    expect(p.text).toBe('0,07 A ≤ 10 A | 16 A ≤ 14,5 A');
+    expect([p.verdict, p.detail]).toEqual(['partial', 'B16 не минава: I_n 16 A > I_Z 14,5 A']);
+    expect(p.derivation.calc).toContain('B10: ');
+    expect(p.derivation.calc).toContain('B16: ');
+    expect(p.derivation.calc).not.toContain('20 A');
+    setUnresolved(P, In, { options: [], note: '' });
+    expect(circuitProtection(P, checkReport(P), V)).toMatchObject({ text: '0,07 A ≤ нерешено I_n ≤ 14,5 A', verdict: 'unchecked', detail: 'нерешено I_n' });
+  });
+
+  it('the sheet of the Верига in the Пакет says what „Проверки“ says', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    const checks = checkReport(P);
+    const html = packageSheets({ S: P, checks, sections: new Set(['circuits']), version: 'Версия', date: '01.12.2026', unresolved: 1 }).map((s) => s.html).join('');
+    expect(html).toContain('0,07 A ≤ 10 A | 16 A ≤ 14,5 A');
+    expect(html).toContain('<span class="unresolved">⚠ B16 не минава: I_n 16 A &gt; I_Z 14,5 A</span>');
+    expect(html).not.toContain('✗');
+  });
+});
+
+describe('подово отопление (§11, #46)', () => {
+  it('comes with its мощност unresolved: „не може да се провери“ in place of Л19, until the мощност is entered', () => {
+    const P = lamp();
+    P.devices.push({ id: 'i', name: 'И1', type: 'outlet', wallId: null, x: 0, y: 0, z: null, ip: 'IP20', group: null, appliance: 'u1' } as Device);
+    P.appliances.push(makeAppliance('floorHeating', 'u1'));
+    P.cables.push({ ...P.cables[0]!, id: 'c2', name: 'Каб2', points: [{ kind: 'device', deviceId: 't' }, { kind: 'device', deviceId: 'i' }] });
+    const r = checkReport(P);
+    expect(r.warnings.filter((w) => w.check.id === 'Л19')).toEqual([]);
+    expect(r.unresolved.map((u) => [u.name, u.field, u.unchecked, u.value.note])).toEqual([['Уред Подово отопление', 'мощност', 'empty', 'въведи мощността; зоните идват с #114']]);
+    resolveValue(P, { owner: 'appliance', id: 'u1', field: 'power' }, 1200);
+    expect(checkReport(P).unresolved).toEqual([]);
   });
 });
 

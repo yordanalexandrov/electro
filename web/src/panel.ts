@@ -18,6 +18,7 @@ import { openElevation, render, setMode, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
+import { derivedOver } from './unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
 import type { SelKind } from './validate.ts';
 import { bindNodeProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, renderBoards } from './boardsPanel.ts';
@@ -154,7 +155,9 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid), iz = cableIZ(c, laid), min = minSection(S, c);
+    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
+    // a Нерешена стойност shows each of its possibilities (§11): the сечение in I_Z, the мощност in the Вид of the Верига
+    const iz = derivedOver(S, c.id, ['section'], () => cableIZ(c, laid), amps), min = derivedOver(S, c.id, ['power'], () => minSection(S, c), mm2);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
@@ -162,8 +165,8 @@ function renderProps(): void {
       <label for="pSection">Сечение</label>${unresolvedControl({ owner: 'cable', id: c.id, field: 'section' }, `<div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${esc(mm2(v))}</option>`).join('')}</select></div>`)}
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
-      ${textRow('iz:' + c.id, 'I_Z', amps(iz.value), iz.derivation)}
-      ${textRow('minsec:' + c.id, 'Мин. сечение', mm2(min.value), min.derivation)}
+      ${textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation)}
+      ${textRow('minsec:' + c.id, 'Мин. сечение', min.text, min.derivation)}
       ${hint ? `<p class="full small muted">${esc(hint)}</p>` : ''}
       ${calcRow('cable:' + c.id, 'Дължина', L.length)}
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
