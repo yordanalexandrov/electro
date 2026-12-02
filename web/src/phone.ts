@@ -41,5 +41,21 @@ export function sheetAfterGrip(h: SheetHeight, dy: number): SheetHeight {
   return HEIGHTS[Math.max(0, Math.min(HEIGHTS.length - 1, i + (dy < 0 ? 1 : -1)))]!;
 }
 
+/**
+ * The fields of „Свойства“, by the name of what they set, that say where something is or how big: on a
+ * phone they are only shown. The rest (the name, the Материал, the notes, …) is changed there too (§16 т. 9).
+ */
+const PLACE_FIELDS: Partial<Record<SelKind, readonly string[]>> = {
+  beam: ['x1', 'y1', 'x2', 'y2', 'w', 'depth', 'off'],
+  column: ['x', 'y', 'w', 'd', 'a'],
+  hole: ['dia', 'z', 't'],
+  ceiling: ['h'],
+  lining: ['t1', 't2', 'depth', 'side'],
+  zone: ['t1', 't2', 'z1', 'z2', 'x1', 'y1', 'x2', 'y2'],
+  cable: ['pointZ'],
+};
+/** The field `field` of a `kind` is changed in Телефонна подредба: it does not move or size anything. */
+export const fieldOnPhone = (kind: SelKind, field: string): boolean => !PLACE_FIELDS[kind]?.includes(field);
+
 /** What is on the drawing, as against the tree of a Табло and the групи, which a phone changes too (§16 т. 9). */
 export const onDrawing = (kind: SelKind): boolean => kind !== 'breaker' && kind !== 'circuit' && kind !== 'group';

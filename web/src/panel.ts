@@ -14,6 +14,7 @@ import { fmtDate, originText } from './origin.ts';
 import { reportRowHtml } from './report.ts';
 import { app, geometryOff } from './state.ts';
 import { noteSelection, setSheet } from './layout.ts';
+import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
 import { openElevation, rebuild, render, setMode, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
@@ -163,6 +164,8 @@ function renderProps(): void {
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
     const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
     // a Нерешена стойност shows each of its possibilities (§11): the сечение in I_Z, the мощност in the Вид of the Верига
+    // the heights of the points are where the Трасе goes: on a phone they are only shown (§16 т. 9)
+    const ptzOff = geometryOff() && !fieldOnPhone('cable', 'pointZ') ? 'disabled' : '';
     const iz = derivedOver(S, c.id, ['section'], () => cableIZ(c, laid), amps), min = derivedOver(S, c.id, ['power'], () => minSection(S, c), mm2);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
@@ -178,12 +181,12 @@ function renderProps(): void {
       ${calcRow('cable:' + c.id, 'Дължина', L.length)}
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
-      <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см"><button id="pAllHBtn">Приложи</button></div>
+      <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см" ${ptzOff}><button id="pAllHBtn" ${ptzOff}>Приложи</button></div>
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
       <h4>Точки на трасето</h4><div class="ptlist">
       ${c.points.map((p, i) => {
         const q = P[i]!; const kind = p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : p.kind === 'wall' ? 'стена ' + esc((wallById(S, p.wallId) || { name: '?' }).name) : p.kind === 'floor' ? 'под' : p.kind === 'hole' ? 'Отвор ' + esc(S.holes.find((o) => o.id === p.holeId)?.name ?? '?') : 'таван';
-        return `<span class="num muted">${i + 1}</span><span>${kind}${p.kind !== 'device' ? ` <span class="muted small num">${fmt(q.x)}; ${fmt(q.y)}</span>` : ''}</span><span>${p.kind === 'wall' ? `<input type="number" data-i="${i}" class="ptz" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(q.z)}" aria-label="Височина на точка ${i + 1}"> см` : `<span class="num muted">${cm(q.z)} см</span>`}</span>`;
+        return `<span class="num muted">${i + 1}</span><span>${kind}${p.kind !== 'device' ? ` <span class="muted small num">${fmt(q.x)}; ${fmt(q.y)}</span>` : ''}</span><span>${p.kind === 'wall' ? `<input type="number" data-i="${i}" class="ptz" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(q.z)}" ${ptzOff} aria-label="Височина на точка ${i + 1}"> см` : `<span class="num muted">${cm(q.z)} см</span>`}</span>`;
       }).join('')}</div>
       <h4>Участъци</h4><div class="seglist">
       ${cableSegments(c).map((s, i) => `<span class="num muted">${i + 1}–${i + 2}</span>
@@ -203,7 +206,7 @@ function renderProps(): void {
     $('pOuter').onchange = (e) => { pushHistory(); const v = numIn(val(e)); if (v > 0) c.outerDia = v; else delete c.outerDia; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
     $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
-    $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
+    $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v) || (ptzOff && !geometryEditable())) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); reversePoints(c); commit(); };
     const bindSegmentField = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });
     bindSegmentField('segPlace', (i, x) => setSegment(c, i, { place: LayingPlaceSchema.parse(x.value) }));
@@ -219,11 +222,14 @@ function renderProps(): void {
     bindSegmentField('segDrillDia', (i, x) => { const v = numIn(x.value); if (v > 0) setDrill(i, x.dataset.obstacle!, v); });
     $('pDel').onclick = deleteSelected;
     el.querySelectorAll<HTMLInputElement>('.ptz').forEach((inp) => inp.onchange = (e) => {
+      if (ptzOff && !geometryEditable()) { renderSide(); return; }
       pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();
     });
   }
 }
 
+/** What the properties say on a phone, where the place and the size are only shown (§16 т. 9). */
+const PLACE_READ_ONLY = 'На телефона мястото и размерите само се гледат. Променят се на таблет или компютър.';
 /** „Към Конструкция“: beside what of the Конструкция is only read outside its mode (§8 т. 2). */
 const toConstruction = '<button data-to-construction title="Режим „Конструкция“, в който Конструкцията се променя">Към Конструкция</button>';
 function bindToConstruction(el: HTMLElement): void {
@@ -235,25 +241,29 @@ function bindToConstruction(el: HTMLElement): void {
  * change it only in „Конструкция“, and `show`, which puts them on the panel with the name, the footer
  * („Изтрий“, or „Към Конструкция“ where it is only read) and the note.
  */
-function structureKit() {
+function structureKit(kind: 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone') {
   const edit = structureEditableIn(app.mode) && !app.readOnly, dis = edit ? '' : 'disabled';
+  /** `field` says where the object is or how big: on a phone it is only shown (§16 т. 9). */
+  const placeOff = (field: string) => geometryOff() && !fieldOnPhone(kind, field);
+  /** the field an input sets, by its id: `pX1` sets `x1` */
+  const fieldOf = (fid: string) => fid.slice(1, 2).toLowerCase() + fid.slice(2);
   /** A number field in cm (`k` 100) or as it is (`k` 1). */
-  const numF = (fid: string, label: string, v: number, unit: string, k = 100, step = 1) => `<label for="${fid}">${label}</label><div><input type="number" id="${fid}" step="${step}" value="${Math.round(v * k * 100) / 100}" ${dis}> ${unit}</div>`;
-  const onNum = (fid: string, set: (v: number) => void, k = 100) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { const v = numIn(i.value); if (isNaN(v) || !structureEditable()) { renderSide(); return; } pushHistory(); set(v / k); commit(); }; };
+  const numF = (fid: string, label: string, v: number, unit: string, k = 100, step = 1) => `<label for="${fid}">${label}</label><div><input type="number" id="${fid}" step="${step}" value="${Math.round(v * k * 100) / 100}" ${placeOff(fieldOf(fid)) ? 'disabled' : dis}> ${unit}</div>`;
+  const onNum = (fid: string, set: (v: number) => void, k = 100) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { const v = numIn(i.value); if (isNaN(v) || !structureEditable() || (placeOff(fieldOf(fid)) && !geometryEditable())) { renderSide(); return; } pushHistory(); set(v / k); commit(); }; };
   const onCheck = (fid: string, set: (v: boolean) => void) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { if (!structureEditable()) { renderSide(); return; } pushHistory(); set(i.checked); commit(); }; };
   /** `title`, the name of `o` and `fields`; `note` under them while it is edited, `after` below everything. */
   const show = (title: string, o: { name: string }, fields: string, note: string, bind: () => void, after = '') => {
     const el = $('tab-props');
     el.innerHTML = `<h3>${title}</h3><div class="props"><label for="pName">Име</label><input type="text" id="pName" value="${esc(o.name)}" ${dis}>${fields}
       <div class="full row">${edit ? '<button id="pDel" class="danger geom">Изтрий</button>' : toConstruction}</div></div>
-      <p class="small muted">${edit ? note : 'Конструкцията тук е само за четене. Променя се в режим „Конструкция“.'}</p>${after}`;
+      <p class="small muted">${edit ? (geometryOff() ? PLACE_READ_ONLY : note) : 'Конструкцията тук е само за четене. Променя се в режим „Конструкция“.'}</p>${after}`;
     const nameIn = $<HTMLInputElement>('pName');
     nameIn.onchange = () => { if (!structureEditable()) { renderSide(); return; } pushHistory(); o.name = nameIn.value; commit(); };
     bind();
     document.getElementById('pDel')?.addEventListener('click', deleteSelected);
     bindToConstruction(el);
   };
-  return { edit, dis, numF, onNum, onCheck, show };
+  return { edit, dis, numF, onNum, onCheck, show, placeOff };
 }
 
 const HOST_LABEL = { beam: 'Греда', column: 'Колона', wall: 'стена' } as const;
@@ -267,7 +277,7 @@ function fillText(S: Project, o: Hole): string {
  * only read elsewhere, with „Към Конструкция“.
  */
 function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
-  const S = app.S, { dis, numF, onNum, show } = structureKit();
+  const S = app.S, { dis, numF, onNum, show } = structureKit(kind);
   if (kind === 'beam') {
     const b = S.beams.find((o) => o.id === id)!;
     show('Греда', b, `<label>Дължина</label><div class="num">${fmt(Math.hypot(b.x2 - b.x1, b.y2 - b.y1))} м</div>
@@ -353,7 +363,7 @@ function segmentPlace(cv: Cavity | null, place: LayingPlace, i: number): string 
  * in „Конструкция“, only read elsewhere, with „Към Конструкция“.
  */
 function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
-  const S = app.S, H = ceilH(S), { edit, dis, numF, onNum, onCheck, show } = structureKit();
+  const S = app.S, H = ceilH(S), { edit, dis, numF, onNum, onCheck, show, placeOff } = structureKit(kind);
   const insulation = (v: boolean) => `<label for="pIns">Топлоизолация</label><label class="small"><input type="checkbox" id="pIns" ${v ? 'checked' : ''} ${dis}> с вата в кухината</label>`;
   const iz = `<p class="small muted">${esc(IZ_242)}</p>`;
   if (kind === 'ceiling') {
@@ -365,14 +375,14 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
     () => { onNum('pH', (v) => { c.h = clamp(v, 0.5, H); }); onCheck('pIns', (v) => { c.insulation = v; }); }, iz);
   } else if (kind === 'lining') {
     const l = S.linings.find((o) => o.id === id)!, w = wallById(S, l.wallId), L = w ? wallLen(w) : 1;
-    show('Предстенна обшивка', l, `<label>Стена</label><div>${esc(w?.name ?? '?')} · ${l.side > 0 ? 'лице 1' : 'лице 2'}${edit ? ' <button id="pFlipL">Другото лице</button>' : ''}</div>
+    show('Предстенна обшивка', l, `<label>Стена</label><div>${esc(w?.name ?? '?')} · ${l.side > 0 ? 'лице 1' : 'лице 2'}${edit && !placeOff('side') ? ' <button id="pFlipL">Другото лице</button>' : ''}</div>
       ${numF('pT1', 'От', l.t1 * L, 'м от началото', 1, 0.05)}${numF('pT2', 'До', l.t2 * L, 'м от началото', 1, 0.05)}
       ${numF('pDepth', 'Кухина', l.depth, 'см', 100, 1)}<label>Височина</label><div class="muted">от пода до тавана</div>
       ${insulation(l.insulation)}`,
     'Кабел в кухината на Обшивката е извън мазилката: излизането от поясите дава само Предупреждение К6. Краищата се влачат в Разгъвката.', () => {
       onNum('pT1', (v) => dragLiningEnd(S, l, 1, v / L), 1); onNum('pT2', (v) => dragLiningEnd(S, l, 2, v / L), 1);
       onNum('pDepth', (v) => { l.depth = Math.max(0.01, v); }); onCheck('pIns', (v) => { l.insulation = v; });
-      document.getElementById('pFlipL')?.addEventListener('click', () => { if (!structureEditable()) return; pushHistory(); l.side = l.side > 0 ? -1 : 1; commit(); });
+      document.getElementById('pFlipL')?.addEventListener('click', () => { if (!structureEditable() || (placeOff('side') && !geometryEditable())) return; pushHistory(); l.side = l.side > 0 ? -1 : 1; commit(); });
     }, iz);
   } else {
     const z = S.zones.find((o) => o.id === id)!;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onDrawing, phoneLayout, phoneOffered, sheetAfterGrip, sheetAfterSelect, toolOnPhone } from './phone.ts';
+import { fieldOnPhone, onDrawing, phoneLayout, phoneOffered, sheetAfterGrip, sheetAfterSelect, toolOnPhone } from './phone.ts';
 
 describe('Телефонна подредба (§16 т. 10)', () => {
   it('turns on by itself when the shorter side of the screen is under 600 CSS px', () => {
@@ -39,6 +39,32 @@ describe('Чертежът на телефона (§16 т. 9)', () => {
 
   it('does not hold the tree of a Табло and the групи: they are changed on a phone too', () => {
     for (const k of ['breaker', 'circuit', 'group'] as const) expect(onDrawing(k)).toBe(false);
+  });
+});
+
+describe('Полетата в „Свойства“ на телефона (§16 т. 9)', () => {
+  it('only shows where the Конструкция is and how big', () => {
+    for (const f of ['x1', 'y1', 'x2', 'y2', 'w', 'depth', 'off']) expect(fieldOnPhone('beam', f)).toBe(false);
+    for (const f of ['x', 'y', 'w', 'd', 'a']) expect(fieldOnPhone('column', f)).toBe(false);
+    for (const f of ['dia', 'z', 't']) expect(fieldOnPhone('hole', f)).toBe(false);
+    expect(fieldOnPhone('ceiling', 'h')).toBe(false);
+    for (const f of ['t1', 't2', 'depth', 'side']) expect(fieldOnPhone('lining', f)).toBe(false);
+    for (const f of ['t1', 't2', 'z1', 'z2', 'x1', 'y1', 'x2', 'y2']) expect(fieldOnPhone('zone', f)).toBe(false);
+  });
+
+  it('only shows the heights of the points of a Кабел', () => {
+    expect(fieldOnPhone('cable', 'pointZ')).toBe(false);
+  });
+
+  it('changes the name, the Материал, the notes and the rest', () => {
+    for (const k of ['beam', 'column', 'hole', 'ceiling', 'lining', 'zone', 'cable', 'wall'] as const) expect(fieldOnPhone(k, 'name')).toBe(true);
+    expect(fieldOnPhone('wall', 'material')).toBe(true);
+    expect(fieldOnPhone('hole', 'status')).toBe(true);
+    expect(fieldOnPhone('hole', 'reason')).toBe(true);
+    expect(fieldOnPhone('zone', 'reason')).toBe(true);
+    expect(fieldOnPhone('ceiling', 'insulation')).toBe(true);
+    expect(fieldOnPhone('lining', 'insulation')).toBe(true);
+    for (const f of ['section', 'cores', 'circuitId', 'color']) expect(fieldOnPhone('cable', f)).toBe(true);
   });
 });
 
