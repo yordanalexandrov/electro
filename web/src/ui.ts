@@ -2,7 +2,8 @@
 import { readProject, type Project, type ProjectError } from '@electro/shared';
 import { LEVELS } from './belts.ts';
 import { CABLE_TYPES, GRID, isDeviceTool, STRUCTURE_TOOLS, TOOLS, WALL_MATERIALS, type Tool, type ToolId } from './constants.ts';
-import { WallMaterialSchema } from '@electro/shared';
+import { ApplianceTemplateSchema, WallMaterialSchema } from '@electro/shared';
+import { templatesOf } from './appliances.ts';
 import { holePos, selectableIn, type Mode } from './structure.ts';
 import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from './frames.ts';
@@ -86,6 +87,12 @@ function renderHud(): void {
   } else if (tool === 'box') {
     html = `<div class="opt"><div class="seg"><button id="bpCeil" class="${app.boxPlace === 'ceiling' ? 'on' : ''}">На тавана</button><button id="bpWall" class="${app.boxPlace === 'wall' ? 'on' : ''}">На стена</button></div>
       ${app.boxPlace === 'wall' ? `<span>h ${hIn('plH', placeZ('box'), is3 && !app.fixDevH)}</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
+  } else if (tool === 'outlet') {
+    // the Уред of the template comes with the Извод, which takes its height and IP (§7 т. 5)
+    const tpl = `<select id="outletTpl" aria-label="Уред на Извода">${templatesOf('direct').map((t) => `<option value="${t.id}" ${t.id === app.outletTpl ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="none" ${app.outletTpl === 'none' ? 'selected' : ''}>Без Уред</option></select>`;
+    const onWall = app.outletPlace === 'wall' || app.viewMode === 'elev';
+    html = `<div class="opt">${tpl}${app.viewMode === 'elev' ? '' : `<div class="seg"><button id="opWall" class="${app.outletPlace === 'wall' ? 'on' : ''}">На стена</button><button id="opCeil" class="${app.outletPlace === 'ceiling' ? 'on' : ''}">На тавана</button></div>`}
+      ${onWall ? `<span>Височина ${hIn('plH', placeZ('outlet'), is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
   } else if (tool === 'material') {
     html = `<div class="opt"><div class="seg" role="group" aria-label="Материал">${WallMaterialSchema.options.map((m) => `<button data-mat="${m}" class="${app.material === m ? 'on' : ''}">${WALL_MATERIALS[m]}</button>`).join('')}</div></div>`;
   } else if (tool === 'beam') {
@@ -110,6 +117,8 @@ function renderHud(): void {
   on('plH', 'onchange', (e) => { const k = app.tool; if (isDeviceTool(k)) app.placeH[k] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
   // a new template brings its own height (§7 т. 2)
   on('frameTpl', 'onchange', (e) => { app.frameTpl = value(e) as FrameTemplateId; delete app.placeH.frame; renderHud(); render(); });
+  on('outletTpl', 'onchange', (e) => { const v = value(e); app.outletTpl = v === 'none' ? 'none' : ApplianceTemplateSchema.parse(v); delete app.placeH.outlet; renderHud(); render(); });
+  on('opWall', 'onclick', () => { app.outletPlace = 'wall'; renderHud(); setHint(); render(); }); on('opCeil', 'onclick', () => { app.outletPlace = 'ceiling'; renderHud(); setHint(); render(); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('elevWall', 'onchange', (e) => openElevation(value(e)));
   on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fittedE = null; setView('elev'); });
@@ -121,7 +130,8 @@ function setHint(): void {
     select: isE ? 'Клик маркира. Влачене мести елемент или точка по стената. Влачене по празно мести изгледа.' : is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
     wall: isE ? 'Стените се чертаят в Плана или в 3D.' : draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
     panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', frame: 'Изберете шаблон и кликнете върху стена за Рамката.',
-    box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.', light: isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : 'Кликнете на тавана за лампата.',
+    box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.',
+    outlet: app.outletPlace === 'wall' || isE ? 'Изберете Уред и кликнете върху стена за Извода за кабел.' : 'Изберете Уред и кликнете на тавана за Извода за кабел.', light: isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : 'Кликнете на тавана за лампата.',
     cable: draft ? (isE ? 'Следваща точка по стената: прилепва към поясите, Shift изключва прилепването. Клик върху елемент завършва.'
       : `Следваща точка: ${LEVELS.find((l) => l.id === app.cableLevel)!.label.toLowerCase()}, Tab сменя нивото. Shift изключва прилепването. Клик върху елемент завършва.`)
       : 'Започнете кабела от табло, кутия или елемент.',

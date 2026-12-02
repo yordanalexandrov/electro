@@ -144,12 +144,12 @@ export const lampIp = (room: RoomKind | null): string => (room === 'bathroom' ? 
 
 export type BathCheck = 'Б1' | 'Б2' | 'Б3' | 'Б4' | 'Б5' | 'Б6';
 
-/** A кутия in zone 1 is allowed only for the consumers of the zone (701.512.3): one of its Cables reaches a лампа in zone 0 or 1. */
+/** A кутия in zone 1 is allowed only for the consumers of the zone (701.512.3): one of its Cables reaches a лампа or a Извод за кабел (a бойлер) in zone 0 or 1. */
 function feedsZone(P: Project, box: Device, zones: Map<string, BathZone | null>): boolean {
   return deviceCables(P, box).some((c) => c.points.some((p) => {
     if (p.kind !== 'device' || p.deviceId === box.id) return false;
     const d = devById(P, p.deviceId), z = zones.get(p.deviceId);
-    return d?.type === 'light' && z != null && z <= 1;
+    return (d?.type === 'light' || d?.type === 'outlet') && z != null && z <= 1;
   }));
 }
 
@@ -166,7 +166,7 @@ export function bathChecks(P: Project): { device: (d: Device) => BathCheck[]; ro
     device: (d) => {
       const out: BathCheck[] = [], zone = zones.get(d.id) ?? null;
       if (zone === 0) out.push('Б1');
-      if (zone !== null && (d.type === 'frame' || d.type === 'light') && ipWater(d.ip) < minIpWater(zone)) out.push('Б2');
+      if (zone !== null && (d.type === 'frame' || d.type === 'light' || d.type === 'outlet') && ipWater(d.ip) < minIpWater(zone)) out.push('Б2');
       if (zone === 1 && ((d.type === 'frame' && d.modules.length > 0) || (d.type === 'box' && !feedsZone(P, d, zones)))) out.push('Б3');
       if (zone === 2 && d.type === 'frame' && d.modules.some(isOutlet)) out.push('Б4');
       if (d.type === 'panel' && deviceRoom(P, d)?.kind === 'bathroom') out.push('Б5');

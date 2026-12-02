@@ -8,6 +8,7 @@ function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 's
   const at = { id, name, wallId: null, x: 0, y: 0, z: null };
   if (type === 'frame') return { ...at, z: 0.3, type, ...frameFromTemplate(tpl, null) };
   if (type === 'light') return { ...at, type, power: 15, ip: 'IP20' };
+  if (type === 'outlet') return { ...at, type, ip: 'IP20' };
   return { ...at, type };
 }
 /** An empty Project whose Табло `t` (not placed yet) has the автомати Q1 and Q2 with the Вериги V and V2. */
@@ -197,6 +198,13 @@ describe('Проверки за банята (Б1–Б6)', () => {
     P.layout.H = 2.2;
     P.devices.push(lamp('Л1', 1, 0.5), lamp('Л2', 2.2, 0.5), lamp('Л3', 1, 0.5, 'IP44'));
     expect(bath(P)).toEqual(['Б2 Лампа Л1', 'Б2 Лампа Л2']);
+  });
+
+  it('report a Извод за кабел under IPX4 in zone 1 as Б2, and pass a бойлер on an IP44 one there', () => {
+    const P = bathroom();
+    P.layout.H = 2.2;
+    P.devices.push(onW1({ ...dev('i1', 'outlet', 'И1'), ip: 'IP20' } as Device, 1, 1.8), onW1({ ...dev('i2', 'outlet', 'И2'), ip: 'IP44' } as Device, 1.2, 1.8));
+    expect(bath(P)).toEqual(['Б2 Извод за кабел И1']);
   });
 
   it('report a ключ or a контакт in zone 1 as Б3, and an IP44 лампа there not', () => {
@@ -484,5 +492,72 @@ describe('Проверки за разположение', () => {
     expect(placement(P)).toEqual([]);
     P.layout.doors[0]!.kind = 'door';
     expect(placement(P)).toEqual(['Р3 k1 0,2 m от вратата, откъм пантите']);
+  });
+});
+
+describe('В9: Уред над 2 kW на отделна Верига', () => {
+  /** Табло t: V feeds the Извод И1 with a Бойлер (3 kW), V2 the Рамка К1 with two гнезда, a Пералня (2,2 kW) on the first. */
+  function flat(): Project {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), { ...dev('i1', 'outlet', 'И1'), appliance: 'u1' } as Device, dev('k1', 'frame', 'К1'));
+    const k = P.devices[2]!;
+    if (k.type === 'frame') { k.modules = [{ kind: 'socket', size: 1, socket: 'schuko', appliance: 'u2' }, { kind: 'socket', size: 1, socket: 'schuko' }]; k.slots = 2; }
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 }, { id: 'u2', name: 'Пералня', template: 'washer', power: 2200 });
+    link(P, 'c1', 't', 'i1', 'V'); link(P, 'c2', 't', 'k1', 'V2');
+    return P;
+  }
+  const v9 = (P: Project) => validate(P).filter((f) => f.check === 'В9');
+
+  it('passes for a Уред alone on its Верига', () => {
+    const P = flat(); const k = P.devices[2]!; if (k.type === 'frame') k.modules.pop();
+    expect(v9(P)).toEqual([]);
+  });
+
+  it('warns for a Уред over 2 kW that shares its Верига with another consumer, on its Крайна точка', () => {
+    const P = flat(); P.devices.push(dev('l1', 'light', 'Л1')); link(P, 'c3', 'i1', 'l1', 'V');
+    expect(v9(P)).toEqual([
+      { check: 'В9', sel: { kind: 'device', id: 'i1' }, name: 'Извод за кабел И1', detail: 'Бойлер 3,0 kW > 2 kW, а на Веригата има и Л1' },
+      { check: 'В9', sel: { kind: 'device', id: 'k1' }, name: 'Рамка К1', detail: 'Пералня 2,2 kW > 2 kW, а на Веригата има и гнездо 2 на Рамка К1' },
+    ]);
+  });
+
+  it('reaches a Извод за кабел with a Cable as a Рамка: no Л1, Л14 or Л15, and an empty Извод does not count for В9', () => {
+    const P = flat(); P.devices.push(dev('i2', 'outlet', 'И2')); link(P, 'c3', 'i1', 'i2', 'V');
+    expect(validate(P).filter((f) => ['Л1', 'Л15'].includes(f.check) || f.sel?.id === 'i1')).toEqual([]);
+    expect(found(P)).toEqual(['Л14 c3', 'В9 Рамка К1', 'Л20 Рамка К1', 'Л18 Извод за кабел И2']);
+  });
+
+  it('gives one finding for a Рамка with two big Уреди, naming both', () => {
+    const P = flat(); const k = P.devices[2]!;
+    P.appliances.push({ id: 'u3', name: 'Пералня 2', template: 'washer', power: 2500 });
+    if (k.type === 'frame' && k.modules[1]!.kind === 'socket') k.modules[1]!.appliance = 'u3';
+    expect(v9(P)).toEqual([
+      { check: 'В9', sel: { kind: 'device', id: 'k1' }, name: 'Рамка К1', detail: 'Пералня 2,2 kW, Пералня 2 2,5 kW > 2 kW, а на Веригата има и гнездо 1 на Рамка К1, гнездо 2 на Рамка К1' },
+    ]);
+  });
+
+  it('warns for a Извод without a Уред (Л18), and for a Уред whose power is not entered (Л19)', () => {
+    const P = flat(); P.devices.push(dev('i2', 'outlet', 'И2'));
+    P.appliances.push({ id: 'u3', name: 'Подово отопление', template: 'floorHeating', power: 0 });
+    P.devices.push({ ...dev('i3', 'outlet', 'И3'), appliance: 'u3' } as Device);
+    expect(validate(P).filter((f) => f.check === 'Л18' || f.check === 'Л19')).toEqual([
+      { check: 'Л18', sel: { kind: 'device', id: 'i2' }, name: 'Извод за кабел И2' },
+      { check: 'Л19', sel: { kind: 'device', id: 'i3' }, name: 'Извод за кабел И3', detail: 'Подово отопление: 0 W (въведи мощността; зоните идват с #114)' },
+    ]);
+  });
+
+  it('warns for a гнездо under the IP of the template of its Уред (Л20), and passes it at that IP', () => {
+    const P = flat(); const k = P.devices[2]!;
+    expect(validate(P).filter((f) => f.check === 'Л20')).toEqual([
+      { check: 'Л20', sel: { kind: 'device', id: 'k1' }, name: 'Рамка К1', detail: 'Пералня иска IP44, а Рамката е IP20' },
+    ]);
+    if (k.type === 'frame') k.ip = 'IP44';
+    expect(validate(P).filter((f) => f.check === 'Л20')).toEqual([]);
+  });
+
+  it('passes for a Уред of 2 kW, and for a Крайна точка without a Верига', () => {
+    const P = flat(); P.appliances[1]!.power = 2000; P.devices.push(dev('l1', 'light', 'Л1')); link(P, 'c3', 'i1', 'l1', null);
+    P.cables.find((c) => c.id === 'c1')!.circuitId = null;
+    expect(v9(P)).toEqual([]);
   });
 });

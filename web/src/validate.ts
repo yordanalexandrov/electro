@@ -2,13 +2,14 @@
 // Проверка, the report the panel „Проверки“ shows, Приети отклонения, and the
 // marks on the objects. Pure functions of the Project. The title, level,
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
-import { amps, checkById, mm2, type AcceptedDeviation, type CheckDef, type Project, type Room } from '@electro/shared';
+import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type CheckDef, type Device, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
-import { bathChecks } from './bathZones.ts';
+import { bathChecks, ipWater } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
-import { circuitById, circuitKind, circuitLabel, circuitPanelId, deviceCircuits, isConsumer } from './circuits.ts';
+import { circuitById, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
 import { minSection, protection } from './rating.ts';
+import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, or a row of the tree of a Табло (an Апарат or a Верига). */
@@ -62,6 +63,9 @@ export function validate(P: Project): Finding[] {
     if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
     if (d.type === 'panel' && n === 0 && P.cables.length) at('Л17', 'device', d.id, name);
     if (isConsumer(d) && deviceCircuits(P, d).value.length > 1) at('Л2', 'device', d.id, name);
+    const v9 = sharedBigAppliances(P, d);
+    if (v9) out.push({ check: 'В9', sel: { kind: 'device', id: d.id }, name, detail: v9 });
+    for (const f of applianceFindings(P, d)) out.push({ ...f, sel: { kind: 'device', id: d.id }, name });
   }
   // a Стая without a Вид counts as „жилищна“ (§7 т. 6)
   for (const r of P.layout.rooms) {
@@ -74,6 +78,44 @@ export function validate(P: Project): Finding[] {
     out.push({ check: f.check, sel: { kind: f.kind, id: f.id }, name, detail: f.detail });
   }
   return out;
+}
+
+/**
+ * The Уреди at the Крайни точки of `d` (§7 т. 5): a Извод without a Уред (Л18), a Уред whose power is
+ * not entered (Л19), and a гнездо under the IP of the template of its Уред (Л20). One finding of each
+ * for the device.
+ */
+function applianceFindings(P: Project, d: Device): { check: string; detail?: string }[] {
+  const out: { check: string; detail?: string }[] = [];
+  const eps = deviceEndpoints(d), own = eps.flatMap((ep) => { const a = endpointAppliance(P, ep); return a ? [a] : []; });
+  if (d.type === 'outlet' && !own.length) out.push({ check: 'Л18' });
+  const zero = own.filter((a) => a.power === 0);
+  if (zero.length) out.push({ check: 'Л19', detail: zero.map((a) => `${a.name}: 0 W${applianceTemplate(a.template).note ? ' (' + applianceTemplate(a.template).note + ')' : ''}`).join(', ') });
+  if (d.type === 'frame') {
+    const wet = own.filter((a) => ipWater(applianceTemplate(a.template).ip) > ipWater(d.ip));
+    if (wet.length) out.push({ check: 'Л20', detail: wet.map((a) => `${a.name} иска ${applianceTemplate(a.template).ip}`).join(', ') + `, а Рамката е ${d.ip}` });
+  }
+  return out;
+}
+
+/**
+ * В9 for the device `d`: its Уреди over 2 kW whose Верига feeds another consumer too, another device
+ * or another гнездо of the same Рамка. One detail for the device, naming its big Уреди and what else is
+ * on the Верига; null when it passes.
+ */
+function sharedBigAppliances(P: Project, d: Device): string | null {
+  const eps = deviceEndpoints(d), circuits = deviceCircuits(P, d).value;
+  if (!circuits.length) return null;
+  const big = eps.flatMap((ep) => { const a = endpointAppliance(P, ep); return a && a.power > OWN_CIRCUIT_W ? [{ ep, a }] : []; });
+  if (!big.length) return null;
+  // an empty Извод за кабел draws nothing yet, so it does not count
+  const others = [...new Set(circuits.flatMap((c) => consumers(P, c).filter((k) => k.d.id !== d.id && !(k.kind === 'outlet' && k.power === 0)).map((k) => k.d.name)))];
+  // the other гнезда of the Рамка; with two big Уреди in it, each shares with the other
+  const near = eps.filter((e) => big.length > 1 || e !== big[0]!.ep).map((e) => endpointLabel(P, e));
+  const all = [...others, ...near];
+  if (!all.length) return null;
+  const names = big.map(({ a }) => `${a.name} ${num(a.power / 1000, 1)} kW`).join(', ');
+  return `${names} > ${num(OWN_CIRCUIT_W / 1000, 0)} kW, а на Веригата има и ${all.join(', ')}`;
 }
 
 /**

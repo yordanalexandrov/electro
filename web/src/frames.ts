@@ -1,9 +1,10 @@
 // Рамки (spec #27, §7 т. 1–2): the templates of the tool „Рамка“, their defaults,
 // and the changes the editor of the Модули makes. Pure functions of a Рамка.
-import { FRAME_SLOTS_MAX, type Device, type Frame, type Module, type RoomKind } from '@electro/shared';
+import { FRAME_SLOTS_MAX, type ApplianceTemplate, type Device, type Frame, type Module, type RoomKind } from '@electro/shared';
 import { TYPES } from './constants.ts';
+import { applianceTemplate } from './appliances.ts';
 
-export type FrameTemplateId = 'socket1' | 'socket2' | 'switch1' | 'switch2' | 'switchSocket';
+export type FrameTemplateId = 'socket1' | 'socket2' | 'switch1' | 'switch2' | 'switchSocket' | 'washer' | 'dishwasher';
 export interface FrameTemplate {
   id: FrameTemplateId;
   label: string;
@@ -12,11 +13,18 @@ export interface FrameTemplate {
   seq: string;
   /** height of the centre from the finished floor, m */
   z: number;
+  /** the Уред on its own контакт the гнездо is for (§7 т. 5): it comes with the Рамка */
+  appliance?: ApplianceTemplate;
 }
+
+/** The template of a Рамка with the гнездо of a Уред on its own контакт: the height of the Уред. */
+const forAppliance = (id: 'washer' | 'dishwasher'): FrameTemplate =>
+  ({ id, label: 'Гнездо за ' + applianceTemplate(id).label.toLowerCase(), short: 'К', seq: 'socket', z: applianceTemplate(id).z, appliance: id });
 
 /**
  * The templates of §7 т. 1. A Рамка with a гнездо is at 30 cm, one with a ключ at
- * 100 cm (Н3 чл. 1768). A ключ + гнездо is at 100 cm, the one height both allow.
+ * 100 cm (Н3 чл. 1768). A ключ + гнездо is at 100 cm, the one height both allow. The гнездо
+ * of a пералня or a съдомиялна comes with its Уред, at its height (§7 т. 5).
  */
 export const FRAME_TEMPLATES: readonly FrameTemplate[] = [
   { id: 'socket1', label: '1 гнездо', short: 'К', seq: 'socket', z: 0.3 },
@@ -24,11 +32,15 @@ export const FRAME_TEMPLATES: readonly FrameTemplate[] = [
   { id: 'switch1', label: 'Ключ с 1 Клавиш', short: 'Кл', seq: 'switch', z: 1.0 },
   { id: 'switch2', label: 'Ключ с 2 Клавиша', short: 'Кл', seq: 'switch', z: 1.0 },
   { id: 'switchSocket', label: 'Ключ + гнездо', short: 'Р', seq: 'frame', z: 1.0 },
+  forAppliance('washer'),
+  forAppliance('dishwasher'),
 ];
 
 export const frameTemplate = (id: FrameTemplateId): FrameTemplate => FRAME_TEMPLATES.find((t) => t.id === id) ?? FRAME_TEMPLATES[0]!;
 
 const socket = (bath: boolean): Module => ({ kind: 'socket', size: 1, socket: bath ? 'schuko-ip44' : 'schuko' });
+/** The гнездо of a Уред on its own контакт: шуко IP44 in a баня or for a Уред of IP44. */
+const applianceSocket = (id: 'washer' | 'dishwasher', bath: boolean): Module => socket(bath || applianceTemplate(id).ip === 'IP44');
 const switchOf = (keys: number): Module => ({ kind: 'switch', size: 1, keys: Array.from({ length: keys }, () => ({ group: null })) });
 
 const MODULES: Record<FrameTemplateId, (bath: boolean) => Module[]> = {
@@ -37,6 +49,8 @@ const MODULES: Record<FrameTemplateId, (bath: boolean) => Module[]> = {
   switch1: () => [switchOf(1)],
   switch2: () => [switchOf(2)],
   switchSocket: (b) => [switchOf(1), socket(b)],
+  washer: (b) => [applianceSocket('washer', b)],
+  dishwasher: (b) => [applianceSocket('dishwasher', b)],
 };
 
 /** What a Рамка holds besides its place. */
@@ -44,12 +58,14 @@ export type FrameFields = Pick<Frame, 'slots' | 'ip' | 'orient' | 'modules'>;
 
 /**
  * A new Рамка from a template (§7 т. 2), for a Стая of `room` kind: a гнездо in a
- * баня is IP44 and шуко IP44, else IP20; horizontal; as many places as its Модули take.
+ * баня is IP44 and шуко IP44, else IP20; the гнездо of a Уред has at least the IP of
+ * the Уред (§7 т. 5); horizontal; as many places as its Модули take.
  */
 export function frameFromTemplate(id: FrameTemplateId, room: RoomKind | null): FrameFields {
-  const bath = room === 'bathroom';
+  const bath = room === 'bathroom', tpl = frameTemplate(id);
   const modules = MODULES[id](bath);
-  return { slots: usedSlots(modules), ip: bath && modules.some((m) => m.kind === 'socket') ? 'IP44' : 'IP20', orient: 'h', modules };
+  const ip = bath && modules.some((m) => m.kind === 'socket') ? 'IP44' : tpl.appliance ? applianceTemplate(tpl.appliance).ip : 'IP20';
+  return { slots: usedSlots(modules), ip, orient: 'h', modules };
 }
 
 export const usedSlots = (modules: readonly Module[]): number => modules.reduce((n, m) => n + m.size, 0);

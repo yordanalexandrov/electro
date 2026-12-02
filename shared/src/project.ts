@@ -1,4 +1,4 @@
-// Project document, schema v11. Plan coordinates in metres:
+// Project document, schema v12. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,10 +13,10 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
-/** Табло, Разклонителна кутия, Рамка, Лампа */
-export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light']);
+/** Табло, Разклонителна кутия, Рамка, Лампа, Извод за кабел */
+export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light', 'outlet']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
 
 /** Материал на стена (spec #27, §5): тухла, гипсокартон или стоманобетон. Тухла по подразбиране. */
@@ -103,7 +103,11 @@ export const FRAME_SLOTS_MAX = 5;
 
 /** Модул in a Рамка: a гнездо or a ключ with 1 or 2 Клавиша. `size` is the places it takes. */
 export const ModuleSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('socket'), size: z.int().min(1).default(1), socket: SocketKindSchema.default('schuko') }),
+  z.object({
+    kind: z.literal('socket'), size: z.int().min(1).default(1), socket: SocketKindSchema.default('schuko'),
+    /** the Уред on its own контакт plugged in here (§7 т. 5); absent for none */
+    appliance: z.string().optional(),
+  }),
   z.object({ kind: z.literal('switch'), size: z.int().min(1).default(1), keys: z.array(KeySchema).min(1).max(2) }),
 ]);
 export type Module = z.infer<typeof ModuleSchema>;
@@ -136,9 +140,40 @@ export const DeviceSchema = z.discriminatedUnion('type', [
   }),
   /** Лампа, with its power in W and its IP: IP20, IP44 in a баня (§7 т. 2) */
   PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative(), ip: z.string().default('IP20') }),
+  /**
+   * Извод за кабел (§5, §7 т. 5): the Крайна точка on a wall or the ceiling a Cable feeds a Уред
+   * from directly. Its height and IP come from the template of its Уред; absent `appliance` is none.
+   */
+  PlacedSchema.extend({ type: z.literal('outlet'), ip: z.string().default('IP20'), appliance: z.string().optional() }),
 ]);
 export type Device = z.infer<typeof DeviceSchema>;
 export type Frame = Extract<Device, { type: 'frame' }>;
+export type Outlet = Extract<Device, { type: 'outlet' }>;
+
+/** Шаблон на Уред (§7 т. 5): котлон, фурна, бойлер, климатик, пералня, съдомиялна, подово отопление. */
+export const ApplianceTemplateSchema = z.enum(['hob', 'oven', 'boiler', 'ac', 'washer', 'dishwasher', 'floorHeating']);
+export type ApplianceTemplate = z.infer<typeof ApplianceTemplateSchema>;
+
+/** How a Уред is fed (§7 т. 5): директно, from a Извод за кабел, or on its own контакт, from a гнездо. */
+export type Connection = 'direct' | 'socket';
+/** The connection of each template, from the table of §7 т. 5. */
+export const APPLIANCE_CONNECTION: Record<ApplianceTemplate, Connection> = {
+  hob: 'direct', oven: 'direct', boiler: 'direct', ac: 'direct', washer: 'socket', dishwasher: 'socket', floorHeating: 'direct',
+};
+
+/**
+ * Уред (spec #27, §5, §7 т. 5; ADR 0003): made from a template, with no place of its own. It is
+ * connected with a Крайна точка: a Извод за кабел or a гнездо names it (`appliance`), so a deleted
+ * Крайна точка leaves it unconnected. For Електро it carries its power, which goes into I_B.
+ */
+export const ApplianceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  template: ApplianceTemplateSchema,
+  /** мощност, W; 0 is not entered yet (Л19), until the Нерешена стойност comes (#47) */
+  power: z.number().nonnegative(),
+});
+export type Appliance = z.infer<typeof ApplianceSchema>;
 
 export const CablePointSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('device'), deviceId: z.string() }),
@@ -458,6 +493,8 @@ export const ProjectSchema = z.object({
   beams: z.array(BeamSchema).default([]),
   columns: z.array(ColumnSchema).default([]),
   holes: z.array(HoleSchema).default([]),
+  /** Уредите: connected from the Крайни точки that name them */
+  appliances: z.array(ApplianceSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
@@ -472,6 +509,7 @@ export const ProjectSchema = z.object({
     [['beams'], p.beams],
     [['columns'], p.columns],
     [['holes'], p.holes],
+    [['appliances'], p.appliances],
   ] as const;
   for (const [path, items] of collections) {
     items.forEach((o, i) => {
@@ -539,6 +577,25 @@ export const ProjectSchema = z.object({
       const used = d.modules.reduce((n, m) => n + m.size, 0);
       if (used > d.slots) ctx.addIssue({ code: 'custom', path: ['devices', i, 'modules'], message: `Модулите заемат ${used} места, а Рамката има ${d.slots}.` });
     }
+  });
+  // a Крайна точка names a Уред that exists, and a Уред is connected with one Крайна точка of Електро (§7 т. 5)
+  const appliances = new Map(p.appliances.map((a) => [a.id, a]));
+  const connected = new Map<string, string>();
+  const connect = (id: string | undefined, by: string, kind: Connection, path: (string | number)[]) => {
+    if (id === undefined) return;
+    const a = appliances.get(id);
+    if (!a) { ctx.addIssue({ code: 'custom', path, message: `Няма Уред „${id}“.` }); return; }
+    if (APPLIANCE_CONNECTION[a.template] !== kind) {
+      ctx.addIssue({ code: 'custom', path, message: kind === 'socket' ? `Уредът „${a.name}“ се захранва директно, от Извод за кабел, а не от гнездо.` : `Уредът „${a.name}“ е на собствен контакт, в гнездо, а не на Извод за кабел.` });
+      return;
+    }
+    const prev = connected.get(id);
+    if (prev) ctx.addIssue({ code: 'custom', path, message: `Уредът „${a.name}“ вече е свързан с ${prev}.` });
+    else connected.set(id, by);
+  };
+  p.devices.forEach((d, i) => {
+    if (d.type === 'outlet') connect(d.appliance, d.name, 'direct', ['devices', i, 'appliance']);
+    if (d.type === 'frame') d.modules.forEach((m, j) => { if (m.kind === 'socket') connect(m.appliance, d.name, 'socket', ['devices', i, 'modules', j, 'appliance']); });
   });
   // a Грешка is accepted only with a reason (§10 т. 2). An id that is not in the
   // catalog, or a Грешка among the turned-off Предупреждения, is not an error of

@@ -1,9 +1,10 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import { CABLE_KIND, type CablePoint, type Device, type DeviceType, type Project, type Wall, type WallMaterial } from '@electro/shared';
+import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type Device, type DeviceType, type Frame, type Project, type Wall, type WallMaterial } from '@electro/shared';
 import { cableType, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
-import { deviceRoom, type XY } from './geometry.ts';
+import { devById, deviceRoom, type XY } from './geometry.ts';
+import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { dropPoints, newSegments } from './segments.ts';
@@ -61,17 +62,42 @@ export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   const d = newDevice(S, kind, snap);
   S.devices.push(d); app.sel = { kind: 'device', id: d.id }; commit(); return d;
 }
-/** A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“, a lamp of the Мощност на лампа of the Project, IP44 in a баня. */
+/**
+ * A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“,
+ * a lamp of the Мощност на лампа of the Project, IP44 in a баня. A Извод за кабел, and the гнездо of a
+ * template for a Уред, come with their Уред from the template of the tool (§7 т. 5).
+ */
 function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
   const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
+  const withAppliance = (tpl: ApplianceTemplate): string => { const a = makeAppliance(tpl, uid('u')); S.appliances.push(a); return a.id; };
   if (kind === 'frame') {
     const tpl = frameTemplate(app.frameTpl);
     const room = deviceRoom(S, snap);
-    return { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
+    const f: Frame = { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
+    const m = f.modules[0];
+    if (tpl.appliance && m?.kind === 'socket') m.appliance = withAppliance(tpl.appliance);
+    return f;
   }
   const name = nextName(S, kind, TYPES[kind].short);
   if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower, ip: lampIp(deviceRoom(S, snap)?.kind ?? null) };
+  if (kind === 'outlet') {
+    const tpl = app.outletTpl === 'none' ? null : app.outletTpl;
+    const ip = outletDefaults(S, snap, tpl).ip;
+    return tpl ? { ...at, type: kind, name, ip, appliance: withAppliance(tpl) } : { ...at, type: kind, name, ip };
+  }
   return { ...at, type: kind, name };
+}
+/**
+ * A new Уред from a template, connected with the Крайна точка `ep` (§7 т. 5); the one there before is left
+ * unconnected. A Извод за кабел follows the template as `connectAppliance` says; a Рамка keeps its height
+ * and IP, as its other Модули may need them.
+ */
+export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
+  if (!editable()) return;
+  const S = app.S, d = devById(S, ep.deviceId); if (!d) return;
+  pushHistory();
+  const a = makeAppliance(tpl, uid('u'));
+  S.appliances.push(a); connectAppliance(S, ep, a.id); commit();
 }
 /** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */
 export function addCable(pts: CablePoint[], circuitId: string | null = null) {

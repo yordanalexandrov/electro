@@ -3,6 +3,7 @@ import type { CablePoint, Device, DeviceType, Wall } from '@electro/shared';
 import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from './belts.ts';
 import { TOP_BAND, TYPES, ZSTEP } from './constants.ts';
 import { frameTemplate } from './frames.ts';
+import { applianceTemplate } from './appliances.ts';
 import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from './geometry.ts';
 import type { Placement } from './model.ts';
 import { app, snapOn, type Snap } from './state.ts';
@@ -71,12 +72,18 @@ export interface PlaceSnap extends Placement { ok: boolean; label: string }
  */
 export function placeZ(kind: DeviceType): number {
   const S = app.S, T = TYPES[kind];
-  const z = app.placeH[kind] ?? (kind === 'frame' ? frameTemplate(app.frameTpl).z : T.z ?? ceilH(S) - TOP_BAND);
+  const z = app.placeH[kind] ?? (kind === 'frame' ? frameTemplate(app.frameTpl).z
+    : kind === 'outlet' && app.outletTpl !== 'none' ? applianceTemplate(app.outletTpl).z : T.z ?? ceilH(S) - TOP_BAND);
   return clamp(z, 0, ceilH(S));
 }
+/** Whether a new device of `kind` goes on a wall: always, never, or as the HUD of a кутия or a Извод за кабел says. */
+export function placesOnWall(kind: DeviceType): boolean {
+  const T = TYPES[kind];
+  return T.place === 'wall' || (T.place === 'any' && (kind === 'outlet' ? app.outletPlace : app.boxPlace) === 'wall');
+}
 export function snapDevicePlace(kind: DeviceType, wx: number, wy: number): PlaceSnap {
-  const T = TYPES[kind], t = thr() * 1.6;
-  const wantWall = T.place === 'wall' || (T.place === 'any' && app.boxPlace === 'wall');
+  const t = thr() * 1.6;
+  const wantWall = placesOnWall(kind);
   if (wantWall) {
     const nw = nearestWall(app.S, wx, wy, t);
     if (!nw) return { ok: false, wallId: null, z: null, label: 'Поставете върху стена' };

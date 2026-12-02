@@ -20,6 +20,8 @@ export const TYPES: Record<DeviceType, DeviceKind> = {
   box: { label: 'Разклонителна кутия', short: 'РК', z: null, place: 'any' },
   frame: { label: 'Рамка', short: 'Р', z: 0.3, place: 'wall' },
   light: { label: 'Лампа', short: 'Л', z: null, place: 'ceiling' },
+  /** its height comes from the template of its Уред (`appliances.ts`); 110 cm without one */
+  outlet: { label: 'Извод за кабел', short: 'И', z: 1.1, place: 'any' },
 };
 /**
  * The пояс 20 cm under the ceiling (Н3 чл. 1717), m: where a кутия on a wall goes,
@@ -73,6 +75,7 @@ export const TOOLS: Tool[] = [
   { id: 'box', label: 'Кутия', key: 'B', icon: 'M12 4l8 8-8 8-8-8zM12 8v8M8 12h8' },
   { id: 'frame', label: 'Рамка', key: 'R', icon: 'M3 7h18v10H3zM8.5 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M15 15l2-6' },
   { id: 'light', label: 'Лампа', key: 'L', icon: 'M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16M7 7l10 10M17 7L7 17' },
+  { id: 'outlet', label: 'Извод', key: 'I', icon: 'M5 6h8v12H5zM13 12h6M17 9l3 3-3 3' },
   { id: 'cable', label: 'Кабел', key: 'C', icon: 'M4 18h5l3-12 3 12h5' },
   { id: 'pan', label: 'Ръка', key: 'H', icon: 'M8 13V6a1.5 1.5 0 0 1 3 0v6m0-7a1.5 1.5 0 0 1 3 0v7m0-5a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-3-5a1.5 1.5 0 0 1 2.6-1.5L8 13' },
 ];
