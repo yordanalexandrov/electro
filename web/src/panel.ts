@@ -6,12 +6,13 @@ import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
+import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable, uid } from './model.ts';
 import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from './cavityChecks.ts';
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from './cavity.ts';
 import { isStructureKind, structureEditableIn } from './structure.ts';
 import { fmtDate, originText } from './origin.ts';
-import { changesHtml, originWarningHtml, reportRowHtml, reportRowLive } from './report.ts';
+import { changesHtml, oldFileNoteHtml, originWarningHtml, reportRowHtml, reportRowLive, rowTarget } from './report.ts';
+import { acceptSuggestion, declineSuggestion } from './suggest.ts';
 import { askReimport, detachSh3d, undoImport } from './sh3dDialog.ts';
 import { app, geometryOff } from './state.ts';
 import { noteSelection, setSheet } from './layout.ts';
@@ -551,13 +552,29 @@ function bindSh3d(el: HTMLElement): void {
   const rows = app.S.report?.rows ?? [];
   el.querySelectorAll<HTMLButtonElement>('[data-report-go]').forEach((b) => b.onclick = () => {
     const row = rows[+b.dataset.reportGo!];
-    if (!row) return;
-    // a door no wall took has no object: its place in the Plan
-    if (row.kind === 'unattached') { setView('2d'); center2D(row.x, row.y); return; }
-    app.sel = { kind: row.object.kind, id: row.object.id }; commit();
+    const to = row && rowTarget(row);
+    if (!to) return;
+    // a door no wall took, or a мебел not made into a Уред yet, has no object: its place in the Plan
+    if (!('object' in to)) { setView('2d'); center2D(to.x, to.y); return; }
+    app.sel = { kind: to.object.kind, id: to.object.id }; commit();
     // a selection of an object that is gone is dropped by the panel
     if (!app.sel) { toast('Обектът вече го няма.'); return; }
     focusSel();
+  });
+  // предложения (§14 т. 16–17): „Приеми“ makes what they say, „Откажи“ is remembered
+  el.querySelectorAll<HTMLButtonElement>('[data-report-accept]').forEach((b) => b.onclick = () => {
+    const i = +b.dataset.reportAccept!;
+    if (!rows[i] || !editable()) return;
+    const before = JSON.stringify(app.S), row = app.S.report!.rows[i]!;
+    if (!acceptSuggestion(app.S, row, uid)) { toast(row.kind === 'roomKind' ? 'Стаята вече я няма.' : 'Няма стена, на която да се сложи.'); return; }
+    pushHistory(before);
+    if (row.kind === 'appliance' && row.object) app.sel = { kind: 'device', id: row.object.id };
+    commit();
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-report-decline]').forEach((b) => b.onclick = () => {
+    const i = +b.dataset.reportDecline!;
+    if (!rows[i] || !editable()) return;
+    pushHistory(); declineSuggestion(app.S, app.S.report!.rows[i]!); commit();
   });
   el.querySelectorAll<HTMLInputElement>('[data-report-seen]').forEach((cb) => cb.onchange = () => {
     const row = rows[+cb.dataset.reportSeen!];
@@ -570,8 +587,8 @@ function bindSh3d(el: HTMLElement): void {
 function reportHtml(S: Project, r: ImportReport): string {
   const left = r.rows.filter((x) => !x.reviewed).length;
   return `<h3 class="sec">Доклад от вноса</h3><p class="small muted">${esc(r.file)}, ${esc(fmtDate(r.at))}${r.rows.length ? ` · за преглед ${left} от ${r.rows.length}` : ''}</p>
-    ${originWarningHtml(r.counts.changes)}
+    ${originWarningHtml(r.counts.changes)}${oldFileNoteHtml(r.counts.changes)}
     ${r.undo ? '<div class="row"><button id="pUndoImport" title="Връща Автоматичната Версия отпреди вноса">Отмени вноса</button></div>' : ''}
     ${r.counts.changes ? `<div class="props small">${changesHtml(r.counts.changes)}</div>` : ''}
-    ${r.rows.length ? `<ul class="small report">${r.rows.map((row, i) => reportRowLive(S, row, i)).join('')}</ul>` : `<p class="small muted">${r.counts.changes ? 'Нищо не е откачено или преместено с повече от 5 см.' : 'Всички врати и прозорци са закачени към стени.'}</p>`}`;
+    ${r.rows.length ? `<ul class="small report">${r.rows.map((row, i) => reportRowLive(S, row, i)).join('')}</ul>` : `<p class="small muted">${r.counts.changes ? 'Нищо не е откачено или преместено с повече от 5 см и няма предложения.' : 'Всички врати и прозорци са закачени към стени и няма предложения.'}</p>`}`;
 }

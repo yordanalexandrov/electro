@@ -1,5 +1,5 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Wall } from '@electro/shared';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Door, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { beamDetours, holePos } from './structure.ts';
 import { clamp, cm, inPoly } from './util.ts';
@@ -197,6 +197,17 @@ export function deviceRoom(P: Project, d: Place): Room | undefined {
   const p = placeFace(P, d, 0.05);
   return roomAt(P, p.x, p.y);
 }
+/**
+ * The door or window a Рамка or a кутия on a wall is in (Л12, §14 т. 15): its centre within the width of the
+ * opening along the wall and between its bottom and top. A Повторен внос may move a door onto a device.
+ */
+export function openingAt(P: Project, d: Device): Door | undefined {
+  if ((d.type !== 'frame' && d.type !== 'box') || !d.wallId || d.z === null) return undefined;
+  const w = P.layout.walls.find((x) => x.id === d.wallId);
+  if (!w) return undefined;
+  const L = wallLen(w), t = d.t ?? 0, z = d.z;
+  return P.layout.doors.find((o) => o.wallId === w.id && Math.abs(t - o.t) * L < o.w / 2 - 1e-6 && z > o.z + 1e-6 && z < o.z + o.h - 1e-6);
+}
 /** The plan distance from `p` to the footprint of a мебел (a `w` × `d` rectangle about (x, y), turned by `a`); 0 inside it. */
 export function distToFurniture(p: XY, f: Furniture): number {
   const a = f.a ?? 0, dx = p.x - f.x, dy = p.y - f.y;
@@ -205,10 +216,30 @@ export function distToFurniture(p: XY, f: Furniture): number {
 }
 /** The area of a Стая, m²: from the layout when it has one, else of its polygon. */
 export function roomArea(r: Room): number {
-  if (r.area !== undefined) return r.area;
+  return r.area ?? polyArea(r.pts);
+}
+type Poly = readonly (readonly [number, number])[];
+/** The area of a polygon, m². */
+export function polyArea(pts: Poly): number {
   let A = 0;
-  for (let i = 0; i < r.pts.length; i++) { const [x1, y1] = r.pts[i]!, [x2, y2] = r.pts[(i + 1) % r.pts.length]!; A += x1 * y2 - x2 * y1; }
+  for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i]!, [x2, y2] = pts[(i + 1) % pts.length]!; A += x1 * y2 - x2 * y1; }
   return Math.abs(A) / 2;
+}
+/** Samples per side of the box both polygons share, for `overlapArea`: within about 1 % of that box. */
+const AREA_GRID = 100;
+/** The area two polygons share, m², counted on a grid over the box both are in: Стаи may be concave. */
+export function overlapArea(a: Poly, b: Poly): number {
+  const box = (p: Poly) => [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))];
+  const [ax1, ay1, ax2, ay2] = box(a), [bx1, by1, bx2, by2] = box(b);
+  const x1 = Math.max(ax1!, bx1!), y1 = Math.max(ay1!, by1!), x2 = Math.min(ax2!, bx2!), y2 = Math.min(ay2!, by2!);
+  if (x2 <= x1 || y2 <= y1) return 0;
+  const sx = (x2 - x1) / AREA_GRID, sy = (y2 - y1) / AREA_GRID;
+  let n = 0;
+  for (let i = 0; i < AREA_GRID; i++) for (let j = 0; j < AREA_GRID; j++) {
+    const x = x1 + (i + 0.5) * sx, y = y1 + (j + 0.5) * sy;
+    if (inPoly(a, x, y) && inPoly(b, x, y)) n++;
+  }
+  return n * sx * sy;
 }
 export function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;

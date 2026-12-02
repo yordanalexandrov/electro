@@ -1,4 +1,4 @@
-// Project document, schema v20. Plan coordinates in metres:
+// Project document, schema v21. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -101,6 +101,18 @@ export const FurnitureSchema = z.object({
   sh3dId: z.string().optional(),
 });
 export type Furniture = z.infer<typeof FurnitureSchema>;
+
+/**
+ * A мебел as a Уред or a refused предложение remembers it (§14 т. 16): its `id` in Sweet Home 3D when the
+ * file has one, else its name and where it was, in plan metres.
+ */
+export const FurnitureRefSchema = z.object({
+  name: z.string(),
+  x: z.number(),
+  y: z.number(),
+  sh3dId: z.string().optional(),
+});
+export type FurnitureRef = z.infer<typeof FurnitureRefSchema>;
 
 /** Клавиш of a ключ: it switches one Осветителна група, or none yet. */
 export const KeySchema = z.object({
@@ -226,6 +238,8 @@ export const ApplianceSchema = z.object({
   power: z.number().nonnegative(),
   /** the мощност as a Нерешена стойност (§11) */
   unresolved: z.object({ power: unresolved(z.number().nonnegative()).optional() }).optional(),
+  /** the мебел of Sweet Home 3D it was made from, by an accepted предложение (§14 т. 16) */
+  furniture: FurnitureRefSchema.optional(),
 });
 export type Appliance = z.infer<typeof ApplianceSchema>;
 
@@ -540,9 +554,9 @@ export const Sh3dSourceSchema = z.object({
 });
 export type Sh3dSource = z.infer<typeof Sh3dSourceSchema>;
 
-/** An object a Повторен внос moved or left Откачен: what a row of the Доклад leads to. */
+/** An object a row of the Доклад leads to: one a Повторен внос moved or left Откачен, a wall, a Стая or an Окачен таван. */
 export const ReportObjectSchema = z.object({
-  kind: z.enum(['device', 'cable', 'hole', 'lining', 'zone']),
+  kind: z.enum(['device', 'cable', 'hole', 'lining', 'zone', 'wall', 'room', 'ceiling']),
   id: z.string(),
 });
 export type ReportObject = z.infer<typeof ReportObjectSchema>;
@@ -567,6 +581,30 @@ export const ReportRowSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('detached'), object: ReportObjectSchema, name: z.string(), reviewed: z.boolean().default(false) }),
   z.object({ kind: z.literal('moved'), object: ReportObjectSchema, name: z.string(), by: z.number(), end: z.boolean().default(false), reviewed: z.boolean().default(false) }),
+  /** a Рамка or a кутия in the opening of a door or a window after the import (§14 т. 15, Л12) */
+  z.object({ kind: z.literal('inOpening'), object: ReportObjectSchema, name: z.string(), reviewed: z.boolean().default(false) }),
+  /** the ceiling went from `from` to `to`, m: the devices on it follow, those on the walls keep their height (§14 т. 15) */
+  z.object({ kind: z.literal('height'), from: z.number(), to: z.number(), reviewed: z.boolean().default(false) }),
+  /** an Окачен таван in no Стая of the new layout (§14 т. 15) */
+  z.object({ kind: z.literal('ceilingOut'), object: ReportObjectSchema, name: z.string(), reviewed: z.boolean().default(false) }),
+  /** walls merged into one with another Материал than `kept`, the one of the longest (§14 т. 11) */
+  z.object({ kind: z.literal('material'), object: ReportObjectSchema, name: z.string(), kept: WallMaterialSchema, other: z.array(WallMaterialSchema), reviewed: z.boolean().default(false) }),
+  /**
+   * предложение за Уред from a мебел with a known name (§14 т. 16): `template` null for one with no template of
+   * §7 т. 5 (хладилник), which gets a гнездо only. `answer` once accepted or refused; an accepted one leads to the
+   * Крайна точка made (`object`).
+   */
+  z.object({
+    kind: z.literal('appliance'), furniture: FurnitureRefSchema, template: ApplianceTemplateSchema.nullable(),
+    answer: z.enum(['accepted', 'declined']).nullable().default(null), object: ReportObjectSchema.optional(), reviewed: z.boolean().default(false),
+  }),
+  /** предложение за Вид of a new Стая (§14 т. 17) */
+  z.object({
+    kind: z.literal('roomKind'), object: ReportObjectSchema, name: z.string(), suggest: RoomKindSchema,
+    answer: z.enum(['accepted', 'declined']).nullable().default(null), reviewed: z.boolean().default(false),
+  }),
+  /** the мебел a Уред was made from moved `by` m, or is gone (`by` null): the Уред stays where it is (§14 т. 16); `object` is its Крайна точка, if any */
+  z.object({ kind: z.literal('furniture'), object: ReportObjectSchema.optional(), name: z.string(), by: z.number().nullable(), reviewed: z.boolean().default(false) }),
 ]);
 export type ReportRow = z.infer<typeof ReportRowSchema>;
 
@@ -594,6 +632,11 @@ export const ImportCountsSchema = z.object({
     devices: z.number(),
     cables: z.number(),
     detached: z.number(),
+    /**
+     * the file or the one before is older than Sweet Home 3D 6.4 (`home@version` < 6400), which has no stable ids:
+     * everything was matched by geometry, and the preview and the Доклад say so (§14 т. 10)
+     */
+    oldFile: z.boolean().optional(),
   }).optional(),
 });
 export type ImportCounts = z.infer<typeof ImportCountsSchema>;
@@ -719,6 +762,8 @@ export const ProjectSchema = z.object({
    * nothing is on it any more.
    */
   goneWalls: z.array(WallSchema).default([]),
+  /** the мебели whose предложение за Уред was refused: not offered again (§14 т. 16) */
+  declined: z.array(FurnitureRefSchema).optional(),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
