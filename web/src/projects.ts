@@ -15,7 +15,7 @@ import { READ_ONLY_TEXT, redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
 import { showPocOffer } from './pocOffer.ts';
-import { askSh3d } from './sh3dDialog.ts';
+import { askSh3d, initSh3d } from './sh3dDialog.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitBtn, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
@@ -503,6 +503,7 @@ export function initProjects(): void {
   initHistory({ savedNow, load });
   initPackage({ savedNow });
   initBom({ savedNow });
+  initSh3d({ savedNow, load });
   $('btnRestoreDeleted').onclick = () => void restoreDeleted();
   $('syncState').onclick = () => { if (conflict) showConflict(conflict.rev, conflict.theirs); };
   // the buffer keeps what is unsaved, so the reload loses nothing

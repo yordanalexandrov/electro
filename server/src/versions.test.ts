@@ -203,7 +203,7 @@ describe('Възстановяване на Версия', () => {
     5: { v: 5, name: 'Баня', layout: { H: 2.7, walls: [oldWall] }, devices: oldDevices, cables: [], seq: {}, accepted: [], settings: { disabledWarnings: [] } },
   };
   const migrated = {
-    v: 19, layout: { H: 2.7, walls: [wall] },
+    v: 20, layout: { H: 2.7, walls: [wall] },
     devices: [
       { id: 'D1', type: 'frame', modules: [{ kind: 'socket' }] },
       { id: 'D2', type: 'frame', modules: [{ kind: 'switch', keys: [{ group: null }] }] },
@@ -294,6 +294,12 @@ describe('Автоматична Версия при печат на Пакет�
     const p = await project();
     const { body } = await req('POST', `/api/projects/${p.id}/print`, { what: 'bom' });
     expect(body).toMatchObject({ kind: 'auto', label: 'изтегляне на Количествена сметка', rev: 1 });
+  });
+
+  it('names the Автоматична Версия before a Повторен внос when that is what it is for', async () => {
+    const p = await project();
+    const { body } = await req('POST', `/api/projects/${p.id}/print`, { what: 'import' });
+    expect(body).toMatchObject({ kind: 'auto', label: 'преди Повторен внос', rev: 1 });
   });
 
   it('makes one for a Project with no Версии yet', async () => {

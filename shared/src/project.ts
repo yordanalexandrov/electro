@@ -1,4 +1,4 @@
-// Project document, schema v19. Plan coordinates in metres:
+// Project document, schema v20. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -540,21 +540,34 @@ export const Sh3dSourceSchema = z.object({
 });
 export type Sh3dSource = z.infer<typeof Sh3dSourceSchema>;
 
-/**
- * A line of the Доклад от вноса (§14 т. 18). For now one kind: a door or a
- * window that no wall took (§14 т. 5). It keeps where it was, in plan metres,
- * so it is not lost.
- */
-export const ReportRowSchema = z.object({
-  kind: z.literal('unattached'),
-  what: OpeningKindSchema,
-  name: z.string(),
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  sh3dId: z.string().optional(),
-  reviewed: z.boolean().default(false),
+/** An object a Повторен внос moved or left Откачен: what a row of the Доклад leads to. */
+export const ReportObjectSchema = z.object({
+  kind: z.enum(['device', 'cable', 'hole', 'lining', 'zone']),
+  id: z.string(),
 });
+export type ReportObject = z.infer<typeof ReportObjectSchema>;
+
+/**
+ * A line of the Доклад от вноса (§14 т. 13, 14, 18), marked when the user has reviewed it:
+ * - `unattached`: a door or a window no wall took (§14 т. 5), with where it was, in plan metres, so it is not lost;
+ * - `detached`: an Откачен обект, whose wall the Повторен внос took away (§14 т. 14, Л11);
+ * - `moved`: an object on a wall the Повторен внос moved, `by` metres in the plan (over 5 cm, §14 т. 13);
+ *   `end` when it fell off the new wall and went to its end.
+ */
+export const ReportRowSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('unattached'),
+    what: OpeningKindSchema,
+    name: z.string(),
+    x: z.number(),
+    y: z.number(),
+    w: z.number(),
+    sh3dId: z.string().optional(),
+    reviewed: z.boolean().default(false),
+  }),
+  z.object({ kind: z.literal('detached'), object: ReportObjectSchema, name: z.string(), reviewed: z.boolean().default(false) }),
+  z.object({ kind: z.literal('moved'), object: ReportObjectSchema, name: z.string(), by: z.number(), end: z.boolean().default(false), reviewed: z.boolean().default(false) }),
+]);
 export type ReportRow = z.infer<typeof ReportRowSchema>;
 
 /** What an import from Sweet Home 3D brought, as counted in its preview (§14 т. 8). */
@@ -568,6 +581,18 @@ export const ImportCountsSchema = z.object({
   furniture: z.number(),
   /** doors and windows no wall took: they are rows of the Доклад */
   unattached: z.number(),
+  /**
+   * what a Повторен внос changed (§14 т. 8): the walls added, moved and taken away, the devices and the
+   * Кабели on the walls that moved or went, and the Откачени обекти; absent for a first import
+   */
+  changes: z.object({
+    added: z.number(),
+    moved: z.number(),
+    removed: z.number(),
+    devices: z.number(),
+    cables: z.number(),
+    detached: z.number(),
+  }).optional(),
 });
 export type ImportCounts = z.infer<typeof ImportCountsSchema>;
 
@@ -578,6 +603,8 @@ export const ImportReportSchema = z.object({
   file: z.string(),
   counts: ImportCountsSchema,
   rows: z.array(ReportRowSchema),
+  /** the Автоматична Версия made before a Повторен внос: „Отмени вноса“ restores it (§14 т. 9) */
+  undo: z.string().optional(),
 });
 export type ImportReport = z.infer<typeof ImportReportSchema>;
 
@@ -673,7 +700,7 @@ export const ProjectSchema = z.object({
   seq: z.record(z.string(), z.number()).default({}),
   settings: ProjectSettingsSchema.default(defaultSettings),
   accepted: z.array(AcceptedDeviationSchema).default([]),
-  /** set on a Project whose layout came from Sweet Home 3D */
+  /** set on a Свързан Проект: its layout comes from Sweet Home 3D and changes only with a Повторен внос (ADR 0002) */
   sh3d: Sh3dSourceSchema.optional(),
   report: ImportReportSchema.optional(),
   beams: z.array(BeamSchema).default([]),
@@ -684,6 +711,12 @@ export const ProjectSchema = z.object({
   ceilings: z.array(CeilingSchema).default([]),
   linings: z.array(LiningSchema).default([]),
   zones: z.array(ForbiddenZoneSchema).default([]),
+  /**
+   * The walls a Повторен внос took away while objects were on them (§14 т. 14): not part of the layout and
+   * not drawn, kept only so that their Откачени обекти stay where they were (Л11). One goes as soon as
+   * nothing is on it any more.
+   */
+  goneWalls: z.array(WallSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
@@ -703,6 +736,7 @@ export const ProjectSchema = z.object({
     [['ceilings'], p.ceilings],
     [['linings'], p.linings],
     [['zones'], p.zones],
+    [['goneWalls'], p.goneWalls],
   ] as const;
   for (const [path, items] of collections) {
     items.forEach((o, i) => {
@@ -711,13 +745,14 @@ export const ProjectSchema = z.object({
       else owner.set(o.id, `${path.join('.')}[${i}]`);
     });
   }
-  // references point to objects that exist
-  const walls = new Set(p.layout.walls.map((w) => w.id));
+  // references point to objects that exist; a door is in a wall of the layout, the rest may be Откачен on a gone one
+  const layoutWalls = new Set(p.layout.walls.map((w) => w.id));
+  const walls = new Set([...layoutWalls, ...p.goneWalls.map((w) => w.id)]);
   const devices = new Set(p.devices.map((d) => d.id));
   const requireRef = (ids: Set<string>, what: string, id: string, path: (string | number)[]) => {
     if (!ids.has(id)) ctx.addIssue({ code: 'custom', path, message: `Няма ${what} „${id}“.` });
   };
-  p.layout.doors.forEach((o, i) => requireRef(walls, 'стена', o.wallId, ['layout', 'doors', i, 'wallId']));
+  p.layout.doors.forEach((o, i) => requireRef(layoutWalls, 'стена', o.wallId, ['layout', 'doors', i, 'wallId']));
   p.devices.forEach((d, i) => { if (d.wallId !== null) requireRef(walls, 'стена', d.wallId, ['devices', i, 'wallId']); });
   const holes = new Set(p.holes.map((o) => o.id));
   p.cables.forEach((c, i) => c.points.forEach((pt, j) => {
@@ -777,7 +812,7 @@ export const ProjectSchema = z.object({
     if (o.host === 'beam') requireRef(beams, 'Греда', o.hostId, at);
     else if (o.host === 'column') requireRef(columns, 'Колона', o.hostId, at);
     else {
-      const w = p.layout.walls.find((x) => x.id === o.hostId);
+      const w = p.layout.walls.find((x) => x.id === o.hostId) ?? p.goneWalls.find((x) => x.id === o.hostId);
       if (!w) requireRef(walls, 'стена', o.hostId, at);
       else if (w.material !== 'concrete') ctx.addIssue({ code: 'custom', path: at, message: 'Отвор има само в Греда, Колона или стоманобетонна стена.' });
     }

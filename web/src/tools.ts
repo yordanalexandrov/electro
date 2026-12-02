@@ -5,7 +5,7 @@ import type { XY } from './geometry.ts';
 import { cornerPoints } from './belts.ts';
 import { askCableCircuit } from './boardsPanel.ts';
 import { newCableCircuit } from './circuits.ts';
-import { addBeam, addCable, addCeiling, addLining, addWalls, addZone, commit, editable, pushHistory, undo } from './model.ts';
+import { addBeam, addCable, addCeiling, addLining, addWalls, addZone, commit, editable, layoutEditable, pushHistory, undo } from './model.ts';
 import { cancelChoice, chooseCrossings, choiceOpen, type ChoiceHost } from './choice.ts';
 import { cableById } from './geometry.ts';
 import { routeProblems, segmentCrossings, type Route } from './obstacles.ts';
@@ -15,7 +15,7 @@ import { app, snapOn, type Snap } from './state.ts';
 import { clearPointer, render, toast, updateUI } from './ui.ts';
 
 export function wallTap(p: Snap): void {
-  if (!editable()) return;
+  if (!layoutEditable()) return;
   const draft = app.draft;
   if (!draft || draft.type !== 'wall') { app.draft = { type: 'wall', pts: [{ x: p.x!, y: p.y! }] }; }
   else {

@@ -98,6 +98,10 @@ export const MIGRATIONS: Migrations = {
   // v18 → v19 (spec #27, §5.1, §12 т. 2–3): the settings get the Резерв на край (0,15 m at a Рамка or a кутия,
   // 0,5 m at a Табло) and the Запас за кабел и гофре (10 %), from the schema. Nothing to move.
   18: (d) => d,
+  // v19 → v20 (spec #27, §14 т. 13–14): the walls a Повторен внос took away with Откачени обекти on them, none
+  // yet, and the rows of the Доклад for Откачени and moved objects. Nothing to move; the version goes up so an
+  // older app does not drop them.
+  19: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

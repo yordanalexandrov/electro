@@ -11,7 +11,8 @@ export interface XYZ { x: number; y: number; z: number }
 
 /** Ceiling height, m: part of the layout. */
 export const ceilH = (P: Project): number => P.layout.H;
-export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.layout.walls.find((w) => w.id === id);
+/** A wall of the layout, or a gone one an Откачен обект is still on (§14 т. 14). */
+export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.layout.walls.find((w) => w.id === id) ?? P.goneWalls.find((w) => w.id === id);
 export const devById = (P: Project, id: string | null | undefined): Device | undefined => P.devices.find((d) => d.id === id);
 export const cableById = (P: Project, id: string | null | undefined): Cable | undefined => P.cables.find((c) => c.id === id);
 export const holeById = (P: Project, id: string | null | undefined): Hole | undefined => P.holes.find((o) => o.id === id);

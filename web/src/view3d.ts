@@ -327,7 +327,7 @@ export function rebuild3D(): void {
   const hm = mat3('handle', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false, transparent: true, opacity: 0.9 }));
   // on a phone there are no handles (§16 т. 9)
   if (sel && sel.kind === 'cable' && !geometryOff()) { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045 * hsz, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
-  if (sel && sel.kind === 'wall' && !geometryOff()) { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09 * hsz, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
+  if (sel && sel.kind === 'wall' && !geometryOff() && !S.sh3d) { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09 * hsz, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
   overlay3D();
 }
 function addBadge3(m: CheckMark, pos: THREE.Vector3): void {
@@ -581,7 +581,7 @@ function pickDrag3(): Drag | null {
   if (!sel) return null;
   const h = pickHit3(); if (!h) return null; const u = h.object.userData;
   if (sel.kind === 'device' && u.kind === 'device' && u.id === sel.id) return { kind: 'device', id: u.id };
-  if (sel.kind === 'wall' && u.kind === 'wall' && u.id === sel.id) { const w = wallById(S, u.id); const f = floorPt(); if (w && f) return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, start: f }; }
+  if (sel.kind === 'wall' && u.kind === 'wall' && u.id === sel.id && !S.sh3d) { const w = wallById(S, u.id); const f = floorPt(); if (w && f) return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, start: f }; }
   return null;
 }
 function applyDrag3(d: Drag): void {

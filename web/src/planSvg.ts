@@ -97,6 +97,11 @@ export function renderPlan(sc: PlanScene): string {
     out.push(el('rect', { x: -f.w / 2 * view.s, y: -f.d / 2 * view.s, width: f.w * view.s, height: f.d * view.s, transform: `translate(${num(p.x)} ${num(p.y)}) rotate(${num(deg(f.a || 0))})`, fill: 'none', stroke: C.muted, 'stroke-width': 1, 'stroke-dasharray': '3 3', 'stroke-linecap': 'butt' }));
     if (view.s >= 55 && sc.showLabels) out.push(text(p.x, p.y, f.name, { fill: C.muted, size: 10, family: C.font, align: 'center', base: 'middle' }));
   }
+  // where a wall a Повторен внос took away was, while Откачени обекти are on it (§14 т. 14): a thin red dash
+  for (const w of S.goneWalls) {
+    const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2);
+    out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: C.bad, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'data-gone-wall': w.id }));
+  }
   for (const w of S.layout.walls) {
     const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2); const isSel = !!sel && sel.kind === 'wall' && sel.id === w.id;
     const lw = wallWidth(w.th, view.s), look = wallLook(w.material, C);

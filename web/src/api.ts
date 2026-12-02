@@ -80,8 +80,11 @@ export const api = {
   deleteVersion: (id: string, vid: string) => call<void>('DELETE', `/api/projects/${id}/versions/${vid}`),
   /** the Версия becomes the next rev; the state it replaces is kept as an Автоматична Версия */
   restoreVersion: (id: string, vid: string) => call<ProjectWithData>('POST', `/api/projects/${id}/versions/${vid}/restore`),
-  /** the Версия the Пакет (or, with 'bom', the CSV of the сметка) names: the state now, kept as an Автоматична Версия if it changed */
-  printVersion: (id: string, what?: 'bom') => call<VersionMeta>('POST', `/api/projects/${id}/print`, what ? { what } : undefined),
+  /**
+   * the Версия the Пакет (or, with 'bom', the CSV of the сметка) names, or, with 'import', the one „Отмени вноса“
+   * goes back to: the state now, kept as an Автоматична Версия if it changed
+   */
+  printVersion: (id: string, what?: 'bom' | 'import') => call<VersionMeta>('POST', `/api/projects/${id}/print`, what ? { what } : undefined),
   duplicate: (id: string, name?: string) => call<ProjectMeta>('POST', `/api/projects/${id}/duplicate`, name ? { name } : {}),
   /**
    * Writes the whole document. `keepalive` lets the request outlive the page

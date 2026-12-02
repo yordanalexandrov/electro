@@ -90,14 +90,15 @@ export const planSheet: Sheet<Drag> = {
         const h = hitStructure(S, wx, wy, 0); if (h?.kind === 'column' && h.id === c.id) return { kind: 'columnMove', id: c.id, x: c.x, y: c.y };
       }
     }
-    if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { if (Math.hypot(w.x1 - wx, w.y1 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 1 }; if (Math.hypot(w.x2 - wx, w.y2 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 2 }; } }
+    // the walls of a Свързан Проект are only read (ADR 0002)
+    if (sel && sel.kind === 'wall' && !S.sh3d) { const w = wallById(S, sel.id); if (w) { if (Math.hypot(w.x1 - wx, w.y1 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 1 }; if (Math.hypot(w.x2 - wx, w.y2 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 2 }; } }
     if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) { for (let i = 0; i < c.points.length; i++) { const p = c.points[i]!; if (p.kind === 'device') continue; const q = ptRP(S, p); if (Math.hypot(q.x - wx, q.y - wy) <= t) return { kind: 'cablePt', id: c.id, idx: i }; } } }
     // the square of a Клавиш is clicked, not dragged
     if (app.mode === 'lighting' && keyUnder(S, app.view.s, wx, wy)) return null;
     const h = hitAll2(wx, wy)[0];
     if (h && h.kind === 'device') return { kind: 'device', id: h.id };
     if (h && isStructureKind(h.kind)) return null;
-    if (h && h.kind === 'wall' && sel && sel.kind === 'wall' && sel.id === h.id) { const w = wallById(S, h.id)!; return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 }; }
+    if (h && h.kind === 'wall' && sel && sel.kind === 'wall' && sel.id === h.id && !S.sh3d) { const w = wallById(S, h.id)!; return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 }; }
     return null;
   },
   pickAll: (w) => hitAll2(w.x, w.y),

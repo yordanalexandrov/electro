@@ -31,6 +31,11 @@ export interface ImportOptions {
   level?: string | null;
   /** ISO time of the import, for the Доклад */
   now?: string;
+  /**
+   * the point of the file, cm, that becomes (0, 0): the one the first import took, for a Повторен внос
+   * (§14 т. 7, ADR 0002); by default the corner of the walls
+   */
+  origin?: [number, number];
 }
 
 /** Why a file could not be read, said to the user. */
@@ -73,7 +78,7 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
       for (let i = 1; i < pts.length; i++) pieces.push({ sh3dId, a: pts[i - 1]!, b: pts[i]!, th, arc: true });
     } else pieces.push({ sh3dId, a, b, th, arc: false });
   }
-  const ox = Math.min(...pieces.flatMap((p) => [p.a.x, p.b.x])), oy = Math.min(...pieces.flatMap((p) => [p.a.y, p.b.y]));
+  const [ox, oy] = opts.origin ?? [Math.min(...pieces.flatMap((p) => [p.a.x, p.b.x])), Math.min(...pieces.flatMap((p) => [p.a.y, p.b.y]))];
   const m = (v: number) => round(v / 100);
   const P = emptyProject();
   P.name = opts.file.replace(/\.sh3d$/i, '') || P.name;
