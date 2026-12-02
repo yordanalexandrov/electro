@@ -187,7 +187,7 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
   app.projectId = p.id;
   mineShown = false;
   app.S = p.data;
-  app.sel = null; app.draft = null;
+  app.sel = null; app.draft = null; app.lit = null;
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
   sent = null;

@@ -51,6 +51,8 @@ export interface PlanScene {
   mode?: Mode;
   /** the Клавиш being linked with lamps in „Осветление“ (§7 т. 4) */
   litKey?: KeyRef | null;
+  /** the objects a row of „Сметка“ lights: the other Кабели and устройства fade (§12 т. 9); absent or null for none */
+  lit?: Set<string> | null;
 }
 
 /** How a wall of each Материал is drawn: стоманобетон darker, гипсокартон dashed. */
@@ -120,15 +122,16 @@ export function renderPlan(sc: PlanScene): string {
   const shown = sel?.kind === 'circuit' ? sel.id : null;
   const byCircuit = sc.colorBy === 'circuit' || shown !== null;
   const onShown = new Set(shown === null ? [] : S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
+  const unlit = (id: string) => !!sc.lit && !sc.lit.has(id);
   const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
   // in „Осветление“ what is not a lamp or a ключ fades (§7 т. 4)
   const lighting = sc.mode === 'lighting';
   for (const c of S.cables) {
     const circuit = circuitById(S, c.circuitId);
     const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
-    faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
+    faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
   }
-  for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   groups();
   if (fade) out.push('</g>');
   const snap = sc.snap;

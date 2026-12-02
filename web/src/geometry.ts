@@ -1,6 +1,6 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
 import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Wall } from '@electro/shared';
-import { CABLE_RESERVE, cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { beamDetours, holePos } from './structure.ts';
 import { clamp, cm, inPoly } from './util.ts';
 
@@ -78,20 +78,29 @@ function ptLabel(P: Project, p: CablePoint): string {
   if (p.kind === 'hole') return 'Отвор ' + (holeById(P, p.holeId)?.name ?? '?');
   return p.kind === 'floor' ? 'под' : 'таван';
 }
+type Traced = Pick<Cable, 'name' | 'points'> & { segments?: readonly Pick<CableSegment, 'drill'>[] };
+/** The run of the Участък `i` of a Трасе, from point i to point i + 1: horizontal, vertical and round the Греди. */
+function segmentRun(P: Project, c: Traced, i: number) {
+  const a = ptPos(P, c.points[i]!), b = ptPos(P, c.points[i + 1]!);
+  const h = Math.hypot(b.x - a.x, b.y - a.y), v = Math.abs(b.z - a.z);
+  // on the ceiling the Кабел follows each Греда it crosses: side, bottom, side (§8 т. 6); through one with a Пробив it goes straight
+  const drill = c.segments?.[i]?.drill;
+  const detours = isCeil(P, a.z) && isCeil(P, b.z) ? beamDetours(P, a, b).filter((d) => !drill?.[d.beam.id]) : [];
+  const extra = detours.reduce((n, d) => n + d.extra, 0);
+  return { h, v, detours, run: h + v + extra };
+}
+/** The length of each Участък of a Трасе, as `cableLength` adds them up: `runs[i]` from point i to point i + 1. */
+export const segmentRuns = (P: Project, c: Traced): number[] => c.points.slice(1).map((_, i) => segmentRun(P, c, i).run);
 /**
  * Length of a Cable: horizontal run plus every vertical drop between its points, with its derivation.
  * It takes a Трасе being drawn as well: its name, points and the Участъци it has.
  */
-export function cableLength<C extends Pick<Cable, 'name' | 'points'> & { segments?: readonly Pick<CableSegment, 'drill'>[] }>(P: Project, c: C): Derived<number> {
+export function cableLength<C extends Traced>(P: Project, c: C): Derived<number> {
   let L = 0; const runs: number[] = []; const inputs: DerivationInput[] = [];
   for (let i = 1; i < c.points.length; i++) {
-    const pa = c.points[i - 1]!, pb = c.points[i]!; const a = ptPos(P, pa), b = ptPos(P, pb);
-    const h = Math.hypot(b.x - a.x, b.y - a.y), v = Math.abs(b.z - a.z);
-    // on the ceiling the Кабел follows each Греда it crosses: side, bottom, side (§8 т. 6); through one with a Пробив it goes straight
-    const drill = c.segments?.[i - 1]?.drill;
-    const detours = isCeil(P, a.z) && isCeil(P, b.z) ? beamDetours(P, a, b).filter((d) => !drill?.[d.beam.id]) : [];
-    const extra = detours.reduce((n, d) => n + d.extra, 0);
-    L += h + v + extra; runs.push(h + v + extra);
+    const pa = c.points[i - 1]!, pb = c.points[i]!;
+    const { h, v, detours, run } = segmentRun(P, c, i - 1);
+    L += run; runs.push(run);
     const devs = [pa, pb].flatMap((p) => (p.kind === 'device' ? [ptLabel(P, p)] : []));
     inputs.push({
       name: ptLabel(P, pa) + ' → ' + ptLabel(P, pb),
@@ -113,9 +122,9 @@ export function cableLength<C extends Pick<Cable, 'name' | 'points'> & { segment
     },
   };
 }
-/** A length with the reserve for cable and conduit on top (spec #27, §5.1 „Запас за кабел и гофре“). */
-export function withReserve(L: Derived<number>): Derived<number> {
-  const k = 1 + CABLE_RESERVE, value = L.value * k;
+/** A length with the reserve for cable and conduit on top (spec #27, §5.1 „Запас за кабел и гофре“, a setting of the Project). */
+export function withReserve(P: Project, L: Derived<number>): Derived<number> {
+  const margin = P.settings.margin, k = 1 + margin, value = L.value * k;
   return {
     value,
     derivation: {
@@ -124,7 +133,7 @@ export function withReserve(L: Derived<number>): Derived<number> {
       calc: 'Lз = ' + num(L.value) + ' м × ' + num(k) + ' = ' + num(value) + ' м',
       inputs: [
         { name: 'L', value: num(L.value) + ' м', source: { kind: 'calc', label: L.derivation.what } },
-        { name: 'запас', value: num(CABLE_RESERVE * 100, 0) + ' %', source: { kind: 'setting', label: 'Запас за кабел и гофре (подразбиране)' } },
+        { name: 'запас', value: num(margin * 100, 0) + ' %', source: { kind: 'setting', label: 'Запас за кабел и гофре' } },
       ],
       guide: 'chertane#запас',
     },

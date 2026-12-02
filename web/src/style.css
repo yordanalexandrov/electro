@@ -304,3 +304,6 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 .seglist select{min-width:0;font-size:12px}
 .seglist .full{grid-column:1/-1;padding-left:1.5em}
 .seglist input[type=number]{width:4em;padding:2px 5px}
+/* panel „Сметка“ (§12 т. 9, §11 т. 4): a row that hangs on a Нерешена стойност is yellow */
+table.list tr.ures-line td{background:color-mix(in srgb,#ffd21f 30%,var(--panel))}
+table.list.bom tr[data-bom]{cursor:pointer}

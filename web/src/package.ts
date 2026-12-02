@@ -395,7 +395,7 @@ function circuitSheets(inp: Prepared): Sheet[] {
     const title = `Верига ${v.name}`;
     const cableRows = cables.map((c) => {
       const L = cableLength(S, c);
-      return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(cableTypeLabel(c))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(L).value)} м</td></tr>`;
+      return `<tr><td>${swatch(c.color)}${esc(c.name)}</td><td>${esc(cableTypeLabel(c))}</td><td>${fmt(L.value)} м</td><td>${fmt(withReserve(S, L).value)} м</td></tr>`;
     }).join('');
     return {
       title, size: 'A3', scale,

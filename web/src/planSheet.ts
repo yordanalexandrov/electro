@@ -109,7 +109,7 @@ export const planSheet: Sheet<Drag> = {
   // a click on the floor selects its Стая, under everything else
   background: (s) => s.kind === 'room',
   drag: (d, w, start) => applyDrag2(d, w.x, w.y, start),
-  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey }),
+  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey, lit: app.lit }),
 };
 
 /** What an Отвор clicked at (x, y) goes into: a Колона or a Греда under the pointer, else a стоманобетонна стена by it. */

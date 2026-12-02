@@ -95,6 +95,9 @@ export const MIGRATIONS: Migrations = {
   // Табло gets the smallest Корпус its Апарати fit in, until one is chosen, and the подредба from its tree.
   // Nothing to move.
   17: (d) => d,
+  // v18 → v19 (spec #27, §5.1, §12 т. 2–3): the settings get the Резерв на край (0,15 m at a Рамка or a кутия,
+  // 0,5 m at a Табло) and the Запас за кабел и гофре (10 %), from the schema. Nothing to move.
+  18: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

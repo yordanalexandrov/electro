@@ -2,8 +2,9 @@
 // last change, their rows in Грешки, Предупреждения, Приети отклонения and Нерешени, the
 // counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
 // where a Предупреждение is turned off for the whole Project, the Профил на поясите is chosen,
-// and the profile „Достъпна среда“ (Р6), the Праг Р5, the Запълване на Отвор (К7) and the Свободни места в Корпуса (Л9) are set.
-import { CHECK_DELAY_MS, CHECKS, HOLE_FILL, LEVEL_BG, mm2, NFC_SOCKETS, NFC_THICK_MM2, SPARE_SHARE, WET_DISTANCE, type BeltProfile } from '@electro/shared';
+// and the profile „Достъпна среда“ (Р6), the Праг Р5, the Запълване на Отвор (К7), the Свободни места в Корпуса (Л9),
+// the Резерв на край and the Запас за кабел и гофре of the Количествена сметка are set.
+import { CABLE_MARGIN, CHECK_DELAY_MS, CHECKS, END_RESERVE, HOLE_FILL, PANEL_RESERVE, LEVEL_BG, mm2, NFC_SOCKETS, NFC_THICK_MM2, SPARE_SHARE, WET_DISTANCE, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
 import { checkPlace, sourceText, UNRESOLVED_PLACE } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
@@ -241,6 +242,22 @@ const SETTINGS: Setting[] = [{
   source: 'Решението „Изглед отпред на таблото“ (§5.1 и §6 т. 7 на спецификацията).',
   affects: 'Предупреждението Л9 за всяко Табло и Корпусите, които Грешката Л8 предлага: те оставят и тази резерва.',
   guide: checkPlace({ id: 'Л9' }),
+}, {
+  id: 'reserve',
+  label: 'Резерв на край',
+  what: 'Колко кабел се добавя в Количествената сметка на всеки край на Кабел: при Табло и при всеки друг край, и свободен.',
+  byDefault: `${cm(END_RESERVE)} cm на всеки край и ${cm(PANEL_RESERVE)} cm при Табло: за свързване в кутията и за разпределяне в Таблото.`,
+  source: 'Решението „Количествена сметка“ (§5.1 и §12 т. 2 на спецификацията).',
+  affects: 'Метрите на всяка Позиция „Кабел“ в панела „Сметка“ и Обяснението им.',
+  guide: 'kolichestvena-smetka#кабел',
+}, {
+  id: 'margin',
+  label: 'Запас за кабел и гофре',
+  what: 'Каква част от дължината се добавя отгоре на всеки Кабел и на гофрето за рязане, свързване и неравности по пътя.',
+  byDefault: `${CABLE_MARGIN * 100} %: обичайният запас при количествена сметка.`,
+  source: 'Решението „Количествена сметка“ (§5.1 и §12 т. 2–3 на спецификацията).',
+  affects: 'Метрите на Позициите „Кабел“ и „Гофре“ в панела „Сметка“ и колоната „+ запас“ в „Списък“.',
+  guide: 'chertane#запас',
 }];
 
 const PROFILES: { id: BeltProfile; label: string }[] = [
@@ -275,6 +292,8 @@ export function openSettings(): void {
     ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
     ${settingHtml(SETTINGS[8]!, `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
     ${settingHtml(SETTINGS[9]!, `<div class="setlist"><label><input type="number" id="setSpare" min="0" max="100" step="5" inputmode="numeric" value="${Math.round(set.spareShare * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml(SETTINGS[10]!, `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm на всеки край без Табло</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
+    ${settingHtml(SETTINGS[11]!, `<div class="setlist"><label><input type="number" id="setMargin" min="0" max="100" step="1" inputmode="numeric" value="${Math.round(set.margin * 100)}"${ro}> %</label></div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -328,6 +347,19 @@ export function openSettings(): void {
     if (!(v >= 0 && v <= 1)) { input.value = String(Math.round(app.S.settings.spareShare * 100)); toast('Свободните места са между 0 и 100 %.'); return; }
     if (!editable()) { openSettings(); return; }
     pushHistory(); app.S.settings.spareShare = v; commit(); runChecks();
+  };
+  const reserve = (id: string, key: 'endReserve' | 'panelReserve') => $<HTMLInputElement>(id).onchange = (e) => {
+    const input = e.target as HTMLInputElement, v = parseFloat(input.value.replace(',', '.')) / 100;
+    if (!(v >= 0)) { input.value = String(cm(app.S.settings[key])); toast('Резервът не може да е отрицателен.'); return; }
+    if (!editable()) { openSettings(); return; }
+    pushHistory(); app.S.settings[key] = v; commit();
+  };
+  reserve('setEnd', 'endReserve'); reserve('setPanelEnd', 'panelReserve');
+  $<HTMLInputElement>('setMargin').onchange = (e) => {
+    const input = e.target as HTMLInputElement, v = parseFloat(input.value.replace(',', '.')) / 100;
+    if (!(v >= 0 && v <= 1)) { input.value = String(Math.round(app.S.settings.margin * 100)); toast('Запасът е между 0 и 100 %.'); return; }
+    if (!editable()) { openSettings(); return; }
+    pushHistory(); app.S.settings.margin = v; commit();
   };
   $('mNo').onclick = closeModal;
 }

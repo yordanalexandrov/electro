@@ -7,6 +7,7 @@ import { cableShown, projectShown } from './shown.ts';
 import { circuitIB, circuitKind, circuitName, deviceCircuits, panelIB } from './circuits.ts';
 import { cableIZ, circuitIZ, minSection, protection } from './rating.ts';
 import { controlOf } from './lighting.ts';
+import { bom } from './bom.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -36,6 +37,22 @@ describe('the computed values the panel shows', () => {
       expect(d.what).not.toBe('');
       expect(d.formula).not.toBe('');
       expect(d.calc.endsWith('= ' + num(value) + ' м')).toBe(true);
+      expect(d.inputs.length).toBeGreaterThan(0);
+      for (const i of d.inputs) expect(i.source.label).not.toBe('');
+      expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('the quantities of the Количествена сметка', () => {
+  it('each have a derivation that ends in the shown number and leads into the Ръководство', () => {
+    const P = sampleProject();
+    const lines = (['room', 'circuit', 'total'] as const).flatMap((by) => bom(P, by).flatMap((g) => g.lines));
+    expect(lines.length).toBeGreaterThan(20);
+    for (const { qty: { value, derivation: d }, unit } of lines) {
+      expect(d.what).not.toBe('');
+      expect(d.formula).not.toBe('');
+      expect(d.calc.endsWith(`= ${num(value, 0)} ${unit}`)).toBe(true);
       expect(d.inputs.length).toBeGreaterThan(0);
       for (const i of d.inputs) expect(i.source.label).not.toBe('');
       expect(places).toContain(d.guide);

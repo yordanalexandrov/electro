@@ -1,4 +1,4 @@
-// Project document, schema v18. Plan coordinates in metres:
+// Project document, schema v19. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -615,6 +615,13 @@ export const HOLE_FILL = 0.4;
 /** The default of Свободни места в Корпуса (Л9, §5.1): 20 % of the places for the Вериги to come. */
 export const SPARE_SHARE = 0.2;
 
+/**
+ * The defaults of the reserves of the Количествена сметка (§5.1, §12 т. 2–3): Резерв на край, m, at every end
+ * of a Кабел but a Табло (a free point too) and at a Табло, and the Запас за кабел и гофре, a share.
+ */
+export const END_RESERVE = 0.3;
+export const PANEL_RESERVE = 0.5;
+export const CABLE_MARGIN = 0.1;
 /** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */
 export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
@@ -638,6 +645,12 @@ export const ProjectSettingsSchema = z.object({
   holeFill: z.number().positive().max(1).default(HOLE_FILL),
   /** Свободни места в Корпуса (Л9): under this share of the places of the Корпус free, a Табло has too little reserve */
   spareShare: z.number().min(0).max(1).default(SPARE_SHARE),
+  /** Резерв на край, m: what a Кабел gets on top at an end at a Рамка or a кутия (§12 т. 2) */
+  endReserve: z.number().min(0).default(END_RESERVE),
+  /** Резерв на край, m: what a Кабел gets on top at an end at a Табло (§12 т. 2) */
+  panelReserve: z.number().min(0).default(PANEL_RESERVE),
+  /** Запас за кабел и гофре: the share a Кабел and a гофре get on top of their length (§12 т. 2–3) */
+  margin: z.number().min(0).max(1).default(CABLE_MARGIN),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 

@@ -13,6 +13,7 @@ import type { Mode } from './structure.ts';
 import type { KeyRef } from './lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 import type { LiningAt, ZoneAt } from './cavity.ts';
+import type { BomBy } from './bom.ts';
 
 export type { Selection };
 
@@ -67,6 +68,10 @@ export const app = {
   checks: { errors: [], warnings: [], accepted: [], unresolved: [], keep: [] } as CheckReport,
   /** show the Предупреждения on every object, not only on the selected one (§10 т. 6) */
   showAllWarnings: false,
+  /** the breakdown of the panel „Сметка“ (§12 т. 9): по Стаи by default */
+  bomBy: 'room' as BomBy,
+  /** the objects a row of „Сметка“ lights: the rest fades on the Plan and in 3D (§12 т. 9); null for none */
+  lit: null as Set<string> | null,
   draft: null as Draft | null,
   hover: null as { wx: number; wy: number; snap: Snap | null } | null, // 2D
   showGrid: true,

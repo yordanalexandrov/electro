@@ -86,7 +86,7 @@ describe('cable length', () => {
   it('explains the length with the reserve from the 10 % default', () => {
     const p = room();
     const c = { id: 'c', name: 'К', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 0, y: 1 }, { kind: 'ceiling', x: 2, y: 1 }] } as Cable;
-    const r = withReserve(cableLength(p, c));
+    const r = withReserve(p, cableLength(p, c));
     expect(r.value).toBeCloseTo(2.2, 9);
     expect(r.derivation.calc).toBe('Lз = 2,00 м × 1,10 = 2,20 м');
     expect(r.derivation.inputs.map((i) => i.source.kind)).toEqual(['calc', 'setting']);

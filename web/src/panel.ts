@@ -1,6 +1,6 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
 import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type Hole, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
-import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
+import { cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
@@ -14,12 +14,13 @@ import { fmtDate, originText } from './origin.ts';
 import { reportRowHtml } from './report.ts';
 import { app } from './state.ts';
 import { C, readColors } from './theme.ts';
-import { openElevation, render, setMode, toast, updateUI } from './ui.ts';
+import { openElevation, rebuild, render, setMode, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
 import { derivedOver } from './unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
+import { renderBom } from './bomPanel.ts';
 import type { SelKind } from './validate.ts';
 import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, panelPropsHtml, renderBoards } from './boardsPanel.ts';
 import { breakerById, circuitById } from './circuits.ts';
@@ -45,7 +46,7 @@ function drawElevationPreview(box: HTMLElement, w: Wall): void {
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
 export function renderSide(): void {
-  renderProps(); bindUnresolved($('tab-props')); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBoards(); renderGroups();
+  renderProps(); bindUnresolved($('tab-props')); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBom(); renderBoards(); renderGroups();
   for (const tab of ['props', 'list', 'groups']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
 }
 /** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
@@ -477,7 +478,7 @@ function renderList(): void {
   const el = $('tab-list'); const shown = projectShown(S); const tot = shown.total;
   const selIs = (k: SelKind, id: string) => app.sel && app.sel.kind === k && app.sel.id === id ? 'sel' : '';
   el.innerHTML = `<h3>Кабели по тип</h3>
-    <table class="list"><tr><th>Тип</th><th class="num">м</th><th class="num">+${CABLE_RESERVE * 100} %</th></tr>
+    <table class="list"><tr><th>Тип</th><th class="num">м</th><th class="num">+${num(S.settings.margin * 100, 0)} %</th></tr>
     ${shown.byType.map(([k, L]) => { const c = S.cables.find((x) => cableTypeLabel(x) === k); return `<tr><td><span class="swatch" style="background:${sectionColour(c?.section ?? 0)}"></span>${esc(k)}</td>${calcCell('type:' + k, L.length)}${calcCell('type+:' + k, L.withReserve)}</tr>${calcDetail(3, [['type:' + k, L.length], ['type+:' + k, L.withReserve]])}`; }).join('')}
     <tr><td><b>Общо</b></td>${calcCell('all', tot.length, true)}${calcCell('all+', tot.withReserve, true)}</tr>${calcDetail(3, [['all', tot.length], ['all+', tot.withReserve]])}</table>
     <h3 class="sec">Кабели</h3>
@@ -490,7 +491,10 @@ function renderList(): void {
 }
 export function showTab(name: string): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  ['props', 'boards', 'groups', 'checks', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
+  ['props', 'boards', 'groups', 'checks', 'bom', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
+  // the objects a row of „Сметка“ lit fade back when the panel goes
+  if (name !== 'bom' && app.lit) { app.lit = null; rebuild(); }
+  if (name === 'bom') renderBom();
 }
 /** The tab the side panel shows now. */
 export const currentTab = (): string => document.querySelector<HTMLElement>('.tabs button.on')?.dataset.tab ?? 'props';
