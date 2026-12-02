@@ -95,4 +95,4 @@
 .bomprint th{background:#eee}
 .bomprint .num{text-align:right;white-space:nowrap}
 .bomprint tr{break-inside:avoid}
-.bomprint tr.unresolved td{background:#ffe066}
+.bomprint tr.ures-line td{background:#ffe066}

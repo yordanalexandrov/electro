@@ -2,7 +2,7 @@
 // and not kept. Each Позиция has a stable `ключ` from its вид and parameters (`cable:СВТ:3x2.5`), and the
 // same Позиции add up. Every quantity carries its derivation (ADR 0001): the objects it comes from, each
 // with its own numbers, and the settings it reads. Pure functions of the Project.
-import { BREAKER_KINDS_BG, enclosureText, mm2, num, type Breaker, type Cable, type CablePoint, type CableSegment, type Derivation, type DerivationInput, type Derived, type Device, type Frame, type Module, type Project } from '@electro/shared';
+import { BREAKER_KINDS_BG, type BreakerKind, enclosureText, mm2, num, type Breaker, type Cable, type CablePoint, type CableSegment, type Derivation, type DerivationInput, type Derived, type Device, type Frame, type Module, type Project } from '@electro/shared';
 import { liningAt } from './cavity.ts';
 import { boxInCavity, effectiveSegments } from './cavityChecks.ts';
 import { circuitById, circuitLabel, deviceCircuits, powerText } from './circuits.ts';
@@ -17,6 +17,12 @@ import { groupKeys } from './lighting.ts';
 const GUIDE = 'kolichestvena-smetka';
 
 export type BomUnit = 'м' | 'бр.';
+/**
+ * The kind of a Позиция: it sets its place in the сметка, the settings its Обяснение reads and its place in the
+ * Ръководство. The `key` stays only for identity and summing.
+ */
+export type BomKind = 'cable' | 'conduit' | 'box-flush' | 'box-junction' | 'box-cover' | 'frame' | 'module-socket' | 'module-switch'
+  | 'module-blank' | `breaker-${BreakerKind}` | 'enclosure' | 'kit';
 /** The breakdown of the сметка (§12 т. 9): по Стаи (the default), по Вериги or обща. */
 export type BomBy = 'room' | 'circuit' | 'total';
 
@@ -26,6 +32,7 @@ export type BomBy = 'room' | 'circuit' | 'total';
  * in the Обяснение of the Позиция. This is the row of the CSV (§12 т. 10).
  */
 export interface BomItem {
+  kind: BomKind;
   key: string;
   name: string;
   unit: BomUnit;
@@ -43,6 +50,7 @@ export interface BomItem {
 
 /** A row of the panel: a Позиция with its quantity, rounded as the rule says, and its derivation. */
 export interface BomLine {
+  kind: BomKind;
   key: string;
   name: string;
   unit: BomUnit;
@@ -55,10 +63,10 @@ export interface BomLine {
 /** The Позиции of one Стая, one Верига or of all: `id` null is „без Стая“, „без Верига“ or „общо“. */
 export interface BomGroup { id: string | null; title: string; lines: BomLine[] }
 
-/** The order of the kinds of Позиция in the сметка, by the start of their ключ. */
-const ORDER = ['cable:', 'conduit:', 'box:flush', 'box:junction', 'box:cover', 'frame:', 'module:socket', 'module:switch', 'module:blank',
-  'breaker:main', 'breaker:rcd', 'breaker:rcbo', 'breaker:mcb', 'breaker:spd', 'enclosure:', 'kit:'];
-const rank = (key: string) => ORDER.findIndex((p) => key.startsWith(p));
+/** The order of the kinds of Позиция in the сметка. */
+const ORDER: readonly BomKind[] = ['cable', 'conduit', 'box-flush', 'box-junction', 'box-cover', 'frame', 'module-socket', 'module-switch', 'module-blank',
+  'breaker-main', 'breaker-rcd', 'breaker-rcbo', 'breaker-mcb', 'breaker-spd', 'enclosure', 'kit'];
+const rank = (kind: BomKind) => ORDER.indexOf(kind);
 
 /** A length the Bulgarian way, with no trailing zeros: „6,5 м“, „0,15 м“, „7 м“. */
 const metres = (v: number) => trim(v) + ' м';
@@ -109,7 +117,7 @@ function cableItems(P: Project): BomItem[] {
     const withEnds = L + ends.reduce((n, r) => n + r.value, 0), withMargin = withEnds * k, qty = upToTenth(withMargin);
     const label = `L = ${metres(L)} по Трасето${ends.map((r) => ` + ${metres(r.value)} (${r.label})`).join('')} = ${metres(withEnds)}; × ${trim(k)} = ${metres(withMargin)}; нагоре до 0,1 м → ${metres(qty)}`;
     return {
-      key: cableKey(c), name: `Кабел ${c.kind} ${c.cores}×${mm2(c.section)}`, unit: 'м' as const, qty,
+      kind: 'cable', key: cableKey(c), name: `Кабел ${c.kind} ${c.cores}×${mm2(c.section)}`, unit: 'м' as const, qty,
       room: cableRoom(P, c), circuit: c.circuitId, ids: [c.id], unresolved: unresolvedCable(c), fix: { kind: 'cable', id: c.id },
       input: { name: c.name, value: metres(qty), source: { kind: 'calc', label } },
     };
@@ -169,7 +177,7 @@ function conduitItems(P: Project): BomItem[] {
     const sum = o.runs.reduce((n, r) => n + r.run, 0), withMargin = sum * k, qty = upToTenth(withMargin);
     const label = `в тръба, участъци ${o.runs.map((r) => r.i + 1).join(', ')}: ${o.runs.map((r) => trim(r.run)).join(' + ')} = ${metres(sum)}; × ${trim(k)} = ${metres(withMargin)}; нагоре до 0,1 м → ${metres(qty)}; ${[...o.notes].join('; ')}`;
     return {
-      key: o.key, name: o.name, unit: 'м' as const, qty, room: cableRoom(P, o.c), circuit: o.c.circuitId, ids: [o.c.id], unresolved: o.unresolved, fix: { kind: 'cable', id: o.fix.id },
+      kind: 'conduit', key: o.key, name: o.name, unit: 'м' as const, qty, room: cableRoom(P, o.c), circuit: o.c.circuitId, ids: [o.c.id], unresolved: o.unresolved, fix: { kind: 'cable', id: o.fix.id },
       input: { name: o.c.name, value: metres(qty), source: { kind: 'calc', label } },
     };
   });
@@ -178,9 +186,9 @@ function conduitItems(P: Project): BomItem[] {
 // ——— Кутии, Рамки и Модули (§12 т. 4–5) ———
 
 /** A count of one object: its piece of a Позиция counted in бр. */
-function counted(P: Project, d: Device, key: string, name: string, qty: number, why: string, unresolved = false): BomItem {
+function counted(P: Project, d: Device, kind: BomKind, key: string, name: string, qty: number, why: string, unresolved = false): BomItem {
   return {
-    key, name, unit: 'бр.', qty, room: roomOfDevice(P, d), circuit: circuitOfDevice(P, d), ids: [d.id], unresolved,
+    kind, key, name, unit: 'бр.', qty, room: roomOfDevice(P, d), circuit: circuitOfDevice(P, d), ids: [d.id], unresolved,
     input: { name: d.name, value: `${qty} бр.`, source: { kind: 'field', label: why } },
   };
 }
@@ -203,14 +211,14 @@ function boxItems(P: Project): BomItem[] {
   for (const d of P.devices) {
     if (d.type === 'frame') {
       const hollow = hollowWall(P, d);
-      out.push(counted(P, d, `box:flush:${hollow ? 'hollow' : 'masonry'}`, `Конзолна кутия Ø68, ${hollow ? 'за кухи стени' : 'за зидана стена'}`, d.slots,
+      out.push(counted(P, d, 'box-flush', `box:flush:${hollow ? 'hollow' : 'masonry'}`, `Конзолна кутия Ø68, ${hollow ? 'за кухи стени' : 'за зидана стена'}`, d.slots,
         `Рамка ${d.name}: ${d.slots} ${d.slots === 1 ? 'място' : 'места'}, по една кутия на място; ${hollow ?? 'стената е зидана'}`));
     } else if (d.type === 'box') {
       const cv = boxInCavity(P, d), hollow = hollowWall(P, d);
       const kind = cv?.kind === 'ceiling' ? 'ceiling' : cv?.kind === 'lining' || hollow ? 'hollow' : 'plaster';
       const where = cv?.kind === 'ceiling' ? `в Окачен таван ${cv.ceiling.name}` : cv?.kind === 'lining' ? `зад Обшивка ${cv.lining.name}` : hollow ?? (d.wallId ? 'на зидана стена' : 'на тавана');
-      out.push(counted(P, d, `box:junction:${kind}:${JUNCTION_SIZE}`, `Разклонителна кутия 100×100, ${JUNCTION[kind]}`, 1, `Разклонителна кутия ${d.name}: ${where}; размер 100×100 по подразбиране`));
-      if (d.access) out.push(counted(P, d, 'box:cover', 'Ревизионен капак', 1, `Разклонителна кутия ${d.name} е „с ревизионен отвор“`));
+      out.push(counted(P, d, 'box-junction', `box:junction:${kind}:${JUNCTION_SIZE}`, `Разклонителна кутия 100×100, ${JUNCTION[kind]}`, 1, `Разклонителна кутия ${d.name}: ${where}; размер 100×100 по подразбиране`));
+      if (d.access) out.push(counted(P, d, 'box-cover', 'box:cover', 'Ревизионен капак', 1, `Разклонителна кутия ${d.name} е „с ревизионен отвор“`));
     }
   }
   return out;
@@ -248,13 +256,13 @@ function frameItems(P: Project): BomItem[] {
   const out: BomItem[] = [];
   for (const d of P.devices) {
     if (d.type !== 'frame') continue;
-    out.push(counted(P, d, `frame:${d.slots}`, `Рамка ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`, 1, `Рамка ${d.name}: ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`));
+    out.push(counted(P, d, 'frame', `frame:${d.slots}`, `Рамка ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`, 1, `Рамка ${d.name}: ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`));
     d.modules.forEach((m, i) => {
-      if (m.kind === 'socket') out.push(counted(P, d, `module:socket:${m.socket}`, SOCKETS[m.socket], 1, `Модул ${i + 1} на Рамка ${d.name}: гнездо`));
-      else { const s = switchKind(P, d, m); out.push(counted(P, d, `module:switch:${s.kind}`, SWITCHES[s.kind], 1, `Модул ${i + 1} на Рамка ${d.name}: ${s.why}`)); }
+      if (m.kind === 'socket') out.push(counted(P, d, 'module-socket', `module:socket:${m.socket}`, SOCKETS[m.socket], 1, `Модул ${i + 1} на Рамка ${d.name}: гнездо`));
+      else { const s = switchKind(P, d, m); out.push(counted(P, d, 'module-switch', `module:switch:${s.kind}`, SWITCHES[s.kind], 1, `Модул ${i + 1} на Рамка ${d.name}: ${s.why}`)); }
     });
     const free = freeSlots(d);
-    if (free > 0) out.push(counted(P, d, 'module:blank', 'Заглушка', free, `Рамка ${d.name}: ${free} ${free === 1 ? 'празно място' : 'празни места'}`));
+    if (free > 0) out.push(counted(P, d, 'module-blank', 'module:blank', 'Заглушка', free, `Рамка ${d.name}: ${free} ${free === 1 ? 'празно място' : 'празни места'}`));
   }
   return out;
 }
@@ -279,7 +287,7 @@ function boardItems(P: Project): BomItem[] {
     const panel = devById(P, b.panelId), { key, name } = breakerPosition(b);
     const circuit = P.circuits.find((c) => c.breakerId === b.id) ?? null;
     out.push({
-      key, name, unit: 'бр.', qty: 1, room: null, circuit: circuit?.id ?? null, ids: [b.panelId], unresolved: !!b.unresolved, fix: { kind: 'breaker', id: b.id },
+      kind: `breaker-${b.kind}`, key, name, unit: 'бр.', qty: 1, room: null, circuit: circuit?.id ?? null, ids: [b.panelId], unresolved: !!b.unresolved, fix: { kind: 'breaker', id: b.id },
       input: { name: b.name || BREAKER_KINDS_BG[b.kind], value: '1 бр.', source: { kind: 'field', label: `Апарат ${b.name || BREAKER_KINDS_BG[b.kind]} в Табло ${panel?.name ?? '?'}` } },
     });
   }
@@ -287,12 +295,12 @@ function boardItems(P: Project): BomItem[] {
     if (d.type !== 'panel') continue;
     const e = enclosureOf(P, d), one = { ...e, count: 1 }, n = placesIn(e);
     const how = d.enclosure ? 'избран в свойствата на Таблото' : 'автоматичен: най-малкият, в който Апаратите се събират';
-    const item = (key: string, name: string, qty: number, label: string): BomItem => ({
-      key, name, unit: 'бр.', qty, room: null, circuit: null, ids: [d.id], unresolved: false,
+    const item = (kind: BomKind, key: string, name: string, qty: number, label: string): BomItem => ({
+      kind, key, name, unit: 'бр.', qty, room: null, circuit: null, ids: [d.id], unresolved: false,
       input: { name: `Табло ${d.name}`, value: `${qty} бр.`, source: { kind: 'field', label } },
     });
-    out.push(item(`enclosure:flush:${e.rows}x${e.modules}`, `Табло за вграждане, ${enclosureText(one)}, ${placesIn(one)} DIN модула`, e.count, `${enclosureText(e)}, ${how}`));
-    out.push(item(`kit:${n}`, `Комплект за табло ${n} DIN модула`, 1, `един за Таблото; ${enclosureText(e)} = ${n} DIN модула (N- и PE-шина, гребенна шина, DIN шина)`));
+    out.push(item('enclosure', `enclosure:flush:${e.rows}x${e.modules}`, `Табло за вграждане, ${enclosureText(one)}, ${placesIn(one)} DIN модула`, e.count, `${enclosureText(e)}, ${how}`));
+    out.push(item('kit', `kit:${n}`, `Комплект за табло ${n} DIN модула`, 1, `един за Таблото; ${enclosureText(e)} = ${n} DIN модула (N- и PE-шина, гребенна шина, DIN шина)`));
   }
   return out;
 }
@@ -303,18 +311,21 @@ export function bomItems(P: Project): BomItem[] {
 }
 
 /** The settings a Позиция reads, as the inputs of its Обяснение. */
-function settingInputs(P: Project, key: string): DerivationInput[] {
+function settingInputs(P: Project, kind: BomKind): DerivationInput[] {
   const margin: DerivationInput = { name: 'Запас за кабел и гофре', value: trim(P.settings.margin * 100) + ' %', source: { kind: 'setting', label: 'Запас за кабел и гофре (Настройки на Проекта)' } };
-  if (key.startsWith('conduit:')) return [margin];
-  if (!key.startsWith('cable:')) return [];
+  if (kind === 'conduit') return [margin];
+  if (kind !== 'cable') return [];
   return [
     { name: 'Резерв на край при Табло', value: metres(P.settings.panelReserve), source: { kind: 'setting', label: 'Резерв на край: Табло (Настройки на Проекта)' } },
     { name: 'Резерв на край при устройство', value: metres(P.settings.endReserve), source: { kind: 'setting', label: 'Резерв на край: Рамка, кутия, лампа или Извод (Настройки на Проекта)' } },
     margin,
   ];
 }
-const PLACE: Record<string, string> = {
-  cable: 'кабел', conduit: 'гофре', box: 'кутии', frame: 'рамки-и-модули', module: 'рамки-и-модули', breaker: 'табла', enclosure: 'табла', kit: 'табла',
+/** The place of each kind in the Ръководство. */
+const PLACE: Record<BomKind, string> = {
+  cable: 'кабел', conduit: 'гофре', 'box-flush': 'кутии', 'box-junction': 'кутии', 'box-cover': 'кутии', frame: 'рамки-и-модули',
+  'module-socket': 'рамки-и-модули', 'module-switch': 'рамки-и-модули', 'module-blank': 'рамки-и-модули', 'breaker-main': 'табла',
+  'breaker-rcd': 'табла', 'breaker-rcbo': 'табла', 'breaker-mcb': 'табла', 'breaker-spd': 'табла', enclosure: 'табла', kit: 'табла',
 };
 
 /** A Позиция made of `items`, all of one ключ: a length summed and up to a whole metre (§12 т. 2), a count summed. */
@@ -326,11 +337,11 @@ function lineOf(P: Project, items: BomItem[]): BomLine {
     what: 'Количество: ' + first.name,
     formula: metre ? 'Q = ⌈Σ Lк⌉: сборът от дължините по обектите, нагоре до цял метър' : 'Q = Σ бройките по обектите',
     calc: metre ? `⌈${parts}⌉ = ${num(value, 0)} м` : `Q = ${parts} = ${num(value, 0)} бр.`,
-    inputs: [...items.map((i) => i.input), ...settingInputs(P, first.key)],
-    guide: `${GUIDE}#${PLACE[first.key.split(':')[0]!]}`,
+    inputs: [...items.map((i) => i.input), ...settingInputs(P, first.kind)],
+    guide: `${GUIDE}#${PLACE[first.kind]}`,
   };
   return {
-    key: first.key, name: first.name, unit: first.unit, qty: { value, derivation },
+    kind: first.kind, key: first.key, name: first.name, unit: first.unit, qty: { value, derivation },
     ids: [...new Set(items.flatMap((i) => i.ids))], unresolved: items.some((i) => i.unresolved),
     fix: items.find((i) => i.unresolved && i.fix)?.fix ?? null,
   };
@@ -341,7 +352,7 @@ function linesOf(P: Project, items: BomItem[]): BomLine[] {
   const by = new Map<string, BomItem[]>();
   for (const i of items) by.set(i.key, [...(by.get(i.key) ?? []), i]);
   return [...by.values()].map((g) => lineOf(P, g))
-    .sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key, 'en', { numeric: true }));
+    .sort((a, b) => rank(a.kind) - rank(b.kind) || a.key.localeCompare(b.key, 'en', { numeric: true }));
 }
 
 /**

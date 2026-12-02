@@ -30,10 +30,10 @@ function lineHtml(g: BomGroup, l: BomLine): string {
     <tr class="explain" ${explainAttrs(key)}><td colspan="3"><div class="small muted">Откъде идва количеството</div>${explanationHtml(l.qty.derivation)}</td></tr>`;
 }
 
-function consumersHtml(): string {
+/** The table „Консуматори“ (§12 т. 7), the same in the panel and in the print; a нерешена мощност is yellow. */
+function consumersTable(tableClass: string): string {
   const rows = bomConsumers(app.S);
-  return `<h4>Консуматори</h4><p class="small muted">Лампите и Уредите не са Позиции. Списъкът е само за сведение.</p>
-    <table class="list"><tr><th>Консуматор</th><th>Стая</th><th class="num">Мощност</th><th>Верига</th></tr>
+  return `<table class="${tableClass}"><tr><th>Консуматор</th><th>Стая</th><th class="num">Мощност</th><th>Верига</th></tr>
     ${rows.map((r) => `<tr${r.unresolved ? ' class="ures-line" title="Нерешена мощност"' : ''}><td>${esc(r.name)}</td><td>${esc(r.room)}</td><td class="num">${esc(r.power)}</td><td>${esc(r.circuit)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Няма лампи и Уреди.</td></tr>'}</table>`;
 }
 
@@ -48,7 +48,8 @@ export function renderBom(): void {
     <p class="small muted">Клик на ред осветява обектите му в Плана и в 3D. ⓘ показва откъде идва количеството. Жълтите редове зависят от Нерешена стойност: клик на такъв ред отваря мястото, където тя се решава.</p>
     ${groups.map((g) => `<h4>${esc(g.title)}</h4>
       <table class="list bom"><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th></tr>${g.lines.map((l) => lineHtml(g, l)).join('')}</table>`).join('') || '<p class="muted small">Няма Позиции.</p>'}
-    ${consumersHtml()}
+    <h4>Консуматори</h4><p class="small muted">Лампите и Уредите не са Позиции. Списъкът е само за сведение.</p>
+    ${consumersTable('list')}
     <div class="row"><button type="button" id="bomPrint">Печат</button></div>`;
   bindExplanations(el, (place) => openGuide(place, 'bom'));
   el.querySelectorAll<HTMLButtonElement>('[data-bomby]').forEach((b) => b.onclick = () => { app.bomBy = b.dataset.bomby as BomBy; app.lit = null; rebuild(); renderBom(); });
@@ -66,14 +67,12 @@ export function renderBom(): void {
 /** „Печат“ (§12 т. 9): only the сметка, on A4, through the print of the browser. */
 function printBom(): void {
   const S = app.S, groups = bom(S, app.bomBy), by = BY.find((b) => b.id === app.bomBy)!.label;
-  const consumers = bomConsumers(S);
   $('printRoot').innerHTML = `<div class="bomprint">
     <h1>Количествена сметка</h1>
     <p class="muted">${esc(S.name)} · ${esc(fmtDate(new Date().toISOString()))} · разбивка ${esc(by)}</p>
     ${groups.map((g) => `<h3>${esc(g.title)}</h3><table><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th><th>Откъде идва количеството</th></tr>
-      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="unresolved"' : ''}><td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(l.qty.derivation.calc)}: ${esc(l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; '))}</td></tr>`).join('')}</table>`).join('')}
-    <h3>Консуматори</h3><table><tr><th>Консуматор</th><th>Стая</th><th class="num">Мощност</th><th>Верига</th></tr>
-      ${consumers.map((r) => `<tr${r.unresolved ? ' class="unresolved"' : ''}><td>${esc(r.name)}</td><td>${esc(r.room)}</td><td class="num">${esc(r.power)}</td><td>${esc(r.circuit)}</td></tr>`).join('')}</table>
+      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="ures-line"' : ''}><td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(l.qty.derivation.calc)}: ${esc(l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; '))}</td></tr>`).join('')}</table>`).join('')}
+    <h3>Консуматори</h3>${consumersTable('')}
   </div>`;
   // the same print root and class as the Пакет: `afterprint` empties it and shows the app again
   document.body.classList.add('printing-package');
