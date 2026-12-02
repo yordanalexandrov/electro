@@ -6,14 +6,14 @@
 // - E · Колони: a column per Верига with only short values under it, the names in a table of their own;
 // - D · Обзор + дърво: a sheet with a box per ДТЗ, then a tree with a row per Верига and all its values.
 // When it does not fit, it goes on to the next sheet, and the group of a ДТЗ is not split between sheets.
-import { BREAKER_KINDS_BG, enclosureText, mm2, num, OVERCURRENT_KINDS, unresolvedOr, type Breaker, type Cable, type Circuit, type Project } from '@electro/shared';
+import { BREAKER_KINDS_BG, breakerUnresolved as unresolvedOf, enclosureText, mm2, num, OVERCURRENT_KINDS, unresolvedOr, type Breaker, type Cable, type Circuit, type Project } from '@electro/shared';
 import { boardTree } from './boards.ts';
 import { breakerLabel, circuitColour, circuitIB, circuitLabel, circuitName, consumers, CIRCUIT_KINDS, circuitKind, fedPanels, feedOf, panelIB, rcdsAboveBreaker } from './circuits.ts';
 import { frontLayout, frontScene, placesIn, type Panel } from './front.ts';
 import { renderFront } from './frontSvg.ts';
 import type { Sheet } from './package.ts';
 import { circuitIZ } from './rating.ts';
-import { PRINT_INK } from './theme.ts';
+import { PRINT_INK, UNRESOLVED_YELLOW } from './theme.ts';
 import { derivedOver, unresolvedReach, unresolvedValues, type UnresolvedField } from './unresolved.ts';
 import { num as attr } from './svg.ts';
 import { esc } from './util.ts';
@@ -59,7 +59,6 @@ interface SldBlock {
 interface SldHead { supply: string; main: Cell | null; spd: string | null }
 
 /** The yellow of a Нерешена стойност, as `.unresolved` in package.css. */
-const YELLOW = '#ffe066';
 const TONE: Record<NonNullable<Cell['tone']>, string> = { ok: '#2e7d32', bad: '#c62828', unresolved: '#111' };
 
 /** The rating of an Апарат without its name and kind: „B16“, „B10 | B16“, „40 A / 30 mA A“. */
@@ -69,7 +68,7 @@ const cableShort = (c: Cable): string => {
   const sq = (v: number) => mm2(v).replace(' mm²', '');
   return `${c.kind} ${unresolvedOr(c.unresolved?.cores, c.cores, String)}×${unresolvedOr(c.unresolved?.section, c.section, sq)}`;
 };
-const breakerUnresolved = (b: Breaker) => !!(b.unresolved?.In || b.unresolved?.curve || b.unresolved?.idn);
+const breakerUnresolved = (b: Breaker) => !!unresolvedOf(b.kind, b.unresolved);
 
 /** The fields of the Нерешени стойности that reach the Верига `c`. */
 function unresolvedFields(S: Project, c: Circuit): Set<UnresolvedField> {
@@ -171,7 +170,7 @@ function txt(x: number, y: number, s: string, o: { size?: number; anchor?: 'star
 /** A cell: its text in its tone, on yellow when it is a Нерешена стойност. */
 function cellTxt(x: number, y: number, c: Cell, w: number, o: { anchor?: 'start' | 'middle'; bold?: boolean } = {}): string {
   const left = o.anchor === 'middle' ? x - w / 2 : x - 0.5;
-  const bg = c.tone === 'unresolved' ? `<rect x="${attr(left)}" y="${attr(y - 3)}" width="${attr(w)}" height="4" fill="${YELLOW}"/>` : '';
+  const bg = c.tone === 'unresolved' ? `<rect x="${attr(left)}" y="${attr(y - 3)}" width="${attr(w)}" height="4" fill="${UNRESOLVED_YELLOW}"/>` : '';
   return bg + txt(x, y, c.text, { anchor: o.anchor, bold: o.bold, fill: c.tone ? TONE[c.tone] : '#111', max: w - 1 });
 }
 const ln = (x1: number, y1: number, x2: number, y2: number, w = 0.5, colour = '#111') => `<line x1="${attr(x1)}" y1="${attr(y1)}" x2="${attr(x2)}" y2="${attr(y2)}" stroke="${colour}" stroke-width="${w}"/>`;
@@ -247,7 +246,7 @@ function namesTable(cols: SldColumn[]): string {
 const D_COLS: [string, number, (c: SldColumn) => Cell][] = [
   ['Верига', 14, (c) => ({ text: c.number })], ['Наименование', 70, (c) => ({ text: c.name })], ['ДТЗ', 14, (c) => ({ text: c.rcd })],
   ['Апарат', 24, (c) => c.ap], ['Кабел', 26, (c) => c.cable], ['P, W', 16, (c) => c.P], ['I_B, A', 18, (c) => c.IB],
-  ['I_Z, A', 16, (c) => c.IZ], ['Проверка', 18, (c) => c.check], ['Бележка', 75, (c) => ({ text: c.note })],
+  ['I_Z, A', 16, (c) => c.IZ], ['Проверка', 18, (c) => c.check], ['Пояснение', 75, (c) => ({ text: c.note })],
 ];
 /** D: the height of a row and the gap between groups, mm, and the height a sheet of the tree may take beside the title block. */
 const D_ROW = 7.2, D_GAP = 2.5, D_TOP = 38, D_HEIGHT = 240, D_XT = 70;

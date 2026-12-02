@@ -206,7 +206,7 @@ describe('Раздел „Табло“: стойности за уточняв�
     P.breakers.find((b) => b.id === 'Q1')!.unresolved = { In: { options: [10, 16], note: '' } };
     for (const sld of ['E', 'D'] as const) {
       const html = schemes(sheets(P, { sld }))[0]!.html;
-      expect(html).toMatch(/<rect[^>]*fill="#ffe066"\/><text[^>]*>B10 \| B16</);
+      expect(html).toMatch(/<rect[^>]*fill="#ffd21f"\/><text[^>]*>B10 \| B16</);
     }
     expect(sheets(P)[2]!.html).toContain('<span class="unresolved">Q1 · автомат B10 | B16</span>');
   });
