@@ -1,6 +1,8 @@
 // Телефонна подредба (spec #27, §16 т. 8–11): on a phone the drawing is on the whole screen and is only
 // looked at, and the panel is a bottom sheet in three heights. Pure: layout.ts applies it to the page.
 import type { ToolId } from './constants.ts';
+import { ZONES } from './input.ts';
+import type { SelKind } from './validate.ts';
 
 /** Телефонна подредба as the user left it on the device: ticked, taken off, or never touched. */
 export type PhonePref = 'on' | 'off' | null;
@@ -27,13 +29,17 @@ const HEIGHTS: SheetHeight[] = ['min', 'half', 'full'];
 /** A tap that selects an object opens the folded sheet to half (§16 т. 8); an open one stays. */
 export const sheetAfterSelect = (h: SheetHeight): SheetHeight => (h === 'min' ? 'half' : h);
 
-/** A tap of the grip: the next height, and from the full one back to folded. */
-export const sheetNext = (h: SheetHeight): SheetHeight => HEIGHTS[(HEIGHTS.indexOf(h) + 1) % HEIGHTS.length]!;
-
-/** How far the grip is dragged before the sheet takes another height, px. */
-const DRAG_STEP = 40;
-/** A drag of the grip by `dy` px (up is negative): one height up or down, none for a short one. */
-export function sheetAfterDrag(h: SheetHeight, dy: number): SheetHeight {
-  const i = HEIGHTS.indexOf(h), step = dy <= -DRAG_STEP ? 1 : dy >= DRAG_STEP ? -1 : 0;
-  return HEIGHTS[Math.max(0, Math.min(HEIGHTS.length - 1, i + step))]!;
+/** A press of the grip that moves less than this, px, is a tap (the zone of a finger, §16 т. 3). */
+const TAP_MOVE = ZONES.touch.move;
+/**
+ * The grip let go of `dy` px from where it was pressed (up is negative): a tap goes to the next height,
+ * and from the full one back to folded; a drag goes one height up or down.
+ */
+export function sheetAfterGrip(h: SheetHeight, dy: number): SheetHeight {
+  const i = HEIGHTS.indexOf(h);
+  if (Math.abs(dy) < TAP_MOVE) return HEIGHTS[(i + 1) % HEIGHTS.length]!;
+  return HEIGHTS[Math.max(0, Math.min(HEIGHTS.length - 1, i + (dy < 0 ? 1 : -1)))]!;
 }
+
+/** What is on the drawing, as against the tree of a Табло and the групи, which a phone changes too (§16 т. 9). */
+export const onDrawing = (kind: SelKind): boolean => kind !== 'breaker' && kind !== 'circuit' && kind !== 'group';

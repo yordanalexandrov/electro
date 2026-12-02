@@ -1,6 +1,6 @@
 // Телефонна подредба on the page (spec #27, §16 т. 8–11): the tick kept for the device, the class
 // `phone` on #app that the CSS goes by, and the grip of the bottom sheet with its three heights.
-import { phoneLayout, phoneOffered, sheetAfterDrag, sheetAfterSelect, sheetNext, toolOnPhone, type PhonePref, type SheetHeight } from './phone.ts';
+import { onDrawing, phoneLayout, phoneOffered, sheetAfterGrip, sheetAfterSelect, toolOnPhone, type PhonePref, type SheetHeight } from './phone.ts';
 import { app } from './state.ts';
 import { $ } from './util.ts';
 import { whichItem } from './which.ts';
@@ -34,6 +34,8 @@ function update(): void {
   app.phone = on;
   // nothing is drawn on a phone: a drawing tool and what it began are let go of
   if (on && !toolOnPhone(app.tool)) { app.tool = 'select'; app.draft = null; }
+  // what is selected shows at once, as after a tap
+  if (on && app.sel) app.sheet = sheetAfterSelect(app.sheet);
   apply(); onChange();
 }
 
@@ -51,8 +53,7 @@ let lastSel = '';
 export function noteSelection(): void {
   const sel = app.sel, key = sel ? sel.kind + ':' + sel.id : '';
   // what is on the drawing is named as „Кое?“ names it; an Апарат, a Верига or a група as its properties head it
-  const onDrawing = sel && sel.kind !== 'breaker' && sel.kind !== 'circuit' && sel.kind !== 'group';
-  $('sheetTitle').textContent = !sel ? app.S.name || 'Проект' : onDrawing ? whichItem(app.S, sel).name : $('tab-props').querySelector('h3')?.textContent ?? '';
+  $('sheetTitle').textContent = !sel ? app.S.name || 'Проект' : onDrawing(sel.kind) ? whichItem(app.S, sel).name : $('tab-props').querySelector('h3')?.textContent ?? '';
   if (key === lastSel) return;
   lastSel = key;
   if (sel && app.phone) setSheet(sheetAfterSelect(app.sheet));
@@ -75,9 +76,8 @@ export function initLayout(changed: () => void): void {
   grip.addEventListener('pointerup', (e) => {
     if (!down || down.id !== e.pointerId) return;
     const dy = e.clientY - down.y; down = null;
-    const h = sheetAfterDrag(app.sheet, dy);
-    setSheet(h === app.sheet && Math.abs(dy) < 8 ? sheetNext(app.sheet) : h);
+    setSheet(sheetAfterGrip(app.sheet, dy));
   });
   // with a keyboard the grip is a button: Enter and Space go to the next height
-  grip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(sheetNext(app.sheet)); } });
+  grip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(sheetAfterGrip(app.sheet, 0)); } });
 }

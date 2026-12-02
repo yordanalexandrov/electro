@@ -12,7 +12,7 @@ import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, pol
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, penMode, snapOn, type ViewMode } from './state.ts';
+import { app, geometryOff, penMode, snapOn, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { cancelChoice } from './choice.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
@@ -32,12 +32,14 @@ export function render(): void { if (app.viewMode === '3d' && T3.ok) overlay3D()
 export const toolsOf = (mode: Mode): Tool[] => (mode === 'construction' ? STRUCTURE_TOOLS : TOOLS);
 export function buildRail(): void {
   const r = $('rail'); r.innerHTML = '';
-  toolsOf(app.mode).filter((t) => !app.phone || toolOnPhone(t.id)).forEach((t) => {
+  toolsOf(app.mode).filter((t) => toolShown(t.id)).forEach((t) => {
     if (t.id === 'pan') { const g = document.createElement('div'); g.className = 'gap'; r.appendChild(g); }
     const b = document.createElement('button'); b.dataset.tool = t.id; b.title = t.label + ' (' + t.key + ')'; b.setAttribute('aria-label', t.label);
     b.innerHTML = `<span class="k">${t.key}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg><span class="t">${t.label}</span>`; b.onclick = () => setTool(t.id); r.appendChild(b);
   });
 }
+/** A tool is on the rail and has its key: on a phone only those that look (§16 т. 9). */
+const toolShown = (id: ToolId): boolean => !geometryOff() || toolOnPhone(id);
 /** „Избор“ and „Ръка“ only look: they are the tools of a read-only Project. */
 export const isViewTool = (tool: string | undefined) => tool === 'select' || tool === 'pan';
 /**
@@ -74,7 +76,7 @@ export function updateUI(): void {
   const ro = app.readOnly;
   document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = ro && !isViewTool(b.dataset.tool); });
   for (const id of ['projName', 'ceilH', 'btnImport']) $<HTMLInputElement>(id).disabled = ro;
-  const bar = commandBarShown(app.tool, app.pointer) && !ro && !app.phone;
+  const bar = commandBarShown(app.tool, app.pointer) && !ro && !geometryOff();
   // the Лента с команди has the buttons of the draft bar, for a pen and a finger (§16 т. 7)
   $('draftbar').hidden = !app.draft || bar;
   renderCommands(bar);
@@ -352,7 +354,7 @@ function bindKeyboard(): void {
     const k = e.key.toUpperCase();
     if (k === 'F') { fitBtn(e.shiftKey); return; }
     if (e.shiftKey) return;
-    const t = toolsOf(app.mode).find((t) => t.key === k); if (t) { if (!app.phone || toolOnPhone(t.id)) setTool(t.id); return; }
+    const t = toolsOf(app.mode).find((t) => t.key === k); if (t) { if (toolShown(t.id)) setTool(t.id); return; }
     if (k === 'G') { app.showGrid = !app.showGrid; setGrid3(app.showGrid); draw2D(); }
     if (k === 'O') { app.ortho = !app.ortho; updateUI(); }
     if (k === 'X') { toggleXray(); }

@@ -10,6 +10,7 @@ import { remove, removePanel } from './boards.ts';
 import { dropPoints, newSegments } from './segments.ts';
 import { releaseGoneHoles } from './obstacles.ts';
 import { app, geometryOff } from './state.ts';
+import { onDrawing } from './phone.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
@@ -31,7 +32,7 @@ export function editable(): boolean {
 }
 
 /** What a change of the drawing is told in Телефонна подредба. */
-export const PHONE_TEXT = 'Телефонната подредба е за разглеждане и свойства. Чертежът се променя на таблет или компютър.';
+const PHONE_TEXT = 'Телефонната подредба е за разглеждане и свойства. Чертежът се променя на таблет или компютър.';
 /** False, and says so, in Телефонна подредба: nothing is drawn, moved or deleted on the drawing (§16 т. 9). */
 export function geometryEditable(): boolean {
   if (!geometryOff()) return true;
@@ -247,7 +248,7 @@ export function deleteSelected(): void {
   // a Стая comes with the layout and is not deleted here
   const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return;
   // the tree of a Табло and the групи are not the drawing: they are changed on a phone too (§16 т. 9)
-  if (sel.kind !== 'breaker' && sel.kind !== 'circuit' && sel.kind !== 'group' && !geometryEditable()) return;
+  if (onDrawing(sel.kind) && !geometryEditable()) return;
   const isStructure = STRUCTURE_KINDS.includes(sel.kind);
   if (isStructure && !structureEditable()) return;
   pushHistory(); const S = app.S, holes = [...S.holes];
