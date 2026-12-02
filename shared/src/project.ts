@@ -150,23 +150,23 @@ export const EnclosureSchema = z.object({
   modules: z.int().min(1),
 });
 export type Enclosure = z.infer<typeof EnclosureSchema>;
-/** The Корпус of a Табло while none is chosen: 1 Корпус 3×12, the usual 36 модула of a flat. */
-export const DEFAULT_ENCLOSURE: Enclosure = { count: 1, rows: 3, modules: 12 };
 /**
- * The usual sizes of a Корпус, rows × DIN модула на ред, as the catalogues of the makers have them
- * (Л8 offers the smallest that are enough from these, one or two side by side).
+ * The usual sizes of a Корпус, rows × DIN модула на ред, as the catalogues of the makers have them. A Табло
+ * without a chosen Корпус takes the smallest that is enough from these, one or two side by side, and Л8
+ * offers the smallest that are enough.
  */
 export const ENCLOSURE_SIZES: readonly (readonly [rows: number, modules: number])[] = [
   [1, 4], [1, 6], [1, 8], [1, 12], [2, 12], [3, 12], [4, 12], [5, 12], [1, 18], [2, 18], [3, 18], [4, 18],
 ];
-/** „Корпус 3×12“, „2 Корпуса 3×12“. */
+/** „Корпус 3×12“, „2 Корпуса 3×12“: as the view, the properties and the Количествена сметка name it. */
 export const enclosureText = (e: Enclosure): string => `${e.count > 1 ? `${e.count} Корпуса` : 'Корпус'} ${e.rows}×${e.modules}`;
 
 export const DeviceSchema = z.discriminatedUnion('type', [
   /**
    * Табло (§5, §6 т. 2): a подтабло has the Верига of another Табло that feeds it (`feed`); a Входно Табло
    * has none, and its захранващ кабел is a field, without a Трасе: its length, m, and its сечение, mm²,
-   * absent until entered. Its Корпус (§6 т. 7) is `DEFAULT_ENCLOSURE` until one is chosen. `front` are the
+   * absent until entered. Its Корпус (§6 т. 7), absent until one is chosen, is then the
+   * smallest usual one its Апарати fit in (web/src/front.ts). `front` are the
    * ръчни места на Апаратите в Изгледа отпред: the DIN редове, from the top and from the first Корпус,
    * each with its Апарати from left to right; absent, the подредба comes from the tree.
    */

@@ -163,15 +163,16 @@ export function panelPropsHtml(d: Extract<Device, { type: 'panel' }>): string {
 }
 
 /**
- * The Корпус of a Табло in its properties (§6 т. 7): how many side by side, DIN редове × DIN модула на ред,
- * the places taken, the smallest Корпуси that are enough when the Апарати do not fit (Л8), and
+ * The Корпус of a Табло in its properties (§6 т. 7): automatic, the smallest that is enough, until one is
+ * chosen; how many side by side, DIN редове × DIN модули на ред (changing one fixes the Корпус), the places taken, the smallest Корпуси that are enough when the Апарати do not fit (Л8), and
  * „Подреди отново автоматично“ once an Апарат has been dragged in the Изглед отпред.
  */
 function enclosureHtml(d: Panel): string {
-  const S = app.S, e = enclosureOf(d), L = frontLayout(S, d.id);
+  const S = app.S, L = frontLayout(S, d.id), e = L.enclosure;
   const n = (id: string, v: number, label: string) => `<input type="number" id="${id}" min="1" step="1" value="${v}" aria-label="${label}" style="width:4em">`;
   const over = overflows(L);
-  return `<label for="pEncCount">Корпус</label><div>${n('pEncCount', e.count, 'Брой Корпуси един до друг')} × ${n('pEncRows', e.rows, 'DIN редове')} реда × ${n('pEncMods', e.modules, 'DIN модула на ред')} модула</div>
+  return `<label>Корпус</label><div>${esc(enclosureText(e))} ${L.auto ? '<span class="small muted">(автоматично)</span>' : '<button type="button" class="small" id="pEncAuto" title="Най-малкият обичаен Корпус, в който се събират Апаратите и остава резервата на Л9">Автоматично</button>'}</div>
+    <label for="pEncCount">Размер</label><div>${n('pEncCount', e.count, 'Брой Корпуси един до друг')} × ${n('pEncRows', e.rows, 'DIN редове')} реда × ${n('pEncMods', e.modules, 'DIN модула на ред')} модула</div>
     <label>Места</label><div>${L.used} от ${placesIn(e)} DIN модула${over ? ' <span class="pill err">не се побират</span>' : ''}</div>
     ${over ? `<label>Стига</label><div>${enclosureOffersHtml(d.id)}</div>` : ''}
     <div class="full row"><button id="pFront">Изглед отпред</button><button id="pAuto" ${L.manual ? '' : 'disabled'} title="Връща всички Апарати на местата им по дървото">Подреди отново автоматично</button></div>`;
@@ -196,9 +197,11 @@ export function bindPanelProps(el: HTMLElement, d: Extract<Device, { type: 'pane
   on('pFeed', (e) => setFeed(app.S, d.id, val(e) || null));
   on('pSupLen', (e) => { const v = numIn(val(e)); if (Number.isFinite(v) && v >= 0) d.supplyLength = v; else delete d.supplyLength; });
   on('pSupSec', (e) => { const v = parseFloat(val(e)); if ((SECTIONS as readonly number[]).includes(v)) d.supplySection = v; else delete d.supplySection; });
-  const encField = (id: string, key: keyof Enclosure) => on(id, (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) d.enclosure = { ...enclosureOf(d), [key]: v }; });
+  const encField = (id: string, key: keyof Enclosure) => on(id, (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) d.enclosure = { ...enclosureOf(app.S, d), [key]: v }; });
   encField('pEncCount', 'count'); encField('pEncRows', 'rows'); encField('pEncMods', 'modules');
   bindEnclosureOffers(el);
+  const encAuto = el.querySelector<HTMLElement>('#pEncAuto');
+  if (encAuto) encAuto.onclick = () => change(() => { delete d.enclosure; });
   const auto = el.querySelector<HTMLElement>('#pAuto');
   if (auto) auto.onclick = () => change(() => autoArrange(app.S, d.id));
   const front = el.querySelector<HTMLElement>('#pFront');

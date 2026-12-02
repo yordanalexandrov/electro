@@ -56,7 +56,7 @@ function boardSvg(S: Project, b: FrontBoard, sc: FrontSvgScene, lit: string | nu
   const mark = sc.marks?.get(b.panel.id);
   const out: string[] = [];
   out.push(`<text x="${b.x}" y="${b.y + 1.6}" font-size="1.2" font-weight="600" fill="${c.fg}">Табло ${esc(b.panel.name)}</text>`);
-  out.push(`<text x="${b.x}" y="${b.y + 2.6}" font-size="0.7" fill="${c.muted}">${esc(enclosureText(L.enclosure))} · ${L.used} от ${placesIn(L.enclosure)} модула${L.manual ? ' · ръчна подредба' : ''}</text>`);
+  out.push(`<text x="${b.x}" y="${b.y + 2.6}" font-size="0.7" fill="${c.muted}">${esc(enclosureText(L.enclosure))}${L.auto ? ' (автоматично)' : ''} · ${L.used} от ${placesIn(L.enclosure)} модула${L.manual ? ' · ръчна подредба' : ''}</text>`);
   for (const e of b.enclosures) {
     const stroke = panelSel ? c.acc : mark ? markColour(mark, c) : c.wall;
     out.push(`<rect data-panel="${esc(b.panel.id)}" class="enclosure${panelSel ? ' sel' : ''}" x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" rx="0.4" fill="${c.paper}" stroke="${stroke}" stroke-width="${panelSel || mark ? 3 : 1.5}" ${thin}/>`);

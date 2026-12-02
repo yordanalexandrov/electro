@@ -4,7 +4,7 @@
 // are the Табло's own (`front`, the ръчни места): a change to the tree does not move them, a new Апарат
 // goes to the first free place after the one before it in the tree, and „Подреди отново автоматично“
 // drops them. The Проверки of the view, Л8–Л10, and the Корпуси Л8 offers. Pure functions of the Project.
-import { DEFAULT_ENCLOSURE, ENCLOSURE_SIZES, enclosureText, num, type Breaker, type Device, type Enclosure, type Project } from '@electro/shared';
+import { ENCLOSURE_SIZES, enclosureText, num, type Breaker, type Device, type Enclosure, type Project } from '@electro/shared';
 import { boardTree, branch, trimRows } from './boards.ts';
 import type { XY } from './geometry.ts';
 import type { Finding, Selection } from './validate.ts';
@@ -14,8 +14,11 @@ export type Panel = Extract<Device, { type: 'panel' }>;
 
 /** The Табло `id`, if there is one. */
 export const panelById = (P: Project, id: string): Panel | undefined => P.devices.find((d): d is Panel => d.id === id && d.type === 'panel');
-/** The Корпус of a Табло: the one chosen in its properties, else 1 Корпус 3×12. */
-export const enclosureOf = (d: Panel): Enclosure => d.enclosure ?? DEFAULT_ENCLOSURE;
+/**
+ * The Корпус of a Табло: the one chosen in its properties, else the automatic one, the smallest usual one its
+ * Апарати fit in (`autoEnclosure`).
+ */
+export const enclosureOf = (P: Project, d: Panel): Enclosure => d.enclosure ?? autoEnclosure(P, d.id);
 /** The DIN редове in all the Корпуси of `e`. */
 const rowsIn = (e: Enclosure) => e.count * e.rows;
 /** The places in all the Корпуси of `e`, DIN модули. */
@@ -78,7 +81,7 @@ function manualRows(P: Project, panelId: string, front: string[][], e: Enclosure
 export function frontRows(P: Project, panelId: string, e?: Enclosure): string[][] {
   const d = panelById(P, panelId);
   if (!d) return [];
-  const enc = e ?? enclosureOf(d);
+  const enc = e ?? enclosureOf(P, d);
   const rows = d.front ? manualRows(P, panelId, d.front, enc) : autoRows(P, panelId, enc.modules);
   while (rows.length < rowsIn(enc)) rows.push([]);
   // an empty row outside the Корпус is not a row of the Табло
@@ -99,6 +102,8 @@ export interface FrontLayout {
   rows: FrontRow[];
   /** the rows are the ръчни места of the Табло, not the tree's */
   manual: boolean;
+  /** the Корпус is not chosen: it is the smallest that is enough */
+  auto: boolean;
   /** DIN модули of all the Апарати */
   used: number;
 }
@@ -106,14 +111,14 @@ export interface FrontLayout {
 /** The Изглед отпред of the Табло `panelId`; with `e`, as if it had that Корпус. */
 export function frontLayout(P: Project, panelId: string, e?: Enclosure): FrontLayout {
   const d = panelById(P, panelId);
-  const enc = e ?? (d ? enclosureOf(d) : DEFAULT_ENCLOSURE);
+  const enc = e ?? (d ? enclosureOf(P, d) : SIZES[0]!);
   const byId = new Map(P.breakers.map((b) => [b.id, b]));
   const rows = frontRows(P, panelId, enc).map((ids, i): FrontRow => {
     let col = 0;
     const items = ids.map((id) => { const breaker = byId.get(id)!, it = { breaker, col }; col += breaker.width; return it; });
     return { items, used: col, inside: i < rowsIn(enc) };
   });
-  return { enclosure: enc, rows, manual: !!d?.front, used: rows.reduce((s, r) => s + r.used, 0) };
+  return { enclosure: enc, rows, manual: !!d?.front, auto: !e && !d?.enclosure, used: rows.reduce((s, r) => s + r.used, 0) };
 }
 
 /** Whether the Апарати do not fit in the Корпус: a row outside it, or one wider than it (Л8). */
@@ -133,7 +138,7 @@ export function moveInFront(P: Project, panelId: string, id: string, to: { row: 
   const before = frontRows(P, panelId), rows = before.map((r) => r.filter((x) => x !== id));
   while (rows.length <= to.row) rows.push([]);
   const row = rows[to.row]!;
-  if (widthOf(row.map((x) => byId.get(x)!)) + b.width > enclosureOf(d).modules) return false;
+  if (widthOf(row.map((x) => byId.get(x)!)) + b.width > enclosureOf(P, d).modules) return false;
   const i = to.before ? row.indexOf(to.before) : -1;
   if (i < 0) row.push(id); else row.splice(i, 0, id);
   // dropped where it was: the подредба stays as it is, by the tree or by hand
@@ -148,17 +153,28 @@ export function autoArrange(P: Project, panelId: string): void {
   if (d) delete d.front;
 }
 
+/** The usual Корпуси, one or two side by side, from the smallest: by places, then one before two, then fewer rows. */
+const SIZES: readonly Enclosure[] = [1, 2].flatMap((count) => ENCLOSURE_SIZES.map(([rows, modules]) => ({ count, rows, modules })))
+  .sort((a, b) => placesIn(a) - placesIn(b) || a.count - b.count || a.rows - b.rows);
+
 /**
- * The smallest Корпуси that are enough for the Апарати of the Табло (Л8): of the usual sizes, one or two
- * side by side, those in which they fit and leave the reserve of Л9; the three smallest.
+ * The usual Корпуси that are enough for the Апарати of the Табло, from the smallest: those in which they fit
+ * (no Л8) and leave the reserve of Л9. Each is tried with its own layout, by the tree or the ръчни места,
+ * so the Корпус of the Табло itself is not read.
  */
-export function enclosureOffers(P: Project, panelId: string): Enclosure[] {
-  const share = P.settings.spareShare, out: Enclosure[] = [];
-  for (const count of [1, 2]) for (const [rows, modules] of ENCLOSURE_SIZES) {
-    const e = { count, rows, modules }, L = frontLayout(P, panelId, e);
-    if (!overflows(L) && !tight(L, share)) out.push(e);
-  }
-  return out.sort((a, b) => placesIn(a) - placesIn(b) || a.count - b.count || a.rows - b.rows).slice(0, 3);
+function enoughFor(P: Project, panelId: string): Enclosure[] {
+  return SIZES.filter((e) => { const L = frontLayout(P, panelId, e); return !overflows(L) && !tight(L, P.settings.spareShare); });
+}
+
+/** The smallest Корпуси that are enough for the Апарати of the Табло, the three that Л8 offers. */
+export const enclosureOffers = (P: Project, panelId: string): Enclosure[] => enoughFor(P, panelId).slice(0, 3);
+
+/**
+ * The automatic Корпус of a Табло whose Корпус is not chosen: the smallest usual one that is enough (the
+ * smallest of all for a Табло without Апарати). When none is enough, the largest, and Л8 shows it.
+ */
+export function autoEnclosure(P: Project, panelId: string): Enclosure {
+  return enoughFor(P, panelId)[0] ?? SIZES.reduce((a, b) => (placesIn(b) > placesIn(a) ? b : a));
 }
 
 /** An Апарат as a finding names it: its name (Q1, F1), or its id while it has none. */

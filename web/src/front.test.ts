@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { emptyProject, readProject, type Breaker, type Device, type Project } from '@electro/shared';
 import { moveUnder, plus, remove } from './boards.ts';
 import { renderFront } from './frontSvg.ts';
-import { autoArrange, busesOf, enclosureOffers, frontDrop, frontFindings, frontHit, frontLayout, frontScene, moveInFront } from './front.ts';
+import { autoArrange, autoEnclosure, busesOf, enclosureOffers, frontDrop, frontFindings, frontHit, frontLayout, frontScene, moveInFront } from './front.ts';
 
-/** The Табло T with a главен прекъсвач Q1 and, under it, a ДТЗ for each count in `groups` with that many автомати. */
-function board(groups: number[]): { P: Project; main: Breaker; rcds: Breaker[] } {
+/**
+ * The Табло T with a главен прекъсвач Q1 and, under it, a ДТЗ for each count in `groups` with that many автомати.
+ * Its Корпус is chosen, 3×12, unless `auto`.
+ */
+function board(groups: number[], auto = false): { P: Project; main: Breaker; rcds: Breaker[] } {
   const P = emptyProject();
-  P.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: null, x: 0, y: 0, z: null });
+  P.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: null, x: 0, y: 0, z: null, ...(auto ? {} : { enclosure: { count: 1, rows: 3, modules: 12 } }) });
   const main = plus(P, { kind: 'panel', id: 'T' }) as Breaker;
   const rcds = groups.map((n) => {
     const rcd = plus(P, { kind: 'breaker', id: main.id }) as Breaker;
@@ -204,5 +207,43 @@ describe('the Изглед отпред drawn', () => {
     const svg = draw(P, null);
     expect(svg).toContain('class="outside"');
     expect(svg).toContain('извън Корпуса');
+  });
+});
+
+describe('the automatic Корпус', () => {
+  it('is the smallest usual one that is enough, with the reserve of Л9, while none is chosen', () => {
+    const { P } = board([5, 4], true);
+    // 15 модула in 2 rows of 12; 1×18 has room but leaves 3 of 18 free, under 20 %
+    expect(frontLayout(P, 'T')).toMatchObject({ enclosure: { count: 1, rows: 2, modules: 12 }, auto: true });
+    expect(rows(P)).toEqual(['Q1 F1 Q2 Q3 Q4 Q5 Q6', 'F2 Q7 Q8 Q9 Q10']);
+  });
+
+  it('is the smallest of all for a Табло without Апарати', () => {
+    const P = emptyProject();
+    P.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: null, x: 0, y: 0, z: null });
+    expect(autoEnclosure(P, 'T')).toEqual({ count: 1, rows: 1, modules: 4 });
+  });
+
+  it('gives no Л8 and no Л9 while it is enough, and a chosen Корпус does', () => {
+    const { P } = board([8, 10, 3], true);
+    expect(found(P)).toEqual([]);
+    panel(P).enclosure = { count: 1, rows: 3, modules: 12 };
+    expect(frontLayout(P, 'T').auto).toBe(false);
+    expect(found(P)).toEqual(['Л9 Табло Т1: свободни 7 от 36 места (19 %) < 20 %']);
+  });
+
+  it('is the largest when none is enough, and Л8 shows it', () => {
+    const { P } = board(Array(12).fill(10), true);
+    // Q1 2 + 12 groups of 12 = 146 > 144 модула of 2 Корпуса 4×18; a group a row: 12 rows, 4 outside
+    expect(found(P)).toEqual(['Л8 Табло Т1: 146 DIN модула в 2 Корпуса 4×18; 4 реда извън Корпуса']);
+  });
+
+  it('follows the ръчни места: a dragged Апарат that needs another row is counted in it', () => {
+    const { P } = board([5, 4], true);
+    moveInFront(P, 'T', named(P, 'Q10').id, { row: 1, before: null });
+    expect(frontLayout(P, 'T').enclosure).toEqual({ count: 1, rows: 2, modules: 12 });
+    // a third row by hand: 2 rows of 12 are no longer enough
+    expect(moveInFront(P, 'T', named(P, 'Q10').id, { row: 2, before: null })).toBe(true);
+    expect(frontLayout(P, 'T').enclosure).toEqual({ count: 1, rows: 3, modules: 12 });
   });
 });
