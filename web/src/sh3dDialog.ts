@@ -6,7 +6,7 @@ import type { Project } from '@electro/shared';
 import { api, ApiError, errText, type ProjectWithData } from './api.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { reimportSh3d, type Reimport } from './reimport.ts';
-import { changesHtml, originWarningHtml, reportRowHtml } from './report.ts';
+import { changesHtml, oldFileNoteHtml, originWarningHtml, reportRowHtml } from './report.ts';
 import { importSh3d, Sh3dError, type Sh3dImport } from './sh3d.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
@@ -50,7 +50,7 @@ export function askSh3d(use: (p: Project) => Promise<void>): void {
 
 /** The counts before „Приложи“ (§14 т. 8), the level when the file has several, and the doors no wall took. */
 function previewHtml(r: Sh3dImport): string {
-  const c = r.counts;
+  const c = r.counts, rows = r.project.report!.rows;
   const level = r.levels.length > 1
     ? `<label for="mLevel">Ниво</label><select id="mLevel">${r.levels.map((l) => `<option value="${esc(l.id)}"${l.id === r.level ? ' selected' : ''}>${esc(l.name || l.id)}</option>`).join('')}</select>`
     : '';
@@ -59,7 +59,8 @@ function previewHtml(r: Sh3dImport): string {
     ${row('Стени', c.walls, c.arcWalls ? `от тях ${c.arcWalls === 1 ? '1 извита стена, внесена' : `${c.arcWalls} извити стени, внесени`} като прави` : '')}
     ${row('Врати', c.doors)}${row('Прозорци', c.windows)}${row('Стаи', c.rooms)}${row('Мебели', c.furniture)}
     <label>Таван</label><div class="num">${Math.round(r.project.layout.H * 100)} см</div></div>
-    ${c.unattached ? `<p class="small"><b>${c.unattached} ${c.unattached === 1 ? 'врата или прозорец не се закачи' : 'врати и прозорци не се закачиха'} към стена.</b> Остават в Доклада от вноса:</p><ul class="small">${r.project.report!.rows.map((row) => reportRowHtml(row)).join('')}</ul>` : ''}`;
+    ${c.unattached ? `<p class="small"><b>${c.unattached} ${c.unattached === 1 ? 'врата или прозорец не се закачи' : 'врати и прозорци не се закачиха'} към стена.</b></p>` : ''}
+    ${rows.length ? `<p class="small">Редове в Доклада от вноса (предложенията се приемат или отказват там):</p><ul class="small">${rows.map((row) => reportRowHtml(row)).join('')}</ul>` : ''}`;
 }
 
 // --- Повторен внос (§14 т. 6–9): the same Project gets the new layout
@@ -138,7 +139,7 @@ function reimportPreviewHtml(r: Reimport, was: string, ask: boolean): string {
     ? `<label for="mLevel">Ниво</label><select id="mLevel">${ask ? '<option value="" selected disabled>изберете…</option>' : ''}${r.levels.map((l) => `<option value="${esc(l.id)}"${!ask && l.id === r.level ? ' selected' : ''}>${esc(l.name || l.id)}</option>`).join('')}</select>`
     : '';
   const rows = r.project.report!.rows;
-  return `${warn}${originWarningHtml(c.changes)}<h3 class="sec">Какво се променя</h3><div class="props">${level}
+  return `${warn}${originWarningHtml(c.changes)}${oldFileNoteHtml(c.changes)}<h3 class="sec">Какво се променя</h3><div class="props">${level}
     <label>Стени във файла</label><div class="num">${c.walls}</div>${changesHtml(c.changes)}
     <label>Таван</label><div class="num">${Math.round(r.project.layout.H * 100)} см</div></div>
     ${rows.length ? `<p class="small">Редове в Доклада от вноса:</p><ul class="small">${rows.map((row) => reportRowHtml(row, app.S)).join('')}</ul>` : ''}

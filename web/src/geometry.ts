@@ -1,5 +1,5 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Wall } from '@electro/shared';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Door, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { beamDetours, holePos } from './structure.ts';
 import { clamp, cm, inPoly } from './util.ts';
@@ -196,6 +196,17 @@ export function placeFace(P: Project, p: Place, out = 0): XY {
 export function deviceRoom(P: Project, d: Place): Room | undefined {
   const p = placeFace(P, d, 0.05);
   return roomAt(P, p.x, p.y);
+}
+/**
+ * The door or window a Рамка or a кутия on a wall is in (Л12, §14 т. 15): its centre within the width of the
+ * opening along the wall and between its bottom and top. A Повторен внос may move a door onto a device.
+ */
+export function openingAt(P: Project, d: Device): Door | undefined {
+  if ((d.type !== 'frame' && d.type !== 'box') || !d.wallId || d.z === null) return undefined;
+  const w = P.layout.walls.find((x) => x.id === d.wallId);
+  if (!w) return undefined;
+  const L = wallLen(w), t = d.t ?? 0, z = d.z;
+  return P.layout.doors.find((o) => o.wallId === w.id && Math.abs(t - o.t) * L < o.w / 2 - 1e-6 && z > o.z + 1e-6 && z < o.z + o.h - 1e-6);
 }
 /** The plan distance from `p` to the footprint of a мебел (a `w` × `d` rectangle about (x, y), turned by `a`); 0 inside it. */
 export function distToFurniture(p: XY, f: Furniture): number {

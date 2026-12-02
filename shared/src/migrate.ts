@@ -102,6 +102,10 @@ export const MIGRATIONS: Migrations = {
   // yet, and the rows of the Доклад for Откачени and moved objects. Nothing to move; the version goes up so an
   // older app does not drop them.
   19: (d) => d,
+  // v20 → v21 (spec #27, §14 т. 10–18): the rows of the Доклад for предложения, the height, Окачени тавани outside
+  // the Стаи, objects in an opening and merged walls; a Уред may remember its мебел, and the Project the мебели whose
+  // предложение was refused. Nothing to move; the version goes up so an older app does not drop them.
+  20: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

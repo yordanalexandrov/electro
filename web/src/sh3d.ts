@@ -8,6 +8,7 @@
 // geometry (§14 т. 5); one that no wall takes goes to the Доклад от вноса.
 import { emptyProject, type Door, type Furniture, type ImportCounts, type OpeningKind, type Project, type ReportRow, type Room, type Wall } from '@electro/shared';
 import { unzipSync } from 'fflate';
+import { suggestions } from './suggest.ts';
 
 /** A level of the file, for the choice when it has several. */
 export interface Sh3dLevel { id: string; name: string; elevation: number; elevationIndex: number }
@@ -118,9 +119,11 @@ export function importSh3d(bytes: Uint8Array, opts: ImportOptions): Sh3dImport {
   });
 
   P.layout.walls = walls; P.layout.doors = doors; P.layout.rooms = rooms; P.layout.furniture = furniture;
+  // a new Project: every Стая is new, nothing is refused yet (§14 т. 16–17)
+  rows.push(...suggestions(P, rooms));
   const version = num(home, 'version');
   P.sh3d = { file: opts.file, version: version ?? null, level, origin: [ox, oy] };
-  const counts: ImportCounts = { walls: walls.length, arcWalls, doors: doorN, windows: windowN, rooms: rooms.length, furniture: furniture.length, unattached: rows.length };
+  const counts: ImportCounts = { walls: walls.length, arcWalls, doors: doorN, windows: windowN, rooms: rooms.length, furniture: furniture.length, unattached: rows.filter((r) => r.kind === 'unattached').length };
   P.report = { at: opts.now ?? new Date().toISOString(), file: opts.file, counts: { ...counts }, rows };
   return { project: P, counts, levels: levels.map(({ height: _, ...l }) => l), level };
 }
