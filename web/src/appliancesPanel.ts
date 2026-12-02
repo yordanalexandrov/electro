@@ -33,7 +33,8 @@ export function applianceRows(d: Device): string {
     const sel = `<label for="pApp-${k}">${label}</label><div class="row"><select id="pApp-${k}" data-app="${k}">${options}</select>${a ? `<button data-app-del="${k}" class="danger" title="Изтрий Уреда" aria-label="Изтрий Уреда ${esc(a.name)}">✕</button>` : ''}</div>`;
     if (!a) return sel;
     return sel + `<label for="pAppName-${k}">Име на Уреда</label><input type="text" id="pAppName-${k}" data-app-name="${k}" value="${esc(a.name)}">
-      <label for="pAppPow-${k}">Мощност</label><div><input type="number" id="pAppPow-${k}" data-app-pow="${k}" step="100" min="0" value="${a.power}"> W <span class="small muted">шаблон ${esc(applianceTemplate(a.template).label)}${a.basis ? ' · ' + esc(a.basis) : ''}</span></div>`;
+      <label for="pAppPow-${k}">Мощност</label><div><input type="number" id="pAppPow-${k}" data-app-pow="${k}" step="100" min="0" value="${a.power}"> W <span class="small muted">шаблон ${esc(applianceTemplate(a.template).label)}</span></div>
+      ${a.power === 0 ? `<p class="full small warn">Мощността не е въведена${applianceTemplate(a.template).note ? ': ' + esc(applianceTemplate(a.template).note!) : ''}.</p>` : ''}`;
   }).join('');
 }
 
@@ -54,8 +55,7 @@ export function bindApplianceRows(el: HTMLElement, d: Device): void {
     });
   onAppliance<HTMLButtonElement>('data-app-del', 'onclick', (a) => removeAppliance(S, a.id));
   onAppliance<HTMLInputElement>('data-app-name', 'onchange', (a, i) => { a.name = i.value.trim() || applianceTemplate(a.template).label; });
-  // a power set by hand is no longer worked out from the Стая
-  onAppliance<HTMLInputElement>('data-app-pow', 'onchange', (a, i) => { a.power = Math.max(0, numIn(i.value) || 0); delete a.basis; });
+  onAppliance<HTMLInputElement>('data-app-pow', 'onchange', (a, i) => { a.power = Math.max(0, numIn(i.value) || 0); });
 }
 
 /** Every Уред in the overview of the Project, with its power and its Крайна точка; an unconnected one is marked and can be deleted. */

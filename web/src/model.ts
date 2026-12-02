@@ -69,7 +69,7 @@ export function addDevice(kind: DeviceType, snap: Placement): Device | null {
  */
 function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
   const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
-  const withAppliance = (tpl: ApplianceTemplate): string => { const a = makeAppliance(S, tpl, uid('u'), snap); S.appliances.push(a); return a.id; };
+  const withAppliance = (tpl: ApplianceTemplate): string => { const a = makeAppliance(tpl, uid('u')); S.appliances.push(a); return a.id; };
   if (kind === 'frame') {
     const tpl = frameTemplate(app.frameTpl);
     const room = deviceRoom(S, snap);
@@ -96,7 +96,7 @@ export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
   if (!editable()) return;
   const S = app.S, d = devById(S, ep.deviceId); if (!d) return;
   pushHistory();
-  const a = makeAppliance(S, tpl, uid('u'), d);
+  const a = makeAppliance(tpl, uid('u'));
   S.appliances.push(a); connectAppliance(S, ep, a.id); commit();
 }
 /** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */

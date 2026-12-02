@@ -170,10 +170,8 @@ export const ApplianceSchema = z.object({
   id: z.string(),
   name: z.string(),
   template: ApplianceTemplateSchema,
-  /** мощност, W */
+  /** мощност, W; 0 is not entered yet (Л19), until the Нерешена стойност comes (#47) */
   power: z.number().nonnegative(),
-  /** how the power was worked out when the Уред was made, when it was („150 W/m² × 12 m² на Стая Хол“); dropped once the power is set by hand */
-  basis: z.string().optional(),
 });
 export type Appliance = z.infer<typeof ApplianceSchema>;
 

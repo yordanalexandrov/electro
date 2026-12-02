@@ -5,11 +5,11 @@
 import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type CheckDef, type Device, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
-import { bathChecks } from './bathZones.ts';
+import { bathChecks, ipWater } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
 import { circuitById, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
 import { minSection, protection } from './rating.ts';
-import { deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
+import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, or a row of the tree of a Табло (an Апарат or a Верига). */
@@ -65,6 +65,7 @@ export function validate(P: Project): Finding[] {
     if (isConsumer(d) && deviceCircuits(P, d).value.length > 1) at('Л2', 'device', d.id, name);
     const v9 = sharedBigAppliances(P, d);
     if (v9) out.push({ check: 'В9', sel: { kind: 'device', id: d.id }, name, detail: v9 });
+    for (const f of applianceFindings(P, d)) out.push({ ...f, sel: { kind: 'device', id: d.id }, name });
   }
   // a Стая without a Вид counts as „жилищна“ (§7 т. 6)
   for (const r of P.layout.rooms) {
@@ -75,6 +76,24 @@ export function validate(P: Project): Finding[] {
     const d = f.kind === 'device' ? devById(P, f.id) : undefined, r = f.kind === 'room' ? roomById(P, f.id) : undefined;
     const name = d ? `${TYPES[d.type].label} ${d.name}` : r ? roomLabel(P, r) : f.id;
     out.push({ check: f.check, sel: { kind: f.kind, id: f.id }, name, detail: f.detail });
+  }
+  return out;
+}
+
+/**
+ * The Уреди at the Крайни точки of `d` (§7 т. 5): a Извод without a Уред (Л18), a Уред whose power is
+ * not entered (Л19), and a гнездо under the IP of the template of its Уред (Л20). One finding of each
+ * for the device.
+ */
+function applianceFindings(P: Project, d: Device): { check: string; detail?: string }[] {
+  const out: { check: string; detail?: string }[] = [];
+  const eps = deviceEndpoints(d), own = eps.flatMap((ep) => { const a = endpointAppliance(P, ep); return a ? [a] : []; });
+  if (d.type === 'outlet' && !own.length) out.push({ check: 'Л18' });
+  const zero = own.filter((a) => a.power === 0);
+  if (zero.length) out.push({ check: 'Л19', detail: zero.map((a) => `${a.name}: 0 W${applianceTemplate(a.template).note ? ' (' + applianceTemplate(a.template).note + ')' : ''}`).join(', ') });
+  if (d.type === 'frame') {
+    const wet = own.filter((a) => ipWater(applianceTemplate(a.template).ip) > ipWater(d.ip));
+    if (wet.length) out.push({ check: 'Л20', detail: wet.map((a) => `${a.name} иска ${applianceTemplate(a.template).ip}`).join(', ') + `, а Рамката е ${d.ip}` });
   }
   return out;
 }

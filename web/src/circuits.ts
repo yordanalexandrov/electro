@@ -47,22 +47,25 @@ type ConsumerKind = 'lamp' | 'socket' | 'outlet';
 /**
  * The power a device draws on its Верига (§6 т. 5), W, with the inputs it is made of, each with its
  * source: a Рамка with a Уред on one гнездо has the Уред and the Мощност на гнездо of the others.
+ * `appliances` are its Уреди; `plain` says a Рамка has a гнездо with no Уред or a small one.
  */
-interface Consumption { power: number; kind: ConsumerKind; inputs: DerivationInput[]; appliance?: Appliance }
+interface Consumption { power: number; kind: ConsumerKind; inputs: DerivationInput[]; appliances: Appliance[]; plain: boolean }
 const watts = (w: number) => num(w, 0) + ' W';
-/** The power of a Уред as a source: a field, with how it was worked out when it was. */
-const appliancePower = (a: Appliance): Source => ({ kind: 'field', label: `Мощност на Уред ${a.name}${a.basis ? ' = ' + a.basis : ''}` });
+/** The power of a Уред as a source: a field of the Уред. */
+const appliancePower = (a: Appliance): Source => ({ kind: 'field', label: `Мощност на Уред ${a.name}` });
+const EMPTY_OUTLET: Source = { kind: 'calc', label: 'Изводът няма Уред, затова 0 W' };
+/** A Уред over 500 W is a big one: on a Извод or a гнездо it makes the Верига специална (§6 т. 4). */
+const isBig = (a: Appliance): boolean => a.power > SMALL_APPLIANCE_W;
 /**
  * The power a device draws (§6 т. 5): a lamp its own; a гнездо the power of its Уред, else the
  * Мощност на гнездо of the Project; a Извод за кабел the power of its Уред, 0 W without one;
  * null for what is not a consumer.
  */
 function consumption(P: Project, d: Device): Consumption | null {
-  if (d.type === 'light') return { power: d.power, kind: 'lamp', inputs: [{ name: d.name, value: watts(d.power), source: { kind: 'field', label: `Мощност на лампа ${d.name}` } }] };
+  if (d.type === 'light') return { power: d.power, kind: 'lamp', inputs: [{ name: d.name, value: watts(d.power), source: { kind: 'field', label: `Мощност на лампа ${d.name}` } }], appliances: [], plain: false };
   if (d.type === 'outlet') {
     const a = endpointAppliance(P, { deviceId: d.id });
-    const source: Source = a ? appliancePower(a) : { kind: 'calc', label: 'Изводът няма Уред, затова 0 W' };
-    return { power: a?.power ?? 0, kind: 'outlet', inputs: [{ name: d.name, value: watts(a?.power ?? 0), source }], appliance: a };
+    return { power: a?.power ?? 0, kind: 'outlet', inputs: [{ name: d.name, value: watts(a?.power ?? 0), source: a ? appliancePower(a) : EMPTY_OUTLET }], appliances: a ? [a] : [], plain: false };
   }
   if (d.type === 'frame') {
     const eps = deviceEndpoints(d);
@@ -73,45 +76,54 @@ function consumption(P: Project, d: Device): Consumption | null {
       ...own.map((a) => ({ name: `${d.name} · ${a.name}`, value: watts(a.power), source: appliancePower(a) })),
       ...(n ? [{ name: d.name, value: watts(n * w), source: { kind: 'setting' as const, label: `${n} × Мощност на гнездо (${watts(w)})` } }] : []),
     ];
-    return { power: own.reduce((s, a) => s + a.power, 0) + n * w, kind: 'socket', inputs };
+    return { power: own.reduce((s, a) => s + a.power, 0) + n * w, kind: 'socket', inputs, appliances: own, plain: n > 0 || own.some((a) => !isBig(a)) };
   }
   return null;
 }
 /** A consumer: a lamp, a Рамка with a гнездо or a Извод за кабел. A ключ is not one (§10, Л2). */
 export const isConsumer = (d: Device): boolean => d.type === 'light' || d.type === 'outlet' || (d.type === 'frame' && d.modules.some((m) => m.kind === 'socket'));
 
-const CONSUMER_WORDS: Record<ConsumerKind, string> = { lamp: 'лампа', socket: 'гнездо', outlet: 'Извод за кабел' };
-
 /** The consumers of the Верига with their power. */
 export function consumers(P: Project, c: Circuit): ({ d: Device } & Consumption)[] {
   return circuitDevices(P, c).flatMap((d) => { const k = consumption(P, d); return k ? [{ d, ...k }] : []; });
 }
 
+/** A consumer as the Обяснение of the Вид names it: what it is, and its Уреди with their power. */
+function kindInput(k: { d: Device } & Consumption): DerivationInput {
+  const what = k.kind === 'lamp' ? 'лампа' : k.kind === 'outlet' ? 'Извод за кабел' : 'гнездо';
+  if (k.appliances.length) {
+    const a = k.appliances;
+    return { name: k.d.name, value: `${what}, ${a.map((x) => `${x.name} ${watts(x.power)}`).join(', ')}`, source: a.length === 1 ? appliancePower(a[0]!) : { kind: 'field', label: 'Мощността на Уредите' } };
+  }
+  if (k.kind === 'outlet') return { name: k.d.name, value: 'Извод за кабел без Уред', source: EMPTY_OUTLET };
+  return { name: k.d.name, value: what, source: { kind: 'field', label: `Кабелите на Веригата стигат до ${k.d.name}` } };
+}
+
 /**
- * Вид на Верига (§6 т. 4), from its consumers: гнезда, with anything else or not → контактна (the
- * mixed one is checked as контактна); a Извод за кабел with a Уред over 500 W → специална; lamps,
- * alone or with small Уреди on Изводи за кабел → осветителна; only Изводи за кабел → специална; none → null.
+ * Вид на Верига (§6 т. 4), from its consumers: a гнездо with no Уред or a small one, with anything else or
+ * not → контактна (the mixed one is checked as контактна); a Уред over 500 W on a Извод or a гнездо →
+ * специална; lamps, alone or with small Уреди on Изводи → осветителна; only Изводи → специална; none → null.
  */
 export function circuitKind(P: Project, c: Circuit): Derived<CircuitKind | null> {
   const list = consumers(P, c);
-  const lamps = list.some((k) => k.kind === 'lamp'), sockets = list.some((k) => k.kind === 'socket');
-  const outlets = list.some((k) => k.kind === 'outlet'), big = list.some((k) => k.kind === 'outlet' && k.power > SMALL_APPLIANCE_W);
+  const lamps = list.some((k) => k.kind === 'lamp'), sockets = list.some((k) => k.kind === 'socket' && k.plain);
+  const outlets = list.some((k) => k.kind === 'outlet'), big = list.some((k) => k.appliances.some(isBig));
   const value: CircuitKind | null = sockets ? 'socket' : big ? 'special' : lamps ? 'lighting' : outlets ? 'special' : null;
-  const calc = sockets && lamps && !outlets ? 'лампи и гнезда заедно → контактна' : sockets && (lamps || outlets) ? 'гнезда с други консуматори → контактна' : sockets ? 'само гнезда → контактна'
-    : big && lamps ? `лампи и Уред над ${SMALL_APPLIANCE_W} W на Извод за кабел → специална`
-      : lamps && outlets ? `лампи и Уреди до ${SMALL_APPLIANCE_W} W на Изводи за кабел → осветителна` : lamps ? 'само лампи → осветителна'
+  const small = watts(SMALL_APPLIANCE_W);
+  const calc = sockets && lamps && !outlets && !big ? 'лампи и гнезда заедно → контактна' : sockets && (lamps || outlets || big) ? 'гнезда с други консуматори → контактна' : sockets ? 'само гнезда → контактна'
+    : big ? `Уред над ${small} на Извод или гнездо → специална`
+      : lamps && outlets ? `лампи и Уреди до ${small} на Изводи за кабел → осветителна` : lamps ? 'само лампи → осветителна'
         : outlets ? 'само Изводи за кабел → специална' : 'няма консуматори → без вид';
+  const appliances = list.some((k) => k.appliances.length || k.kind === 'outlet');
   return {
     value,
     derivation: {
       what: 'Вид на Верига ' + circuitNumber(P, c),
-      formula: `гнезда, сами или с други → контактна; Уред над ${SMALL_APPLIANCE_W} W на Извод за кабел → специална; лампи, сами или с Уреди до ${SMALL_APPLIANCE_W} W на Изводи → осветителна; само Изводи за кабел → специална`,
+      formula: `гнездо без Уред или с Уред до ${small}, само или с други → контактна; Уред над ${small} на Извод или гнездо → специална; лампи, сами или с Уреди до ${small} на Изводи → осветителна; само Изводи за кабел → специална`,
       calc,
       inputs: [
-        ...list.map((k): DerivationInput => (k.kind === 'outlet'
-          ? { name: k.d.name, value: k.appliance ? `Извод за кабел, ${k.appliance.name} ${watts(k.power)}` : 'Извод за кабел без Уред', source: k.appliance ? appliancePower(k.appliance) : { kind: 'calc', label: 'Изводът няма Уред, затова 0 W' } }
-          : { name: k.d.name, value: CONSUMER_WORDS[k.kind], source: { kind: 'field', label: `Кабелите на Веригата стигат до ${k.d.name}` } })),
-        ...(outlets ? [{ name: 'Малък Уред', value: `до ${watts(SMALL_APPLIANCE_W)}`, source: { kind: 'standard', label: `Л6: Уред над ${watts(SMALL_APPLIANCE_W)} в Осветителна група е Предупреждение` } } satisfies DerivationInput] : []),
+        ...list.map(kindInput),
+        ...(appliances ? [{ name: 'Малък Уред', value: `до ${small}`, source: { kind: 'standard', label: `Л6: Уред над ${small} в Осветителна група е Предупреждение` } } satisfies DerivationInput] : []),
       ],
       guide: GUIDE + '#вид-на-верига',
     },

@@ -1,9 +1,9 @@
 // Уреди (spec #27, §7 т. 5; ADR 0003): the templates and their defaults, and the connection of a
 // Уред with its Крайна точка. A Уред has no place of its own: a Извод за кабел or a гнездо names it,
 // so a deleted Крайна точка leaves it unconnected. Pure functions of the Project.
-import { APPLIANCE_CONNECTION, num, type Appliance, type ApplianceTemplate, type Connection, type Device, type Outlet, type Project } from '@electro/shared';
+import { APPLIANCE_CONNECTION, type Appliance, type ApplianceTemplate, type Connection, type Device, type Outlet, type Project } from '@electro/shared';
 import { TYPES } from './constants.ts';
-import { devById, deviceRoom, roomArea, roomName, type Place } from './geometry.ts';
+import { devById, deviceRoom, type Place } from './geometry.ts';
 import { ipWater } from './bathZones.ts';
 
 export type { Connection };
@@ -11,9 +11,10 @@ export type { Connection };
 export interface ApplianceTemplateDef {
   id: ApplianceTemplate;
   label: string;
-  /** W, or W per m² of the Стая with `perArea` */
+  /** W; 0 for one whose power is entered by hand */
   power: number;
-  perArea?: boolean;
+  /** what to do about the Уред, when its template is not enough: shown with Л19 */
+  note?: string;
   connection: Connection;
   /** the height of the Крайна точка, to its centre from the finished floor, m */
   z: number;
@@ -29,26 +30,18 @@ export const APPLIANCE_TEMPLATES: readonly ApplianceTemplateDef[] = ([
   { id: 'ac', label: 'Климатик', power: 1500, z: 2.2, ip: 'IP20' },
   { id: 'washer', label: 'Пералня', power: 2200, z: 1.1, ip: 'IP44' },
   { id: 'dishwasher', label: 'Съдомиялна', power: 2000, z: 0.3, ip: 'IP20' },
-  // through a терморегулатор: the Извод is where the терморегулатор goes
-  { id: 'floorHeating', label: 'Подово отопление', power: 150, perArea: true, z: 1.1, ip: 'IP20' },
+  // through a терморегулатор: the Извод is where the терморегулатор goes. Its power is entered by hand.
+  { id: 'floorHeating', label: 'Подово отопление', power: 0, z: 1.1, ip: 'IP20', note: 'въведи мощността; зоните идват с #114' },
 ] as const).map((t) => ({ ...t, connection: APPLIANCE_CONNECTION[t.id] }));
 
 export const applianceTemplate = (id: ApplianceTemplate): ApplianceTemplateDef => APPLIANCE_TEMPLATES.find((t) => t.id === id)!;
 export const templatesOf = (c: Connection): ApplianceTemplateDef[] => APPLIANCE_TEMPLATES.filter((t) => t.connection === c);
 export const applianceById = (P: Project, id: string | null | undefined): Appliance | undefined => P.appliances.find((a) => a.id === id);
 
-/**
- * A new Уред from a template (§7 т. 5), with its name and power. Подово отопление gets its W per m²
- * times the area of the Стая of the Крайна точка at `at`, or of 1 m² outside a Стая, once, with the
- * `basis` the Обяснение of I_B shows.
- */
-export function makeAppliance(P: Project, tpl: ApplianceTemplate, id: string, at?: Place): Appliance {
+/** A new Уред from a template (§7 т. 5), with its name and power: 0 W for подово отопление, until it is entered (Л19). */
+export function makeAppliance(tpl: ApplianceTemplate, id: string): Appliance {
   const t = applianceTemplate(tpl);
-  if (!t.perArea) return { id, name: t.label, template: tpl, power: t.power };
-  const room = at ? deviceRoom(P, at) : undefined;
-  const area = room ? roomArea(room) : 1;
-  const basis = `${num(t.power, 0)} W/m² × ${num(area)} m² ${room ? 'на ' + roomName(P, room) : 'извън Стая (1 m²)'}`;
-  return { id, name: t.label, template: tpl, power: Math.round(t.power * area), basis };
+  return { id, name: t.label, template: tpl, power: t.power };
 }
 
 /** The IP with the more protection from water: the second digit (IP44 over IP20). */

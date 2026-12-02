@@ -24,25 +24,24 @@ function flat(): Project {
 
 describe('Шаблони на Уреди', () => {
   it('are the table of §7 т. 5 with their defaults', () => {
-    expect(APPLIANCE_TEMPLATES.map((t) => [t.label, t.power, t.perArea ?? false, t.connection, t.z, t.ip])).toEqual([
-      ['Котлон', 7000, false, 'direct', 0.2, 'IP20'],
-      ['Фурна', 3500, false, 'direct', 0.2, 'IP20'],
-      ['Бойлер', 3000, false, 'direct', 1.8, 'IP44'],
-      ['Климатик', 1500, false, 'direct', 2.2, 'IP20'],
-      ['Пералня', 2200, false, 'socket', 1.1, 'IP44'],
-      ['Съдомиялна', 2000, false, 'socket', 0.3, 'IP20'],
-      ['Подово отопление', 150, true, 'direct', 1.1, 'IP20'],
+    expect(APPLIANCE_TEMPLATES.map((t) => [t.label, t.power, t.connection, t.z, t.ip])).toEqual([
+      ['Котлон', 7000, 'direct', 0.2, 'IP20'],
+      ['Фурна', 3500, 'direct', 0.2, 'IP20'],
+      ['Бойлер', 3000, 'direct', 1.8, 'IP44'],
+      ['Климатик', 1500, 'direct', 2.2, 'IP20'],
+      ['Пералня', 2200, 'socket', 1.1, 'IP44'],
+      ['Съдомиялна', 2000, 'socket', 0.3, 'IP20'],
+      ['Подово отопление', 0, 'direct', 1.1, 'IP20'],
     ]);
   });
 
   it('make a Уред with the name and the power of the template', () => {
-    expect(makeAppliance(flat(), 'boiler', 'u9')).toEqual({ id: 'u9', name: 'Бойлер', template: 'boiler', power: 3000 });
+    expect(makeAppliance('boiler', 'u9')).toEqual({ id: 'u9', name: 'Бойлер', template: 'boiler', power: 3000 });
   });
 
-  it('give подово отопление 150 W per m² of the Стая of its Крайна точка, and 1 m² outside a Стая, and say so', () => {
-    const P = flat();
-    expect(makeAppliance(P, 'floorHeating', 'u9', { wallId: null, x: 1, y: 1 })).toMatchObject({ power: 1800, basis: '150 W/m² × 12,00 m² на Баня' });
-    expect(makeAppliance(P, 'floorHeating', 'u9', { wallId: null, x: 9, y: 9 })).toMatchObject({ power: 150, basis: '150 W/m² × 1,00 m² извън Стая (1 m²)' });
+  it('make подово отопление with no power, to be entered by hand, and say what to do', () => {
+    expect(makeAppliance('floorHeating', 'u9').power).toBe(0);
+    expect(APPLIANCE_TEMPLATES.find((t) => t.id === 'floorHeating')!.note).toBe('въведи мощността; зоните идват с #114');
   });
 
   it('give a Извод за кабел the height and IP of the template of its Уред, at least IP44 in a баня', () => {

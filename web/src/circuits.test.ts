@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, num, type Circuit, type Device, type Project } from '@electro/shared';
+import { amps, emptyProject, num, type Circuit, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
 import { plus, remove } from './boards.ts';
 import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, newCableCircuit, rcdOf } from './circuits.ts';
@@ -233,9 +233,21 @@ describe('Уреди in a Верига', () => {
     ]);
   });
 
-  it('shows how the power of подово отопление was worked out', () => {
-    const P = withAppliances(); Object.assign(P.appliances[0]!, { name: 'Подово отопление', template: 'floorHeating', power: 1800, basis: '150 W/m² × 12,00 m² на Баня' });
-    expect(circuitIB(P, circuit(P, 'V2')).derivation.inputs[0]!.source.label).toBe('Мощност на Уред Подово отопление = 150 W/m² × 12,00 m² на Баня');
+  it('is специална with a big Уред alone on its гнездо, with Kс 1,0: a пералня of 2,2 kW gives 9,6 A, and says why', () => {
+    const P = withAppliances();
+    P.cables = P.cables.filter((c) => c.id !== 'c3');
+    const k = device(P, 'K'); if (k.type === 'frame') { k.modules.pop(); k.slots = 1; }
+    const kind = circuitKind(P, circuit(P, 'V1'));
+    expect(kind.value).toBe('special');
+    expect(kind.derivation.calc).toBe('Уред над 500 W на Извод или гнездо → специална');
+    expect(kind.derivation.inputs[0]).toEqual({ name: 'K', value: 'гнездо, Пералня ' + num(2200, 0) + ' W', source: { kind: 'field', label: 'Мощност на Уред Пералня' } });
+    expect(circuitIB(P, circuit(P, 'V1')).value).toBeCloseTo(2200 / 230, 6);
+    expect(amps(circuitIB(P, circuit(P, 'V1')).value)).toBe(amps(9.565));
+  });
+
+  it('stays контактна when the гнездо of a big Уред shares its Рамка with an empty one', () => {
+    const P = withAppliances(); P.cables = P.cables.filter((c) => c.id !== 'c3');
+    expect(circuitKind(P, circuit(P, 'V1')).value).toBe('socket');
   });
 
   it('puts the power of the Уред of a гнездо in place of the Мощност на гнездо', () => {

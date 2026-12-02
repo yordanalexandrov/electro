@@ -524,7 +524,7 @@ describe('В9: Уред над 2 kW на отделна Верига', () => {
   it('reaches a Извод за кабел with a Cable as a Рамка: no Л1, Л14 or Л15, and an empty Извод does not count for В9', () => {
     const P = flat(); P.devices.push(dev('i2', 'outlet', 'И2')); link(P, 'c3', 'i1', 'i2', 'V');
     expect(validate(P).filter((f) => ['Л1', 'Л15'].includes(f.check) || f.sel?.id === 'i1')).toEqual([]);
-    expect(found(P)).toEqual(['Л14 c3', 'В9 Рамка К1']);
+    expect(found(P)).toEqual(['Л14 c3', 'В9 Рамка К1', 'Л20 Рамка К1', 'Л18 Извод за кабел И2']);
   });
 
   it('gives one finding for a Рамка with two big Уреди, naming both', () => {
@@ -534,6 +534,25 @@ describe('В9: Уред над 2 kW на отделна Верига', () => {
     expect(v9(P)).toEqual([
       { check: 'В9', sel: { kind: 'device', id: 'k1' }, name: 'Рамка К1', detail: 'Пералня 2,2 kW, Пералня 2 2,5 kW > 2 kW, а на Веригата има и гнездо 1 на Рамка К1, гнездо 2 на Рамка К1' },
     ]);
+  });
+
+  it('warns for a Извод without a Уред (Л18), and for a Уред whose power is not entered (Л19)', () => {
+    const P = flat(); P.devices.push(dev('i2', 'outlet', 'И2'));
+    P.appliances.push({ id: 'u3', name: 'Подово отопление', template: 'floorHeating', power: 0 });
+    P.devices.push({ ...dev('i3', 'outlet', 'И3'), appliance: 'u3' } as Device);
+    expect(validate(P).filter((f) => f.check === 'Л18' || f.check === 'Л19')).toEqual([
+      { check: 'Л18', sel: { kind: 'device', id: 'i2' }, name: 'Извод за кабел И2' },
+      { check: 'Л19', sel: { kind: 'device', id: 'i3' }, name: 'Извод за кабел И3', detail: 'Подово отопление: 0 W (въведи мощността; зоните идват с #114)' },
+    ]);
+  });
+
+  it('warns for a гнездо under the IP of the template of its Уред (Л20), and passes it at that IP', () => {
+    const P = flat(); const k = P.devices[2]!;
+    expect(validate(P).filter((f) => f.check === 'Л20')).toEqual([
+      { check: 'Л20', sel: { kind: 'device', id: 'k1' }, name: 'Рамка К1', detail: 'Пералня иска IP44, а Рамката е IP20' },
+    ]);
+    if (k.type === 'frame') k.ip = 'IP44';
+    expect(validate(P).filter((f) => f.check === 'Л20')).toEqual([]);
   });
 
   it('passes for a Уред of 2 kW, and for a Крайна точка without a Верига', () => {

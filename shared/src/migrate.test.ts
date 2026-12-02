@@ -532,12 +532,6 @@ describe('readProject', () => {
       ]);
     });
 
-    it('keeps how the power of a Уред was worked out', () => {
-      const heating = { id: 'u3', name: 'Подово отопление', template: 'floorHeating', power: 1800, basis: '150 W/m² × 12,00 m² на Стая Баня' };
-      const r = read([], [heating]);
-      expect(r.ok && r.project.appliances).toEqual([heating]);
-    });
-
     it('rejects a Уред connected to two Крайни точки', () => {
       const r = read([outlet, { ...outlet, id: 'i2', name: 'Изв2' }], [boiler]);
       expect(!r.ok && r.errors).toEqual([{ path: 'devices[1].appliance', message: 'Уредът „Бойлер“ вече е свързан с Изв1.' }]);
