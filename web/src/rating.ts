@@ -2,12 +2,13 @@
 // Начин на полагане of each Участък, I_Z by the worst Участък, I_Z of a Верига, the condition
 // I_B ≤ I_n ≤ I_Z and the минимално сечение. Each shown value comes with its derivation (ADR 0001).
 import {
-  amps, checkById, IZ_SOURCE, izFromTable, LAYING_PLACES, layingMethod, LOADED_CORES, METHOD_SOURCE, mm2,
+  amps, checkById, unresolvedOr, unresolvedWords, IZ_SOURCE, izFromTable, LAYING_PLACES, layingMethod, LOADED_CORES, METHOD_SOURCE, mm2,
   type Cable, type CableSegment, type Circuit, type Derivation, type Derived, type DerivationInput, type LayingMethod, type Project,
 } from '@electro/shared';
 import { breakerById, CIRCUIT_KINDS, circuitById, circuitIB, circuitKind, circuitLabel } from './circuits.ts';
 import { cableSegments } from './segments.ts';
 import { effectiveSegments } from './cavityChecks.ts';
+import { optionText } from './unresolved.ts';
 
 const GUIDE = 'tabla-i-verigi';
 /** A Участък in words: „в мазилка или в стена, в тръба“. */
@@ -36,7 +37,7 @@ export function cableIZ(c: Cable, segs: CableSegment[] = cableSegments(c)): Deri
       formula: 'I_Z = най-малкото по Участъците от таблицата (сечение, натоварени Жила, начин на полагане)',
       calc: `I_Z = ${terms.length > 1 ? `min(${terms.join('; ')})` : terms[0]} = ${amps(value)}`,
       inputs: [
-        { name: 'Сечение', value: mm2(c.section), source: { kind: 'field', label: `Сечението на Кабел ${c.name}` } },
+        { name: 'Сечение', value: unresolvedOr(c.unresolved?.section, c.section, mm2), source: { kind: 'field', label: `Сечението на Кабел ${c.name}${unresolvedWords(c.unresolved?.section, mm2)}` } },
         { name: 'Натоварени Жила', value: String(LOADED_CORES), source: { kind: 'standard', label: 'Фаза и нула: Веригите са еднофазни' } },
         ...[...groups.values()].map((g): DerivationInput => ({
           name: (g.at.length > 1 ? 'Участъци ' : 'Участък ') + g.at.join(', '),
@@ -89,7 +90,7 @@ export function protection(P: Project, circ: Circuit): Protection {
       calc: `${amps(IB)} ≤ ${amps(In)}${IZ === null ? '' : ` ≤ ${amps(IZ)}`} → ${holds ? 'изпълнено' : 'не е изпълнено: ' + broken.join('; ')}`,
       inputs: [
         { name: 'I_B', value: amps(IB), source: { kind: 'calc', label: 'I_B на Веригата' } },
-        { name: 'I_n', value: amps(In), source: { kind: 'field', label: `I_n на Апарат ${b?.name || '?'}` } },
+        { name: 'I_n', value: b ? unresolvedOr(b.unresolved?.In, In, amps) : amps(In), source: { kind: 'field', label: `I_n на Апарат ${b?.name || '?'}${b ? unresolvedWords(b.unresolved?.In, (v) => optionText(P, { owner: 'breaker', id: b.id, field: 'In' }, v)) : ''}` } },
         { name: 'I_Z', value: IZ === null ? 'няма' : amps(IZ), source: { kind: 'calc', label: IZ === null ? 'Веригата няма Кабели' : 'I_Z на Веригата' } },
         { name: 'Условие', value: 'I_B ≤ I_n ≤ I_Z', source: { kind: 'standard', label: 'Наредба № 1/2010, Прил. 3, т. 3.1' } },
       ],

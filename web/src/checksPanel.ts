@@ -1,24 +1,28 @@
-// Панел „Проверки“ (spec #27, §10 т. 2–6): the Проверки run ~300 ms after the
-// last change, their rows in Грешки, Предупреждения and Приети отклонения, the
+// Панел „Проверки“ (spec #27, §10 т. 2–6, §11 т. 4): the Проверки run ~300 ms after the
+// last change, their rows in Грешки, Предупреждения, Приети отклонения and Нерешени, the
 // counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
 // where a Предупреждение is turned off for the whole Project, the Профил на поясите is chosen,
 // and the profile „Достъпна среда“ (Р6) and the Праг Р5 are set.
 import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, WET_DISTANCE, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
-import { checkPlace, sourceText } from './guide/build.ts';
+import { checkPlace, sourceText, UNRESOLVED_PLACE } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, editable, pushHistory, saveChange, savePref } from './model.ts';
 import { currentTab, showTab } from './panel.ts';
 import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
 import { $, cm, debounce, esc } from './util.ts';
-import { acceptDeviation, canAccept, checkReport, MARK_SIGN, type CheckReport, type CheckRow } from './validate.ts';
+import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, type CheckReport, type CheckRow, type UnresolvedRow } from './validate.ts';
+import { UNRESOLVED_FIELDS } from './unresolved.ts';
 
 /** Runs the Проверки ~300 ms after the last call (§10 т. 4). */
 export const scheduleChecks: () => void = debounce(runChecks, CHECK_DELAY_MS);
 
 /** What the panel and the marks show of a report, to tell whether it changed. */
-const shownOf = (r: CheckReport) => JSON.stringify([r.errors, r.warnings, r.accepted].map((g) => g.map((x) => [x.check.id, x.sel?.id, x.name, x.detail, x.accepted?.reason])));
+const shownOf = (r: CheckReport) => JSON.stringify([
+  ...[r.errors, r.warnings, r.accepted].map((g) => g.map((x) => [x.check.id, x.sel?.id, x.name, x.detail, x.accepted?.reason])),
+  r.unresolved.map((u) => [u.name, u.field, u.options, u.value.note, u.sel?.id, u.unchecked]),
+]);
 
 /**
  * Runs the Проверки now and shows them: the panel, the counter and the marks,
@@ -46,7 +50,9 @@ const rowKey = (row: CheckRow) => `${row.check.id}:${row.sel?.id ?? ''}`;
 function rowHtml(row: CheckRow, ref: string, cls: string): string {
   const c = row.check, key = 'chk:' + ref;
   const ro = app.readOnly;
-  const accept = row.accepted
+  // one that fails with only some possibilities goes once the value is resolved: it is not accepted (§11 т. 2)
+  const accept = row.unresolved ? `<dt>Нерешена стойност</dt><dd>Проверката не минава само с ${esc(row.unresolved.join('; '))}. Затова е Предупреждение, видимо и когато Предупрежденията са изключени. Решете стойността в свойствата на обекта.</dd></dl>`
+    : row.accepted
     ? `<dt>Причина за приемането</dt><dd>${row.accepted.reason ? esc(row.accepted.reason) : '<span class="muted">без причина</span>'}</dd></dl>
        <div class="row"><button type="button" data-unaccept="${ref}"${ro ? ' disabled' : ''}>Отмени приемането</button></div>`
     : `</dl>${row.sel && !ro ? `<details class="accept"><summary>Приеми…</summary>
@@ -56,7 +62,7 @@ function rowHtml(row: CheckRow, ref: string, cls: string): string {
   return `<li class="crow ${cls}" data-row="${ref}">
     <div class="chead"><span class="cdot" aria-hidden="true">${MARK_SIGN[row.accepted ? 'accepted' : c.level]}</span><span class="ctext"><b>${esc(row.name)}</b> · ${esc(c.title)}</span>${infoButton(key, c.title)}</div>
     <div class="explain" ${explainAttrs(key)}>
-      <div class="formula">${esc(c.id)} · ${esc(LEVEL_BG[c.level])}</div>
+      <div class="formula">${esc(c.id)} · ${esc(LEVEL_BG[c.level])}${row.unresolved ? ' · с Нерешена стойност: Предупреждение' : ''}</div>
       <dl>${row.detail ? `<dt>Стойност спрямо нормата</dt><dd class="num">${esc(row.detail)}</dd>` : ''}<dt>Защо</dt><dd>${esc(c.why)}</dd><dt>Как да се поправи</dt><dd>${esc(c.fix)}</dd><dt>Източник</dt><dd>${esc(sourceText(c.source))}</dd>
       ${accept}
       <a href="#" data-guide="${esc(checkPlace(c))}">Повече…</a>
@@ -72,6 +78,8 @@ export function renderChecks(): void {
     <label class="small"><input type="checkbox" id="chkAll"${app.showAllWarnings ? ' checked' : ''}> Предупрежденията на всички обекти</label>
     ${GROUPS.map((g) => `<h4>${g.title} <span class="num muted">${r[g.key].length}</span></h4>
       <ul class="checklist">${r[g.key].map((row) => { const ref = rowKey(row); rows.set(ref, row); return rowHtml(row, ref, g.cls); }).join('') || `<li class="muted small">${g.none}</li>`}</ul>`).join('')}
+    <h4>Нерешени <span class="num muted">${r.unresolved.length}</span></h4>
+    <ul class="checklist">${r.unresolved.map((u, i) => unresolvedHtml(u, i)).join('') || '<li class="muted small">Няма нерешени стойности.</li>'}</ul>
     <p class="small muted">Изключените Предупреждения не се показват. Те се избират в <a href="#" id="chkSettings">Настройки на Проекта</a>.</p>`;
   const field = (attr: string, ref: string) => el.querySelector<HTMLElement>(`[${attr}="${CSS.escape(ref)}"]`);
   for (const [ref, t] of typed) {
@@ -84,9 +92,9 @@ export function renderChecks(): void {
   $('chkSettings').onclick = (e) => { e.preventDefault(); openSettings(); };
   el.querySelectorAll<HTMLElement>('.chead').forEach((h) => h.onclick = (e) => {
     if ((e.target as HTMLElement).closest('button')) return;
-    const row = rows.get(h.parentElement!.dataset.row!);
-    if (!row?.sel) return;
-    app.sel = row.sel; focusSel(); commit();
+    const li = h.parentElement!, sel = li.dataset.ures !== undefined ? r.unresolved[Number(li.dataset.ures)]?.sel : rows.get(li.dataset.row!)?.sel;
+    if (!sel) return;
+    app.sel = sel; focusSel(); commit();
   });
   el.querySelectorAll<HTMLTextAreaElement>('[data-reason]').forEach((t) => t.oninput = () => {
     const row = rows.get(t.dataset.reason!)!;
@@ -105,6 +113,29 @@ export function renderChecks(): void {
     if (!editable()) return;
     pushHistory(); app.S.accepted = app.S.accepted.filter((x) => x.check !== a.check || x.objectId !== a.objectId); commit(); runChecks();
   });
+}
+
+/**
+ * A row of the group „Нерешени“ (§11 т. 4): the object, the field, its possibilities and its note; without
+ * possibilities (or past the combinations the Проверки go through) „не може да се провери: нерешено <поле>“.
+ */
+function unresolvedHtml(u: UnresolvedRow, i: number): string {
+  const key = 'ures:' + i, f = UNRESOLVED_FIELDS[u.value.field];
+  const head = u.unchecked ? `не може да се провери: нерешено ${u.field}` : `нерешено ${u.field}: ${u.options.join(' | ')}`;
+  const why = u.unchecked === 'empty' ? 'Стойността няма възможности, затова Проверките, които четат полето, не се пускат за обектите, до които тя стига.'
+    : u.unchecked === 'many' ? `Комбинациите на възможностите в Проекта са повече от ${MAX_COMBINATIONS}, затова тази стойност не се проверява с всичките си възможности: Проверките, които четат полето, не се пускат за обектите, до които тя стига.`
+      : f.checks.length ? 'Проверките минават през всички възможности: ако никоя не минава, излиза обичайната Грешка или Предупреждение; ако минават само някои, е Предупреждение с имената на неминаващите.'
+        : 'Засега никоя Проверка не чете това поле, затова възможностите му не се обхождат.';
+  return `<li class="crow ures-row" data-ures="${i}">
+    <div class="chead"><span class="cdot" aria-hidden="true">?</span><span class="ctext"><b>${esc(u.name)}</b> · ${esc(head)}</span>${infoButton(key, `нерешено ${u.field}`)}</div>
+    <div class="explain" ${explainAttrs(key)}>
+      <div class="formula">Нерешена стойност: ${esc(u.field)}</div>
+      <dl><dt>Възможности</dt><dd>${u.options.length ? esc(u.options.join(' | ')) : '<span class="muted">няма</span>'}</dd>
+      <dt>Бележка</dt><dd>${u.value.note ? esc(u.value.note) : '<span class="muted">няма</span>'}</dd>
+      <dt>Проверки</dt><dd>${esc(why)}${f.checks.length ? ` Полето четат ${esc(f.checks.join(', '))}.` : ''}</dd>
+      <dt>Как да се реши</dt><dd>Изберете обекта и кликнете възможност в жълтото поле в „Свойства“.</dd></dl>
+      <a href="#" data-guide="${UNRESOLVED_PLACE}">Повече…</a>
+    </div></li>`;
 }
 
 /** The counter in the top bar: Грешки and Предупреждения; a click opens the panel. */

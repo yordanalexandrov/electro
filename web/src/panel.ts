@@ -1,6 +1,6 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
 import { amps, FRAME_SLOTS_MAX, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
-import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from './constants.ts';
+import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
@@ -17,6 +17,8 @@ import { C, readColors } from './theme.ts';
 import { openElevation, render, setMode, toast, updateUI } from './ui.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
+import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
+import { derivedOver } from './unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
 import type { SelKind } from './validate.ts';
 import { bindNodeProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, renderBoards } from './boardsPanel.ts';
@@ -42,7 +44,7 @@ function drawElevationPreview(box: HTMLElement, w: Wall): void {
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
 export function renderSide(): void {
-  renderProps(); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBoards(); renderGroups();
+  renderProps(); bindUnresolved($('tab-props')); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBoards(); renderGroups();
   for (const tab of ['props', 'list', 'groups']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
 }
 /** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
@@ -153,16 +155,18 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid), iz = cableIZ(c, laid), min = minSection(S, c);
+    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
+    // a Нерешена стойност shows each of its possibilities (§11): the сечение in I_Z, the мощност in the Вид of the Верига
+    const iz = derivedOver(S, c.id, ['section'], () => cableIZ(c, laid), amps), min = derivedOver(S, c.id, ['power'], () => minSection(S, c), mm2);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
-      <label for="pCores">Жила</label><select id="pCores">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === c.cores ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label for="pSection">Сечение</label><div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${esc(mm2(v))}</option>`).join('')}</select></div>
+      <label for="pCores">Жила</label>${unresolvedControl({ owner: 'cable', id: c.id, field: 'cores' }, `<select id="pCores">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === c.cores ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+      <label for="pSection">Сечение</label>${unresolvedControl({ owner: 'cable', id: c.id, field: 'section' }, `<div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${esc(mm2(v))}</option>`).join('')}</select></div>`)}
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
-      ${textRow('iz:' + c.id, 'I_Z', amps(iz.value), iz.derivation)}
-      ${textRow('minsec:' + c.id, 'Мин. сечение', mm2(min.value), min.derivation)}
+      ${textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation)}
+      ${textRow('minsec:' + c.id, 'Мин. сечение', min.text, min.derivation)}
       ${hint ? `<p class="full small muted">${esc(hint)}</p>` : ''}
       ${calcRow('cable:' + c.id, 'Дължина', L.length)}
       ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
@@ -184,9 +188,9 @@ function renderProps(): void {
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
     $('pKind').onchange = (e) => { pushHistory(); c.kind = val(e).trim() || c.kind; commit(); };
-    $('pCores').onchange = (e) => { pushHistory(); c.cores = Number(val(e)); commit(); };
+    $('pCores')?.addEventListener('change', (e) => { pushHistory(); c.cores = Number(val(e)); commit(); });
     // the colour goes with the сечение, unless it was set by hand
-    $('pSection').onchange = (e) => { pushHistory(); const was = sectionColour(c.section); c.section = Number(val(e)); if (c.color === was) c.color = sectionColour(c.section); commit(); };
+    $('pSection')?.addEventListener('change', (e) => { pushHistory(); setSection(c, Number(val(e))); commit(); });
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
     $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };

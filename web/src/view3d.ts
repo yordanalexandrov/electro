@@ -15,11 +15,12 @@ import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, beltsShown, penMode, snapOn, zone, type Snap } from './state.ts';
-import { C, markColour, readColors } from './theme.ts';
+import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
 import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
+import { unresolvedDots } from './unresolved.ts';
 import { lightingCable, lightingDevice } from './lighting.ts';
 
 /** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
@@ -254,6 +255,9 @@ export function rebuild3D(): void {
   }
   // the marks of the Проверки (§10 т. 6): an outline and a badge in the colour of the most severe one
   const marks = checkMarks(app.checks, sel, app.showAllWarnings);
+  // the yellow dot of a Нерешена стойност (§11 т. 4): small, as the outline is for the Проверки
+  const dots = unresolvedDots(S);
+  const dotMat = mat3('unresolved', () => new THREE.MeshBasicMaterial({ color: UNRESOLVED_YELLOW }));
   const markMat = (m: CheckMark) => mat3('mark-' + m, () => new THREE.MeshBasicMaterial({ color: markColour(m), transparent: true, opacity: 0.45, depthWrite: false }));
   // devices
   const inv = mat3('inv', () => new THREE.MeshBasicMaterial({ visible: false }));
@@ -294,6 +298,7 @@ export function rebuild3D(): void {
       const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(o);
       g.updateMatrixWorld(); addBadge3(mark, o.getWorldPosition(new THREE.Vector3()));
     }
+    if (dots.has(d.id)) { const o = new THREE.Mesh(T3.G.sph, dotMat); o.scale.setScalar(0.045); o.position.set(d.type === 'panel' ? -0.2 : -0.09, d.type === 'panel' ? 0.26 : 0.09, 0.08); g.add(o); }
     const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
     T3.gDev.add(g);
     addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(ceilH(S) - (d.type === 'light' ? 0.32 : 0.08)), isSel);
@@ -306,6 +311,7 @@ export function rebuild3D(): void {
     const P = path3(c.points); const r = isSel ? 0.016 : 0.011;
     for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }
     for (const p of P) ball3(T3.gCab, p, r, m);
+    if (dots.has(c.id) && P.length > 1) ball3(T3.gCab, P[0]!.clone().lerp(P[1]!, 1 / 3), 0.035, dotMat);
     const mark = marks.get(c.id);
     if (mark && P.length > 1) {
       const mm = markMat(mark);

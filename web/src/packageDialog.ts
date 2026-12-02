@@ -5,6 +5,7 @@
 // PDF“ makes one vector PDF of it, A3 and A4 mixed, with Noto Sans embedded.
 import { api, errText } from './api.ts';
 import { fmtDate, originText } from './origin.ts';
+import { unresolvedValues } from './unresolved.ts';
 import { defaultSections, errorsText, PACKAGE_SECTIONS, renderPackage, unresolvedText, versionText, type SectionId } from './package.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
@@ -18,8 +19,8 @@ export interface PackageHooks {
 
 let hooks: PackageHooks;
 
-/** Нерешени стойности (§11) are not in the model yet (#47): until then there are none. */
-const unresolvedCount = (): number => 0;
+/** How many Нерешени стойности (§11) the Project has: the title sheet names them, in yellow. */
+const unresolvedCount = (): number => unresolvedValues(app.S).length;
 
 export function initPackage(h: PackageHooks): void {
   hooks = h;

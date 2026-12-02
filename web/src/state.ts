@@ -61,7 +61,7 @@ export const app = {
   tool: 'select' as ToolId,
   sel: null as Selection | null,
   /** the Проверки as last run, ~300 ms after the last change (§10 т. 4) */
-  checks: { errors: [], warnings: [], accepted: [], keep: [] } as CheckReport,
+  checks: { errors: [], warnings: [], accepted: [], unresolved: [], keep: [] } as CheckReport,
   /** show the Предупреждения on every object, not only on the selected one (§10 т. 6) */
   showAllWarnings: false,
   draft: null as Draft | null,

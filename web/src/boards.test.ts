@@ -70,6 +70,19 @@ describe('the kind of an Апарат', () => {
     expect(setBreakerKind(P, mcb.id, 'rcbo')).toBe(true);
     valid(P);
   });
+
+  it('drops the Нерешени стойности of the fields the new kind does not have', () => {
+    const { P, main } = built();
+    const b = plus(P, { kind: 'breaker', id: main.id }) as Project['breakers'][number];
+    setBreakerKind(P, b.id, 'rcbo');
+    b.unresolved = { In: { options: [10, 16], note: '' }, curve: { options: ['B', 'C'], note: '' }, idn: { options: [], note: '' } };
+    setBreakerKind(P, b.id, 'mcb');
+    expect(b.unresolved).toEqual({ In: { options: [10, 16], note: '' }, curve: { options: ['B', 'C'], note: '' } });
+    setBreakerKind(P, b.id, 'rcd');
+    expect(b.unresolved).toEqual({ In: { options: [10, 16], note: '' } });
+    setBreakerKind(P, b.id, 'spd');
+    expect(b).not.toHaveProperty('unresolved');
+  });
 });
 
 describe('„↳“ moves', () => {

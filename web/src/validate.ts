@@ -2,17 +2,21 @@
 // Проверка, the report the panel „Проверки“ shows, Приети отклонения, and the
 // marks on the objects. Pure functions of the Project. The title, level,
 // „защо“, поправка and source of each Проверка are in the catalog in shared/.
-import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type CheckDef, type Device, type Project, type Room } from '@electro/shared';
+import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type CheckDef, type Circuit, type Derivation, type Device, type Project, type Room } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
 import { bathChecks, ipWater } from './bathZones.ts';
 import { devById, deviceCables, roomById, roomName } from './geometry.ts';
-import { circuitById, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
-import { minSection, protection } from './rating.ts';
+import { breakerById, circuitById, circuitIB, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
+import { circuitIZ, minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
 import { groupById, groupLabel, lightingFindings } from './lighting.ts';
 import { cavityFindings } from './cavityChecks.ts';
+import {
+  blockingWords, derivedOver, MAX_COMBINATIONS, optionText, ownerLabel, UNRESOLVED_FIELDS, unresolvedReach, unresolvedSel, unresolvedValues, withValues,
+  type UnresolvedValue,
+} from './unresolved.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
 export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone';
@@ -154,6 +158,28 @@ function fedCables(P: Project): Set<string> {
 export interface CheckRow extends Omit<Finding, 'check'> {
   check: CheckDef;
   accepted?: AcceptedDeviation;
+  /**
+   * the possibilities with which it fails, when it fails only with some of them (§11 т. 2): then it is
+   * a Предупреждение whatever the level of the Проверка, shown even when the Предупреждения are off
+   */
+  unresolved?: string[];
+}
+
+/** A row of the group „Нерешени“ (§11 т. 4): a Нерешена стойност with its possibilities and note. */
+export interface UnresolvedRow {
+  value: UnresolvedValue;
+  /** the object as the panel names it: „Апарат Q1“ */
+  name: string;
+  /** the field: „I_n“ */
+  field: string;
+  /** the possibilities in words: „B10“, „B16“ */
+  options: string[];
+  sel: Selection | null;
+  /**
+   * why the Проверки that read it are not run (§11 т. 3): it has no possibilities, or the
+   * combinations would be too many; null when they go through its possibilities
+   */
+  unchecked: 'empty' | 'many' | null;
 }
 
 export interface CheckReport {
@@ -161,6 +187,8 @@ export interface CheckReport {
   warnings: CheckRow[];
   /** Приети отклонения, Грешки and Предупреждения alike */
   accepted: CheckRow[];
+  /** Нерешени стойности (§11 т. 4) */
+  unresolved: UnresolvedRow[];
   /**
    * the Project's acceptances to keep: those whose Проверка still fails for their object, and those
    * of a Проверка the catalog does not know while their object exists; the rest are to be dropped
@@ -168,22 +196,98 @@ export interface CheckReport {
   keep: AcceptedDeviation[];
 }
 
+export { MAX_COMBINATIONS };
+
+/** A finding over the combinations: `unresolved` are the possibilities it fails with, when it does not fail with all. */
+interface Resolved { f: Finding; unresolved?: string[] }
+
 /**
- * The panel „Проверки“ (§10 т. 2, 3, 5): the findings in Грешки, Предупреждения
- * and Приети отклонения, without the Предупреждения turned off for the Project.
+ * The findings of the Project with its Нерешени стойности (§11 т. 2, 3). The Проверки go through every
+ * combination of the possibilities: what fails with all of them is a finding as usual, what fails with some
+ * names those. A value without possibilities, or one past `MAX_COMBINATIONS`, keeps the value of its field,
+ * and the Проверки that read it say nothing of the objects it reaches: those findings are `hidden`.
+ */
+function resolvedFindings(P: Project): { findings: Resolved[]; hidden: Finding[]; rows: UnresolvedRow[] } {
+  const values = unresolvedValues(P);
+  const varied: UnresolvedValue[] = [], unchecked = new Map<UnresolvedValue, 'empty' | 'many'>();
+  let n = 1;
+  // the values with fewer possibilities first, so as many as can are checked; one no Проверка reads is not gone through
+  for (const v of [...values].sort((a, b) => a.options.length - b.options.length)) {
+    if (!v.options.length) unchecked.set(v, 'empty');
+    else if (!UNRESOLVED_FIELDS[v.field].checks.length) continue;
+    else if (n * v.options.length > MAX_COMBINATIONS) unchecked.set(v, 'many');
+    else { varied.push(v); n *= v.options.length; }
+  }
+  const rows: UnresolvedRow[] = values.map((v) => ({
+    value: v, name: ownerLabel(P, v), field: UNRESOLVED_FIELDS[v.field].label,
+    options: v.options.map((o) => optionText(P, v, o)), sel: unresolvedSel(P, v), unchecked: unchecked.get(v) ?? null,
+  }));
+  const reach = [...unchecked.keys()].map((v) => ({ checks: UNRESOLVED_FIELDS[v.field].checks, ids: unresolvedReach(P, v) }));
+  const isHidden = (f: Finding) => !!f.sel && reach.some((r) => r.checks.includes(f.check) && r.ids.has(f.sel!.id));
+  // the combination `i` as the index of the possibility of each varied value; `step[j]` is what one more of value `j` adds to `i`
+  const step = varied.map((_, j) => varied.slice(0, j).reduce((s, v) => s * v.options.length, 1));
+  const digits = (i: number) => varied.map((v, j) => Math.floor(i / step[j]!) % v.options.length);
+  const runs = Array.from({ length: n }, (_, i) => {
+    const at = digits(i);
+    return withValues(P, varied, varied.map((v, j) => v.options[at[j]!]!), () => validate(P));
+  });
+  // a finding is the same from one combination to the next by its Проверка, its object and how many came before it
+  const byKey = new Map<string, { f: Finding; fails: Map<number, Finding> }>();
+  const hidden: Finding[] = [];
+  runs.forEach((run, i) => {
+    const seen = new Map<string, number>();
+    for (const f of run) {
+      if (isHidden(f)) { hidden.push(f); continue; }
+      const base = `${f.check}|${f.sel ? `${f.sel.kind}:${f.sel.id}` : f.name}`, k = seen.get(base) ?? 0;
+      seen.set(base, k + 1);
+      const key = `${base}|${k}`, e = byKey.get(key);
+      if (e) e.fails.set(i, f); else byKey.set(key, { f, fails: new Map([[i, f]]) });
+    }
+  });
+  const findings = [...byKey.values()].map(({ f, fails }): Resolved => {
+    if (fails.size === n) return { f };
+    // the values the outcome turns on: changing only that one changes whether it fails
+    const turns = varied.map((v, j) => [...Array(n).keys()].some((i) => {
+      const d = digits(i)[j]!;
+      return v.options.some((_, o) => fails.has(i) !== fails.has(i + (o - d) * step[j]!));
+    }));
+    const named = turns.some(Boolean) ? turns : varied.map(() => true);
+    const failing = [...fails.keys()].sort((a, b) => a - b);
+    const labels = [...new Set(failing.map((i) => {
+      const at = digits(i);
+      return varied.flatMap((v, j) => (named[j] ? [optionText(P, v, v.options[at[j]!]!)] : [])).join(' с ');
+    }))];
+    const why = fails.get(failing[0]!)!.detail;
+    const detail = `${labels.join('; ')} не ${labels.length > 1 ? 'минават' : 'минава'}${why ? `: ${why}` : ''}`;
+    return { f: { ...f, detail }, unresolved: labels };
+  });
+  return { findings, hidden, rows };
+}
+
+/**
+ * The panel „Проверки“ (§10 т. 2, 3, 5; §11): the findings in Грешки, Предупреждения and Приети
+ * отклонения, without the Предупреждения turned off for the Project, and the Нерешени стойности. A finding
+ * that fails only with some possibilities is a Предупреждение, shown even when the Предупреждения are off.
  */
 export function checkReport(P: Project): CheckReport {
-  const r: CheckReport = { errors: [], warnings: [], accepted: [], keep: [] };
+  const r: CheckReport = { errors: [], warnings: [], accepted: [], unresolved: [], keep: [] };
   const off = new Set(P.settings.disabledWarnings);
   const kept = new Set<AcceptedDeviation>();
-  for (const f of validate(P)) {
+  const acceptanceOf = (f: Finding) => (f.sel ? P.accepted.find((a) => a.check === f.check && a.objectId === f.sel!.id) : undefined);
+  const { findings, hidden, rows } = resolvedFindings(P);
+  r.unresolved = rows;
+  // a finding not checked for a Нерешена стойност is not known to pass, so its acceptance stays
+  for (const f of hidden) { const a = acceptanceOf(f); if (a) kept.add(a); }
+  for (const { f, unresolved } of findings) {
     const check = checkById(f.check);
     if (!check) continue;
-    const accepted = f.sel ? P.accepted.find((a) => a.check === f.check && a.objectId === f.sel!.id) : undefined;
+    const accepted = acceptanceOf(f);
     if (accepted) kept.add(accepted);
+    const row: CheckRow = { ...f, check, ...(unresolved ? { unresolved } : {}) };
+    // one that fails with only some possibilities is a Предупреждение, shown even when they are off and even when it was accepted (§11 т. 2)
+    if (unresolved) { r.warnings.push(row); continue; }
     // a Предупреждение turned off is not shown at all, accepted or not
     if (check.level === 'warning' && off.has(check.id)) continue;
-    const row = { ...f, check };
     if (accepted) r.accepted.push({ ...row, accepted });
     else (check.level === 'error' ? r.errors : r.warnings).push(row);
   }
@@ -203,9 +307,9 @@ export function acceptDeviation(P: Project, row: CheckRow, reason: string): bool
   return true;
 }
 
-/** Whether `row` can be accepted with `reason`: it has an object, and a Грешка has a reason. */
+/** Whether `row` can be accepted with `reason`: it has an object, a Грешка has a reason, and it does not turn on a Нерешена стойност (it goes once that is resolved). */
 export function canAccept(row: CheckRow, reason: string): boolean {
-  return !!row.sel && (row.check.level !== 'error' || !!reason.trim());
+  return !!row.sel && !row.unresolved && (row.check.level !== 'error' || !!reason.trim());
 }
 
 /** The mark on an object: red for a Грешка, yellow for a Предупреждение, grey for an Прието отклонение. */
@@ -228,4 +332,41 @@ export function checkMarks(r: CheckReport, sel: Selection | null, showAll: boole
   put(r.warnings, 'warning');
   put(r.accepted, 'accepted');
   return out;
+}
+
+/**
+ * I_B ≤ I_n ≤ I_Z of a Верига as the panel and the Пакет show it (§6 т. 6, В2): the three currents over the
+ * combinations of the Нерешени стойности that reach it (§11), never the last value of a field, and the
+ * verdict from the report `r`, so the Пакет and „Проверки“ always agree.
+ */
+export interface CircuitProtection {
+  /** „0,07 A ≤ 10 A | 16 A ≤ 14,5 A“; I_Z left out for a Верига without Кабели */
+  text: string;
+  /** passes; fails (В2); fails, accepted; fails with only some possibilities; not checked for a value without possibilities */
+  verdict: 'ok' | 'bad' | 'accepted' | 'partial' | 'unchecked';
+  /** what breaks it, or which possibilities do, or what is unresolved */
+  detail: string;
+  derivation: Derivation;
+}
+export function circuitProtection(P: Project, r: CheckReport, c: Circuit): CircuitProtection {
+  const b = breakerById(P, c.breakerId), hasCables = P.cables.some((x) => x.circuitId === c.id);
+  const IB = derivedOver(P, c.id, ['power'], () => circuitIB(P, c), amps).text;
+  const In = derivedOver(P, c.id, ['In'], () => ({ value: b?.In ?? 0, derivation: protection(P, c).derivation }), amps).text;
+  const IZ = hasCables ? derivedOver(P, c.id, ['section'], () => circuitIZ(P, c)!, amps).text : null;
+  const all = derivedOver(P, c.id, ['In', 'section', 'power'], () => { const p = protection(P, c); return { value: p.holds, derivation: p.derivation }; }, String);
+  const text = `${IB} ≤ ${In}${IZ === null ? '' : ` ≤ ${IZ}`}`;
+  const at = (rows: CheckRow[]) => rows.find((x) => x.check.id === 'В2' && x.sel?.id === c.id);
+  const bad = at(r.errors), partial = at(r.warnings), accepted = at(r.accepted);
+  if (bad) return { text, verdict: 'bad', detail: bad.detail ?? '', derivation: all.derivation };
+  if (accepted) return { text, verdict: 'accepted', detail: accepted.detail ?? '', derivation: all.derivation };
+  if (partial) return { text, verdict: 'partial', detail: partial.detail ?? '', derivation: all.derivation };
+  const blocked = r.unresolved.some((u) => u.unchecked && UNRESOLVED_FIELDS[u.value.field].checks.includes('В2') && unresolvedReach(P, u.value).has(c.id));
+  if (blocked) return { text, verdict: 'unchecked', detail: blockingWords(P, c.id, ['In', 'section', 'power']), derivation: all.derivation };
+  return { text, verdict: 'ok', detail: '', derivation: all.derivation };
+}
+
+/** The verdict of `circuitProtection` in words: „✓“, „✗ I_n 16 A > I_Z 14,5 A“, „⚠ B16 не минава…“, „не може да се провери: нерешено I_n“. */
+export function protectionVerdict(p: CircuitProtection): string {
+  return p.verdict === 'ok' ? '✓' : p.verdict === 'bad' ? `✗ ${p.detail}` : p.verdict === 'accepted' ? `✗ ${p.detail} (прието отклонение)`
+    : p.verdict === 'partial' ? `⚠ ${p.detail}` : `не може да се провери: ${p.detail}`;
 }

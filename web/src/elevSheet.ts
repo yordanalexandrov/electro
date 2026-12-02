@@ -10,6 +10,7 @@ import { lastDraftPt, placeZ } from './snap.ts';
 import { app, beltsShown, snapOn, zone, type Selection, type Snap } from './state.ts';
 import { cm, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
+import { unresolvedDots } from './unresolved.ts';
 
 /** Which wall and face the Разгъвка shows, and what the user is told about it. */
 export interface ElevWall { wallId: string | null; side: Face; /** said once, when the wall shown is not the one chosen; else null */ notice: string | null }
@@ -105,6 +106,6 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
       if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
     },
-    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), belts: beltsShown() }) : ''),
+    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown() }) : ''),
   };
 }

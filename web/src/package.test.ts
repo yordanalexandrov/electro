@@ -340,20 +340,22 @@ function unwired(P: Project): Project {
 
 describe('Пакет за изпълнение: Веригите от модела', () => {
   it('reads each Верига with its номер and name, colour, Апарат, ДТЗ, I_B, I_n and Cables', () => {
-    expect(printCircuits(wired(flat()))).toEqual([
-      { id: 'V1', name: 'Q1 Контакти', colour: '#00aa00', breaker: 'Q1 · автомат B16', rcd: 'F1 · ДТЗ 40 A / 30 mA A', IB: expect.closeTo(1.304, 3), In: 16, IZ: 23, cableIds: ['c1'] },
-      { id: 'V2', name: 'Q2 Осветление', colour: '#aa00aa', breaker: 'Q2 · автомат B10', rcd: null, IB: expect.closeTo(0.0652, 4), In: 10, IZ: 16.5, cableIds: ['c2'] },
+    const P = wired(flat());
+    expect(printCircuits(P, checkReport(P))).toEqual([
+      { id: 'V1', name: 'Q1 Контакти', colour: '#00aa00', breaker: 'Q1 · автомат B16', rcd: 'F1 · ДТЗ 40 A / 30 mA A', protection: expect.objectContaining({ text: '1,3 A ≤ 16 A ≤ 23 A', verdict: 'ok' }), noCables: false, cableIds: ['c1'] },
+      { id: 'V2', name: 'Q2 Осветление', colour: '#aa00aa', breaker: 'Q2 · автомат B10', rcd: null, protection: expect.objectContaining({ text: '0,07 A ≤ 10 A ≤ 16,5 A', verdict: 'ok' }), noCables: false, cableIds: ['c2'] },
     ]);
   });
 
   it('gives a Верига without a kept colour the same one as the Plan does', () => {
     const P = flat();
-    const [v1] = printCircuits(P);
+    const [v1] = printCircuits(P, checkReport(P));
     expect(v1!.colour).toBe(circuitColour(P, P.circuits[0]!));
   });
 
   it('has none without Вериги', () => {
-    expect(printCircuits(unwired(flat()))).toEqual([]);
+    const P = unwired(flat());
+    expect(printCircuits(P, checkReport(P))).toEqual([]);
   });
 });
 

@@ -308,6 +308,13 @@ describe('Планът като SVG', () => {
       }
       expect(tags(renderPlan(scene(withSocket())), 'circle').filter((c) => c.stroke === '#bad' || c.fill === '#bad')).toEqual([]);
     });
+
+    it('has a yellow dot with a Нерешена стойност, and keeps the outline for the Проверки (§11 т. 4)', () => {
+      const svg = renderPlan(scene(withSocket(), { dots: new Set(['d1']) }));
+      expect(tags(svg, 'circle').filter((c) => 'data-unresolved' in c)).toHaveLength(1);
+      expect(tags(svg, 'circle').filter((c) => c.fill === 'none')).toEqual([]);
+      expect(tags(renderPlan(scene(withSocket())), 'circle').filter((c) => 'data-unresolved' in c)).toEqual([]);
+    });
   });
 
   describe('a Cable', () => {

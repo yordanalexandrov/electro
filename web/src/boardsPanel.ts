@@ -1,19 +1,22 @@
 // The tab „Табла“ of the side panel (spec #27, §6 т. 6): the tree of every Табло with
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
-import { amps, BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
+import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
   circuitKc, circuitKind, circuitLabel, deviceCircuits, rcdOf,
 } from './circuits.ts';
-import { calcRow, textRow } from './explanation.ts';
-import { circuitIZ, protection } from './rating.ts';
+import { textRow } from './explanation.ts';
+import { circuitIZ } from './rating.ts';
+import { derivedOver } from './unresolved.ts';
+import { circuitProtection, protectionVerdict } from './validate.ts';
 import { devById } from './geometry.ts';
 import { commit, editable, pushHistory, savePref } from './model.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, render } from './ui.ts';
 import { $, esc, numIn } from './util.ts';
+import { unresolvedControl } from './unresolvedPanel.ts';
 
 export function renderBoards(): void {
   const S = app.S, el = $('tab-boards');
@@ -73,14 +76,15 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
   const S = app.S;
   if (sel.kind === 'breaker') {
     const b = breakerById(S, sel.id)!;
-    const has = (...kinds: Breaker['kind'][]) => kinds.includes(b.kind);
+    const shows = (f: 'In' | 'curve' | 'idn') => BREAKER_FIELDS[b.kind].includes(f);
+    const field = (f: 'In' | 'curve' | 'idn') => ({ owner: 'breaker' as const, id: b.id, field: f });
     const opt = <T extends string>(vals: readonly T[], cur: T, label: (v: T) => string = (v) => v) => vals.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label(v))}</option>`).join('');
     return `<h3>Апарат</h3><div class="props">
       <label for="bName">Име</label><input type="text" id="bName" value="${esc(b.name)}">
       <label for="bKind">Вид</label><select id="bKind">${opt(BreakerKindSchema.options, b.kind, (k) => BREAKER_KINDS_BG[k])}</select>
-      ${has('main', 'mcb', 'rcbo', 'rcd') ? `<label for="bIn">I_n</label><div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>` : ''}
-      ${has('mcb', 'rcbo') ? `<label for="bCurve">Характеристика</label><select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>` : ''}
-      ${has('rcd', 'rcbo') ? `<label for="bIdn">I_Δn</label><div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>
+      ${shows('In') ? `<label for="bIn">I_n</label>${unresolvedControl(field('In'), `<div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>`)}` : ''}
+      ${shows('curve') ? `<label for="bCurve">Характеристика</label>${unresolvedControl(field('curve'), `<select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>`)}` : ''}
+      ${shows('idn') ? `<label for="bIdn">I_Δn</label>${unresolvedControl(field('idn'), `<div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>`)}
         <label for="bType">Тип</label><select id="bType">${opt(['AC', 'A'] as const, b.rcdType)}</select>` : ''}
       <label for="bPoles">Полюси</label><select id="bPoles">${opt(['1P', '1P+N', '2P'] as const, b.poles)}</select>
       <label for="bWidth">Ширина</label><div><input type="number" id="bWidth" min="1" step="1" value="${b.width}"> DIN модула</div>
@@ -88,19 +92,22 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
       <div class="full row"><button id="bDel" class="danger">Изтрий с всичко под него</button></div></div>`;
   }
   const c = circuitById(S, sel.id)!, b = breakerById(S, c.breakerId);
-  const name = circuitName(S, c), kind = circuitKind(S, c), ib = circuitIB(S, c), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
-  const iz = circuitIZ(S, c), pr = protection(S, c);
+  // what a Нерешена стойност reaches shows each of its possibilities (§11), and the verdict is that of „Проверки“
+  const kindWords = (k: ReturnType<typeof circuitKind>['value']) => (k ? CIRCUIT_KINDS[k] : 'без консуматори');
+  const name = circuitName(S, c), kind = derivedOver(S, c.id, ['power'], () => circuitKind(S, c), kindWords), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
+  const ib = derivedOver(S, c.id, ['power'], () => circuitIB(S, c), amps);
+  const iz = circuitIZ(S, c) && derivedOver(S, c.id, ['section'], () => circuitIZ(S, c)!, amps), pr = circuitProtection(S, app.checks, c);
   // the Kс the Верига takes while none is set on it, as I_B takes it
   const kcDefault = circuitKc(S, { ...c, kc: null }).value;
   return `<h3><span class="swatch" style="background:${circuitColour(S, c)}"></span>Верига ${esc(circuitLabel(S, c))}</h3><div class="props">
     <label for="vName">Име</label><input type="text" id="vName" value="${esc(c.name)}" placeholder="${esc(name.value)}">
     ${c.name.trim() ? '' : textRow('name:' + c.id, 'По подразбиране', name.value, name.derivation)}
     <label>Апарат</label><div>${b ? esc(breakerLabel(b)) : '?'}</div>
-    ${textRow('kind:' + c.id, 'Вид', (kind.value ? CIRCUIT_KINDS[kind.value] : 'без консуматори') + (circuitInBathroom(S, c) ? ' · баня' : ''), kind.derivation)}
+    ${textRow('kind:' + c.id, 'Вид', kind.text + (circuitInBathroom(S, c) ? ' · баня' : ''), kind.derivation)}
     <label for="vKc">Kс</label><div><input type="number" id="vKc" min="0" max="1" step="0.1" value="${c.kc ?? ''}" placeholder="${num(kcDefault, 1)}"> <span class="small muted">${c.kc === null ? 'по Вида' : 'зададен'}</span></div>
-    ${calcRow('ib:' + c.id, 'I_B', ib, 'A')}
-    ${iz ? textRow('iz:' + c.id, 'I_Z', amps(iz.value), iz.derivation) : '<label>I_Z</label><div class="muted">няма Кабели</div>'}
-    ${textRow('prot:' + c.id, 'I_B ≤ I_n ≤ I_Z', `${amps(pr.IB)} ≤ ${amps(pr.In)}${pr.IZ === null ? '' : ` ≤ ${amps(pr.IZ)}`} ${pr.holds ? '✓' : '✗ ' + pr.detail}`, pr.derivation)}
+    ${textRow('ib:' + c.id, 'I_B', ib.text, ib.derivation)}
+    ${iz ? textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation) : '<label>I_Z</label><div class="muted">няма Кабели</div>'}
+    ${textRow('prot:' + c.id, 'I_B ≤ I_n ≤ I_Z', `${pr.text} ${protectionVerdict(pr)}`, pr.derivation)}
     <label>ДТЗ</label><div>${rcd ? esc(breakerLabel(rcd)) : '<span class="pill warn">няма</span>'}</div>
     <label>Устройства</label><div>${devs.length ? devs.map((d) => `<button class="pill" data-dev="${esc(d.id)}">${esc(d.name)}</button>`).join(' ') : '<span class="muted">няма</span>'}</div>
     <div class="full row"><button id="vDel" class="danger">Изтрий Веригата</button></div></div>

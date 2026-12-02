@@ -38,10 +38,16 @@ export const applianceTemplate = (id: ApplianceTemplate): ApplianceTemplateDef =
 export const templatesOf = (c: Connection): ApplianceTemplateDef[] => APPLIANCE_TEMPLATES.filter((t) => t.connection === c);
 export const applianceById = (P: Project, id: string | null | undefined): Appliance | undefined => P.appliances.find((a) => a.id === id);
 
-/** A new Уред from a template (§7 т. 5), with its name and power: 0 W for подово отопление, until it is entered (Л19). */
+/**
+ * A new Уред from a template (§7 т. 5), with its name and power. One whose power is entered by hand (подово
+ * отопление) comes with it as a Нерешена стойност without possibilities and the note of the template (§11), so
+ * the Проверки that read it say „не може да се провери“ until it is entered.
+ */
 export function makeAppliance(tpl: ApplianceTemplate, id: string): Appliance {
   const t = applianceTemplate(tpl);
-  return { id, name: t.label, template: tpl, power: t.power };
+  const a: Appliance = { id, name: t.label, template: tpl, power: t.power };
+  if (!t.power) a.unresolved = { power: { options: [], note: t.note ?? '' } };
+  return a;
 }
 
 /** The IP with the more protection from water: the second digit (IP44 over IP20). */

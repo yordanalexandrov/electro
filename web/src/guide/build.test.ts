@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CHECKS, type CheckDef } from '@electro/shared';
-import { buildGuide, checkPlace, glossaryTerms, markdown, searchGuide, slug } from './build.ts';
+import { buildGuide, checkPlace, glossaryTerms, markdown, searchGuide, slug, UNRESOLVED_PLACE } from './build.ts';
 
 describe('markdown', () => {
   it('gives headings an anchor from their text', () => {
@@ -98,7 +98,7 @@ describe('Страница „Проверки“', () => {
 
   it('is made from the catalog, before the Речник, with an anchor for every Проверка', () => {
     expect(g.map((a) => a.id)).toEqual(['parvi-stapki', 'proverki', 'rechnik']);
-    expect(page.sections.map((s) => ['proverki#' + s.id, s.title])).toEqual([['proverki#Р1', 'Р1 · Контакт извън 0,3–1,5 m'], ['proverki#Р2', 'Р2 · Ключ над 1 m']]);
+    expect(page.sections.map((s) => ['proverki#' + s.id, s.title])).toEqual([['proverki#Р1', 'Р1 · Контакт извън 0,3–1,5 m'], ['proverki#Р2', 'Р2 · Ключ над 1 m'], [UNRESOLVED_PLACE, 'Нерешени стойности']]);
     expect(checkPlace(check)).toBe('proverki#Р1');
     expect(page.html).toContain('<h2 id="Р1">Р1 · Контакт извън 0,3–1,5 m</h2>');
   });
@@ -130,9 +130,9 @@ describe('the Ръководство in docs/guide', () => {
     expect(g.at(-1)!.html).not.toMatch(/_Avoid_|Avoid/);
   });
 
-  it('has a place on the page „Проверки“ for every Проверка of the catalog', () => {
+  it('has a place on the page „Проверки“ for every Проверка of the catalog, and one for the Нерешени стойности', () => {
     const page = g.find((a) => a.id === 'proverki')!;
-    expect(page.sections.map((s) => 'proverki#' + s.id)).toEqual(CHECKS.map(checkPlace));
+    expect(page.sections.map((s) => 'proverki#' + s.id)).toEqual([...CHECKS.map(checkPlace), UNRESOLVED_PLACE]);
   });
 
   it('has every link between its articles lead somewhere', () => {
