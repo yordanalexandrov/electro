@@ -398,7 +398,7 @@ function legendSheets(S: Project, panel: Panel): Sheet[] {
   });
 }
 
-/** The marks of the Пакет with their numbers by object id („Г1“, „О1“), as `packageMarks` gives them. */
+/** The marks of the Пакет with their numbers by object id („Е1“, „Н1“), as `packageMarks` gives them. */
 export interface NumberedMarks { marks: Map<string, CheckMark>; labels: Map<string, string> }
 
 /**

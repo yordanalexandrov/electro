@@ -22,7 +22,7 @@ export function text(x: number, y: number, str: string, t: TextStyle): string {
 
 /**
  * The badge of a Проверка (§10 т. 6): a dot in its `colour` on the `paper`, with its `sign` („!“ or „✓“); a longer
- * sign, the number of a mark in the Пакет („Г1“, „О1, О2“, §13 т. 2), on a rounded box as wide as it.
+ * sign, the number of a mark in the Пакет („Е1“, „Н1, Н2“, §13 т. 2), on a rounded box as wide as it.
  */
 export function badge(x: number, y: number, colour: string, sign: string, c: { paper: string; font: string }): string {
   const w = 6.5 * [...sign].length + 6;

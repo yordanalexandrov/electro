@@ -1,6 +1,6 @@
 // Пакет за изпълнение, раздел „Отклонения, нерешени грешки и стойности за уточняване“ (spec #27, §13 т. 2,
 // раздел 7; §10 т. 2; §11): the Приети отклонения and the разрешени Отвори with their object, rule, source and
-// reason, numbered О1, О2, …; the нерешени Грешки, numbered Г1, Г2, …; and the Нерешени стойности. The numbers
+// reason, numbered Н1, Н2, …; the нерешени Грешки, numbered Е1, Е2, …; and the Нерешени стойности. The numbers
 // are on the drawings too, in the badge by the object. The section is printed only when there is something in
 // it; the нерешени Грешки are printed even when it is not picked (§13 т. 5). Pure functions of the Project and
 // its Проверки; `package.ts` puts the sheets in the package and the marks on its drawings.
@@ -14,9 +14,9 @@ import type { CheckMark, CheckReport, UnresolvedRow } from './validate.ts';
 export const NOTES_TITLE = 'Отклонения, нерешени грешки и стойности за уточняване';
 const DEVIATIONS = 'Отклонения от нормите', ERRORS = 'Нерешени грешки', UNRESOLVED = 'Стойности за уточняване';
 
-/** A numbered row of the section: an Прието отклонение or a разрешен Отвор (О1), or a нерешена Грешка (Г1). */
+/** A numbered row of the section: an Прието отклонение or a разрешен Отвор (Н1), or a нерешена Грешка (Е1). */
 export interface NoteRow {
-  /** „О1“, „Г1“: the number of its mark on the drawings */
+  /** „Н1“, „Е1“: the number of its mark on the drawings */
   no: string;
   /** the object the mark is on */
   objectId: string | null;
@@ -48,10 +48,10 @@ function holeRow(S: Project, o: Hole, no: string): NoteRow {
 /** The Приети отклонения (Грешки and Предупреждения, §10 т. 2) and the разрешени Отвори, the нерешени Грешки and the Нерешени стойности. */
 export function packageNotes(S: Project, checks: CheckReport): PackageNotes {
   const deviations: NoteRow[] = checks.accepted.map((r, i) => ({
-    no: `О${i + 1}`, objectId: r.sel?.id ?? null, object: r.name, rule: rule(r.check), source: sourceText(r.check.source), reason: r.accepted?.reason ?? '',
+    no: `Н${i + 1}`, objectId: r.sel?.id ?? null, object: r.name, rule: rule(r.check), source: sourceText(r.check.source), reason: r.accepted?.reason ?? '',
   }));
-  for (const o of S.holes.filter((h) => h.status === 'permitted')) deviations.push(holeRow(S, o, `О${deviations.length + 1}`));
-  const errors = checks.errors.map((r, i): NoteRow => ({ no: `Г${i + 1}`, objectId: r.sel?.id ?? null, object: r.name, rule: rule(r.check), source: sourceText(r.check.source), reason: '' }));
+  for (const o of S.holes.filter((h) => h.status === 'permitted')) deviations.push(holeRow(S, o, `Н${deviations.length + 1}`));
+  const errors = checks.errors.map((r, i): NoteRow => ({ no: `Е${i + 1}`, objectId: r.sel?.id ?? null, object: r.name, rule: rule(r.check), source: sourceText(r.check.source), reason: '' }));
   return { deviations, errors, unresolved: checks.unresolved };
 }
 
@@ -60,7 +60,7 @@ export const hasNotes = (n: PackageNotes) => n.deviations.length + n.errors.leng
 /**
  * The marks of the Пакет on its drawings: a нерешена Грешка always (§13 т. 5), an Прието отклонение and a разрешен Отвор
  * with `deviations`, when the section that lists them is printed. Each object has every number of it in its badge
- * („О1, О3“, „Г2, О1“), in the colour of the most severe.
+ * („Н1, Н3“, „Е2, Н1“), in the colour of the most severe.
  */
 export function packageMarks(n: PackageNotes, deviations: boolean): { marks: Map<string, CheckMark>; labels: Map<string, string> } {
   const marks = new Map<string, CheckMark>(), labels = new Map<string, string>();

@@ -184,7 +184,7 @@ describe('Пакет за изпълнение: чернова', () => {
     expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(9);
     expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(9);
     const errors = sheets.at(-1)!.html;
-    for (const t of ['Г1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
+    for (const t of ['Е1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
   });
 
   it('prints „Нерешени грешки“ even when the last section is not picked', () => {
@@ -540,7 +540,7 @@ function withPermittedHole(): Project {
   P.holes.push({ id: 'o9', name: 'О9', host: 'beam', hostId: 'b9', t: 0.5, z: 2.4, dia: 0.05, status: 'permitted', reason: 'Съгласувано с конструктора.' });
   return P;
 }
-/** The texts of the badges of the marks on a drawing: „Г1“, „О1“. */
+/** The texts of the badges of the marks on a drawing: „Е1“, „Н1“. */
 const badges = (html: string) => [...html.matchAll(/<g data-badge="">.*?<text[^>]*>([^<]*)<\/text><\/g>/g)].map((m) => m[1]);
 const notesSheet = (S: Project, over: Partial<PackageInput> = {}) => packageSheets(input(S, { sections: only('notes'), ...over }));
 
@@ -551,8 +551,8 @@ describe('Пакет за изпълнение: отклонения, нереш
     const [sheet] = notesSheet(P);
     expect(sheet!.title).toBe('Отклонения от нормите');
     expect(sheet!.size).toBe('A4');
-    const row = tableRows(sheet!.html).find((r) => r[0] === 'О1')!;
-    expect(row).toEqual(['О1', 'Рамка К2', 'Л15 · Устройство без Кабел', 'Логическа проверка', 'Ще се захрани по-късно.']);
+    const row = tableRows(sheet!.html).find((r) => r[0] === 'Н1')!;
+    expect(row).toEqual(['Н1', 'Рамка К2', 'Л15 · Устройство без Кабел', 'Логическа проверка', 'Ще се захрани по-късно.']);
   });
 
   it('lists an accepted Предупреждение too, with or without a reason', () => {
@@ -560,13 +560,13 @@ describe('Пакет за изпълнение: отклонения, нереш
     const w = checkReport(P).warnings[0]!;
     acceptDeviation(P, w, '');
     const rows = tableRows(notesSheet(P)[0]!.html);
-    expect(rows.find((r) => r[0] === 'О1')!.slice(1, 3)).toEqual([w.name, `${w.check.id} · ${w.check.title}`]);
+    expect(rows.find((r) => r[0] === 'Н1')!.slice(1, 3)).toEqual([w.name, `${w.check.id} · ${w.check.title}`]);
   });
 
   it('lists a разрешен Отвор once, as an agreed Пробив, and not an existing one', () => {
     const P = withPermittedHole();
     P.holes.push({ id: 'o8', name: 'О8', host: 'beam', hostId: 'b9', t: 0.2, z: 2.4, dia: 0.05, status: 'existing', reason: '' });
-    const rows = tableRows(notesSheet(P)[0]!.html).filter((r) => /^О\d/.test(r[0]!));
+    const rows = tableRows(notesSheet(P)[0]!.html).filter((r) => /^Н\d/.test(r[0]!));
     expect(rows).toHaveLength(1);
     expect(rows[0]![1]).toBe('Разрешен Отвор О9 Ø50 mm в Греда Г1');
     expect(rows[0]![2]).toBe('К1 · Пробив през Греда или Колона извън Отвор');
@@ -601,15 +601,15 @@ describe('Пакет за изпълнение: отклонения, нереш
     expect(defaultSections(P, checkReport(P)).has('notes')).toBe(true);
   });
 
-  it('numbers the marks on the drawings as in its tables: О1 for a Прието отклонение, Г1 for a нерешена Грешка', () => {
+  it('numbers the marks on the drawings as in its tables: Н1 for a Прието отклонение, Е1 for a нерешена Грешка', () => {
     const P = withError();
     P.devices.push({ id: 'k3', type: 'frame', name: 'К3', wallId: 'w1', t: 0.6, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
     acceptDeviation(P, checkReport(P).errors[0]!, 'По-късно.');
     const [routes] = packageSheets(input(P, { sections: only('plans', 'notes') }));
-    expect(badges(routes!.html).sort()).toEqual(['Г1', 'О1']);
+    expect(badges(routes!.html).sort()).toEqual(['Е1', 'Н1']);
     expect(routes!.html).toContain('Прието отклонение');
     const [hol] = packageSheets(input(P, { sections: only('rooms', 'notes') }));
-    expect(badges(hol!.html)).toContain('О1');
+    expect(badges(hol!.html)).toContain('Н1');
   });
 
   it('writes the numbers on the Изглед отпред too, by the Апарат', () => {
@@ -619,13 +619,13 @@ describe('Пакет за изпълнение: отклонения, нереш
     const r = checkReport(P), row = [...r.errors, ...r.warnings].find((x) => x.check.id === 'В6')!;
     acceptDeviation(P, row, 'Сменя се при доставка.');
     const front = (sections: SectionId[]) => packageSheets(input(P, { sections: only(...sections) })).find((s) => s.title === 'Изглед отпред Т1')!.html;
-    expect([...front(['board', 'notes']).matchAll(/data-mark-no="">\s*([^<]*)</g)].map((m) => m[1])).toEqual(['О1']);
+    expect([...front(['board', 'notes']).matchAll(/data-mark-no="">\s*([^<]*)</g)].map((m) => m[1])).toEqual(['Н1']);
     expect(front(['board'])).not.toContain('data-mark-no');
   });
 
   it('marks a разрешен Отвор on the plans with its number', () => {
     const [routes] = packageSheets(input(withPermittedHole(), { sections: only('plans', 'notes') }));
-    expect(badges(routes!.html)).toEqual(['О1']);
+    expect(badges(routes!.html)).toEqual(['Н1']);
   });
 
   it('leaves the Приети отклонения off the drawings when the section is not printed', () => {

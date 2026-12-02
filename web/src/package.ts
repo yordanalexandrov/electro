@@ -47,7 +47,7 @@ export const PACKAGE_SECTIONS: readonly SectionDef[] = [
   { id: 'rooms', title: 'Листове по Стаи', what: 'план на Стаята, четирите ѝ стени разгънати и таблица с устройствата', byDefault: true, ready: true },
   { id: 'circuits', title: 'Листове по Вериги', what: 'планът само с една Верига, Апаратът и ДТЗ, I_B ≤ I_n ≤ I_Z, устройствата и Кабелите с дължини', byDefault: false, ready: true },
   { id: 'bom', title: 'Количествена сметка', what: 'по Стаи, по Вериги или обща, с „Откъде идва количеството“', byDefault: true, ready: true },
-  { id: 'notes', title: 'Отклонения, нерешени грешки и стойности за уточняване', what: 'Приетите отклонения и разрешените Отвори (обект, правило, източник, причина), нерешените Грешки и Нерешените стойности; номерата О1 и Г1 са и на чертежите. Излиза само когато има какво, а с нерешени Грешки е задължителен', byDefault: false, ready: true },
+  { id: 'notes', title: 'Отклонения, нерешени грешки и стойности за уточняване', what: 'Приетите отклонения и разрешените Отвори (обект, правило, източник, причина), нерешените Грешки и Нерешените стойности; номерата Н1 и Е1 са и на чертежите. Излиза само когато има какво, а с нерешени Грешки е задължителен', byDefault: false, ready: true },
 ];
 
 /**
@@ -253,12 +253,12 @@ function legend(S: Project, marks: Marks, circuits: readonly PrintCircuit[]): st
   </div>`;
 }
 
-/** The rows of the legend for the numbered marks: Г1 when some object has a нерешена Грешка, О1 when one has an отклонение. */
+/** The rows of the legend for the numbered marks: Е1 when some object has a нерешена Грешка, Н1 when one has an отклонение. */
 function markLegend({ marks, labels }: Marks, row: (sym: string, label: string) => string): string {
   const nos = [...labels.values()].join(', ');
-  const g = nos.includes('Г'), o = nos.includes('О');
+  const g = nos.includes('Е'), o = nos.includes('Н');
   if (!marks.size) return '';
-  return `<div class="cap">Маркери</div>${g ? row('<span class="mark-g">Г1</span>', 'Нерешена Грешка') : ''}${o ? row('<span class="mark-o">О1</span>', 'Прието отклонение или разрешен Отвор') : ''}`;
+  return `<div class="cap">Маркери</div>${g ? row('<span class="mark-g">Е1</span>', 'Нерешена Грешка') : ''}${o ? row('<span class="mark-o">Н1</span>', 'Прието отклонение или разрешен Отвор') : ''}`;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

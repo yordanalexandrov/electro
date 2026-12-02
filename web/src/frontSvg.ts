@@ -18,7 +18,7 @@ export interface FrontSvgScene {
   sel: Selection | null;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
-  /** the number of a mark in the Пакет by object id („Г1“, „О1“, §13 т. 2), written by the Апарат or the Табло */
+  /** the number of a mark in the Пакет by object id („Е1“, „Н1“, §13 т. 2), written by the Апарат or the Табло */
   markLabels?: Map<string, string>;
   /** the objects with a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;

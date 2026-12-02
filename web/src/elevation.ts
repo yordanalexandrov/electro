@@ -390,7 +390,7 @@ export interface ElevScene {
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
-  /** the text in the badge of a mark by object id, instead of its sign: the number of the mark in the Пакет („Г1“, „О1“, §13 т. 2) */
+  /** the text in the badge of a mark by object id, instead of its sign: the number of the mark in the Пакет („Е1“, „Н1“, §13 т. 2) */
   markLabels?: Map<string, string>;
   /** the objects with a yellow dot: a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;
