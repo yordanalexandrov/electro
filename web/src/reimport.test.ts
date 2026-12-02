@@ -5,7 +5,7 @@ import type { Device, Project } from '@electro/shared';
 import { importSh3d } from './sh3d.ts';
 import { mostWallsUnmatched, pruneGoneWalls, reimportSh3d } from './reimport.ts';
 import { validate } from './validate.ts';
-import { acceptSuggestion, declineSuggestion } from './suggest.ts';
+import { acceptSuggestion, applianceOf, declineSuggestion } from './suggest.ts';
 import { devPos } from './geometry.ts';
 
 /** A .sh3d as Sweet Home 3D writes it: a ZIP with `Home.xml` in it. */
@@ -355,6 +355,18 @@ describe('предложения за Уред (§14 т. 16)', () => {
     expect(movedOn.devices[0]).toMatchObject({ wallId: 'w1', t: 0.25 });
     const gone = reimport(P, A + B + C + D).project;
     expect(gone.report!.rows).toEqual([{ kind: 'furniture', object: { kind: 'device', id: d.id }, name: 'Пералня', by: null, reviewed: false }]);
+  });
+
+  it('knows the English names of the catalogue of Sweet Home 3D, a dishwasher not as a washer', () => {
+    expect(['Dishwasher', 'Washing machine', 'Cooktop', 'Hobby table', 'Microwave oven', 'Хладилник'].map(applianceOf)).toEqual(['dishwasher', 'washer', 'hob', undefined, undefined, null]);
+  });
+
+  it('keeps a refusal for a мебел that moved, matched by its id', () => {
+    const P = first(A + B + C + D + WASHER);
+    declineSuggestion(P, P.report!.rows[0]!);
+    const N = reimport(P, A + B + C + D + piece('Пералня', 300, 230, 'pf-washer')).project;
+    expect(N.declined).toEqual([{ name: 'Пералня', x: 2, y: 0.3, sh3dId: 'pf-washer' }]);
+    expect(N.report!.rows).toEqual([]);
   });
 
   it('a Вид of a new Стая from its name, else from its мебели; accepted, it is the Вид of the Стая', () => {

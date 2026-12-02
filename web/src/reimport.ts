@@ -9,7 +9,7 @@
 // where it was until it is dragged onto a wall or deleted.
 import type { ImportCounts, Project, ReportObject, ReportRow, Room, Wall } from '@electro/shared';
 import { importSh3d, type ImportOptions, type Sh3dLevel } from './sh3d.ts';
-import { openingAt, polyCentroid, wallLen, wallPt } from './geometry.ts';
+import { openingAt, overlapArea, polyArea, polyCentroid, wallLen, wallPt } from './geometry.ts';
 import { applianceEndpoint } from './appliances.ts';
 import { findFurniture, furnitureRef, suggestions } from './suggest.ts';
 import { inPoly } from './util.ts';
@@ -50,9 +50,6 @@ export function reimportSh3d(P: Project, bytes: Uint8Array, opts: ImportOptions)
     otherFile: !!src && src.file !== opts.file,
   };
 }
-
-/** A wall of the Project matched with one of the file, with what moving onto it does to a point on the old one. */
-interface Match { old: Wall; now: Wall }
 
 /**
  * `P` with the layout of `fresh` (a Project just read from the file, in the same coordinates) and
@@ -101,7 +98,7 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
   });
   N.seq.wall = wallSeq;
   // where the objects of each old wall go: its wall now and the parts split from it, or the wall it was merged into
-  const targets = new Map<string, Wall[]>();
+  const targets = new Map<string, [Wall, ...Wall[]]>();
   for (const [o, n] of pairs) targets.set(o.id, [finalOf.get(n)!, ...news.filter((x) => partOf.get(x) === o).map((x) => finalOf.get(x)!)]);
   for (const [o, n] of mergedInto) targets.set(o.id, [finalOf.get(n)!]);
 
@@ -147,8 +144,9 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
     movedRow({ kind: 'cable', id: c.id }, c.name, at);
   }
   for (const o of N.holes) {
-    const at = o.host === 'wall' ? onto(o.hostId, o.t) : null;
-    if (!at || o.host !== 'wall') continue;
+    if (o.host !== 'wall') continue;
+    const at = onto(o.hostId, o.t);
+    if (!at) continue;
     o.hostId = at.wall.id; o.t = at.t;
     movedRow({ kind: 'hole', id: o.id }, o.name, at);
   }
@@ -169,7 +167,8 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
   pruneGoneWalls(N);
   const detached = detachedObjects(N);
   for (const o of detached) rows.push({ kind: 'detached', object: { kind: o.kind, id: o.id }, name: o.name, reviewed: false });
-  rows.push(...afterImportRows(P, N), ...suggestions(N, newRooms));
+  // the мебели a Уред or a refusal remembers follow them first, so the предложения do not offer them again
+  rows.push(...followFurniture(N), ...afterImportRows(P, N), ...suggestions(N, newRooms));
 
   N.sh3d = { ...fresh.sh3d!, origin: P.sh3d?.origin ?? fresh.sh3d!.origin };
   const inLayout = (id: string) => P.layout.walls.some((w) => w.id === id);
@@ -184,10 +183,29 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
 }
 
 /**
- * The rows of what the new layout does to what stays (§14 т. 15–16, 18): the new height of the ceiling (the
+ * The мебели the Уреди and the refusals of `N` remember, moved to where they are in its new layout (§14 т. 16),
+ * with a row for the мебел of a Уред that moved or is gone; the Уред stays where it is.
+ */
+function followFurniture(N: Project): ReportRow[] {
+  const rows: ReportRow[] = [];
+  for (const a of N.appliances) {
+    if (!a.furniture) continue;
+    const f = findFurniture(N, a.furniture);
+    const ep = applianceEndpoint(N, a.id);
+    const object = ep ? { object: { kind: 'device' as const, id: ep.deviceId } } : {};
+    if (!f) { rows.push({ kind: 'furniture', ...object, name: a.name, by: null, reviewed: false }); continue; }
+    const by = Math.hypot(f.x - a.furniture.x, f.y - a.furniture.y);
+    if (by > MOVED_ROW) rows.push({ kind: 'furniture', ...object, name: a.name, by: round(by), reviewed: false });
+    a.furniture = furnitureRef(f);
+  }
+  if (N.declined) N.declined = N.declined.map((ref) => { const f = findFurniture(N, ref); return f ? furnitureRef(f) : ref; });
+  return rows;
+}
+
+/**
+ * The rows of what the new layout does to what stays (§14 т. 15, 18): the new height of the ceiling (the
  * devices on it follow, as their height is the ceiling's; those on walls keep theirs), an Окачен таван in no
- * Стая, a Рамка or a кутия in an opening (Л12), and a мебел of a Уред moved or gone. `P` is the Project before
- * the import; the мебел a Уред remembers follows it in `N`.
+ * Стая, and a Рамка or a кутия in an opening (Л12). `P` is the Project before the import, `N` after.
  */
 function afterImportRows(P: Project, N: Project): ReportRow[] {
   const rows: ReportRow[] = [];
@@ -200,16 +218,6 @@ function afterImportRows(P: Project, N: Project): ReportRow[] {
     }
   }
   for (const d of N.devices) if (openingAt(N, d)) rows.push({ kind: 'inOpening', object: { kind: 'device', id: d.id }, name: d.name, reviewed: false });
-  for (const a of N.appliances) {
-    if (!a.furniture) continue;
-    const f = findFurniture(N, a.furniture);
-    const ep = applianceEndpoint(N, a.id);
-    const object = ep ? { object: { kind: 'device' as const, id: ep.deviceId } } : {};
-    if (!f) { rows.push({ kind: 'furniture', ...object, name: a.name, by: null, reviewed: false }); continue; }
-    const by = Math.hypot(f.x - a.furniture.x, f.y - a.furniture.y);
-    if (by > MOVED_ROW) rows.push({ kind: 'furniture', ...object, name: a.name, by: round(by), reviewed: false });
-    a.furniture = furnitureRef(f);
-  }
   return rows;
 }
 
@@ -230,7 +238,7 @@ export function mostWallsUnmatched(c: NonNullable<ImportCounts['changes']>): boo
  * to (§14 т. 11, 13), the one it falls on, else the nearest, at its end.
  */
 interface Moved { wall: Wall; t: number; by: number; end: boolean; flip: boolean }
-function move(old: Wall, to: Wall[], t: number): Moved {
+function move(old: Wall, to: [Wall, ...Wall[]], t: number): Moved {
   const p = wallPt(old, t);
   let best: Moved | null = null;
   for (const w of to) {
@@ -324,7 +332,7 @@ function keepRooms(olds: Room[], news: Room[], byId: boolean, taken: Set<string>
     for (const o of olds) {
       if (used.has(o)) continue;
       const area = overlapArea(o.pts, n.pts);
-      if (area >= MIN_OVERLAP * Math.min(polyArea(o.pts), polyArea(n.pts)) - 1e-9 && area > 0) cands.push({ o, n, area });
+      if (area > 0 && area >= MIN_OVERLAP * Math.min(polyArea(o.pts), polyArea(n.pts)) - 1e-9) cands.push({ o, n, area });
     }
   }
   cands.sort((a, b) => b.area - a.area);
@@ -338,29 +346,6 @@ function keepRooms(olds: Room[], news: Room[], byId: boolean, taken: Set<string>
     return r;
   });
   return { rooms, added };
-}
-
-type Poly = readonly (readonly [number, number])[];
-function polyArea(pts: Poly): number {
-  let A = 0;
-  for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i]!, [x2, y2] = pts[(i + 1) % pts.length]!; A += x1 * y2 - x2 * y1; }
-  return Math.abs(A) / 2;
-}
-/** Samples per side of the box both polygons share, for `overlapArea`: within about 1 % of that box. */
-const AREA_GRID = 100;
-/** The area two polygons share, m², counted on a grid over the box both are in: Стаи may be concave. */
-function overlapArea(a: Poly, b: Poly): number {
-  const box = (p: Poly) => [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))];
-  const [ax1, ay1, ax2, ay2] = box(a), [bx1, by1, bx2, by2] = box(b);
-  const x1 = Math.max(ax1!, bx1!), y1 = Math.max(ay1!, by1!), x2 = Math.min(ax2!, bx2!), y2 = Math.min(ay2!, by2!);
-  if (x2 <= x1 || y2 <= y1) return 0;
-  const sx = (x2 - x1) / AREA_GRID, sy = (y2 - y1) / AREA_GRID;
-  let n = 0;
-  for (let i = 0; i < AREA_GRID; i++) for (let j = 0; j < AREA_GRID; j++) {
-    const x = x1 + (i + 0.5) * sx, y = y1 + (j + 0.5) * sy;
-    if (inPoly(a, x, y) && inPoly(b, x, y)) n++;
-  }
-  return n * sx * sy;
 }
 
 /** An Откачен обект (§14 т. 14, Л11): one on a wall a Повторен внос took away. */

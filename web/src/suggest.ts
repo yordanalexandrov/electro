@@ -18,8 +18,8 @@ export const SAME_FURNITURE = 0.05;
  * them in English. A хладилник has no template of §7 т. 5: it gets a гнездо without a Уред (`null`).
  */
 const APPLIANCE_NAMES: readonly [ApplianceTemplate | null, readonly string[]][] = [
-  ['washer', ['пералня', 'washing machine', 'washer']],
   ['dishwasher', ['съдомиялна', 'dishwasher']],
+  ['washer', ['пералня', 'washing machine', 'washer']],
   ['oven', ['фурна', 'oven']],
   ['hob', ['котлон', 'cooktop', 'hob']],
   ['boiler', ['бойлер', 'boiler', 'water heater']],
@@ -29,30 +29,38 @@ const APPLIANCE_NAMES: readonly [ApplianceTemplate | null, readonly string[]][] 
 /** A микровълнова фурна is plugged in a common гнездо: not a фурна of §7 т. 5. */
 const NOT_APPLIANCE = ['микровълнов', 'microwave'];
 
+/**
+ * `text` has `word`: a Bulgarian one anywhere in it („Съдомиялна машина“), an English one as a whole word,
+ * so „Hobby table“ is no „hob“ and „Dishwasher“ no „washer“.
+ */
+function hasWord(text: string, word: string): boolean {
+  const t = text.toLowerCase();
+  return /^[a-z ]+$/.test(word) ? new RegExp(`\\b${word}\\b`).test(t) : t.includes(word);
+}
+
 /** The template a мебел named `name` suggests: `null` for a хладилник, `undefined` for none. */
 export function applianceOf(name: string): ApplianceTemplate | null | undefined {
-  const n = name.toLowerCase();
-  if (NOT_APPLIANCE.some((w) => n.includes(w))) return undefined;
-  return APPLIANCE_NAMES.find(([, words]) => words.some((w) => n.includes(w)))?.[0];
+  if (NOT_APPLIANCE.some((w) => name.toLowerCase().includes(w))) return undefined;
+  return APPLIANCE_NAMES.find(([, words]) => words.some((w) => hasWord(name, w)))?.[0];
 }
 
 /** The Вид a name of a Стая says (§7 т. 6), in Bulgarian and English. */
 const ROOM_NAMES: readonly [RoomKind, readonly string[]][] = [
-  ['bathroom', ['баня', 'тоалетна', 'санитар', 'wc', 'bath', 'toilet', 'shower']],
+  ['bathroom', ['баня', 'тоалетна', 'санитар', 'wc', 'bath', 'bathroom', 'toilet', 'shower']],
   ['kitchen', ['кухня', 'kitchen']],
   ['corridor', ['коридор', 'антре', 'преддверие', 'corridor', 'hallway', 'entrance']],
-  ['living', ['хол', 'дневна', 'спалня', 'детска', 'кабинет', 'трапезария', 'living', 'bedroom', 'office', 'dining']],
+  ['living', ['хол', 'дневна', 'спалня', 'детска', 'кабинет', 'трапезария', 'living', 'living room', 'bedroom', 'office', 'dining', 'dining room']],
   ['other', ['килер', 'склад', 'тераса', 'балкон', 'гардероб', 'storage', 'balcony', 'terrace', 'closet', 'pantry']],
 ];
 /** The мебели that say the Вид of the Стая they are in (§7 т. 6): душ, вана or тоалетна a баня, котлон or мивка a кухня. */
 const ROOM_FURNITURE: readonly [RoomKind, readonly string[]][] = [
-  ['bathroom', ['душ', 'вана', 'тоалетна', 'shower', 'bath', 'toilet']],
+  ['bathroom', ['душ', 'вана', 'тоалетна', 'shower', 'bath', 'bathtub', 'toilet']],
   ['kitchen', ['котлон', 'мивка', 'cooktop', 'hob', 'sink']],
 ];
 
 /** The Вид a Стая is suggested (§7 т. 6, §14 т. 17): from its name, else from the мебели in it; null for none. */
 export function roomKindOf(r: Room, furniture: readonly Furniture[]): RoomKind | null {
-  const has = (text: string, words: readonly string[]) => words.some((w) => text.toLowerCase().includes(w));
+  const has = (text: string, words: readonly string[]) => words.some((w) => hasWord(text, w));
   const byName = ROOM_NAMES.find(([, words]) => has(r.name, words));
   if (byName) return byName[0];
   const inside = furniture.filter((f) => inPoly(r.pts, f.x, f.y));

@@ -565,9 +565,9 @@ function bindSh3d(el: HTMLElement): void {
   el.querySelectorAll<HTMLButtonElement>('[data-report-accept]').forEach((b) => b.onclick = () => {
     const i = +b.dataset.reportAccept!;
     if (!rows[i] || !editable()) return;
-    pushHistory();
-    const row = app.S.report!.rows[i]!;
+    const before = JSON.stringify(app.S), row = app.S.report!.rows[i]!;
     if (!acceptSuggestion(app.S, row, uid)) { toast(row.kind === 'roomKind' ? 'Стаята вече я няма.' : 'Няма стена, на която да се сложи.'); return; }
+    pushHistory(before);
     if (row.kind === 'appliance' && row.object) app.sel = { kind: 'device', id: row.object.id };
     commit();
   });
