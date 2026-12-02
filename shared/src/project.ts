@@ -1,4 +1,4 @@
-// Project document, schema v12. Plan coordinates in metres:
+// Project document, schema v13. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа, Извод за кабел */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light', 'outlet']);
@@ -138,13 +138,14 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     orient: z.enum(['h', 'v']).default('h'),
     modules: z.array(ModuleSchema),
   }),
-  /** Лампа, with its power in W and its IP: IP20, IP44 in a баня (§7 т. 2) */
-  PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative(), ip: z.string().default('IP20') }),
+  /** Лампа, with its power in W, its IP (IP20, IP44 in a баня, §7 т. 2) and the Осветителна група it is in, or none yet (§7 т. 3) */
+  PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative(), ip: z.string().default('IP20'), group: z.string().nullable().default(null) }),
   /**
    * Извод за кабел (§5, §7 т. 5): the Крайна точка on a wall or the ceiling a Cable feeds a Уред
    * from directly. Its height and IP come from the template of its Уред; absent `appliance` is none.
+   * Its Уред may be in an Осветителна група with the lamps (§5): the група is kept here, on the point switched.
    */
-  PlacedSchema.extend({ type: z.literal('outlet'), ip: z.string().default('IP20'), appliance: z.string().optional() }),
+  PlacedSchema.extend({ type: z.literal('outlet'), ip: z.string().default('IP20'), appliance: z.string().optional(), group: z.string().nullable().default(null) }),
 ]);
 export type Device = z.infer<typeof DeviceSchema>;
 export type Frame = Extract<Device, { type: 'frame' }>;
@@ -279,6 +280,19 @@ export const CircuitSchema = z.object({
   color: z.string().optional(),
 });
 export type Circuit = z.infer<typeof CircuitSchema>;
+
+/**
+ * Осветителна група (spec #27, §5, §7 т. 3): the lamps that go on and off together. Its lamps
+ * and its Клавиши point at it; the Вид на управлението is computed from the Клавиши, not kept.
+ */
+export const LightingGroupSchema = z.object({
+  id: z.string(),
+  name: z.string().default(''),
+  /** its colour in „Осветление“, kept so it stays when another група goes; absent, it comes from the id */
+  color: z.string().optional(),
+});
+export type LightingGroup = z.infer<typeof LightingGroupSchema>;
+
 // Конструкция (spec #27, §8): common to every Част, drawn by hand only; the import from
 // Sweet Home 3D does not know Греди and Колони. The objects stand on their own and do not
 // follow a wall.
@@ -484,6 +498,8 @@ export const ProjectSchema = z.object({
   /** Апаратите of every Табло */
   breakers: z.array(BreakerSchema).default([]),
   circuits: z.array(CircuitSchema).default([]),
+  /** Осветителни групи */
+  groups: z.array(LightingGroupSchema).default([]),
   seq: z.record(z.string(), z.number()).default({}),
   settings: ProjectSettingsSchema.default(defaultSettings),
   accepted: z.array(AcceptedDeviationSchema).default([]),
@@ -506,6 +522,7 @@ export const ProjectSchema = z.object({
     [['cables'], p.cables],
     [['breakers'], p.breakers],
     [['circuits'], p.circuits],
+    [['groups'], p.groups],
     [['beams'], p.beams],
     [['columns'], p.columns],
     [['holes'], p.holes],
@@ -554,6 +571,14 @@ export const ProjectSchema = z.object({
   });
   const circuits = new Set(p.circuits.map((c) => c.id));
   p.cables.forEach((c, i) => { if (c.circuitId !== null) requireRef(circuits, 'Верига', c.circuitId, ['cables', i, 'circuitId']); });
+  // a lamp and a Клавиш are in an Осветителна група of the document, or in none (§7 т. 3)
+  const groups = new Set(p.groups.map((g) => g.id));
+  p.devices.forEach((d, i) => {
+    if (d.type === 'light' && d.group !== null) requireRef(groups, 'Осветителна група', d.group, ['devices', i, 'group']);
+    if (d.type === 'frame') d.modules.forEach((m, j) => {
+      if (m.kind === 'switch') m.keys.forEach((k, n) => { if (k.group !== null) requireRef(groups, 'Осветителна група', k.group, ['devices', i, 'modules', j, 'keys', n, 'group']); });
+    });
+  });
   // an Отвор is only in a Греда, a Колона or a стоманобетонна стена, and a разрешен one has a reason (§5)
   const beams = new Set(p.beams.map((b) => b.id)), columns = new Set(p.columns.map((c) => c.id));
   p.holes.forEach((o, i) => {

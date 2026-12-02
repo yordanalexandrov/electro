@@ -11,6 +11,7 @@ import { dropPoints, newSegments } from './segments.ts';
 import { app } from './state.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropHoles, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
+import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from './lighting.ts';
 import { scheduleChecks } from './checksPanel.ts';
 import { rebuild, toast, updateUI } from './ui.ts';
 
@@ -29,9 +30,10 @@ export function editable(): boolean {
 
 export const undoStack: string[] = [];
 export const redoStack: string[] = [];
-export function pushHistory(): void { if (app.readOnly) return; undoStack.push(JSON.stringify(app.S)); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
-export function undo(): void { if (!undoStack.length || !editable()) return; redoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(undoStack.pop()!); app.draft = null; app.sel = null; commit(); toast('Отменено'); }
-export function redo(): void { if (!redoStack.length || !editable()) return; undoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(redoStack.pop()!); app.draft = null; app.sel = null; commit(); toast('Повторено'); }
+/** Keeps the Project as it is (or as `before`, taken before a change that may not happen) for undo. */
+export function pushHistory(before = JSON.stringify(app.S)): void { if (app.readOnly) return; undoStack.push(before); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
+export function undo(): void { if (!undoStack.length || !editable()) return; redoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(undoStack.pop()!); app.draft = null; app.sel = null; app.litKey = null; commit(); toast('Отменено'); }
+export function redo(): void { if (!redoStack.length || !editable()) return; undoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(redoStack.pop()!); app.draft = null; app.sel = null; app.litKey = null; commit(); toast('Повторено'); }
 
 let onCommit: () => void = () => {};
 /** Called after every commit; the open Project is saved from there (`projects.ts`). */
@@ -79,11 +81,11 @@ function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
     return f;
   }
   const name = nextName(S, kind, TYPES[kind].short);
-  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower, ip: lampIp(deviceRoom(S, snap)?.kind ?? null) };
+  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower, ip: lampIp(deviceRoom(S, snap)?.kind ?? null), group: null };
   if (kind === 'outlet') {
     const tpl = app.outletTpl === 'none' ? null : app.outletTpl;
     const ip = outletDefaults(S, snap, tpl).ip;
-    return tpl ? { ...at, type: kind, name, ip, appliance: withAppliance(tpl) } : { ...at, type: kind, name, ip };
+    return tpl ? { ...at, type: kind, name, ip, appliance: withAppliance(tpl), group: null } : { ...at, type: kind, name, ip, group: null };
   }
   return { ...at, type: kind, name };
 }
@@ -160,6 +162,31 @@ export function markOnWall(w: Wall, what: 'beam' | 'column'): void {
   commit();
 }
 
+/** What a click on a lamp or a Извод in „Осветление“ did, as the user is told. */
+const LINKED: Record<LinkResult, string> = { created: 'Нова група:', added: 'Влезе в', moved: 'Преместено в', removed: 'Излезе от' };
+/**
+ * A click on the square of a Клавиш in „Осветление“ (§7 т. 4): it becomes the active one and its група,
+ * or else its Рамка, is selected; a second click on the active one lets it go.
+ */
+export function activateKey(ref: KeyRef): void {
+  const k = sameKey(app.litKey, ref) ? undefined : keyAt(app.S, ref);
+  app.litKey = k ? ref : null;
+  const g = groupById(app.S, k?.key.group);
+  app.sel = g ? { kind: 'group', id: g.id } : k ? { kind: 'device', id: k.frame.id } : null;
+  commit();
+  if (k) toast(`Клавиш ${k.number} на ${k.frame.name}: кликнете лампите, които пали`);
+}
+/** A click on a lamp or a Извод with the active Клавиш (§7 т. 4): one step of undo. */
+export function linkActiveKey(memberId: string): void {
+  const ref = app.litKey; if (!ref || !editable()) return;
+  const S = app.S, before = JSON.stringify(S);
+  const r = linkMember(S, ref, memberId); if (!r) return;
+  pushHistory(before);
+  const g = groupById(S, keyAt(S, ref)?.key.group);
+  app.sel = g ? { kind: 'group', id: g.id } : null;
+  commit(); toast(LINKED[r] + (g ? ' ' + groupLabel(g) : ''));
+}
+
 export function deleteSelected(): void {
   // a Стая comes with the layout and is not deleted here
   const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return;
@@ -181,7 +208,10 @@ export function deleteSelected(): void {
     S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'device' && p.deviceId === sel.id)));
   } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
   else if (sel.kind === 'breaker' || sel.kind === 'circuit') remove(S, { kind: sel.kind, id: sel.id });
+  else if (sel.kind === 'group') removeGroup(S, sel.id);
   S.cables = S.cables.filter((c) => c.points.length >= 2);
+  // a група that lost its last lamp and Клавиш goes with them
+  pruneGroups(S); if (app.litKey && !keyAt(S, app.litKey)) app.litKey = null;
   app.sel = null;
   // the wall on the Разгъвка deleted from it: the Разгъвка moves on and says so with the „Изтрито“
   let said = 'Изтрито';

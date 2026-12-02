@@ -7,8 +7,8 @@ import { acceptDeviation, checkMarks, checkReport, validate } from './validate.t
 function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 'switch1' = 'socket1'): Device {
   const at = { id, name, wallId: null, x: 0, y: 0, z: null };
   if (type === 'frame') return { ...at, z: 0.3, type, ...frameFromTemplate(tpl, null) };
-  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20' };
-  if (type === 'outlet') return { ...at, type, ip: 'IP20' };
+  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20', group: null };
+  if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
 }
 /** An empty Project whose Табло `t` (not placed yet) has the автомати Q1 and Q2 with the Вериги V and V2. */
@@ -111,11 +111,91 @@ describe('Проверки', () => {
     link(P, 'c1', 't', 'b', 'V'); link(P, 'c2', 't', 'b', 'V2');
     link(P, 'c3', 'b', 'l', 'V'); link(P, 'c4', 'b', 'l', 'V2');
     link(P, 'c5', 'b', 's', 'V'); link(P, 'c6', 'b', 's', 'V2');
-    expect(validate(P)).toEqual([{ check: 'Л2', sel: { kind: 'device', id: 'l' }, name: 'Лампа Л1' }]);
+    expect(validate(P).filter((f) => f.check !== 'Л5')).toEqual([{ check: 'Л2', sel: { kind: 'device', id: 'l' }, name: 'Лампа Л1' }]);
   });
 
   it('find every Cable of the sample flat on its Верига and no consumer on two', () => {
     expect(found(sampleProject()).filter((f) => /^Л[12] /.test(f))).toEqual([]);
+  });
+
+  describe('Осветителни групи', () => {
+    /** Табло Т on V and V2: РК1 on V feeds the lamps Л1, Л2 and the ключ Кл1; РК2 on V2 feeds Л3 and Кл2. */
+    function lit(): Project {
+      const P = emptyProject();
+      P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('b2', 'box', 'РК2'), dev('l1', 'light', 'Л1'), dev('l2', 'light', 'Л2'), dev('l3', 'light', 'Л3'), dev('s1', 'frame', 'Кл1', 'switch1'), dev('s2', 'frame', 'Кл2', 'switch1'));
+      link(P, 'c1', 't', 'b'); link(P, 'c2', 'b', 'l1'); link(P, 'c3', 'b', 'l2'); link(P, 'c4', 'b', 's1');
+      link(P, 'c5', 't', 'b2', 'V2'); link(P, 'c6', 'b2', 'l3', 'V2'); link(P, 'c7', 'b2', 's2', 'V2');
+      P.groups.push({ id: 'g1', name: 'Хол' }, { id: 'g2', name: 'Кухня' });
+      put(P, 'l1', 'g1'); put(P, 'l2', 'g1'); put(P, 'l3', 'g2'); key(P, 's1', 'g1'); key(P, 's2', 'g2');
+      return P;
+    }
+    const put = (P: Project, id: string, g: string | null) => { const d = P.devices.find((x) => x.id === id); if (d?.type === 'light') d.group = g; };
+    const key = (P: Project, id: string, g: string | null) => { const d = P.devices.find((x) => x.id === id); if (d?.type === 'frame' && d.modules[0]!.kind === 'switch') d.modules[0]!.keys[0]!.group = g; };
+
+    it('pass when every lamp is in a група with a Клавиш, on one Верига', () => {
+      expect(validate(lit())).toEqual([]);
+    });
+
+    it('report a група with elements on different Вериги (Л3), with the Вериги', () => {
+      const P = lit(); put(P, 'l3', 'g1'); key(P, 's2', 'g1');
+      expect(validate(P)).toContainEqual({ check: 'Л3', sel: { kind: 'group', id: 'g1' }, name: 'Група Хол', detail: 'Q1 Осветление, Q2 Осветление' });
+      // a ключ on another Верига than its lamps counts too
+      const Q = lit(); key(Q, 's2', 'g1'); key(Q, 's1', 'g2');
+      expect(found(Q)).toEqual(['Л3 Група Хол', 'Л3 Група Кухня']);
+    });
+
+    it('name a група „Група …“ once, also one named „Група 1“', () => {
+      const P = lit(); key(P, 's2', null); P.groups[1]!.name = 'Група 1';
+      expect(found(P)).toEqual(['Л5 Група 1']);
+    });
+
+    it('report a едноклавишен ключ on another Верига too, even when it is also on the група\'s (Л3)', () => {
+      // Кл1 is on V (its own Cable) and on V2: only a двуклавишен ключ may serve групи on two Вериги
+      const P = lit(); link(P, 'c8', 'b2', 's1', 'V2');
+      expect(found(P)).toEqual(['Л3 Група Хол']);
+    });
+
+    it('let a двуклавишен ключ serve two групи on different Вериги (Л3)', () => {
+      const P = lit();
+      const s = P.devices.find((d) => d.id === 's1'); if (s?.type === 'frame' && s.modules[0]!.kind === 'switch') s.modules[0]!.keys.push({ group: 'g2' });
+      key(P, 's2', 'g2'); link(P, 'c8', 'b2', 's1', 'V2');
+      expect(found(P)).toEqual([]);
+    });
+
+    it('report a ключ whose two Клавиша switch the same група (Л21)', () => {
+      const P = lit();
+      const s = P.devices.find((d) => d.id === 's1'); if (s?.type === 'frame' && s.modules[0]!.kind === 'switch') s.modules[0]!.keys.push({ group: 'g1' });
+      expect(validate(P)).toEqual([{ check: 'Л21', sel: { kind: 'device', id: 's1' }, name: 'Рамка Кл1', detail: 'Група Хол' }]);
+      expect(checkById('Л21')?.level).toBe('error');
+    });
+
+    it('report a lamp without a група and a група without a Клавиш (Л5)', () => {
+      const P = lit(); put(P, 'l2', null); key(P, 's2', null);
+      expect(found(P)).toEqual(['Л5 Лампа Л2', 'Л5 Група Кухня']);
+    });
+
+    it('report a Уред over 500 W on a Извод in a група (Л6), with its power; not a lamp, nor a Извод outside every група', () => {
+      const P = lit();
+      P.appliances.push({ id: 'u1', name: 'Аспиратор', template: 'ac', power: 600 });
+      P.devices.push({ ...dev('i', 'outlet', 'И1'), appliance: 'u1' } as Device);
+      link(P, 'c8', 'b', 'i');
+      const l6 = () => validate(P).filter((f) => f.check === 'Л6');
+      expect(l6()).toEqual([]);
+      const i = P.devices.find((d) => d.id === 'i'); if (i?.type === 'outlet') i.group = 'g1';
+      expect(l6()).toEqual([{ check: 'Л6', sel: { kind: 'device', id: 'i' }, name: 'Извод за кабел И1', detail: 'Аспиратор: 600 W > 500 W' }]);
+      P.appliances[0]!.power = 400;
+      expect(l6()).toEqual([]);
+      const l = P.devices.find((d) => d.id === 'l1'); if (l?.type === 'light') l.power = 600;
+      expect(l6()).toEqual([]);
+    });
+
+    it('find every lamp of the sample flat in a група with a Клавиш, on one Верига', () => {
+      expect(found(sampleProject()).filter((f) => /^Л[356] /.test(f))).toEqual([]);
+    });
+
+    it('have Л3, Л5 and Л6 in the catalog', () => {
+      expect(['Л3', 'Л5', 'Л6'].map((id) => checkById(id)?.level)).toEqual(['error', 'warning', 'warning']);
+    });
   });
 
   it('report a cable where neither end is a panel or a box', () => {
@@ -129,7 +209,7 @@ describe('Проверки', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), dev('l', 'light', 'Л1'), dev('k', 'frame', 'К1'));
     link(P, 'c1', 'b', 'l');
-    expect(found(P)).toEqual(['Л1 c1', 'Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Рамка К1']);
+    expect(found(P)).toEqual(['Л1 c1', 'Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Рамка К1', 'Л5 Лампа Л1']);
   });
 
   it('report a Стая without a Вид, and point at it', () => {
@@ -179,7 +259,7 @@ describe('Проверки за банята (Б1–Б6)', () => {
     ({ id, name: id, wallId: null, z: null, type: 'frame', ...frameFromTemplate(tpl, 'bathroom'), ip });
   const bath = (P: Project) => found(P).filter((f) => f.startsWith('Б'));
   /** A лампа on the ceiling at (x, y). */
-  const lamp = (id: string, x: number, y: number, ip = 'IP20'): Device => ({ id, name: id, wallId: null, x, y, z: null, type: 'light', power: 15, ip });
+  const lamp = (id: string, x: number, y: number, ip = 'IP20'): Device => ({ id, name: id, wallId: null, x, y, z: null, type: 'light', power: 15, ip, group: null });
 
   it('pass a баня with the bonding and nothing in its zones', () => {
     expect(bath(bathroom())).toEqual([]);

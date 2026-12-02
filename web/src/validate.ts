@@ -11,9 +11,10 @@ import { circuitById, circuitKind, circuitLabel, circuitPanelId, consumers, devi
 import { minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
+import { groupById, groupLabel, lightingFindings } from './lighting.ts';
 
-/** What can be selected: an object of the plan, of the Конструкция, or a row of the tree of a Табло (an Апарат or a Верига). */
-export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'beam' | 'column' | 'hole';
+/** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
+export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole';
 export interface Selection { kind: SelKind; id: string }
 
 /** One place where a Проверка fails: for an object, or for the whole Project (`sel` null). */
@@ -71,6 +72,12 @@ export function validate(P: Project): Finding[] {
   for (const r of P.layout.rooms) {
     if (r.kind === null) at('Л7', 'room', r.id, roomLabel(P, r));
     for (const check of bath.room(r)) at(check, 'room', r.id, roomLabel(P, r));
+  }
+  // Осветителни групи (§7 т. 3): Л3, Л5 and Л6
+  for (const f of lightingFindings(P)) {
+    const d = f.kind === 'device' ? devById(P, f.id) : undefined, g = f.kind === 'group' ? groupById(P, f.id) : undefined;
+    const name = d ? `${TYPES[d.type].label} ${d.name}` : g ? groupLabel(g) : f.id;
+    out.push({ check: f.check, sel: { kind: f.kind, id: f.id }, name, ...(f.detail ? { detail: f.detail } : {}) });
   }
   for (const f of placementFindings(P)) {
     const d = f.kind === 'device' ? devById(P, f.id) : undefined, r = f.kind === 'room' ? roomById(P, f.id) : undefined;
@@ -179,7 +186,7 @@ export function checkReport(P: Project): CheckReport {
     else (check.level === 'error' ? r.errors : r.warnings).push(row);
   }
   // an unknown Проверка (renamed, or from a newer catalog) is not known to pass, so its acceptance stays with its object
-  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits].map((o) => o.id));
+  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups].map((o) => o.id));
   r.keep = P.accepted.filter((a) => kept.has(a) || (!checkById(a.check) && objects.has(a.objectId)));
   return r;
 }

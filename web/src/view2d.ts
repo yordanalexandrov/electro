@@ -5,7 +5,7 @@ import { cableType, sectionColour } from './constants.ts';
 import { frameOf, type Frame } from './elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
 import type { XY } from './geometry.ts';
-import { addColumn, addDevice, addHole, commit, pushHistory, setMaterial } from './model.ts';
+import { activateKey, addColumn, addDevice, addHole, commit, linkActiveKey, pushHistory, setMaterial } from './model.ts';
 import { wallById } from './geometry.ts';
 import { planSheet } from './planSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
@@ -91,7 +91,9 @@ function planFonts(): Promise<string> {
 /** Carries out what a tap on the sheet does. */
 function act(a: TapAction | null): void {
   if (!a) return;
-  if (a.kind === 'select') { app.sel = a.sel; commit(); }
+  if (a.kind === 'select') { app.sel = a.sel; app.litKey = null; commit(); }
+  else if (a.kind === 'key') activateKey(a.ref);
+  else if (a.kind === 'link') linkActiveKey(a.memberId);
   else if (a.kind === 'wallPt') wallTap(a.at);
   else if (a.kind === 'cablePt') cableTap(a.at);
   else if (a.kind === 'place') addDevice(a.tool, a.at);

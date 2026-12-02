@@ -91,9 +91,33 @@ const SAMPLE = {
   seq: {"breakerQ":4,"breakerF":1,"wall":8,"panel":1,"box":4,"light":5,"switch":4,"socket":9,"cable":26},
 };
 
+/**
+ * The Осветителни групи of the sample (v11), which v5 had no words for: each with the Клавиш of
+ * the ключ that switches it and its lamps. The ключ in the антре gets a second Клавиш for the баня.
+ */
+const GROUPS = [
+  { id: 'G1', name: 'Дневна', color: '#e6194b', frame: 'd11', key: 0, lamps: ['d7'] },
+  { id: 'G2', name: 'Спалня', color: '#3cb44b', frame: 'd12', key: 0, lamps: ['d9'] },
+  { id: 'G3', name: 'Кухня', color: '#4363d8', frame: 'd13', key: 0, lamps: ['d8'] },
+  { id: 'G4', name: 'Антре', color: '#f58231', frame: 'd14', key: 0, lamps: ['d6'] },
+  { id: 'G5', name: 'Баня', color: '#911eb4', frame: 'd14', key: 1, lamps: ['d10'] },
+];
+
 /** A fresh copy of the sample flat, read like any stored Project so it follows later schemas. */
 export function sampleProject(): Project {
-  const read = readProject(structuredClone(SAMPLE));
+  const P = check(readProject(structuredClone(SAMPLE)));
+  for (const { frame, key, lamps, ...g } of GROUPS) {
+    P.groups.push(g);
+    for (const d of P.devices) {
+      if (d.type === 'light' && lamps.includes(d.id)) d.group = g.id;
+      const m = d.type === 'frame' && d.id === frame ? d.modules[0] : undefined;
+      if (m?.kind === 'switch') { while (m.keys.length <= key) m.keys.push({ group: null }); m.keys[key]!.group = g.id; }
+    }
+  }
+  P.seq.group = GROUPS.length;
+  return check(readProject(P));
+}
+function check(read: ReturnType<typeof readProject>): Project {
   if (!read.ok) throw new Error(`Примерният апартамент не минава схемата: ${read.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`);
   return read.project;
 }

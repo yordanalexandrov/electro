@@ -8,6 +8,7 @@ import type { Placement } from './model.ts';
 import type { PlanScene, PlanView } from './planSvg.ts';
 import type { Selection, Snap } from './state.ts';
 import type { HoleAt } from './structure.ts';
+import type { KeyRef } from './lighting.ts';
 
 /** What a tap on a sheet does. */
 export type TapAction =
@@ -25,6 +26,10 @@ export type TapAction =
   | { kind: 'hole'; at: HoleAt; x: number; y: number; z: number | null }
   /** „Материал“ on a wall */
   | { kind: 'material'; wallId: string }
+  /** „Осветление“: the Клавиш clicked becomes the active one (§7 т. 4) */
+  | { kind: 'key'; ref: KeyRef }
+  /** „Осветление“: the lamp or Извод clicked goes into the група of the active Клавиш, or out of it */
+  | { kind: 'link'; memberId: string }
   /** nothing changes; the user is told why */
   | { kind: 'say'; text: string };
 

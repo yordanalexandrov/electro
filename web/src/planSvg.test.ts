@@ -90,9 +90,77 @@ describe('Планът като SVG', () => {
     });
 
     it('fades the Кабели and the устройства in „Конструкция“', () => {
-      const p = room(); p.devices.push({ id: 'd1', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1, z: null, power: 15, ip: 'IP20' });
+      const p = room(); p.devices.push({ id: 'd1', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1, z: null, power: 15, ip: 'IP20', group: null });
       expect(renderPlan(scene(p, { mode: 'construction' }))).toContain('<g opacity="0.3">');
       expect(renderPlan(scene(p, { mode: 'route' }))).not.toContain('<g opacity="0.3">');
+    });
+  });
+
+  describe('„Осветление“', () => {
+    /** A двуклавишен ключ Кл1 on the wall, its Клавиш 1 in the група Хол with the lamp Л1; Клавиш 2 in none; Л2 in none; a Кабел. */
+    function lit(): Project {
+      const p = room();
+      p.groups.push({ id: 'g1', name: 'Хол', color: '#e6194b' });
+      p.devices.push(
+        { id: 's', type: 'frame', name: 'Кл1', wallId: 'w1', t: 0.5, side: 1, z: 1, ...frameFromTemplate('switch2', null) },
+        { id: 'l1', type: 'light', name: 'Л1', wallId: null, x: 1, y: 2, z: null, power: 15, ip: 'IP20', group: 'g1' },
+        { id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
+      );
+      const s = p.devices[0]!; if (s.type === 'frame' && s.modules[0]!.kind === 'switch') s.modules[0]!.keys[0]!.group = 'g1';
+      p.cables.push({ id: 'c', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 's' }, { kind: 'device', deviceId: 'l2' }] });
+      return p;
+    }
+    const keys = (svg: string) => tags(svg, 'rect').filter((r) => r['data-key']);
+
+    it('brings the Клавиши out of the Рамка as numbered squares in the colour of their група, an empty one dashed red', () => {
+      const svg = renderPlan(scene(lit(), { mode: 'lighting' }));
+      expect(keys(svg).map((r) => [r['data-key'], r.fill, r.stroke, r['stroke-dasharray']])).toEqual([
+        ['s:0:0', '#e6194b', '#fg', undefined],
+        ['s:0:1', '#dev', '#bad', '3 2'],
+      ]);
+      expect(texts(svg)).toEqual(expect.arrayContaining(['1', '2']));
+    });
+
+    it('runs a dashed line from each Клавиш to the lamps it switches', () => {
+      const svg = renderPlan(scene(lit(), { mode: 'lighting' }));
+      const dashes = tags(svg, 'line').filter((l) => l['data-link']);
+      expect(dashes.map((l) => [l['data-link'], l.stroke, l['stroke-dasharray']])).toEqual([['s:0:0-l1', '#e6194b', '5 4']]);
+      // it ends at the lamp: (1, 2) m on screen
+      expect([dashes[0]!.x2, dashes[0]!.y2]).toEqual(['60', '120']);
+    });
+
+    it('fades what is not lighting: the Кабели', () => {
+      const svg = renderPlan(scene(lit(), { mode: 'lighting' }));
+      const at = svg.indexOf('stroke="#cab"');
+      expect(svg.lastIndexOf('<g opacity="0.2">', at)).toBeGreaterThan(-1);
+      expect(renderPlan(scene(lit(), { mode: 'route' }))).not.toContain('<g opacity="0.2">');
+    });
+
+    it('keeps the Кабели of an осветителна Верига', () => {
+      const p = lit();
+      p.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.1, side: 1, z: 1.5 });
+      p.breakers.push({ id: 'Q1', panelId: 'T', parentId: null, kind: 'mcb', name: 'Q1', In: 10, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
+      p.circuits.push({ id: 'V', breakerId: 'Q1', name: '', kc: null });
+      p.cables[0]!.circuitId = 'V';
+      // the Кабел reaches only the lamp Л2 and the ключ: the Верига is осветителна, and it is drawn as it is
+      expect(renderPlan(scene(p, { mode: 'lighting' }))).not.toContain('<g opacity="0.2"><line');
+    });
+
+    it('marks the active Клавиш', () => {
+      const svg = renderPlan(scene(lit(), { mode: 'lighting', litKey: { frameId: 's', module: 0, key: 1 } }));
+      expect(keys(svg).find((r) => r['data-key'] === 's:0:1')).toMatchObject({ stroke: '#acc', 'stroke-width': '3' });
+    });
+
+    it('in „Трасе“ draws the dashes of the група of the selected ключ or lamp only', () => {
+      expect(renderPlan(scene(lit(), { mode: 'route' }))).not.toContain('data-link');
+      for (const id of ['s', 'l1']) {
+        const svg = renderPlan(scene(lit(), { mode: 'route', sel: { kind: 'device', id } }));
+        expect(tags(svg, 'line').filter((l) => l['data-link']).map((l) => l['data-link'])).toEqual(['s:0:0-l1']);
+        expect(keys(svg)).toEqual([]);
+        // with no squares, the dash starts at the Рамка: 2 m along the wall, 0.17 m off it
+        expect(tags(svg, 'line').filter((l) => l['data-link']).map((l) => [l.x1, l.y1])).toEqual([['110', '28.5']]);
+      }
+      expect(renderPlan(scene(lit(), { mode: 'route', sel: { kind: 'device', id: 'l2' } }))).not.toContain('data-link');
     });
   });
 
@@ -184,7 +252,7 @@ describe('Планът като SVG', () => {
       const at = { wallId: null, x: 1, y: 1, z: null };
       p.devices.push(
         { id: 'panel', type: 'panel', name: 'panel', ...at }, { id: 'box', type: 'box', name: 'box', ...at },
-        { id: 'frame', type: 'frame', name: 'frame', ...at, ...frameFromTemplate('socket1', null) }, { id: 'light', type: 'light', name: 'light', ...at, power: 15, ip: 'IP20' },
+        { id: 'frame', type: 'frame', name: 'frame', ...at, ...frameFromTemplate('socket1', null) }, { id: 'light', type: 'light', name: 'light', ...at, power: 15, ip: 'IP20', group: null },
       );
       const svg = renderPlan(scene(p, { showLabels: false }));
       expect(texts(svg)).toEqual(['Т']);
@@ -255,7 +323,7 @@ describe('Планът като SVG', () => {
     /** Табло T feeds the lamp L on the Верига V1 (Каб1) and the lamp M on V2 (Каб2); Каб3 to N has no Верига. */
     function fed(): Project {
       const p = room();
-      const lamp = (id: string, x: number) => ({ id, type: 'light' as const, name: id, wallId: null, x, y: 2, z: null, power: 15, ip: 'IP20' });
+      const lamp = (id: string, x: number) => ({ id, type: 'light' as const, name: id, wallId: null, x, y: 2, z: null, power: 15, ip: 'IP20', group: null });
       p.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.5, side: 1, z: 1.5 }, lamp('L', 1), lamp('M', 3), lamp('N', 2));
       p.breakers.push({ id: 'Q1', panelId: 'T', parentId: null, kind: 'mcb', name: 'Q1', In: 10, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
       p.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q1', name: '', kc: null });

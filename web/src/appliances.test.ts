@@ -10,7 +10,7 @@ import {
 function flat(): Project {
   const P = emptyProject();
   P.layout.rooms.push({ id: 'r1', name: 'Баня', kind: 'bathroom', bonding: true, pts: [[0, 0], [4, 0], [4, 3], [0, 3]] });
-  const outlet: Device = { id: 'i1', name: 'И1', type: 'outlet', wallId: null, x: 1, y: 1, z: null, ip: 'IP44', appliance: 'u1' };
+  const outlet: Device = { id: 'i1', name: 'И1', type: 'outlet', wallId: null, x: 1, y: 1, z: null, ip: 'IP44', appliance: 'u1', group: null };
   const frame: Device = { id: 'k1', name: 'К1', type: 'frame', wallId: null, x: 2, y: 1, z: 1.1, ...frameFromTemplate('socket2', null) };
   if (frame.type === 'frame' && frame.modules[0]!.kind === 'socket') frame.modules[0]!.appliance = 'u2';
   P.devices.push(outlet, frame);
@@ -101,7 +101,7 @@ describe('Уред и Крайна точка', () => {
   it('gives a Извод on a wall the height and IP of the template of a Уред connected to it, new or unconnected, unless they were set by hand', () => {
     const P = flat();
     P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 5, x2: 4, y2: 5, th: 0.12, material: 'brick' });
-    P.devices.push({ id: 'i2', name: 'И2', type: 'outlet', wallId: 'w1', t: 0.5, side: 1, z: 1.1, ip: 'IP20' });
+    P.devices.push({ id: 'i2', name: 'И2', type: 'outlet', wallId: 'w1', t: 0.5, side: 1, z: 1.1, ip: 'IP20', group: null });
     P.appliances.push({ id: 'u4', name: 'Климатик', template: 'ac', power: 1500 });
     connectAppliance(P, { deviceId: 'i2' }, 'u3');
     expect(P.devices[2]).toMatchObject({ z: 0.2, ip: 'IP20' });

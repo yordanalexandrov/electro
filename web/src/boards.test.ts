@@ -8,7 +8,7 @@ function project(): Project {
   P.devices.push(
     { id: 'T', type: 'panel', name: 'Т1', wallId: null, x: 0, y: 0, z: null },
     { id: 'B', type: 'box', name: 'РК1', wallId: null, x: 1, y: 0, z: null },
-    { id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 0, z: null, power: 15, ip: 'IP20' },
+    { id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 0, z: null, power: 15, ip: 'IP20', group: null },
   );
   const cable = (id: string, a: string, b: string) => ({ id, name: id, kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: null, points: [{ kind: 'device' as const, deviceId: a }, { kind: 'device' as const, deviceId: b }] });
   P.cables.push(cable('c1', 'T', 'B'), cable('c2', 'B', 'L'));

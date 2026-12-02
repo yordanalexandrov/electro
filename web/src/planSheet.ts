@@ -8,6 +8,7 @@ import { app, snapOn, type Selection, type Snap } from './state.ts';
 import { beamEnd, columnCorners, columnPlace, hitStructure, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from './structure.ts';
 import { clamp, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
+import { isMember, keyUnder } from './lighting.ts';
 
 /**
  * What a click at (wx, wy) selects: a device, else a Cable, else the Конструкция, else a wall, else the
@@ -45,6 +46,13 @@ export const planSheet: Sheet<Drag> = {
   },
   tap({ x, y }) {
     const tool = app.tool;
+    if (tool === 'select' && app.mode === 'lighting') {
+      // „Осветление“ (§7 т. 4): a click on a Клавиш, then on the lamps and Изводи it switches
+      const k = keyUnder(app.S, app.view.s, x, y); if (k) return { kind: 'key', ref: k.ref };
+      const sel = hitTest2(x, y);
+      const member = sel?.kind === 'device' ? app.S.devices.find((d) => d.id === sel.id && isMember(d)) : undefined;
+      return app.litKey && member ? { kind: 'link', memberId: member.id } : { kind: 'select', sel };
+    }
     if (tool === 'select') return { kind: 'select', sel: hitTest2(x, y) };
     if (tool === 'beam') { const s = structureSnap('beam', x, y); return { kind: 'beamPt', at: { x: s.x!, y: s.y! } }; }
     if (tool === 'column') return { kind: 'column', at: columnPlace(app.S, x, y, thr() * 1.5) };
@@ -69,6 +77,8 @@ export const planSheet: Sheet<Drag> = {
     }
     if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { if (Math.hypot(w.x1 - wx, w.y1 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 1 }; if (Math.hypot(w.x2 - wx, w.y2 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 2 }; } }
     if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) { for (let i = 0; i < c.points.length; i++) { const p = c.points[i]!; if (p.kind === 'device') continue; const q = ptRP(S, p); if (Math.hypot(q.x - wx, q.y - wy) <= t) return { kind: 'cablePt', id: c.id, idx: i }; } } }
+    // the square of a Клавиш is clicked, not dragged
+    if (app.mode === 'lighting' && keyUnder(S, app.view.s, wx, wy)) return null;
     const h = hitTest2(wx, wy);
     if (h && h.kind === 'device') return { kind: 'device', id: h.id };
     if (h && isStructureKind(h.kind)) return null;
@@ -76,7 +86,7 @@ export const planSheet: Sheet<Drag> = {
     return null;
   },
   drag: (d, w, start) => applyDrag2(d, w.x, w.y, start),
-  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), colorBy: app.planColor, bathZones: app.showBathZones }),
+  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey }),
 };
 
 /** What an Отвор clicked at (x, y) goes into: a Колона or a Греда under the pointer, else a стоманобетонна стена by it. */

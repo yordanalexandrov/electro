@@ -16,7 +16,7 @@ function bathroom(fixture = 'Вана', h = 0.55): Project {
 }
 /** A Рамка with one гнездо on W1, `x` m from its start, at the height `z`, on the face `side`. */
 const frameAt = (x: number, z: number, side = 1): Device => ({ id: 'k', name: 'К1', wallId: 'W1', t: x / 3, side, z, type: 'frame', ...frameFromTemplate('socket1', null) });
-const lampAt = (x: number, y: number): Device => ({ id: 'l', name: 'Л1', wallId: null, x, y, z: null, type: 'light', power: 15, ip: 'IP20' });
+const lampAt = (x: number, y: number): Device => ({ id: 'l', name: 'Л1', wallId: null, x, y, z: null, type: 'light', power: 15, ip: 'IP20', group: null });
 
 describe('зони в банята', () => {
   it('come from a вана or a душ among the furniture, and not from the rest', () => {
