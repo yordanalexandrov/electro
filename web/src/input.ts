@@ -88,12 +88,13 @@ export const commandBarShown = (tool: ToolId, kind: PointerKind): boolean => kin
 /** The buttons of the Лента с команди for `tool` in `view`: only those of the tool. */
 export function commandsFor(tool: ToolId, view: ViewMode): Command[] {
   const out: Command[] = [];
-  const points = tool === 'wall' || tool === 'cable';
-  if (tool === 'cable' || tool === 'beam') out.push('snap');
-  // on the Разгъвка a point has a height of its own (§9 т. 3)
-  if (tool === 'cable' && view !== 'elev') out.push('level');
+  // what is drawn point by point, and what is drawn with two clicks (§8 т. 3)
+  const points = tool === 'wall' || tool === 'cable' || tool === 'ceiling', two = tool === 'beam' || tool === 'lining' || tool === 'zone';
+  if (tool === 'cable' || tool === 'ceiling' || two) out.push('snap');
+  // on the Разгъвка a point has a height of its own (§9 т. 3); there a Забранена зона is on the wall
+  if ((tool === 'cable' || tool === 'zone') && view !== 'elev') out.push('level');
   if (points) out.push('undoPt');
-  if (points || tool === 'beam') out.push('cancel');
+  if (points || two) out.push('cancel');
   if (points) out.push('finish');
   out.push('undo', 'redo');
   if (tool === 'cable' && view === '3d') out.push('toElev');

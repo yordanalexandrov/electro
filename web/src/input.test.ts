@@ -109,6 +109,14 @@ describe('Лента с команди (§16 т. 7)', () => {
     expect(commandsFor('beam', '3d')).toEqual(['snap', 'cancel', 'undo', 'redo']);
     expect(commandsFor('light', '2d')).toEqual(['undo', 'redo']);
   });
+
+  it('has the keys of the Конструкция with a cavity: a polygon for the Окачен таван, two clicks for the Обшивка and the Забранена зона', () => {
+    expect(commandsFor('ceiling', '2d')).toEqual(['snap', 'undoPt', 'cancel', 'finish', 'undo', 'redo']);
+    expect(commandsFor('lining', 'elev')).toEqual(['snap', 'cancel', 'undo', 'redo']);
+    // the ceiling or the floor in the Plan and in 3D; on the Разгъвка the zone is on the wall
+    expect(commandsFor('zone', '2d')).toEqual(['snap', 'level', 'cancel', 'undo', 'redo']);
+    expect(commandsFor('zone', 'elev')).toEqual(['snap', 'cancel', 'undo', 'redo']);
+  });
 });
 
 describe('„Кое?“ (§16 т. 3)', () => {

@@ -8,6 +8,7 @@
 import type { BeltProfile, Cable, CablePoint, Device, Project, Wall } from '@electro/shared';
 import { CEIL_EPS, GRID, TOP_BAND } from './constants.ts';
 import { frameTemplate } from './frames.ts';
+import { sameLining } from './cavity.ts';
 import { ceilH, devById, devPos, projWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallN, type XY } from './geometry.ts';
 
 /** How near a run must be to a line or a zone to count as on it, m. */
@@ -211,9 +212,9 @@ function covers(intervals: [number, number][], from: number, to: number): boolea
 }
 
 /**
- * The Проверки of the Трасе of a Cable (§10, Т1–Т4), each once: Т1 for a run on a wall that is
+ * The Проверки of the Трасе of a Cable (§10, Т1–Т4 and К6), each once: Т1 for a run on a wall that is
  * neither horizontal nor vertical, Т2 (Т4 with the profile DIN) for a run on a wall outside the
- * belts, Т3 for a Трасе in the floor farther than 150 mm from the wall. A vertical run over or under
+ * belts, К6 instead when the run is behind an Обшивка, Т3 for a Трасе in the floor farther than 150 mm from the wall. A vertical run over or under
  * a device is allowed along the whole wall, and so is the last stretch to the ceiling or the floor.
  */
 export function routeFindings(P: Project, c: Cable): string[] {
@@ -234,7 +235,8 @@ export function routeFindings(P: Project, c: Cable): string[] {
         ok = deviceLines(P, A.wall).some((l) => Math.abs(l.u - ua) <= DEVICE_REACH)
           || covers([...zones.filter((o) => ua >= o.u0 - TOL && ua <= o.u1 + TOL).map((o): [number, number] => [o.z0, o.z1]), [0, edge], [H - edge, H]], Math.min(A.z, B.z), Math.max(A.z, B.z));
       }
-      if (!ok) found.add(belt);
+      // behind an Обшивка the Кабел is in its cavity, not in plaster: only a Предупреждение (§8, К6)
+      if (!ok) found.add(sameLining(P, { wallId: A.wall.id, t: A.t, side: A.side }, { wallId: B.wall.id, t: B.t, side: B.side }) ? 'К6' : belt);
     }
     // in the floor: every point, and along a run between two of them
     const fa = a.kind === 'floor' ? a : null, fb = b.kind === 'floor' ? b : null;
@@ -244,5 +246,5 @@ export function routeFindings(P: Project, c: Cable): string[] {
       for (let k = 0; k <= n; k++) if (far(fa.x + (fb.x - fa.x) * k / n, fa.y + (fb.y - fa.y) * k / n)) { found.add('Т3'); break; }
     } else for (const f of [fa, fb]) if (f && far(f.x, f.y)) found.add('Т3');
   }
-  return ['Т1', 'Т2', 'Т3', 'Т4'].filter((id) => found.has(id));
+  return ['Т1', 'Т2', 'Т3', 'Т4', 'К6'].filter((id) => found.has(id));
 }

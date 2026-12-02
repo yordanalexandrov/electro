@@ -1,4 +1,4 @@
-// Project document, schema v13. Plan coordinates in metres:
+// Project document, schema v14. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** Табло, Разклонителна кутия, Рамка, Лампа, Извод за кабел */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light', 'outlet']);
@@ -128,7 +128,8 @@ const PlacedSchema = z.object({
 
 export const DeviceSchema = z.discriminatedUnion('type', [
   PlacedSchema.extend({ type: z.literal('panel') }),
-  PlacedSchema.extend({ type: z.literal('box') }),
+  /** Разклонителна кутия; one in an Окачен таван or an Обшивка needs „с ревизионен отвор“ (К5), absent is without */
+  PlacedSchema.extend({ type: z.literal('box'), access: z.boolean().optional() }),
   /** Рамка: the point of mounting, with places (1–5) for its Модули. Cables reach the Рамка, not the Модули. */
   PlacedSchema.extend({
     type: z.literal('frame'),
@@ -352,6 +353,55 @@ export const HoleSchema = z.object({
 });
 export type Hole = z.infer<typeof HoleSchema>;
 
+/** A face of a wall: 1 on the side of its normal (`wallN`), −1 on the other. */
+export const WallSideSchema = z.union([z.literal(1), z.literal(-1)]);
+export type WallSide = z.infer<typeof WallSideSchema>;
+
+/**
+ * Окачен таван: gypsum board under the slab over a polygon of the plan, at height `h` from the
+ * floor. The cavity up to the slab is one for all of them; a Стая may have several (§8 т. 5).
+ */
+export const CeilingSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  pts: z.array(z.tuple([z.number(), z.number()])).min(3, 'Окаченият таван има поне 3 ъгъла.'),
+  /** the height of the gypsum board from the floor, m */
+  h: z.number().positive(),
+  /** топлоизолация in the cavity */
+  insulation: z.boolean().default(false),
+});
+export type Ceiling = z.infer<typeof CeilingSchema>;
+
+/**
+ * Предстенна обшивка: gypsum board in front of face `side` of a wall, from `t1` to `t2` along it
+ * (0..1) and from the floor to the ceiling, with a cavity `depth` deep behind it.
+ */
+export const LiningSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  wallId: z.string(),
+  side: WallSideSchema,
+  t1: z.number().min(0).max(1),
+  t2: z.number().min(0).max(1),
+  /** the depth of the cavity, m */
+  depth: z.number().positive().default(0.05),
+  insulation: z.boolean().default(false),
+});
+export type Lining = z.infer<typeof LiningSchema>;
+
+/**
+ * Забранена зона: a rectangle with a reason where nothing is cut, drilled or mounted (§5):
+ * on face `side` of a wall, `t1`..`t2` along it and `z1`..`z2` high, or on the ceiling or the floor
+ * from (x1, y1) to (x2, y2) in the plan, square to its axes.
+ */
+const ZoneBase = { id: z.string(), name: z.string(), reason: z.string().default('') };
+export const ForbiddenZoneSchema = z.discriminatedUnion('on', [
+  z.object({ ...ZoneBase, on: z.literal('wall'), wallId: z.string(), side: WallSideSchema, t1: z.number().min(0).max(1), t2: z.number().min(0).max(1), z1: z.number(), z2: z.number() }),
+  z.object({ ...ZoneBase, on: z.enum(['ceiling', 'floor']), x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() }),
+]);
+export type ForbiddenZone = z.infer<typeof ForbiddenZoneSchema>;
+export type WallForbiddenZone = Extract<ForbiddenZone, { on: 'wall' }>;
+
 export const LayoutSchema = z.object({
   /** ceiling height, m */
   H: z.number().default(2.6),
@@ -511,6 +561,9 @@ export const ProjectSchema = z.object({
   holes: z.array(HoleSchema).default([]),
   /** Уредите: connected from the Крайни точки that name them */
   appliances: z.array(ApplianceSchema).default([]),
+  ceilings: z.array(CeilingSchema).default([]),
+  linings: z.array(LiningSchema).default([]),
+  zones: z.array(ForbiddenZoneSchema).default([]),
 }).superRefine((p, ctx) => {
   // ids are local to the document and unique across all of its collections
   const owner = new Map<string, string>();
@@ -527,6 +580,9 @@ export const ProjectSchema = z.object({
     [['columns'], p.columns],
     [['holes'], p.holes],
     [['appliances'], p.appliances],
+    [['ceilings'], p.ceilings],
+    [['linings'], p.linings],
+    [['zones'], p.zones],
   ] as const;
   for (const [path, items] of collections) {
     items.forEach((o, i) => {
@@ -591,6 +647,22 @@ export const ProjectSchema = z.object({
       else if (w.material !== 'concrete') ctx.addIssue({ code: 'custom', path: at, message: 'Отвор има само в Греда, Колона или стоманобетонна стена.' });
     }
     if (o.status === 'permitted' && !o.reason.trim()) ctx.addIssue({ code: 'custom', path: ['holes', i, 'reason'], message: 'Разрешеният Отвор иска причина.' });
+  });
+  // an Обшивка and a Забранена зона on a wall stand on one that exists, and none is empty
+  const empty = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+  p.linings.forEach((o, i) => {
+    requireRef(walls, 'стена', o.wallId, ['linings', i, 'wallId']);
+    if (o.t2 <= o.t1) empty(['linings', i, 't2'], 'Обшивката свършва преди началото си.');
+  });
+  p.zones.forEach((o, i) => {
+    if (o.on === 'wall') {
+      requireRef(walls, 'стена', o.wallId, ['zones', i, 'wallId']);
+      if (o.t2 <= o.t1) empty(['zones', i, 't2'], 'Забранената зона свършва преди началото си.');
+      if (o.z2 <= o.z1) empty(['zones', i, 'z2'], 'Забранената зона няма височина.');
+    } else {
+      if (o.x1 === o.x2) empty(['zones', i, 'x2'], 'Забранената зона няма ширина.');
+      if (o.y1 === o.y2) empty(['zones', i, 'y2'], 'Забранената зона няма дълбочина.');
+    }
   });
   // a device on a wall sits at `t` along it; one on the ceiling at (x, y)
   p.devices.forEach((d, i) => {

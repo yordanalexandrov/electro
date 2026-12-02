@@ -76,6 +76,9 @@ export const MIGRATIONS: Migrations = {
   // v12 → v13 (spec #27, §7 т. 3): Осветителни групи, none yet. The lamps and the Изводи get no група
   // from the schema, and a Клавиш loses whatever it had, as there were no групи for it to point at.
   12: (d) => ({ ...d, groups: d.groups ?? [], devices: mapDocs(d.devices, toV13Device) }),
+  // v13 → v14 (spec #27, §5, §8): no Окачени тавани, Обшивки and Забранени зони yet. The кутии
+  // stay without „с ревизионен отвор“, which is optional.
+  13: (d) => ({ ...d, ceilings: d.ceilings ?? [], linings: d.linings ?? [], zones: d.zones ?? [] }),
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */
@@ -114,7 +117,7 @@ function mapDocs(list: unknown, fn: (o: Doc, i: number) => Doc): unknown {
 /** Every id a stored document already uses. */
 function allIds(d: Doc): string[] {
   const layout = isDoc(d.layout) ? d.layout : {};
-  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits, d.beams, d.columns, d.holes, d.appliances, d.groups]
+  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits, d.beams, d.columns, d.holes, d.appliances, d.groups, d.ceilings, d.linings, d.zones]
     .flatMap((list) => (Array.isArray(list) ? list : []))
     .flatMap((o) => (isDoc(o) && typeof o.id === 'string' ? [o.id] : []));
 }

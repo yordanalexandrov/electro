@@ -7,6 +7,7 @@ import {
 } from '@electro/shared';
 import { breakerById, CIRCUIT_KINDS, circuitById, circuitIB, circuitKind, circuitLabel } from './circuits.ts';
 import { cableSegments } from './segments.ts';
+import { effectiveSegments } from './cavityChecks.ts';
 
 const GUIDE = 'tabla-i-verigi';
 /** A Участък in words: „в мазилка или в стена, в тръба“. */
@@ -15,11 +16,12 @@ const segmentWords = (s: CableSegment) => `${LAYING_PLACES[s.place]}, ${s.condui
 /**
  * I_Z на Кабел (§5.2): by the worst Участък. Each Участък gets its Начин на полагане from where it
  * is and whether it is in a тръба; the table of IEC 60364-5-52 gives I_Z for the сечение and 2 loaded Жила.
+ * `segs` are the Участъци as laid: `effectiveSegments`, where a cavity comes from the Конструкция.
  */
-export function cableIZ(c: Cable): Derived<number> {
+export function cableIZ(c: Cable, segs: CableSegment[] = cableSegments(c)): Derived<number> {
   // the Участъци by what they are, in the order they first come
   const groups = new Map<string, { seg: CableSegment; method: LayingMethod; at: number[] }>();
-  cableSegments(c).forEach((s, i) => {
+  segs.forEach((s, i) => {
     const key = `${s.place} ${s.conduit}`, g = groups.get(key);
     if (g) g.at.push(i + 1); else groups.set(key, { seg: s, method: layingMethod(s.place, s.conduit), at: [i + 1] });
   });
@@ -53,7 +55,7 @@ const circuitCables = (P: Project, circ: Circuit) => P.cables.filter((c) => c.ci
 
 /** I_Z на Верига: the least I_Z of its Cables; null for a Верига without Cables. */
 export function circuitIZ(P: Project, circ: Circuit): Derived<number> | null {
-  const list = circuitCables(P, circ).map((c) => ({ c, iz: cableIZ(c) }));
+  const list = circuitCables(P, circ).map((c) => ({ c, iz: cableIZ(c, effectiveSegments(P, c)) }));
   if (!list.length) return null;
   const value = Math.min(...list.map((x) => x.iz.value));
   const terms = list.map((x) => `${x.c.name} ${amps(x.iz.value)}`);
@@ -121,8 +123,8 @@ export function minSection(P: Project, c: Cable): Derived<number> {
  * The hint for a Cable wrapped in the изолация (§5.2): only for a Cable with a Участък in it. IEC has no
  * factor for it; BS 7671 (рег. 523.9) gives 0,5 × I_Z at method C for 0,5 m and more wrapped.
  */
-export function wrappedHint(c: Cable): string | null {
-  if (!cableSegments(c).some((s) => s.place === 'insulation')) return null;
+export function wrappedHint(c: Cable, segs: CableSegment[] = cableSegments(c)): string | null {
+  if (!segs.some((s) => s.place === 'insulation')) return null;
   const c0 = izFromTable(c.section, 'C');
   return `Ако Кабелът е изцяло обвит в изолацията на поне 0,5 m, BS 7671 (рег. 523.9) дава 0,5 × I_Z при метод C = 0,5 × ${amps(c0)} = ${amps(c0 / 2)}. Това е само подсказка: Проверката В2 ползва I_Z по IEC.`;
 }

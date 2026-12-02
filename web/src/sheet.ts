@@ -9,6 +9,7 @@ import type { PlanScene, PlanView } from './planSvg.ts';
 import type { Selection, Snap } from './state.ts';
 import type { HoleAt } from './structure.ts';
 import type { KeyRef } from './lighting.ts';
+import type { LiningAt, ZoneAt } from './cavity.ts';
 
 /** What a tap on a sheet does. */
 export type TapAction =
@@ -30,6 +31,14 @@ export type TapAction =
   | { kind: 'key'; ref: KeyRef }
   /** „Осветление“: the lamp or Извод clicked goes into the група of the active Клавиш, or out of it */
   | { kind: 'link'; memberId: string }
+  /** the next corner of an Окачен таван being drawn; `close` closes it */
+  | { kind: 'ceilingPt'; at: XY & { close?: boolean } }
+  /** „Цялата Стая“: an Окачен таван over the whole of the Стая */
+  | { kind: 'ceilingRoom'; roomId: string }
+  /** the next end of an Обшивка being drawn */
+  | { kind: 'liningPt'; at: LiningAt }
+  /** the next corner of a Забранена зона being drawn */
+  | { kind: 'zonePt'; at: ZoneAt }
   /** nothing changes; the user is told why */
   | { kind: 'say'; text: string };
 

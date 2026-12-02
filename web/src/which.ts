@@ -23,6 +23,9 @@ export function whichItem(S: Project, sel: Selection): { icon: string; name: str
     case 'beam': return { icon: iconOf('beam'), name: 'Греда ' + named(S.beams) };
     case 'column': return { icon: iconOf('column'), name: 'Колона ' + named(S.columns) };
     case 'hole': return { icon: iconOf('hole'), name: 'Отвор ' + named(S.holes) };
+    case 'ceiling': return { icon: iconOf('ceiling'), name: 'Окачен таван ' + named(S.ceilings) };
+    case 'lining': return { icon: iconOf('lining'), name: 'Обшивка ' + named(S.linings) };
+    case 'zone': return { icon: iconOf('zone'), name: 'Забранена зона ' + named(S.zones) };
     default: return { icon: ROOM_ICON, name: sel.id };
   }
 }

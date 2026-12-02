@@ -1,6 +1,7 @@
 // The План as a sheet on the stage: the floor seen from above, world point (x, y) in metres.
 import { isDeviceTool, isStructureTool, WALL_MATERIALS, type StructureTool } from './constants.ts';
-import { bounds, cableById, devRP, distSeg, nearestWall, projWall, ptRP, roomAt, snapGrid, wallById } from './geometry.ts';
+import { bounds, cableById, devRP, distSeg, nearestWall, projWall, ptRP, roomAt, roomName, sideOf, snapGrid, wallById } from './geometry.ts';
+import { hitCavityAll, type LiningAt, type ZoneAt } from './cavity.ts';
 import { renderPlan } from './planSvg.ts';
 import type { Sheet } from './sheet.ts';
 import { applyDrag2, snapCable, snapDevicePlace, snapThr, snapWallPoint, thr, type Drag } from './snap.ts';
@@ -26,8 +27,10 @@ function hitAll2(wx: number, wy: number): Selection[] {
       return d <= t ? [{ id: c.id, d }] : [];
     }));
   }
-  out.push(...hitStructureAll(S, wx, wy, t));
+  out.push(...hitStructureAll(S, wx, wy, t), ...hitCavityAll(S, wx, wy, t));
   nearest('wall', S.layout.walls.map((w) => ({ id: w.id, d: projWall(w, wx, wy).d })).filter((h) => h.d <= t));
+  // in „Конструкция“ a click inside an Окачен таван selects it, before the Стая; elsewhere its outline does
+  if (app.mode === 'construction') for (const c of hitCavityAll(S, wx, wy, 0, true)) if (c.kind === 'ceiling' && !out.some((o) => o.id === c.id)) out.push(c);
   // a click on the floor of a Стая selects it, to give it a name and a Вид
   const r = roomAt(S, wx, wy); if (r) out.push({ kind: 'room', id: r.id });
   return out;
@@ -61,6 +64,12 @@ export const planSheet: Sheet<Drag> = {
     if (tool === 'column') return { kind: 'column', at: columnPlace(app.S, x, y, snapThr()) };
     if (tool === 'hole') { const h = holeHost(x, y); return h ? { kind: 'hole', at: h, x, y, z: null } : { kind: 'say', text: 'Кликнете върху Греда, Колона или стоманобетонна стена' }; }
     if (tool === 'material') { const nw = nearestWall(app.S, x, y, snapThr()); return nw ? { kind: 'material', wallId: nw.wall.id } : { kind: 'say', text: 'Кликнете върху стена' }; }
+    if (tool === 'ceiling') {
+      if (app.ceilingWhole) { const r = roomAt(app.S, x, y); return r ? { kind: 'ceilingRoom', roomId: r.id } : { kind: 'say', text: 'Кликнете в Стая' }; }
+      const s = structureSnap('ceiling', x, y); return { kind: 'ceilingPt', at: { x: s.x!, y: s.y!, close: s.close } };
+    }
+    if (tool === 'lining') { const at = liningAt(x, y); return at ? { kind: 'liningPt', at } : { kind: 'say', text: 'Кликнете върху стена' }; }
+    if (tool === 'zone') return { kind: 'zonePt', at: zoneAt(x, y) };
     if (tool === 'wall') return { kind: 'wallPt', at: snapWallPoint(x, y) };
     if (isDeviceTool(tool)) { const s = snapDevicePlace(tool, x, y); return s.ok ? { kind: 'place', tool, at: s } : { kind: 'say', text: s.label }; }
     if (tool === 'cable') return { kind: 'cablePt', at: snapCable(x, y) };
@@ -68,8 +77,10 @@ export const planSheet: Sheet<Drag> = {
   },
   pickDrag({ x: wx, y: wy }) {
     const S = app.S, sel = app.sel; const t = thr();
-    // the ends of a Греда, the corners of a Колона and the Колона itself, in „Конструкция“ (§8 т. 4)
+    // the ends of a Греда, the corners of an Окачен таван and a Колона and the Колона itself, in „Конструкция“ (§8 т. 4)
     if (sel && structureEditableIn(app.mode)) {
+      const ce = sel.kind === 'ceiling' ? S.ceilings.find((o) => o.id === sel.id) : undefined;
+      if (ce) { const i = ce.pts.findIndex(([px, py]) => Math.hypot(px - wx, py - wy) <= t); if (i >= 0) return { kind: 'ceilingCorner', id: ce.id, i }; }
       const b = sel.kind === 'beam' ? S.beams.find((o) => o.id === sel.id) : undefined;
       if (b) { if (Math.hypot(b.x1 - wx, b.y1 - wy) <= t) return { kind: 'beamEnd', id: b.id, end: 1 }; if (Math.hypot(b.x2 - wx, b.y2 - wy) <= t) return { kind: 'beamEnd', id: b.id, end: 2 }; }
       const c = sel.kind === 'column' ? S.columns.find((o) => o.id === sel.id) : undefined;
@@ -107,9 +118,40 @@ function holeHost(x: number, y: number): HoleAt | null {
   const nw = nearestWall(S, x, y, snapThr());
   return nw && nw.wall.material === 'concrete' ? { host: 'wall', hostId: nw.wall.id } : null;
 }
+/** Where an end of an Обшивка clicked at (x, y) goes: on the wall clicked, or on the wall of the first end; its face is the side clicked. */
+function liningAt(x: number, y: number): LiningAt | null {
+  const S = app.S, d = app.draft, first = d?.type === 'lining' ? d.pts[0] : undefined;
+  const w = first ? wallById(S, first.wallId) : nearestWall(S, x, y, snapThr())?.wall;
+  if (!w) return null;
+  return { wallId: w.id, t: projWall(w, x, y).t, side: first?.side ?? sideOf(w, x, y) };
+}
+/** Where a corner of a Забранена зона clicked at (x, y) in the Plan goes: on the ceiling or the floor by the level (§8 т. 3). */
+function zoneAt(x: number, y: number): ZoneAt {
+  const on = app.zoneOn;
+  return snapOn() ? { on, x: snapGrid(x), y: snapGrid(y) } : { on, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
+}
 /** Where a tool of the Конструкция would act at (x, y), and what it says there. */
 function structureSnap(tool: StructureTool, x: number, y: number): Snap {
   const S = app.S;
+  if (tool === 'ceiling') {
+    if (app.ceilingWhole) { const r = roomAt(S, x, y); return { x, y, label: r ? 'Окачен таван в цялата Стая ' + roomName(S, r) : 'Посочете Стая' }; }
+    const d = app.draft, first = d?.type === 'ceiling' && d.pts.length > 2 ? d.pts[0]! : null;
+    if (first && Math.hypot(first.x - x, first.y - y) <= snapThr()) return { x: first.x, y: first.y, label: 'затваря тавана', close: true };
+    if (snapOn()) {
+      // the corners of the Стаи, else the grid
+      let best: { x: number; y: number; d: number } | null = null;
+      for (const r of S.layout.rooms) for (const [px, py] of r.pts) { const dd = Math.hypot(px - x, py - y); if (dd <= snapThr() && (!best || dd < best.d)) best = { x: px, y: py, d: dd }; }
+      if (best) return { x: best.x, y: best.y, label: 'ъгъл на Стая' };
+      return { x: snapGrid(x), y: snapGrid(y), label: d?.type === 'ceiling' ? 'следващ ъгъл' : 'първи ъгъл на Окачения таван' };
+    }
+    return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, label: 'ъгъл' };
+  }
+  if (tool === 'lining') {
+    const at = liningAt(x, y); if (!at) return { x, y, label: 'Посочете стена' };
+    const w = wallById(S, at.wallId)!, L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1, t = snapOn() ? Math.min(1, Math.max(0, snapGrid(at.t * L) / L)) : at.t;
+    return { x: w.x1 + (w.x2 - w.x1) * t, y: w.y1 + (w.y2 - w.y1) * t, label: (app.draft?.type === 'lining' ? 'край на Обшивката' : 'начало на Обшивка') + ' по стена ' + w.name };
+  }
+  if (tool === 'zone') { const at = zoneAt(x, y) as { x: number; y: number }; return { x: at.x, y: at.y, label: 'Забранена зона ' + (app.zoneOn === 'ceiling' ? 'на тавана' : 'на пода') }; }
   if (tool === 'beam') {
     const d = app.draft;
     if (d?.type === 'beam') { const p = beamEnd(S, d.pts[0]!, x, y, snapOn()); return { ...p, label: 'край на Гредата' }; }

@@ -4,7 +4,7 @@
 // geometry.ts, which takes the detours from here.
 import type { Beam, Column, Hole, HoleHost, Project, Wall, WallMaterial } from '@electro/shared';
 import { GRID } from './constants.ts';
-import { clamp } from './util.ts';
+import { clamp, inPoly as inPolygon } from './util.ts';
 import type { SelKind, Selection } from './validate.ts';
 
 interface XY { x: number; y: number }
@@ -13,8 +13,9 @@ interface XY { x: number; y: number }
 export const MODES = ['construction', 'route', 'lighting'] as const;
 export type Mode = typeof MODES[number];
 /** The kinds of object that belong to the Конструкция. */
-export const STRUCTURE_KINDS: readonly SelKind[] = ['beam', 'column', 'hole'];
-export const isStructureKind = (k: SelKind): k is 'beam' | 'column' | 'hole' => STRUCTURE_KINDS.includes(k);
+export type StructureKind = 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone';
+export const STRUCTURE_KINDS: readonly SelKind[] = ['beam', 'column', 'hole', 'ceiling', 'lining', 'zone'];
+export const isStructureKind = (k: SelKind): k is StructureKind => STRUCTURE_KINDS.includes(k);
 /**
  * What a click selects in a mode: in „Конструкция“ the Кабели and the устройства fade and are
  * not selected; elsewhere everything is, the Конструкция only to be read.
@@ -189,17 +190,11 @@ export function setWallMaterial(S: Project, w: Wall, m: WallMaterial): string | 
 
 // избор
 
-const inPoly = (pts: XY[], x: number, y: number): boolean => {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const a = pts[i]!, b = pts[j]!;
-    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-};
+const inPoly = (pts: XY[], x: number, y: number): boolean => inPolygon(pts.map((p) => [p.x, p.y] as const), x, y);
 /**
- * What of the Конструкция a click at (x, y) in the plan selects: an Отвор within `tol`, else a Колона
- * or a Греда under it. `holes` false looks only for what an Отвор can go into.
+ * What of the Греди, Колони and Отвори a click at (x, y) in the plan selects: an Отвор within `tol`, else
+ * a Колона or a Греда under it. `holes` false looks only for what an Отвор can go into. The Конструкция
+ * with a cavity is picked by `hitCavity` (cavity.ts).
  */
 export function hitStructure(S: Project, x: number, y: number, tol: number, holes = true): Selection | null {
   return hitStructureAll(S, x, y, tol, holes)[0] ?? null;
@@ -215,11 +210,20 @@ export function hitStructureAll(S: Project, x: number, y: number, tol: number, h
   for (let i = S.beams.length - 1; i >= 0; i--) { const b = S.beams[i]!; if (inPoly(beamCorners(b), x, y)) out.push({ kind: 'beam', id: b.id }); }
   return out;
 }
-/** Deletes a Греда, a Колона or an Отвор; a Греда or a Колона takes its Отвори with it. */
+/** Deletes an object of the Конструкция; a Греда or a Колона takes its Отвори with it. */
 export function removeStructure(S: Project, sel: Selection): void {
   if (sel.kind === 'beam') { S.beams = S.beams.filter((b) => b.id !== sel.id); dropHoles(S, sel.id); }
   else if (sel.kind === 'column') { S.columns = S.columns.filter((c) => c.id !== sel.id); dropHoles(S, sel.id); }
   else if (sel.kind === 'hole') S.holes = S.holes.filter((o) => o.id !== sel.id);
+  else if (sel.kind === 'ceiling') S.ceilings = S.ceilings.filter((o) => o.id !== sel.id);
+  else if (sel.kind === 'lining') S.linings = S.linings.filter((o) => o.id !== sel.id);
+  else if (sel.kind === 'zone') S.zones = S.zones.filter((o) => o.id !== sel.id);
+}
+/** Takes away what of the Конструкция stands on a wall that is gone: its Отвори, Обшивки and Забранени зони. */
+export function dropOnWall(S: Project, wallId: string): void {
+  dropHoles(S, wallId);
+  S.linings = S.linings.filter((l) => l.wallId !== wallId);
+  S.zones = S.zones.filter((z) => z.on !== 'wall' || z.wallId !== wallId);
 }
 
 // трасе

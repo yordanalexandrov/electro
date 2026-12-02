@@ -5,15 +5,15 @@ import { cableType, sectionColour } from './constants.ts';
 import { frameOf, type Frame } from './elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
 import type { XY } from './geometry.ts';
-import { activateKey, addColumn, addDevice, addHole, commit, linkActiveKey, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
-import { wallById } from './geometry.ts';
+import { activateKey, addColumn, addDevice, addHole, addRoomCeiling, commit, linkActiveKey, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
+import { roomById, wallById } from './geometry.ts';
 import { planSheet } from './planSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, type Role } from './input.ts';
 import { role } from './pointer.ts';
 import { app, penMode, zone } from './state.ts';
 import { C, readColors } from './theme.ts';
-import { beamTap, cableTap, wallTap } from './tools.ts';
+import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { closeWhich, offerWhich } from './which.ts';
 import { $, clamp } from './util.ts';
@@ -104,6 +104,10 @@ function act(a: TapAction | null): void {
   else if (a.kind === 'column') addColumn(a.at);
   else if (a.kind === 'hole') addHole(a.at, a.x, a.y, a.z);
   else if (a.kind === 'material') { const w = wallById(app.S, a.wallId); if (w) setMaterial(w, app.material); }
+  else if (a.kind === 'ceilingPt') ceilingTap(a.at);
+  else if (a.kind === 'ceilingRoom') { const r = roomById(app.S, a.roomId); if (r) addRoomCeiling(r); }
+  else if (a.kind === 'liningPt') liningTap(a.at);
+  else if (a.kind === 'zonePt') zoneTap(a.at);
   else toast(a.text);
 }
 
