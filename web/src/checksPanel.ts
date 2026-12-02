@@ -325,7 +325,7 @@ export function openSettings(): void {
   };
   $<HTMLInputElement>('setSpare').onchange = (e) => {
     const input = e.target as HTMLInputElement, v = parseFloat(input.value.replace(',', '.')) / 100;
-    if (!(v >= 0 && v < 1)) { input.value = String(Math.round(app.S.settings.spareShare * 100)); toast('Свободните места са между 0 и 99 %.'); return; }
+    if (!(v >= 0 && v <= 1)) { input.value = String(Math.round(app.S.settings.spareShare * 100)); toast('Свободните места са между 0 и 100 %.'); return; }
     if (!editable()) { openSettings(); return; }
     pushHistory(); app.S.settings.spareShare = v; commit(); runChecks();
   };

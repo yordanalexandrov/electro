@@ -5,10 +5,12 @@
 // goes to the first free place after the one before it in the tree, and „Подреди отново автоматично“
 // drops them. The Проверки of the view, Л8–Л10, and the Корпуси Л8 offers. Pure functions of the Project.
 import { DEFAULT_ENCLOSURE, ENCLOSURE_SIZES, enclosureText, num, type Breaker, type Device, type Enclosure, type Project } from '@electro/shared';
-import { boardTree, branch } from './boards.ts';
-import type { Finding } from './validate.ts';
+import { boardTree, branch, trimRows } from './boards.ts';
+import type { XY } from './geometry.ts';
+import type { Finding, Selection } from './validate.ts';
 
-type Panel = Extract<Device, { type: 'panel' }>;
+/** A Табло: the device of type `panel`. */
+export type Panel = Extract<Device, { type: 'panel' }>;
 
 /** The Табло `id`, if there is one. */
 export const panelById = (P: Project, id: string): Panel | undefined => P.devices.find((d): d is Panel => d.id === id && d.type === 'panel');
@@ -26,6 +28,7 @@ function group(P: Project, rcd: Breaker): Breaker[] {
   const ids = branch(P, rcd.id);
   return treeBreakers(P, rcd.panelId).filter((b) => ids.has(b.id));
 }
+/** The DIN модули the Апарати `bs` take side by side. */
 const widthOf = (bs: Breaker[]) => bs.reduce((s, b) => s + b.width, 0);
 
 /** The rows by the tree: a ДТЗ whose group fits in one row is not split between rows. */
@@ -47,13 +50,22 @@ function manualRows(P: Project, panelId: string, front: string[][], e: Enclosure
   const seen = new Set<string>();
   const rows = front.map((r) => r.filter((id) => own.has(id) && !seen.has(id) && !!seen.add(id)));
   while (rows.length < rowsIn(e)) rows.push([]);
-  const used = (r: string[]) => r.reduce((s, id) => s + own.get(id)!.width, 0);
+  const used = (r: string[]) => widthOf(r.map((id) => own.get(id)!));
   const find = (id: string): [number, number] | null => { for (const [r, row] of rows.entries()) { const i = row.indexOf(id); if (i >= 0) return [r, i]; } return null; };
+  const after = (a: [number, number], b: [number, number]) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
   let prev: [number, number] = [0, -1];
   for (const b of tree) {
     const at = find(b.id);
     if (at) { prev = at; continue; }
-    const [r, i] = prev;
+    // its group is the one of the Апарат it is under: it goes after the last of that group that has a place
+    let [r, i] = prev;
+    if (b.parentId !== null) {
+      const own = branch(P, b.id);
+      for (const id of branch(P, b.parentId)) {
+        const p = own.has(id) ? null : find(id);
+        if (p && after(p, [r, i])) [r, i] = p;
+      }
+    }
     if (used(rows[r]!) + b.width <= e.modules) { rows[r]!.splice(i + 1, 0, b.id); prev = [r, i + 1]; continue; }
     let k = rows.findIndex((row, j) => j > r && used(row) + b.width <= e.modules);
     if (k < 0) { rows.push([]); k = rows.length - 1; }
@@ -70,8 +82,8 @@ export function frontRows(P: Project, panelId: string, e?: Enclosure): string[][
   const rows = d.front ? manualRows(P, panelId, d.front, enc) : autoRows(P, panelId, enc.modules);
   while (rows.length < rowsIn(enc)) rows.push([]);
   // an empty row outside the Корпус is not a row of the Табло
-  while (rows.length > rowsIn(enc) && !rows[rows.length - 1]!.length) rows.pop();
-  return rows;
+  const inside = rows.slice(0, rowsIn(enc));
+  return [...inside, ...trimRows(rows.slice(rowsIn(enc)))];
 }
 
 export interface FrontItem { breaker: Breaker; /** from the left of the row, DIN модули */ col: number }
@@ -117,15 +129,16 @@ const tight = (L: FrontLayout, share: number) => placesIn(L.enclosure) - L.used 
 export function moveInFront(P: Project, panelId: string, id: string, to: { row: number; before: string | null }): boolean {
   const d = panelById(P, panelId), b = P.breakers.find((x) => x.id === id);
   if (!d || !b || b.panelId !== panelId || to.before === id || to.row < 0) return false;
-  const width = new Map(P.breakers.map((x) => [x.id, x.width]));
-  const rows = frontRows(P, panelId).map((r) => r.filter((x) => x !== id));
+  const byId = new Map(P.breakers.map((x) => [x.id, x]));
+  const before = frontRows(P, panelId), rows = before.map((r) => r.filter((x) => x !== id));
   while (rows.length <= to.row) rows.push([]);
   const row = rows[to.row]!;
-  if (row.reduce((s, x) => s + width.get(x)!, 0) + b.width > enclosureOf(d).modules) return false;
+  if (widthOf(row.map((x) => byId.get(x)!)) + b.width > enclosureOf(d).modules) return false;
   const i = to.before ? row.indexOf(to.before) : -1;
   if (i < 0) row.push(id); else row.splice(i, 0, id);
-  while (rows.length && !rows[rows.length - 1]!.length) rows.pop();
-  d.front = rows;
+  // dropped where it was: the подредба stays as it is, by the tree or by hand
+  if (JSON.stringify(trimRows(rows)) === JSON.stringify(trimRows(before.map((r) => [...r])))) return false;
+  d.front = trimRows(rows);
   return true;
 }
 
@@ -150,6 +163,7 @@ export function enclosureOffers(P: Project, panelId: string): Enclosure[] {
 
 /** An Апарат as a finding names it: its name (Q1, F1), or its id while it has none. */
 const nm = (b: Breaker) => b.name || b.id;
+/** „ред“ or „реда“ after `n`. */
 const rowWord = (n: number) => (n === 1 ? 'ред' : 'реда');
 
 /** Л8, Л9 and Л10 of every Табло (§10). */
@@ -250,7 +264,7 @@ export function frontScene(P: Project): FrontBoard[] {
 }
 
 /** The middle of what `sel` is in the Изглед отпред: an Апарат, the Апарат of a Верига, or a Табло; else null. */
-export function frontCentre(P: Project, sel: { kind: string; id: string }): { x: number; y: number } | null {
+export function frontCentre(P: Project, sel: Selection): XY | null {
   const id = sel.kind === 'circuit' ? P.circuits.find((c) => c.id === sel.id)?.breakerId : sel.id;
   for (const b of frontScene(P)) {
     const ap = (sel.kind === 'breaker' || sel.kind === 'circuit') && b.aps.find((a) => a.breaker.id === id);
@@ -260,10 +274,11 @@ export function frontCentre(P: Project, sel: { kind: string; id: string }): { x:
   return null;
 }
 
-const inBox = (b: Box, p: { x: number; y: number }) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+/** Whether `p` is in the box `b`, its edges with it. */
+const inBox = (b: Box, p: XY) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 
 /** The Апарат at `p`, else the Табло whose Корпус or name is there. */
-export function frontHit(scene: FrontBoard[], p: { x: number; y: number }): { kind: 'breaker' | 'device'; id: string } | null {
+export function frontHit(scene: FrontBoard[], p: XY): { kind: 'breaker' | 'device'; id: string } | null {
   for (const b of scene) {
     const ap = b.aps.find((a) => inBox(a, p));
     if (ap) return { kind: 'breaker', id: ap.breaker.id };
@@ -276,7 +291,7 @@ export function frontHit(scene: FrontBoard[], p: { x: number; y: number }): { ki
  * Where an Апарат of the Табло `panelId` dropped at `p` goes: the row under `p`, before the first Апарат
  * whose middle is right of `p`, or at the end of the row. Null off the rows of that Табло.
  */
-export function frontDrop(scene: FrontBoard[], panelId: string, p: { x: number; y: number }): { row: number; before: string | null } | null {
+export function frontDrop(scene: FrontBoard[], panelId: string, p: XY): { row: number; before: string | null } | null {
   const b = scene.find((x) => x.panel.id === panelId);
   const r = b?.rows.find((x) => p.y >= x.y && p.y < x.y + x.h && p.x >= x.x - PAD && p.x <= x.x + Math.max(x.w, x.layout.used) + PAD);
   if (!b || !r) return null;

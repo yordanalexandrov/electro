@@ -89,6 +89,22 @@ describe('dragging in the Изглед отпред', () => {
     valid(P);
   });
 
+  it('leaves the подредба by the tree when the Апарат is dropped where it was', () => {
+    const { P } = board([3]);
+    expect(moveInFront(P, 'T', named(P, 'Q3').id, { row: 0, before: named(P, 'Q4').id })).toBe(false);
+    expect(panel(P).front).toBeUndefined();
+  });
+
+  it('puts a new Апарат after the last of its group, wherever it is in the tree', () => {
+    const { P, rcds } = board([2, 1]);
+    moveInFront(P, 'T', rcds[1]!.id, { row: 1, before: null });
+    moveInFront(P, 'T', named(P, 'Q4').id, { row: 1, before: null });
+    // a new автомат under F1 that comes first under it in the tree, before Q2
+    const q = plus(P, { kind: 'breaker', id: rcds[0]!.id })!;
+    P.breakers = [P.breakers.find((b) => b.id === q.id)!, ...P.breakers.filter((b) => b.id !== q.id)];
+    expect(rows(P)).toEqual(['Q1 F1 Q2 Q3 Q5', 'F2 Q4', '']);
+  });
+
   it('„Подреди отново автоматично“ puts everything back by the tree', () => {
     const { P } = board([3]);
     moveInFront(P, 'T', named(P, 'Q3').id, { row: 2, before: null });
@@ -103,6 +119,14 @@ describe('dragging in the Изглед отпред', () => {
     remove(P, { kind: 'breaker', id: named(P, 'Q3').id });
     expect(panel(P).front).toEqual([[named(P, 'Q1').id, named(P, 'F1').id, named(P, 'Q2').id, named(P, 'Q4').id]]);
     valid(P);
+  });
+
+  it('goes back to the подредба from the tree when no Апарат with a ръчно място is left', () => {
+    const { P, main } = board([3]);
+    moveInFront(P, 'T', named(P, 'Q3').id, { row: 2, before: null });
+    remove(P, { kind: 'breaker', id: main.id });
+    expect(panel(P).front).toBeUndefined();
+    expect(frontLayout(P, 'T').manual).toBe(false);
   });
 });
 

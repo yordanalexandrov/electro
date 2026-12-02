@@ -38,6 +38,7 @@ function ratingLines(b: Breaker): string[] {
   return [`${b.In} A`];
 }
 
+/** Every Табло from the front, as SVG markup in screen px of the view; a word in the middle when there is none. */
 export function renderFront(sc: FrontSvgScene): string {
   const { S, view: v, colors: c } = sc;
   const boards = frontScene(S);
@@ -49,6 +50,7 @@ export function renderFront(sc: FrontSvgScene): string {
   return `<g transform="translate(${v.ox} ${v.oy}) scale(${v.s})" font-family="${esc(c.font)}">${parts.join('')}</g>`;
 }
 
+/** One Табло: its name and Корпус, the Корпуси, the frame „извън Корпуса“, the DIN шини, the гребенни шини and the Апарати. */
 function boardSvg(S: Project, b: FrontBoard, sc: FrontSvgScene, lit: string | null, thin: string): string {
   const c = sc.colors, L = b.layout, panelSel = sc.sel?.kind === 'device' && sc.sel.id === b.panel.id;
   const mark = sc.marks?.get(b.panel.id);
@@ -76,6 +78,7 @@ function boardSvg(S: Project, b: FrontBoard, sc: FrontSvgScene, lit: string | nu
   return out.join('');
 }
 
+/** One Апарат: in the colour of its Верига, with its lever, its name and what it is rated; lit when selected. */
 function apSvg(S: Project, a: FrontApBox, sc: FrontSvgScene, sel: boolean, thin: string): string {
   const c = sc.colors, br = a.breaker;
   const circuit = S.circuits.find((x) => x.breakerId === br.id);

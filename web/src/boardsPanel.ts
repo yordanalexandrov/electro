@@ -2,7 +2,7 @@
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
 import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, enclosureText, mm2, num, SECTIONS, SUPPLY_MIN_MM2, type Breaker, type Circuit, type Device, type Enclosure } from '@electro/shared';
-import { autoArrange, enclosureOf, enclosureOffers, frontLayout, overflows, placesIn } from './front.ts';
+import { autoArrange, enclosureOf, enclosureOffers, frontLayout, overflows, placesIn, type Panel } from './front.ts';
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, setFeed, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
@@ -167,7 +167,7 @@ export function panelPropsHtml(d: Extract<Device, { type: 'panel' }>): string {
  * the places taken, the smallest Корпуси that are enough when the Апарати do not fit (Л8), and
  * „Подреди отново автоматично“ once an Апарат has been dragged in the Изглед отпред.
  */
-function enclosureHtml(d: Extract<Device, { type: 'panel' }>): string {
+function enclosureHtml(d: Panel): string {
   const S = app.S, e = enclosureOf(d), L = frontLayout(S, d.id);
   const n = (id: string, v: number, label: string) => `<input type="number" id="${id}" min="1" step="1" value="${v}" aria-label="${label}" style="width:4em">`;
   const over = overflows(L);
@@ -180,15 +180,14 @@ function enclosureHtml(d: Extract<Device, { type: 'panel' }>): string {
 /** The buttons with the smallest Корпуси that are enough for the Апарати of the Табло (Л8). */
 export function enclosureOffersHtml(panelId: string): string {
   const offers = enclosureOffers(app.S, panelId);
-  return offers.length ? offers.map((e) => `<button type="button" class="small" data-enc="${panelId}:${e.count}:${e.rows}:${e.modules}" title="${placesIn(e)} DIN модула">${esc(enclosureText(e))}</button>`).join(' ') : '<span class="muted small">няма от обичайните размери</span>';
+  return offers.length ? offers.map((e) => `<button type="button" class="small" data-enc="${esc(panelId)}" data-count="${e.count}" data-rows="${e.rows}" data-modules="${e.modules}" title="${placesIn(e)} DIN модула">${esc(enclosureText(e))}</button>`).join(' ') : '<span class="muted small">няма от обичайните размери</span>';
 }
 /** Binds the buttons of `enclosureOffersHtml` in `el`: one gives its Табло that Корпус, in one step of undo. */
 export function bindEnclosureOffers(el: HTMLElement): void {
   el.querySelectorAll<HTMLElement>('[data-enc]').forEach((b) => b.onclick = (ev) => {
     ev.stopPropagation();
-    const [id, count, rows, modules] = b.dataset.enc!.split(':') as [string, string, string, string];
-    const d = app.S.devices.find((x) => x.id === id);
-    if (d?.type === 'panel') change(() => { d.enclosure = { count: +count, rows: +rows, modules: +modules }; });
+    const d = app.S.devices.find((x) => x.id === b.dataset.enc), { count, rows, modules } = b.dataset;
+    if (d?.type === 'panel') change(() => { d.enclosure = { count: Number(count), rows: Number(rows), modules: Number(modules) }; });
   });
 }
 export function bindPanelProps(el: HTMLElement, d: Extract<Device, { type: 'panel' }>): void {

@@ -141,8 +141,8 @@ const PlacedSchema = z.object({
 });
 
 /**
- * Корпус на Табло (spec #27, §5, §6 т. 7): `count` Корпуса един до друг, всеки с `rows` DIN реда по
- * `modules` DIN модула. „2 Корпуса 3×12“ is { count: 2, rows: 3, modules: 12 }.
+ * Корпус на Табло (spec #27, §5, §6 т. 7): `count` Корпуси side by side, each with `rows` DIN редове of
+ * `modules` DIN модули. „2 Корпуса 3×12“ is { count: 2, rows: 3, modules: 12 }.
  */
 export const EnclosureSchema = z.object({
   count: z.int().min(1),
