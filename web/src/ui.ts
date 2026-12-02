@@ -14,6 +14,7 @@ import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
 import { app, penMode, snapOn, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
+import { cancelChoice } from './choice.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
 import { center2D, clearPreview2, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
 import { commandBarShown, commandsFor, type Command } from './input.ts';
@@ -50,7 +51,7 @@ export function setMode(mode: Mode): void {
   savePref(); buildRail(); rebuild(); renderSide(); updateUI();
 }
 /** A finger's preview and „Кое?“ belong to the tool, the view and the draft they were made in. */
-export function clearPointer(): void { clearPreview2(); clearPreview3(); closeWhich(); }
+export function clearPointer(): void { clearPreview2(); clearPreview3(); closeWhich(); cancelChoice(); }
 export function setTool(id: ToolId): void {
   // a drawing tool is not taken up in an Изтрит Проект, whether from the rail or a key
   if (!isViewTool(id) && !editable()) return;
@@ -220,7 +221,16 @@ function setHint(): void {
   $('hint').textContent = H[app.tool] || '';
 }
 let toastT: ReturnType<typeof setTimeout> | undefined;
-export function toast(msg: string): void { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
+/** A short message over the drawing; with `undo`, it has a button „Отмени“ and stays longer. */
+export function toast(msg: string, undo?: () => void): void {
+  const t = $('toast'); t.textContent = msg; t.classList.toggle('act', !!undo);
+  if (undo) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Отмени';
+    b.onclick = () => { t.classList.remove('show', 'act'); undo(); };
+    t.append(' ', b);
+  }
+  t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), undo ? 5000 : 1800);
+}
 
 // view switching
 let fitted2 = false;

@@ -1,5 +1,5 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
+import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type Hole, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
@@ -25,6 +25,7 @@ import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, no
 import { breakerById, circuitById } from './circuits.ts';
 import { cableIZ, minSection, wrappedHint } from './rating.ts';
 import { cableSegments, reversePoints, setSegment } from './segments.ts';
+import { DRILL_DIA, holeCables, holeFill, obstacleName, pct, segmentCrossings, type Crossing } from './obstacles.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
 import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
 import { groupById, hasKeys, pruneGroups } from './lighting.ts';
@@ -150,7 +151,7 @@ function renderProps(): void {
     if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
     if (d.type === 'panel') bindPanelProps(el, d);
     if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); d.access = (e.target as HTMLInputElement).checked; commit(); };
-    $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
+    $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
     $('pDel').onclick = deleteSelected;
     return;
   }
@@ -178,15 +179,16 @@ function renderProps(): void {
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger">Изтрий</button></div></div>
       <h4>Точки на трасето</h4><div class="ptlist">
       ${c.points.map((p, i) => {
-        const q = P[i]!; const kind = p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : p.kind === 'wall' ? 'стена ' + esc((wallById(S, p.wallId) || { name: '?' }).name) : p.kind === 'floor' ? 'под' : 'таван';
+        const q = P[i]!; const kind = p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : p.kind === 'wall' ? 'стена ' + esc((wallById(S, p.wallId) || { name: '?' }).name) : p.kind === 'floor' ? 'под' : p.kind === 'hole' ? 'Отвор ' + esc(S.holes.find((o) => o.id === p.holeId)?.name ?? '?') : 'таван';
         return `<span class="num muted">${i + 1}</span><span>${kind}${p.kind !== 'device' ? ` <span class="muted small num">${fmt(q.x)}; ${fmt(q.y)}</span>` : ''}</span><span>${p.kind === 'wall' ? `<input type="number" data-i="${i}" class="ptz" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(q.z)}" aria-label="Височина на точка ${i + 1}"> см` : `<span class="num muted">${cm(q.z)} см</span>`}</span>`;
       }).join('')}</div>
       <h4>Участъци</h4><div class="seglist">
       ${cableSegments(c).map((s, i) => `<span class="num muted">${i + 1}–${i + 2}</span>
         ${segmentPlace(segmentCavity(S, c, i), s.place, i)}
         <label class="small"><input type="checkbox" data-seg="${i}" class="segConduit" ${s.conduit ? 'checked' : ''}> в тръба</label>
-        <span>${s.conduit ? `<input type="number" data-seg="${i}" class="segDia" min="0" step="1" value="${s.conduitDia ?? ''}" aria-label="Диаметър на гофрето на участък ${i + 1}"> мм` : ''}</span>`).join('')}</div>
-      <p class="small muted">Участъкът е частта от Трасето между две точки. Къде е положен и дали е в тръба дават начина на полагане, а I_Z на Кабела е по най-лошия Участък. Дали участъкът е в кухина на Окачен таван или Обшивка, се вижда от Конструкцията; в кухина с вата се избира „в изолацията“ или „над изолацията“. Диаметърът на гофрето се въвежда ръчно, по желание.</p>
+        <span>${s.conduit ? `<input type="number" data-seg="${i}" class="segDia" min="0" step="1" value="${s.conduitDia ?? ''}" aria-label="Диаметър на гофрето на участък ${i + 1}"> мм` : ''}</span>
+        ${segmentDrill(S, c, i, s.drill)}`).join('')}</div>
+      <p class="small muted">Участъкът е частта от Трасето между две точки. Къде е положен и дали е в тръба дават начина на полагане, а I_Z на Кабела е по най-лошия Участък. Дали участъкът е в кухина на Окачен таван или Обшивка, се вижда от Конструкцията; в кухина с вата се избира „в изолацията“ или „над изолацията“. Диаметърът на гофрето се въвежда ръчно, по желание. Пробивът е отметка с диаметър за участък през Греда, Колона или стоманобетонна стена: извън Отвор дава К1 или К2.</p>
       ${laid.some((s) => s.place === 'insulation') ? `<p class="small muted">${esc(IZ_242)}</p>` : ''}
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
@@ -204,6 +206,14 @@ function renderProps(): void {
     bindSegmentField('segPlace', (i, x) => setSegment(c, i, { place: LayingPlaceSchema.parse(x.value) }));
     bindSegmentField('segConduit', (i, x) => setSegment(c, i, { conduit: x.checked }));
     bindSegmentField('segDia', (i, x) => { const v = numIn(x.value); setSegment(c, i, { conduitDia: v > 0 ? v : undefined }); });
+    // a Пробив through one obstacle of the участък: the others keep theirs
+    const setDrill = (i: number, id: string, dia: number | undefined) => {
+      const { [id]: _, ...others } = cableSegments(c)[i]?.drill ?? {};
+      const drill = dia ? { ...others, [id]: dia } : others;
+      setSegment(c, i, { drill: Object.keys(drill).length ? drill : undefined });
+    };
+    bindSegmentField('segDrill', (i, x) => setDrill(i, x.dataset.obstacle!, x.checked ? DRILL_DIA : undefined));
+    bindSegmentField('segDrillDia', (i, x) => { const v = numIn(x.value); if (v > 0) setDrill(i, x.dataset.obstacle!, v); });
     $('pDel').onclick = deleteSelected;
     el.querySelectorAll<HTMLInputElement>('.ptz').forEach((inp) => inp.onchange = (e) => {
       pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();
@@ -244,6 +254,11 @@ function structureKit() {
 }
 
 const HOST_LABEL = { beam: 'Греда', column: 'Колона', wall: 'стена' } as const;
+/** Запълване на Отвор against its limit (К7): „45 % (> 40 %, К7)“. */
+function fillText(S: Project, o: Hole): string {
+  const v = holeFill(S, o).value;
+  return pct(v) + (v > S.settings.holeFill + 1e-9 ? ` (> ${pct(S.settings.holeFill)}, К7)` : ` (до ${pct(S.settings.holeFill)})`);
+}
 /**
  * The properties of a Греда, a Колона or an Отвор (§8 т. 4): changed with numbers in „Конструкция“,
  * only read elsewhere, with „Към Конструкция“.
@@ -273,9 +288,11 @@ function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
     const host = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId)?.name : o.host === 'column' ? S.columns.find((x) => x.id === o.hostId)?.name : wallById(S, o.hostId)?.name;
     show('Отвор', o, `<label>В</label><div>${HOST_LABEL[o.host]} ${esc(host ?? '?')}</div>
       ${numF('pDia', 'Диаметър', o.dia, 'мм', 1000, 5)}${numF('pZ', 'Височина', o.z, 'см от пода', 100, 5)}${numF('pT', 'Място', o.t, '% по дължината', 100, 1)}
+      ${textRow('fill:' + o.id, 'Запълване', fillText(S, o), holeFill(S, o).derivation)}
+      <label>Кабели</label><div>${esc(holeCables(S, o).map((x) => x.name).join(', ') || 'няма')}</div>
       <label for="pStatus">Състояние</label><select id="pStatus" ${dis}><option value="existing" ${o.status === 'existing' ? 'selected' : ''}>съществуващ</option><option value="permitted" ${o.status === 'permitted' ? 'selected' : ''}>разрешен</option></select>
       ${o.status === 'permitted' ? `<label for="pReason">Причина</label><textarea id="pReason" rows="2" placeholder="Задължителна: кой и как е съгласувал Отвора" ${dis}>${esc(o.reason)}</textarea>` : ''}`,
-    'Кабел през Отвор не дава Пробив. Разрешеният Отвор има причина, която излиза в документацията.', () => {
+    'Кабел през Отвор не дава Пробив, а точката му следва Отвора. Ако Отворът се изтрие, участъците през него стават Пробив. Разрешеният Отвор има причина, която излиза в документацията.', () => {
       onNum('pDia', (v) => { o.dia = Math.max(0.005, v); }, 1000); onNum('pZ', (v) => { o.z = clamp(v, 0, ceilH(S)); }); onNum('pT', (v) => { o.t = clamp(v, 0, 1); });
       const st = $<HTMLSelectElement>('pStatus');
       st.onchange = () => {
@@ -288,6 +305,24 @@ function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
       if (rs) rs.onchange = () => { if (!structureEditable()) { renderSide(); return; } if (!rs.value.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = rs.value.trim(); commit(); };
     });
   }
+}
+
+/**
+ * The Пробиви of участък `i` (§5.2): a mark with a diameter for each Греда, Колона or стоманобетонна
+ * стена it goes through, and any it still has. Through a Греда it takes away the detour on its surface.
+ */
+function segmentDrill(S: Project, c: Cable, i: number, drill: Record<string, number> | undefined): string {
+  const ids = [...new Set([...segmentCrossings(S, c, i).filter((x) => x.kind !== 'zone').map((x) => x.kind + ':' + x.id), ...Object.keys(drill ?? {}).map((id) => kindOf(S, id) + ':' + id)])];
+  return ids.map((k) => {
+    const [kind, id] = k.split(':') as [Crossing['kind'] | '', string], dia = drill?.[id];
+    const name = kind ? obstacleName(S, { kind, id }) : 'изтрито препятствие';
+    return `<span class="full small"><label><input type="checkbox" data-seg="${i}" data-obstacle="${esc(id)}" class="segDrill" ${dia ? 'checked' : ''}> Пробив през ${esc(name)}</label>
+    ${dia ? ` Ø <input type="number" data-seg="${i}" data-obstacle="${esc(id)}" class="segDrillDia" min="1" step="1" value="${dia}" aria-label="Диаметър на пробива през ${esc(name)} на участък ${i + 1}"> мм` : ''}</span>`;
+  }).join('');
+}
+/** What an obstacle of a Пробив is, by its id: a Греда, a Колона or a wall; '' when it is gone. */
+function kindOf(S: Project, id: string): Crossing['kind'] | '' {
+  return S.beams.some((o) => o.id === id) ? 'beam' : S.columns.some((o) => o.id === id) ? 'column' : wallById(S, id) ? 'wall' : '';
 }
 
 /** Із-1971 чл. 242 (§8 т. 8): only a hint, for the material of the conduit is not modelled. */

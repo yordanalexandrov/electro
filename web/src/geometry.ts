@@ -1,7 +1,7 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Ceiling, type Project, type Room, type Wall } from '@electro/shared';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
-import { beamDetours } from './structure.ts';
+import { beamDetours, holePos } from './structure.ts';
 import { clamp, cm, inPoly } from './util.ts';
 
 export { inPoly };
@@ -14,6 +14,7 @@ export const ceilH = (P: Project): number => P.layout.H;
 export const wallById = (P: Project, id: string | null | undefined): Wall | undefined => P.layout.walls.find((w) => w.id === id);
 export const devById = (P: Project, id: string | null | undefined): Device | undefined => P.devices.find((d) => d.id === id);
 export const cableById = (P: Project, id: string | null | undefined): Cable | undefined => P.cables.find((c) => c.id === id);
+export const holeById = (P: Project, id: string | null | undefined): Hole | undefined => P.holes.find((o) => o.id === id);
 export const roomById = (P: Project, id: string | null | undefined): Room | undefined => P.layout.rooms.find((r) => r.id === id);
 /** A Стая by its name, or „Стая 2“ by its place in the layout while it has none. */
 export const roomName = (P: Project, r: Room): string => r.name.trim() || `Стая ${P.layout.rooms.indexOf(r) + 1}`;
@@ -53,6 +54,8 @@ export function devPos(P: Project, d: Device): XYZ {
 export function ptPos(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
   if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, ceilH(P)) }; } return { x: 0, y: 0, z: 0 }; }
+  // a point in an Отвор is where the Отвор is, and follows it (§9 т. 5)
+  if (p.kind === 'hole') { const o = holeById(P, p.holeId); return o ? holePos(P, o) : { x: 0, y: 0, z: 0 }; }
   return { x: p.x, y: p.y, z: p.kind === 'floor' ? 0 : ceilH(P) };
 }
 // 2D drawing positions: wall items sit on the face of the wall they are mounted on
@@ -72,16 +75,21 @@ export function isCeil(P: Project, z: number): boolean { return z >= ceilH(P) - 
 function ptLabel(P: Project, p: CablePoint): string {
   if (p.kind === 'device') return devById(P, p.deviceId)?.name ?? '?';
   if (p.kind === 'wall') { const w = wallById(P, p.wallId); return w ? wallPtLabel(P, w, Math.min(p.z, ceilH(P))) : 'стена ?'; }
+  if (p.kind === 'hole') return 'Отвор ' + (holeById(P, p.holeId)?.name ?? '?');
   return p.kind === 'floor' ? 'под' : 'таван';
 }
-/** Length of a Cable: horizontal run plus every vertical drop between its points, with its derivation. */
-export function cableLength(P: Project, c: Cable): Derived<number> {
+/**
+ * Length of a Cable: horizontal run plus every vertical drop between its points, with its derivation.
+ * It takes a Трасе being drawn as well: its name, points and the Участъци it has.
+ */
+export function cableLength<C extends Pick<Cable, 'name' | 'points'> & { segments?: readonly Pick<CableSegment, 'drill'>[] }>(P: Project, c: C): Derived<number> {
   let L = 0; const runs: number[] = []; const inputs: DerivationInput[] = [];
   for (let i = 1; i < c.points.length; i++) {
     const pa = c.points[i - 1]!, pb = c.points[i]!; const a = ptPos(P, pa), b = ptPos(P, pb);
     const h = Math.hypot(b.x - a.x, b.y - a.y), v = Math.abs(b.z - a.z);
-    // on the ceiling the Кабел follows each Греда it crosses: side, bottom, side (§8 т. 6)
-    const detours = isCeil(P, a.z) && isCeil(P, b.z) ? beamDetours(P, a, b) : [];
+    // on the ceiling the Кабел follows each Греда it crosses: side, bottom, side (§8 т. 6); through one with a Пробив it goes straight
+    const drill = c.segments?.[i - 1]?.drill;
+    const detours = isCeil(P, a.z) && isCeil(P, b.z) ? beamDetours(P, a, b).filter((d) => !drill?.[d.beam.id]) : [];
     const extra = detours.reduce((n, d) => n + d.extra, 0);
     L += h + v + extra; runs.push(h + v + extra);
     const devs = [pa, pb].flatMap((p) => (p.kind === 'device' ? [ptLabel(P, p)] : []));

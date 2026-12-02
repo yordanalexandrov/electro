@@ -66,7 +66,7 @@ describe('Разгъвката като SVG', () => {
 
   it('draws the Cable being drawn up to the pointer and marks the snapped point', () => {
     const snap = { kind: 'wall' as const, wallId: 'w1', t: 0.75, z: 0.3, side: 1, label: 'стена С1 · h 30 см' };
-    const svg = renderElevation(scene(room(), { draft: { type: 'cable', pts: [{ kind: 'device', deviceId: 'd1' }] }, snap }));
+    const svg = renderElevation(scene(room(), { draft: { type: 'cable', pts: [{ kind: 'device', deviceId: 'd1' }], segs: [] }, snap }));
     expect(tags(svg, 'polyline').find((l) => l.stroke === '#draft')).toMatchObject({ points: '110,240 310,240' });
     expect(tags(svg, 'circle').find((c) => c.r === '8')).toMatchObject({ cx: '310', cy: '240' });
     expect(texts(svg)).toContain('стена С1 · h 30 см');

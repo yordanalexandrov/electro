@@ -13,6 +13,7 @@ import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsTo
 import { role } from './pointer.ts';
 import { app, penMode, zone } from './state.ts';
 import { C, readColors } from './theme.ts';
+import { choiceOpen } from './choice.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { closeWhich, offerWhich } from './which.ts';
@@ -44,6 +45,12 @@ export function fit2D(): void {
   const v = W && H ? sh.fit(W, H) : null; if (v) Object.assign(sh.view, v);
   draw2D();
 }
+/** Where a plan point (x, y) is in the window, while the Plan is on the stage; null in the Разгъвка. */
+export function planScreen(x: number, y: number): { x: number; y: number } | null {
+  if (app.viewMode !== '2d') return null;
+  const v = sheetView(), r = planEl.getBoundingClientRect();
+  return { x: r.left + x * v.s + v.ox, y: r.top + y * v.s + v.oy };
+}
 /** Moves the sheet so that its world point (x, y) is in the middle of it: (u, H − z) on the Разгъвка. */
 export function center2D(x: number, y: number): void {
   const view = sheetView(); view.ox = planEl.clientWidth / 2 - x * view.s; view.oy = planEl.clientHeight / 2 - y * view.s; draw2D();
@@ -54,7 +61,7 @@ export function draw2D(): void {
   const ct = cableType(app.cableType);
   svg.innerHTML = sheet().render({
     W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
-    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, byFinger: app.pointer === 'touch' && !taps.previewing, handle: zone().handle, draftColor: sectionColour(ct.section), mode: app.mode,
+    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, byFinger: app.pointer === 'touch' && !taps.previewing, handle: zone().handle, draftColor: sectionColour(ct.section), draftDashed: choiceOpen(), mode: app.mode,
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */

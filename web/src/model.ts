@@ -1,5 +1,5 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
+import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
 import { cableType, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
@@ -8,6 +8,7 @@ import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from '
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { dropPoints, newSegments } from './segments.ts';
+import { releaseGoneHoles } from './obstacles.ts';
 import { app } from './state.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
@@ -115,13 +116,16 @@ export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
   const a = makeAppliance(tpl, uid('u'));
   S.appliances.push(a); connectAppliance(S, ep, a.id); commit();
 }
-/** A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from). */
-export function addCable(pts: CablePoint[], circuitId: string | null = null) {
+/**
+ * A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from),
+ * with the Участъци the choices at the obstacles made (`segs`), the rest by default.
+ */
+export function addCable(pts: CablePoint[], circuitId: string | null = null, segs: CableSegment[] = []) {
   if (!editable()) return null;
   const S = app.S; pushHistory(); const ct = cableType(app.cableType);
   const c = {
     id: uid('c'), name: nextName(S, 'cable', 'Каб'), kind: CABLE_KIND, cores: ct.cores, section: ct.section,
-    segments: newSegments(pts), color: sectionColour(ct.section), circuitId, points: pts,
+    segments: newSegments(pts).map((d, i) => segs[i] ?? d), color: sectionColour(ct.section), circuitId, points: pts,
   };
   S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
 }
@@ -235,7 +239,7 @@ export function deleteSelected(): void {
   const sel = app.sel; if (!sel || sel.kind === 'room' || !editable()) return;
   const isStructure = STRUCTURE_KINDS.includes(sel.kind);
   if (isStructure && !structureEditable()) return;
-  pushHistory(); const S = app.S;
+  pushHistory(); const S = app.S, holes = [...S.holes];
   if (isStructure) removeStructure(S, sel);
   else if (sel.kind === 'wall') {
     dropOnWall(S, sel.id);
@@ -252,6 +256,8 @@ export function deleteSelected(): void {
   } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
   else if (sel.kind === 'breaker' || sel.kind === 'circuit') remove(S, { kind: sel.kind, id: sel.id });
   else if (sel.kind === 'group') removeGroup(S, sel.id);
+  // a Кабел through an Отвор that is gone goes straight through with a Пробив (§9 т. 5)
+  releaseGoneHoles(S, holes);
   S.cables = S.cables.filter((c) => c.points.length >= 2);
   // a група that lost its last lamp and Клавиш goes with them
   pruneGroups(S); if (app.litKey && !keyAt(S, app.litKey)) app.litKey = null;

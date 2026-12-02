@@ -1,4 +1,4 @@
-// Project document, schema v16. Plan coordinates in metres:
+// Project document, schema v17. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -209,6 +209,8 @@ export const CablePointSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ceiling'), x: z.number(), y: z.number() }),
   /** in the floor screed (spec #27, §9 т. 3): along the walls, 150 mm from them */
   z.object({ kind: z.literal('floor'), x: z.number(), y: z.number() }),
+  /** in an Отвор (§5.2, §9 т. 5): the point is where the Отвор is and follows it */
+  z.object({ kind: z.literal('hole'), holeId: z.string() }),
 ]);
 export type CablePoint = z.infer<typeof CablePointSchema>;
 
@@ -226,6 +228,12 @@ export const CableSegmentSchema = z.object({
   conduit: z.boolean().default(true),
   /** the diameter of the гофре, mm, set by hand; optional */
   conduitDia: z.number().positive().optional(),
+  /**
+   * Пробив (§5.2): by the id of the Греда, Колона or стоманобетонна стена the участък goes straight
+   * through, the diameter of the hole drilled there outside an Отвор, mm (К1, К2). One for each, so a
+   * участък may go round one Греда and through another. Absent: none marked.
+   */
+  drill: z.record(z.string(), z.number().positive()).optional(),
 });
 export type CableSegment = z.infer<typeof CableSegmentSchema>;
 
@@ -575,6 +583,9 @@ export type BeltProfile = z.infer<typeof BeltProfileSchema>;
  */
 export const WET_DISTANCE = 0.6;
 
+/** The default of Запълване на Отвор (К7, §5.1): the outer sections of the Кабели through it, as a share of its area. */
+export const HOLE_FILL = 0.4;
+
 /** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */
 export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
@@ -594,6 +605,8 @@ export const ProjectSettingsSchema = z.object({
   accessible: z.boolean().default(false),
   /** Праг Р5: how near a мивка or котлон a контакт gives a Предупреждение, m */
   wetDistance: z.number().positive().default(WET_DISTANCE),
+  /** Запълване на Отвор (К7): over this share of its area taken by the Кабели through it, an Отвор is too full */
+  holeFill: z.number().positive().max(1).default(HOLE_FILL),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -662,9 +675,11 @@ export const ProjectSchema = z.object({
   };
   p.layout.doors.forEach((o, i) => requireRef(walls, 'стена', o.wallId, ['layout', 'doors', i, 'wallId']));
   p.devices.forEach((d, i) => { if (d.wallId !== null) requireRef(walls, 'стена', d.wallId, ['devices', i, 'wallId']); });
+  const holes = new Set(p.holes.map((o) => o.id));
   p.cables.forEach((c, i) => c.points.forEach((pt, j) => {
     if (pt.kind === 'wall') requireRef(walls, 'стена', pt.wallId, ['cables', i, 'points', j, 'wallId']);
     else if (pt.kind === 'device') requireRef(devices, 'елемент', pt.deviceId, ['cables', i, 'points', j, 'deviceId']);
+    else if (pt.kind === 'hole') requireRef(holes, 'Отвор', pt.holeId, ['cables', i, 'points', j, 'holeId']);
   }));
   // the Апарати of a Табло make a tree, and a Верига hangs on an автомат or an RCBO (§6 т. 1)
   const breakers = new Map(p.breakers.map((b) => [b.id, b]));

@@ -43,6 +43,8 @@ export const snapU = (f: Frame, u: number): number => clamp(Math.round(Math.roun
 export function onFace(S: Project, f: Frame, p: CablePoint): FacePt | null {
   if (p.kind === 'wall') return p.wallId === f.wall.id ? { u: uOf(f, p.t), z: Math.min(p.z, f.H), back: isBack(f, p.side) } : null;
   if (p.kind === 'device') { const d = devById(S, p.deviceId); return d && d.wallId === f.wall.id ? { u: uOf(f, d.t!), z: devPos(S, d).z, back: isBack(f, d.side) } : null; }
+  // a point in an Отвор of this wall is in it, at the Отвор (§9 т. 5)
+  if (p.kind === 'hole') { const o = S.holes.find((x) => x.id === p.holeId); return o?.host === 'wall' && o.hostId === f.wall.id ? { u: uOf(f, o.t), z: o.z, back: false } : null; }
   return null;
 }
 /** The devices mounted on this wall, on either face. */
@@ -379,6 +381,8 @@ export interface ElevScene {
   byFinger: boolean;
   /** colour of the Cable being drafted */
   draftColor: string;
+  /** the draft is a way at an obstacle, pointed at on its card (§9 т. 4): drawn dashed */
+  draftDashed?: boolean;
   /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said */
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
@@ -474,19 +478,19 @@ export function renderElevation(sc: ElevScene): string {
     const a = dr.pts[0]!;
     if (a.on === 'wall' && a.wallId === f.wall.id) { const au = uOf(f, a.t); out.push(el('rect', { x: X(Math.min(au, sn.u)), y: Y(Math.max(a.z, sn.z)), width: Math.abs(sn.u - au) * view.s, height: Math.abs(sn.z - a.z) * view.s, fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-dasharray': '6 4' })); }
   }
-  if (sc.draft?.type === 'cable') cable('', sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
+  if (sc.draft?.type === 'cable') cable('', sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true, undefined, sc.draftDashed);
   if (sc.snap?.kind && (!sc.byFinger || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
   function badge(x: number, y: number, m: CheckMark): void { out.push(badgeSvg(x, y, markColour(m, C), MARK_SIGN[m], C)); }
-  function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark): void {
+  function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark, dashed = false): void {
     const fc = faceCable(S, f!, pts);
     for (const r of fc.runs) {
       const faint = r.back ? BACK_OPACITY : undefined;
       if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': 0.4 }));
       if (isSel) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
-      out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': r.back ? BACK_DASH : undefined }));
+      out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': dashed ? '5 4' : r.back ? BACK_DASH : undefined }));
     }
     for (const r of fc.stubs) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-opacity': r.back ? BACK_OPACITY : undefined }));
     for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: isSel && !m.back ? Math.max(3, (sc.handle ?? 8) / 2) : 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));

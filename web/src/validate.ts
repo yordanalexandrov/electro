@@ -18,6 +18,7 @@ import {
   type UnresolvedValue,
 } from './unresolved.ts';
 import { boardFindings } from './boardChecks.ts';
+import { obstacleFindings } from './obstacles.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
 export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone';
@@ -87,7 +88,7 @@ export function validate(P: Project): Finding[] {
     const name = d ? `${TYPES[d.type].label} ${d.name}` : g ? groupLabel(g) : f.id;
     out.push({ check: f.check, sel: { kind: f.kind, id: f.id }, name, ...(f.detail ? { detail: f.detail } : {}) });
   }
-  out.push(...cavityFindings(P));
+  out.push(...cavityFindings(P), ...obstacleFindings(P));
   for (const f of placementFindings(P)) {
     const d = f.kind === 'device' ? devById(P, f.id) : undefined, r = f.kind === 'room' ? roomById(P, f.id) : undefined;
     const name = d ? `${TYPES[d.type].label} ${d.name}` : r ? roomLabel(P, r) : f.id;

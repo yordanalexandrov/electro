@@ -416,7 +416,7 @@ describe('Планът като SVG', () => {
     });
 
     it('draws the Cable being drawn in the colour of its type, up to the pointer', () => {
-      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'cable', pts: [{ kind: 'ceiling', x: 0, y: 0 }] }, snap: { kind: 'ceiling', x: 2, y: 0, label: 'таван' } }));
+      const svg = renderPlan(scene(emptyProject(), { draft: { type: 'cable', pts: [{ kind: 'ceiling', x: 0, y: 0 }], segs: [] }, snap: { kind: 'ceiling', x: 2, y: 0, label: 'таван' } }));
       expect(tags(svg, 'line').find((l) => l.stroke === '#draft')).toMatchObject({ x1: '10', x2: '110', 'stroke-width': '3' });
     });
 

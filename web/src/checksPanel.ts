@@ -2,8 +2,8 @@
 // last change, their rows in Грешки, Предупреждения, Приети отклонения and Нерешени, the
 // counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
 // where a Предупреждение is turned off for the whole Project, the Профил на поясите is chosen,
-// and the profile „Достъпна среда“ (Р6) and the Праг Р5 are set.
-import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, mm2, NFC_SOCKETS, NFC_THICK_MM2, WET_DISTANCE, type BeltProfile } from '@electro/shared';
+// and the profile „Достъпна среда“ (Р6), the Праг Р5 and the Запълване на Отвор (К7) are set.
+import { CHECK_DELAY_MS, CHECKS, HOLE_FILL, LEVEL_BG, mm2, NFC_SOCKETS, NFC_THICK_MM2, WET_DISTANCE, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
 import { checkPlace, sourceText, UNRESOLVED_PLACE } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
@@ -11,6 +11,7 @@ import { commit, editable, pushHistory, saveChange, savePref } from './model.ts'
 import { currentTab, showTab } from './panel.ts';
 import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
+import { fixCable } from './tools.ts';
 import { $, cm, debounce, esc } from './util.ts';
 import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, setWarningOff, type CheckReport, type CheckRow, type UnresolvedRow } from './validate.ts';
 import { UNRESOLVED_FIELDS } from './unresolved.ts';
@@ -46,6 +47,9 @@ const GROUPS = [
 
 /** A row's key, the same from one run to the next: the Проверка and its object. */
 const rowKey = (row: CheckRow) => `${row.check.id}:${row.sel?.id ?? ''}`;
+/** The Проверки of a crossing on a Кабел: „Поправи“ runs the choice at the obstacle again (§9 т. 5). */
+const FIXABLE = ['К1', 'К2', 'К3'];
+const fixable = (row: CheckRow) => row.sel?.kind === 'cable' && FIXABLE.includes(row.check.id) && !row.accepted && !app.readOnly;
 
 function rowHtml(row: CheckRow, ref: string, cls: string): string {
   const c = row.check, key = 'chk:' + ref;
@@ -60,7 +64,7 @@ function rowHtml(row: CheckRow, ref: string, cls: string): string {
        <textarea id="r-${ref}" data-reason="${ref}" rows="2"></textarea>
        <div class="row"><button type="button" class="primary" data-accept="${ref}"${c.level === 'error' ? ' disabled' : ''}>Приеми</button></div></details>` : ''}`;
   return `<li class="crow ${cls}" data-row="${ref}">
-    <div class="chead"><span class="cdot" aria-hidden="true">${MARK_SIGN[row.accepted ? 'accepted' : c.level]}</span><span class="ctext"><b>${esc(row.name)}</b> · ${esc(c.title)}</span>${infoButton(key, c.title)}</div>
+    <div class="chead"><span class="cdot" aria-hidden="true">${MARK_SIGN[row.accepted ? 'accepted' : c.level]}</span><span class="ctext"><b>${esc(row.name)}</b> · ${esc(c.title)}</span>${fixable(row) ? `<button type="button" class="small" data-fix="${ref}">Поправи</button>` : ''}${infoButton(key, c.title)}</div>
     <div class="explain" ${explainAttrs(key)}>
       <div class="formula">${esc(c.id)} · ${esc(LEVEL_BG[c.level])}${row.unresolved ? ' · с Нерешена стойност: Предупреждение' : ''}</div>
       <dl>${row.detail ? `<dt>Стойност спрямо нормата</dt><dd class="num">${esc(row.detail)}</dd>` : ''}<dt>Защо</dt><dd>${esc(c.why)}</dd><dt>Как да се поправи</dt><dd>${esc(c.fix)}</dd><dt>Източник</dt><dd>${esc(sourceText(c.source))}</dd>
@@ -107,6 +111,11 @@ export function renderChecks(): void {
     if (!editable()) return;
     pushHistory(); acceptDeviation(app.S, row, reason); commit(); runChecks();
     toast('Приетото отклонение е записано');
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-fix]').forEach((b) => b.onclick = () => {
+    const row = rows.get(b.dataset.fix!)!;
+    app.sel = row.sel; focusSel(); commit();
+    void fixCable(row.sel!.id);
   });
   el.querySelectorAll<HTMLButtonElement>('[data-unaccept]').forEach((b) => b.onclick = () => {
     const a = rows.get(b.dataset.unaccept!)!.accepted!;
@@ -213,6 +222,14 @@ const SETTINGS: Setting[] = [{
   source: 'Проучването „Норми за веригите в жилище“ и решението „Кои проверки и колко строги“ (§5.1 на спецификацията).',
   affects: 'Предупреждението В8 за всяка Верига с повече гнезда 230 V. Отметката е същата като „изключи В8“ в „Изключени Предупреждения“.',
   guide: checkPlace({ id: 'В8' }),
+}, {
+  id: 'holeFill',
+  label: 'Запълване на Отвор (К7)',
+  what: 'Каква част от площта на Отвор може да заемат външните сечения на Кабелите през него. Над нея Отворът дава Предупреждение К7.',
+  byDefault: `${HOLE_FILL * 100} %: както при Кабели в тръба, за да се прокарват без нараняване и да остане място за още един.`,
+  source: 'Решението „Автоматично трасиране: подход и правила“ (§5.1 и §9 т. 6 на спецификацията).',
+  affects: 'Предупреждението К7 за всеки Отвор и реда „Запълване“ в свойствата му.',
+  guide: checkPlace({ id: 'К7' }),
 }];
 
 const PROFILES: { id: BeltProfile; label: string }[] = [
@@ -245,6 +262,7 @@ export function openSettings(): void {
     ${settingHtml(SETTINGS[5]!, `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
     ${settingHtml(SETTINGS[6]!, `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
     ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
+    ${settingHtml(SETTINGS[8]!, `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -286,6 +304,12 @@ export function openSettings(): void {
     if (!(v > 0)) { input.value = String(cm(app.S.settings.wetDistance)); toast('Прагът трябва да е повече от 0 cm.'); return; }
     if (!editable()) { openSettings(); return; }
     pushHistory(); app.S.settings.wetDistance = v; commit(); runChecks();
+  };
+  $<HTMLInputElement>('setFill').onchange = (e) => {
+    const input = e.target as HTMLInputElement, v = parseFloat(input.value.replace(',', '.')) / 100;
+    if (!(v > 0 && v <= 1)) { input.value = String(Math.round(app.S.settings.holeFill * 100)); toast('Запълването е между 1 и 100 %.'); return; }
+    if (!editable()) { openSettings(); return; }
+    pushHistory(); app.S.settings.holeFill = v; commit(); runChecks();
   };
   $('mNo').onclick = closeModal;
 }

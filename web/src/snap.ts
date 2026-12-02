@@ -150,7 +150,7 @@ export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; 
   else if (d.kind === 'ceilingCorner') { const c = S.ceilings.find((o) => o.id === d.id); if (c) dragCeilingCorner(c, d.i, wx, wy, snapOn()); }
   else if (d.kind === 'columnMove') { const c = S.columns.find((o) => o.id === d.id); if (c) { c.x = d.x + snapGrid(wx - start.x); c.y = d.y + snapGrid(wy - start.y); } }
   else if (d.kind === 'cablePt') {
-    const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
+    const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device' || p.kind === 'hole') return;
     // a dragged point snaps as a drawn one does (§9 т. 3)
     if (p.kind === 'wall') { const nw = nearestWall(S, wx, wy, snapThr()); if (nw) { p.wallId = nw.wall.id; p.t = beltPoint(nw.wall, nw.t, p.z, snapThr(), true).t; p.side = sideOf(nw.wall, wx, wy); } }
     else if (p.kind === 'floor') { const f = floorPoint(wx, wy, snapThr()); p.x = f.x; p.y = f.y; }
