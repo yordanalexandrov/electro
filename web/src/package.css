@@ -27,7 +27,7 @@
 .sheet table{border-collapse:collapse;width:100%;font-size:3mm}
 .sheet th,.sheet td{border:.25mm solid #333;padding:1mm 1.6mm;text-align:left;vertical-align:top}
 .sheet th{background:#eee}
-.sheet .unresolved{background:#ffe066;padding:.3mm 1.5mm;font-weight:700}
+.sheet .unresolved{background:#ffd21f;padding:.3mm 1.5mm;font-weight:700}
 .sheet .mark-g{display:inline-block;background:#c62828;color:#fff;padding:0 1.2mm;font-size:2.6mm;font-weight:700}
 /* the title sheet */
 .cover .prov{display:grid;grid-template-columns:28mm 1fr;gap:1.5mm 4mm;margin:6mm 0 4mm;font-size:4mm}
@@ -58,6 +58,16 @@
 .circuit .prov dd{margin:0}
 .sheet .ok{color:#2e7d32;font-weight:700}
 .sheet .bad{color:#c62828;font-weight:700}
+/* the section „Табло“: the names under the схема E in two columns, the legend of a Табло */
+.sld-names-grid{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:3mm;width:385mm}
+.sheet .sld-names{font-size:2.9mm}
+.sheet .sld-names td{border:none;border-bottom:.2mm solid #ddd;padding:.6mm 1.5mm}
+.board-prov{display:grid;grid-template-columns:28mm 1fr;gap:1mm 3mm;margin:0 0 4mm}
+.board-prov dt{color:#555}
+.board-prov dd{margin:0}
+.sheet .signs{margin:0 0 3mm;padding-left:5mm;font-size:2.8mm}
+.sheet .board-legend td{padding:.5mm 1.4mm;font-size:2.8mm}
+.sheet .signs li{margin:1mm 0}
 /* the title block, bottom right on every sheet */
 .stamp{position:absolute;right:5mm;bottom:5mm;width:120mm;display:grid;grid-template-columns:18mm 1fr 14mm 18mm;
   border-top:.5mm solid #111;border-left:.5mm solid #111;background:#fff;font-size:2.8mm}
@@ -72,3 +82,5 @@
 .draft-banner{position:absolute;top:5mm;right:5mm;background:#c62828;color:#fff;font-weight:700;font-size:3.6mm;padding:1.2mm 3mm}
 /* the dialog */
 #modal .pkglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#modal .pkg-sld{display:flex;flex-direction:column;gap:4px;margin:6px 0 0 24px;padding:0;border:none;min-width:0}
+#modal .pkg-sld:disabled{opacity:.5}

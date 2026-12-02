@@ -11,6 +11,8 @@ export function inPoly(pts: readonly (readonly [number, number])[], x: number, y
   return inside;
 }
 export const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+/** A small square in `colour`, before the name of a Верига or a Cable. */
+export const swatch = (colour: string): string => `<span class="swatch" style="background:${esc(colour)}"></span>`;
 export const numIn = (v: unknown): number => parseFloat(String(v).replace(',', '.'));
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 

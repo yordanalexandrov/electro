@@ -59,8 +59,8 @@ describe('Пакет за изпълнение: разделите', () => {
     expect(defaultSections(checkReport(withError())).has('notes')).toBe(true);
   });
 
-  it('prints the title sheet, the two general plans and a sheet per Стая, in that order', () => {
-    expect(titles(input(flat()))).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Стая Хол']);
+  it('prints the title sheet, the two general plans, the section „Табло“ and a sheet per Стая, in that order', () => {
+    expect(titles(input(flat()))).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Еднолинейна схема Т1', 'Изглед отпред Т1', 'Легенда Т1', 'Стая Хол']);
   });
 
   it('prints only the sections picked', () => {
@@ -71,17 +71,18 @@ describe('Пакет за изпълнение: разделите', () => {
 
 describe('Пакет за изпълнение: листовете', () => {
   it('puts the drawings on A3 landscape and the title sheet on A4 portrait', () => {
-    expect(packageSheets(input(flat())).map((s) => s.size)).toEqual(['A4', 'A3', 'A3', 'A3']);
+    // the legend of the Табло is a table: A4
+    expect(packageSheets(input(flat())).map((s) => s.size)).toEqual(['A4', 'A3', 'A3', 'A3', 'A3', 'A4', 'A3']);
     const html = renderPackage(input(flat()));
-    expect(html.match(/<section class="sheet a4/g)).toHaveLength(1);
-    expect(html.match(/<section class="sheet a3/g)).toHaveLength(3);
+    expect(html.match(/<section class="sheet a4/g)).toHaveLength(2);
+    expect(html.match(/<section class="sheet a3/g)).toHaveLength(5);
   });
 
   it('has a title block on every sheet: Обект, Част, Чертеж, Мащаб, Лист N/M, Версия, Дата', () => {
     const blocks = renderPackage(input(flat())).split('<section').slice(1).map((s) => s.slice(s.indexOf('class="stamp"')));
-    expect(blocks).toHaveLength(4);
+    expect(blocks).toHaveLength(7);
     blocks.forEach((b, i) => {
-      for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/4`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
+      for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/7`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
     });
     expect(blocks[1]).toContain('План с трасетата');
     expect(blocks[1]).toContain('1:50');
@@ -177,11 +178,11 @@ describe('Пакет за изпълнение: чернова', () => {
   it('with an unresolved Грешка has the watermark and the banner on every sheet, and the section „Нерешени грешки“', () => {
     const inp = input(withError());
     const sheets = packageSheets(inp);
-    expect(sheets.map((s) => s.title)).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Стая Хол', 'Нерешени грешки']);
+    expect(sheets.map((s) => s.title)).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Еднолинейна схема Т1', 'Изглед отпред Т1', 'Легенда Т1', 'Стая Хол', 'Нерешени грешки']);
     expect(sheets.at(-1)!.size).toBe('A4');
     const html = renderPackage(inp);
-    expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(5);
-    expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(5);
+    expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(8);
+    expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(8);
     const errors = sheets.at(-1)!.html;
     for (const t of ['Г1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
   });

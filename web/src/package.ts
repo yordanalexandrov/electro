@@ -4,12 +4,13 @@
 // function of the Project, its Проверки, the sections picked and where it was
 // printed from; the dialog and the print are in `packageDialog.ts`.
 //
-// Printed today: the title sheet, the general plans, the sheets per Стая and per
-// Верига, the title block on every sheet and the draft with its section „Нерешени
-// грешки“ (#59, #61). The other sections of §13 т. 2 are listed so the dialog can
-// show them, but print nothing yet.
+// Printed today: the title sheet, the general plans, the section „Табло“
+// (`boardSheets.ts`), the sheets per Стая and per Верига, the title block on every
+// sheet and the draft with its section „Нерешени грешки“ (#59, #60, #61). The other
+// sections of §13 т. 2 are listed so the dialog can show them, but print nothing yet.
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
+import { boardSheets, type SldLayout } from './boardSheets.ts';
 import { cableTypeLabel, WALL_T } from './constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from './circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
@@ -19,8 +20,8 @@ import { sourceText } from './guide/build.ts';
 import { fmtDate } from './origin.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 import { el, num, text } from './svg.ts';
-import type { C } from './theme.ts';
-import { clamp, cm, esc, fmt } from './util.ts';
+import { PRINT_INK as INK } from './theme.ts';
+import { clamp, cm, esc, fmt, swatch } from './util.ts';
 import { checkMarks, circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
 
 export type SectionId = 'cover' | 'plans' | 'board' | 'rooms' | 'circuits' | 'bom' | 'notes';
@@ -40,7 +41,7 @@ export interface SectionDef {
 export const PACKAGE_SECTIONS: readonly SectionDef[] = [
   { id: 'cover', title: 'Заглавен лист', what: 'съдържание, ключов план, Проект, Версия, дата и броят на стойностите за уточняване', byDefault: true, ready: true },
   { id: 'plans', title: 'Общи планове', what: 'план с трасетата и план с размери и височини, A3, М 1:50', byDefault: true, ready: true },
-  { id: 'board', title: 'Табло', what: 'еднолинейна схема и Изглед отпред на всяко Табло', byDefault: true, ready: false },
+  { id: 'board', title: 'Табло', what: 'еднолинейна схема, а за всяко Табло Изгледът отпред на A3 в М 1:2 и легенда на A4', byDefault: true, ready: true },
   { id: 'rooms', title: 'Листове по Стаи', what: 'план на Стаята, четирите ѝ стени разгънати и таблица с устройствата', byDefault: true, ready: true },
   { id: 'circuits', title: 'Листове по Вериги', what: 'планът само с една Верига, Апаратът и ДТЗ, I_B ≤ I_n ≤ I_Z, устройствата и Кабелите с дължини', byDefault: false, ready: true },
   { id: 'bom', title: 'Количествена сметка', what: 'по Стаи, по Вериги или обща, с „Откъде идва количеството“', byDefault: true, ready: false },
@@ -71,6 +72,8 @@ export interface PackageInput {
   origin?: string;
   /** how many values are left unresolved (§11) */
   unresolved: number;
+  /** the подредба of the еднолинейна схема, picked at the print (§13 т. 3); E when not given */
+  sld?: SldLayout;
 }
 
 /**
@@ -127,12 +130,6 @@ export function versionText(v: VersionMeta): string {
   return `незапазено състояние от ${fmtDate(v.createdAt)} ${t}`;
 }
 
-/** The colours of the print: black on white, the Cables in their own colour. */
-const INK: typeof C = {
-  paper: '#ffffff', gm: 'none', gM: 'none', fg: '#111111', muted: '#666666', wall: '#222222', wall3: '#dddddd',
-  acc: '#111111', dev: '#ffffff', floor: '#f2f2f2', bad: '#c62828', warn: '#c9741c',
-  font: '"Noto Sans",sans-serif', mono: '"Noto Sans",sans-serif',
-};
 
 /** Drawing units per metre at 1:50; at other scales they change with it, so the Plan's labels are ~3 mm on paper at any scale. */
 const UNITS = 75;
@@ -336,8 +333,6 @@ function elevationSvg(S: Project, { f, u0, u1 }: RoomWall, k: number, checks: Ch
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num((u1 - u0) * 1000 / k)}mm" height="${num(f.H * 1000 / k + ELEV_FOOT)}mm" viewBox="0 0 ${num(W)} ${num(H)}">${body}${edge}</svg>`;
 }
 
-/** A small square in `colour`, before the name of a Cable or a Верига. */
-const swatch = (colour: string) => `<span class="swatch" style="background:${esc(colour)}"></span>`;
 
 /**
  * The devices of a Стая or a Верига as its sheet lists them: where each is, how high and
@@ -461,6 +456,7 @@ export function packageSheets(given: PackageInput): Sheet[] {
   const on = (id: SectionId) => inp.sections.has(id);
   const body: Sheet[] = [];
   if (on('plans')) body.push(...plans(inp));
+  if (on('board')) body.push(...boardSheets(inp.S, inp.checks, inp.sld ?? 'E'));
   if (on('rooms')) body.push(...roomSheets(inp));
   if (on('circuits')) body.push(...circuitSheets(inp));
   if (inp.checks.errors.length) body.push(errorsSheet(inp));
