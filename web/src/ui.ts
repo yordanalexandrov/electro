@@ -39,7 +39,7 @@ export const isViewTool = (tool: string | undefined) => tool === 'select' || too
  */
 export function setMode(mode: Mode): void {
   if (app.mode === mode) return;
-  app.mode = mode; app.draft = null; app.hover = null; clearHover3();
+  app.mode = mode; app.draft = null; app.hover = null; app.litKey = null; clearHover3();
   if (!toolsOf(mode).some((t) => t.id === app.tool)) { app.tool = 'select'; setTool3(false); }
   if (app.sel && !selectableIn(mode, app.sel.kind)) app.sel = null;
   // the mode is the view's, not the Project's: nothing is saved
@@ -142,6 +142,10 @@ function setHint(): void {
     material: 'Кликнете върху стена, за да ѝ дадете избрания материал.',
   };
   if (app.tool === 'select' && app.mode === 'construction') H.select = 'Клик маркира Конструкцията или стена. Кабелите и елементите тук не се избират. Маркирана Греда или Колона се променя с дръжките в Плана.';
+  if (app.tool === 'select' && app.mode === 'lighting') {
+    H.select = app.viewMode !== '2d' ? 'Групите се свързват в Плана: там Клавишите излизат като квадратчета. Тук групата се сменя в свойствата на лампата и на Рамката.'
+      : app.litKey ? 'Кликнете лампите, които Клавишът пали. Втори клик маха лампата от групата. Esc или клик на празно приключва.' : 'Кликнете квадратче на Клавиш, после лампите, които той пали.';
+  }
   $('hint').textContent = H[app.tool] || '';
 }
 let toastT: ReturnType<typeof setTimeout> | undefined;
@@ -218,7 +222,7 @@ function bindKeyboard(): void {
   window.addEventListener('keydown', (e) => {
     const ae = document.activeElement as HTMLElement | null; const inField = !!ae && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ae.tagName);
     if (e.key === 'Shift' && !app.shiftDown) { app.shiftDown = true; render(); }
-    if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (app.draft) cancelDraft(); else { app.sel = null; commit(); } return; }
+    if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (app.draft) cancelDraft(); else { app.sel = null; app.litKey = null; commit(); } return; }
     if (inField || $('modal').classList.contains('show')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }

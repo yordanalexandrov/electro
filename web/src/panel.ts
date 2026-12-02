@@ -6,7 +6,7 @@ import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { commit, deleteSelected, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
+import { commit, deleteSelected, editable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
 import { isStructureKind, structureEditableIn } from './structure.ts';
 import { fmtDate, originText } from './origin.ts';
 import { reportRowHtml } from './report.ts';
@@ -22,6 +22,8 @@ import { breakerById, circuitById } from './circuits.ts';
 import { cableIZ, minSection, wrappedHint } from './rating.ts';
 import { cableSegments, reversePoints, setSegment } from './segments.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
+import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
+import { groupById, hasKeys, pruneGroups } from './lighting.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {
@@ -38,8 +40,8 @@ function drawElevationPreview(box: HTMLElement, w: Wall): void {
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
 export function renderSide(): void {
-  renderProps(); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBoards();
-  for (const tab of ['props', 'list']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
+  renderProps(); if (app.readOnly) lockProps(); renderList(); renderChecks(); renderBoards(); renderGroups();
+  for (const tab of ['props', 'list', 'groups']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
 }
 /** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
 function lockProps(): void {
@@ -56,6 +58,7 @@ function renderProps(): void {
   if (sel && sel.kind === 'room' && !roomById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'breaker' && !breakerById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'circuit' && !circuitById(S, sel.id)) sel = app.sel = null;
+  if (sel && sel.kind === 'group' && !groupById(S, sel.id)) sel = app.sel = null;
   if (sel && sel.kind === 'beam' && !S.beams.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (sel && sel.kind === 'column' && !S.columns.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (sel && sel.kind === 'hole' && !S.holes.some((o) => o.id === sel!.id)) sel = app.sel = null;
@@ -76,6 +79,7 @@ function renderProps(): void {
   }
   if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
   if (sel.kind === 'breaker' || sel.kind === 'circuit') { const node = { kind: sel.kind, id: sel.id }; el.innerHTML = nodePropsHtml(node); bindNodeProps(el, node); return; }
+  if (sel.kind === 'group') { el.innerHTML = groupPropsHtml(sel.id); bindGroupProps(el, sel.id); return; }
   if (isStructureKind(sel.kind)) { renderStructure(sel.kind, sel.id); return; }
   if (sel.kind === 'wall') {
     const w = wallById(S, sel.id)!; const devs = S.devices.filter((d) => d.wallId === w.id);
@@ -111,9 +115,9 @@ function renderProps(): void {
       <label>Лице</label><div><button id="pFlip">Обърни към другата страна</button></div>`
       : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
       ${(d.type === 'box' || d.type === 'outlet') && w ? `<label>Монтаж</label><div><button id="pToCeil">Премести на тавана</button></div>` : ''}
-      ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}` : ''}
-      ${d.type === 'frame' ? frameProps(d) : ''}
-      ${d.type === 'outlet' ? ipSelect(d.ip) : ''}
+      ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}${lampGroupRow(d)}` : ''}
+      ${d.type === 'frame' ? frameProps(d) + (hasKeys(d) ? keyGroupRows(d) : '') : ''}
+      ${d.type === 'outlet' ? ipSelect(d.ip) + lampGroupRow(d) : ''}
       ${applianceRows(d)}
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
@@ -128,9 +132,10 @@ function renderProps(): void {
     if (d.type === 'light') {
       $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
       $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); };
+      bindLampGroup(el, d);
     }
-    if (d.type === 'frame') bindFrameProps(el, d);
-    if (d.type === 'outlet') $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); };
+    if (d.type === 'frame') { bindFrameProps(el, d); bindKeyGroups(el, d); }
+    if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); }; bindLampGroup(el, d); }
     bindApplianceRows(el, d);
     if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
     $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
@@ -288,7 +293,14 @@ function frameProps(d: Frame): string {
     <div class="row"><button id="pAddSock" ${full ? 'disabled' : ''}>+ Гнездо</button><button id="pAddSw" ${full ? 'disabled' : ''}>+ Ключ</button>${full ? '<span class="small muted">Няма свободно място</span>' : ''}</div></div>`;
 }
 function bindFrameProps(el: HTMLElement, d: Frame): void {
-  const change = (fn: () => unknown) => { pushHistory(); if (fn() === false) toast('Модулите не се побират в толкова места'); commit(); };
+  // a ключ taken out takes its Клавиши: a група left with nothing goes, and the active Клавиш of this Рамка is let go,
+  // as it is kept by the place of its Модул
+  const change = (fn: () => unknown) => {
+    if (!editable()) return;
+    pushHistory(); if (fn() === false) toast('Модулите не се побират в толкова места'); pruneGroups(app.S);
+    if (app.litKey?.frameId === d.id) app.litKey = null;
+    commit();
+  };
   $('pIp').onchange = (e) => change(() => { d.ip = val(e); });
   $('pOrient').onchange = (e) => change(() => { d.orient = val(e) === 'v' ? 'v' : 'h'; });
   $('pSlots').onchange = (e) => change(() => setSlots(d, Number(val(e))));
@@ -336,7 +348,7 @@ function renderList(): void {
 }
 export function showTab(name: string): void {
   document.querySelectorAll<HTMLElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  ['props', 'boards', 'checks', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
+  ['props', 'boards', 'groups', 'checks', 'list', 'help'].forEach((t) => $('tab-' + t).hidden = t !== name);
 }
 /** The tab the side panel shows now. */
 export const currentTab = (): string => document.querySelector<HTMLElement>('.tabs button.on')?.dataset.tab ?? 'props';

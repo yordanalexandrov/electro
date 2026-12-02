@@ -14,7 +14,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20' },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
     );
     const c = { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
@@ -66,7 +66,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20' },
+      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
     );
     const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },
@@ -130,7 +130,7 @@ describe('plan helpers', () => {
     expect(isEmptyProject(emptyProject())).toBe(true);
     expect(isEmptyProject(room())).toBe(false);
     const p = emptyProject();
-    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20' });
+    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
     expect(isEmptyProject(p)).toBe(false);
   });
 

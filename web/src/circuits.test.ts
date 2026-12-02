@@ -8,8 +8,8 @@ import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, new
 function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2' | 'switch1' = 'socket1'): Device {
   const at = { id, name: id, wallId: null, x, y: 0.5, z: null };
   if (type === 'frame') return { ...at, type, ...frameFromTemplate(tpl, null) };
-  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20' };
-  if (type === 'outlet') return { ...at, type, ip: 'IP20' };
+  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20', group: null };
+  if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
 }
 const link = (P: Project, id: string, a: string, b: string, circuitId: string | null) =>
@@ -211,7 +211,7 @@ describe('Уреди in a Верига', () => {
   function withAppliances(): Project {
     const P = board();
     P.cables = P.cables.filter((c) => c.circuitId !== 'V2');
-    P.devices.push({ id: 'I', name: 'I', type: 'outlet', wallId: null, x: 3, y: 0.5, z: null, ip: 'IP44', appliance: 'u1' });
+    P.devices.push({ id: 'I', name: 'I', type: 'outlet', wallId: null, x: 3, y: 0.5, z: null, ip: 'IP44', appliance: 'u1', group: null });
     P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 }, { id: 'u2', name: 'Пералня', template: 'washer', power: 2200 });
     const k = device(P, 'K'); if (k.type === 'frame' && k.modules[0]!.kind === 'socket') k.modules[0]!.appliance = 'u2';
     link(P, 'c4', 'T', 'I', 'V2');

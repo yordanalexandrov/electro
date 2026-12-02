@@ -73,7 +73,16 @@ export const MIGRATIONS: Migrations = {
   // v11 → v12 (spec #27, §7 т. 5): Уреди, none yet, and the Извод за кабел as a device. The гнезда
   // stay without a Уред.
   11: (d) => ({ ...d, appliances: d.appliances ?? [] }),
+  // v12 → v13 (spec #27, §7 т. 3): Осветителни групи, none yet. The lamps and the Изводи get no група
+  // from the schema, and a Клавиш loses whatever it had, as there were no групи for it to point at.
+  12: (d) => ({ ...d, groups: d.groups ?? [], devices: mapDocs(d.devices, toV13Device) }),
 };
+
+/** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */
+function toV13Device(dev: Doc): Doc {
+  if (dev.type !== 'frame') return dev;
+  return { ...dev, modules: mapDocs(dev.modules, (m) => (m.kind === 'switch' ? { ...m, keys: mapDocs(m.keys, (k) => ({ ...k, group: null })) } : m)) };
+}
 
 /** A Cable of v10 in v11: its type as СВТ with Жила and сечение, and a Участък between every two points. */
 function toV11Cable(c: Doc): Doc {
@@ -105,7 +114,7 @@ function mapDocs(list: unknown, fn: (o: Doc, i: number) => Doc): unknown {
 /** Every id a stored document already uses. */
 function allIds(d: Doc): string[] {
   const layout = isDoc(d.layout) ? d.layout : {};
-  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits, d.beams, d.columns, d.holes, d.appliances]
+  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits, d.beams, d.columns, d.holes, d.appliances, d.groups]
     .flatMap((list) => (Array.isArray(list) ? list : []))
     .flatMap((o) => (isDoc(o) && typeof o.id === 'string' ? [o.id] : []));
 }

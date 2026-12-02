@@ -20,7 +20,7 @@ function flat(): Project {
   P.devices.push(
     { id: 't', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
     { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
-    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20' },
+    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
   );
   const mcb = (id: string) => ({ id, panelId: 't', parentId: null, kind: 'mcb' as const, name: id, In: 16, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
   P.breakers.push(mcb('Q1'), mcb('Q2'));
@@ -290,7 +290,7 @@ describe('Пакет за изпълнение: листове по Стаи', (
   it('lists the devices of the Стая with their place, height and Cables', () => {
     const P = closed();
     P.layout.rooms.push({ id: 'r2', name: 'Баня', kind: 'bathroom', bonding: false, pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
-    P.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15, ip: 'IP20' });
+    P.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15, ip: 'IP20', group: null });
     const [hol, banya] = packageSheets(input(P, { sections: only('rooms') }));
     const table = hol!.html.split('class="devices"')[1]!;
     for (const t of ['Т1', 'Табло', 'К1', 'Рамка · гнездо', 'Л1', 'Лампа', 'стена С1', 'таван', '30 см', '150 см', 'Каб1', 'Каб2']) expect(table).toContain(t);

@@ -10,6 +10,7 @@ import type { CheckReport, Selection } from './validate.ts';
 import type { Face } from './elevation.ts';
 import type { CableLevel } from './belts.ts';
 import type { Mode } from './structure.ts';
+import type { KeyRef } from './lighting.ts';
 
 export type { Selection };
 
@@ -49,6 +50,8 @@ export const app = {
   elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
   /** „Конструкция | Трасе | Осветление“ (§8 т. 2): changed only by the user */
   mode: 'route' as Mode,
+  /** the Клавиш being linked with lamps in „Осветление“: a click on a lamp puts it in its група or takes it out (§7 т. 4) */
+  litKey: null as KeyRef | null,
   tool: 'select' as ToolId,
   sel: null as Selection | null,
   /** the Проверки as last run, ~300 ms after the last change (§10 т. 4) */

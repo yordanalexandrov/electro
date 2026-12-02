@@ -16,6 +16,7 @@ import { badge as badgeSvg, el, num, text } from './svg.ts';
 import { markColour, type C } from './theme.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
+import { lightingCable, lightingDevice } from './lighting.ts';
 import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from './structure.ts';
 
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
@@ -327,7 +328,7 @@ export interface ElevScene {
   belts?: boolean;
   /** the length of the wall under it and the heights of the ceiling and floor beside it; on unless false */
   measures?: boolean;
-  /** in „Конструкция“ the Кабели and the устройства fade (§8 т. 2) */
+  /** in „Конструкция“ the Кабели and the устройства fade (§8 т. 2), in „Осветление“ what is not lighting (§7 т. 4) */
   mode?: Mode;
 }
 
@@ -371,9 +372,11 @@ export function renderElevation(sc: ElevScene): string {
   const markOf = (id: string) => sc.marks?.get(id);
   const fade = sc.mode === 'construction';
   if (fade) out.push('<g opacity="0.3">');
-  for (const c of S.cables) cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id));
+  // in „Осветление“ what is not lighting fades (§7 т. 4)
+  const faded = (dim: boolean, draw: () => void) => { const on = sc.mode === 'lighting' && dim; if (on) out.push('<g opacity="0.3">'); draw(); if (on) out.push('</g>'); };
+  for (const c of S.cables) faded(!lightingCable(S, c), () => cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   // what is on the other face shows faintly, as seen through the wall
-  for (const o of faceDevices(S, f)) device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id));
+  for (const o of faceDevices(S, f)) faded(!lightingDevice(o.d), () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
   if (fade) out.push('</g>');
   if (sc.draft?.type === 'beam' && sc.snap?.x != null) {
     // the Греда being drawn along the face, as deep as a new one hangs

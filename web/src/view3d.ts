@@ -16,6 +16,7 @@ import { beamTap, cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
 import { checkMarks, MARK_SIGN, type CheckMark } from './validate.ts';
+import { lightingCable, lightingDevice } from './lighting.ts';
 
 /** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
 interface Label3 { el: HTMLDivElement; pos: THREE.Vector3; badge?: boolean }
@@ -221,10 +222,13 @@ export function rebuild3D(): void {
   // devices
   const inv = mat3('inv', () => new THREE.MeshBasicMaterial({ visible: false }));
   const halo = mat3('halo', () => new THREE.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: 0.35, depthWrite: false }));
-  // in „Конструкция“ the installation fades and is not picked (§8 т. 2)
-  const fade = app.mode === 'construction' ? { transparent: true, opacity: 0.25, depthWrite: false } : undefined;
+  // in „Конструкция“ the installation fades and is not picked (§8 т. 2); in „Осветление“ what is not lighting fades (§7 т. 4)
+  const faint = { transparent: true, opacity: 0.25, depthWrite: false };
+  let fade: typeof faint | undefined;
+  const fadeIf = (faded: boolean) => { fade = app.mode === 'construction' || (app.mode === 'lighting' && faded) ? faint : undefined; };
   const fadeL = (col: string, extra?: THREE.MeshLambertMaterialParameters) => lambert(col, fade ? { ...extra, ...fade } : extra);
   for (const d of S.devices) {
+    fadeIf(!lightingDevice(d));
     const f = devFrame3(d); const g = new THREE.Group(); g.position.copy(f.pos);
     if (f.wall) g.lookAt(f.pos.clone().add(f.n)); else g.rotation.x = Math.PI / 2; // local +Z points out of the mounting surface
     const B = (sx: number, sy: number, sz: number, z: number, col: string) => { const m = new THREE.Mesh(T3.G.box, fadeL(col)); m.scale.set(sx, sy, sz); m.position.z = z; g.add(m); return m; };
@@ -261,6 +265,7 @@ export function rebuild3D(): void {
   // cables
   for (const c of S.cables) {
     const isSel = sel && sel.kind === 'cable' && sel.id === c.id;
+    fadeIf(!lightingCable(S, c));
     const m = fadeL(c.color, isSel ? { emissive: C.acc, emissiveIntensity: 0.45 } : {});
     const P = path3(c.points); const r = isSel ? 0.016 : 0.011;
     for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }

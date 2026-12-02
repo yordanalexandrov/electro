@@ -12,6 +12,7 @@ import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
 import { circuitById, circuitColour } from './circuits.ts';
+import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from './lighting.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {
@@ -40,6 +41,8 @@ export interface PlanScene {
   bathZones?: boolean;
   /** „Конструкция | Трасе | Осветление“: in „Конструкция“ the Кабели and the устройства fade (§8 т. 2) */
   mode?: Mode;
+  /** the Клавиш being linked with lamps in „Осветление“ (§7 т. 4) */
+  litKey?: KeyRef | null;
 }
 
 /** How a wall of each Материал is drawn: стоманобетон darker, гипсокартон dashed. */
@@ -109,12 +112,15 @@ export function renderPlan(sc: PlanScene): string {
   const byCircuit = sc.colorBy === 'circuit' || shown !== null;
   const onShown = new Set(shown === null ? [] : S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
   const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
+  // in „Осветление“ what is not a lamp or a ключ fades (§7 т. 4)
+  const lighting = sc.mode === 'lighting';
   for (const c of S.cables) {
     const circuit = circuitById(S, c.circuitId);
     const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
-    faded(shown !== null && c.circuitId !== shown, () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
+    faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   }
-  for (const d of S.devices) faded(shown !== null && !onShown.has(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  groups();
   if (fade) out.push('</g>');
   const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
@@ -124,6 +130,31 @@ export function renderPlan(sc: PlanScene): string {
   // lines end and join round unless they say otherwise, as the canvas Plan drew them
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
+  /**
+   * The Осветителни групи (§7 т. 4): dashes from each Клавиш to the lamps it switches, for the групи
+   * shown; in „Осветление“ also the Клавиши as numbered squares out of their Рамка.
+   */
+  function groups(): void {
+    const show = shownGroups(S, sel, lighting), squares = keySquares(S, view.s);
+    for (const k of squares) {
+      const g = k.key.group !== null && show.has(k.key.group) ? groupById(S, k.key.group) : undefined; if (!g) continue;
+      // from the square of the Клавиш in „Осветление“, else from its Рамка, as the squares are not drawn there
+      const from = lighting ? k : devRP(S, k.frame), a = toScreen(from.x, from.y);
+      for (const lamp of groupMembers(S, g.id)) {
+        const p = devRP(S, lamp), b = toScreen(p.x, p.y);
+        out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: groupColour(g), 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'data-link': `${keyId(k.ref)}-${lamp.id}` }));
+      }
+    }
+    if (!lighting) return;
+    for (const k of squares) {
+      const g = groupById(S, k.key.group), a = toScreen(k.x, k.y), on = sameKey(sc.litKey, k.ref);
+      out.push(el('rect', {
+        x: a.x - KEY_PX / 2, y: a.y - KEY_PX / 2, width: KEY_PX, height: KEY_PX, rx: 2, fill: g ? groupColour(g) : C.dev,
+        stroke: on ? C.acc : g ? C.fg : C.bad, 'stroke-width': on ? 3 : 1.5, 'stroke-dasharray': g ? undefined : '3 2', 'data-key': keyId(k.ref),
+      }));
+      out.push(text(a.x, a.y + 0.5, String(k.number), { fill: g ? C.paper : C.fg, size: 10, family: C.mono, align: 'center', base: 'middle', bold: true }));
+    }
+  }
   /** A square handle on a screen point, as the corners and ends of the Конструкция have. */
   function handle(p: XY): void { out.push(el('rect', { x: p.x - 5, y: p.y - 5, width: 10, height: 10, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
   /** Греди (dashed: they hang under the ceiling), Колони (filled) and Отвори (rings), with their handles. */

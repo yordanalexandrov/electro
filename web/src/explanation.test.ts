@@ -6,6 +6,7 @@ import { buildGuide } from './guide/build.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { circuitIB, circuitKind, circuitName, deviceCircuits } from './circuits.ts';
 import { cableIZ, circuitIZ, minSection, protection } from './rating.ts';
+import { controlOf } from './lighting.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -88,6 +89,19 @@ describe('I_B ≤ I_n ≤ I_Z', () => {
       const d = protection(P, c).derivation;
       expect(d.inputs.map((i) => i.name)).toEqual(['I_B', 'I_n', 'I_Z', 'Условие']);
       expect(d.calc).toMatch(/→ изпълнено$/);
+      expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('the computed values of the Осветителни групи', () => {
+  it('Вид на управлението has a derivation that leads into the Ръководство', () => {
+    const P = sampleProject();
+    expect(P.groups.map((g) => controlOf(P, g).value.label)).toEqual(['обикновен ключ', 'обикновен ключ', 'обикновен ключ', 'сериен ключ', 'сериен ключ']);
+    for (const g of P.groups) {
+      const { derivation: d } = controlOf(P, g);
+      expect(d.calc.endsWith(controlOf(P, g).value.label)).toBe(true);
+      expect(d.inputs.length).toBeGreaterThan(0);
       expect(places).toContain(d.guide);
     }
   });

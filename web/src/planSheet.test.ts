@@ -11,13 +11,13 @@ function room(): Project {
   p.layout.H = 2.5;
   p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
   p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
-  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15, ip: 'IP20' });
+  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15, ip: 'IP20', group: null });
   return p;
 }
 
 beforeEach(() => {
   // 100 px per metre: the pointer's reach is 12 cm
-  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1' });
+  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1', mode: 'route', litKey: null });
 });
 
 describe('Планът като лист', () => {
@@ -58,6 +58,33 @@ describe('Планът като лист', () => {
     it('with „Кабел“ starts at the device under it', () => {
       app.tool = 'cable';
       expect(planSheet.tap({ x: 2, y: 2 })).toMatchObject({ kind: 'cablePt', at: { kind: 'device', deviceId: 'd2' } });
+    });
+  });
+
+  describe('a tap in „Осветление“', () => {
+    // a ключ 3 m along the wall: its Клавиш comes out 30 px (0.3 m at 100 px per metre) from the glyph, 0.17 m off the wall
+    beforeEach(() => {
+      app.S.devices.push({ id: 's', type: 'frame', name: 'Кл1', wallId: 'w1', t: 0.75, side: 1, z: 1, ...frameFromTemplate('switch1', null) });
+      app.mode = 'lighting';
+    });
+
+    it('on the square of a Клавиш makes it the active one', () => {
+      expect(planSheet.tap({ x: 3.03, y: 0.47 })).toEqual({ kind: 'key', ref: { frameId: 's', module: 0, key: 0 } });
+    });
+
+    it('on a lamp links it with the active Клавиш, and selects it while none is active', () => {
+      expect(planSheet.tap({ x: 2, y: 2 })).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd2' } });
+      app.litKey = { frameId: 's', module: 0, key: 0 };
+      expect(planSheet.tap({ x: 2, y: 2 })).toEqual({ kind: 'link', memberId: 'd2' });
+    });
+
+    it('elsewhere selects as „Избор“ does', () => {
+      app.litKey = { frameId: 's', module: 0, key: 0 };
+      expect(planSheet.tap({ x: 3, y: 1.5 })).toEqual({ kind: 'select', sel: null });
+    });
+
+    it('does not drag the Рамка from the square of its Клавиш', () => {
+      expect(planSheet.pickDrag({ x: 3, y: 0.47 })).toBeNull();
     });
   });
 

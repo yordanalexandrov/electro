@@ -20,7 +20,7 @@ export const isStructureKind = (k: SelKind): k is 'beam' | 'column' | 'hole' => 
  * not selected; elsewhere everything is, the Конструкция only to be read.
  */
 export function selectableIn(mode: Mode, kind: SelKind): boolean {
-  return mode !== 'construction' || (kind !== 'cable' && kind !== 'device');
+  return mode !== 'construction' || (kind !== 'cable' && kind !== 'device' && kind !== 'group');
 }
 /** The Конструкция (and the Материал of a wall) is changed only in „Конструкция“. */
 export const structureEditableIn = (mode: Mode): boolean => mode === 'construction';
