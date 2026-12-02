@@ -9,6 +9,7 @@ import { app, snapOn, type Selection, type Snap } from './state.ts';
 import { beamEnd, columnCorners, columnPlace, hitStructure, hitStructureAll, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from './structure.ts';
 import { clamp, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
+import { unresolvedDots } from './unresolved.ts';
 import { isMember, keyUnder } from './lighting.ts';
 
 /**
@@ -108,7 +109,7 @@ export const planSheet: Sheet<Drag> = {
   // a click on the floor selects its Стая, under everything else
   background: (s) => s.kind === 'room',
   drag: (d, w, start) => applyDrag2(d, w.x, w.y, start),
-  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey }),
+  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey }),
 };
 
 /** What an Отвор clicked at (x, y) goes into: a Колона or a Греда under the pointer, else a стоманобетонна стена by it. */

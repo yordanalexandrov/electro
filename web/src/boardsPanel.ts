@@ -14,6 +14,7 @@ import { commit, editable, pushHistory, savePref } from './model.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, render } from './ui.ts';
 import { $, esc, numIn } from './util.ts';
+import { unresolvedControl } from './unresolvedPanel.ts';
 
 export function renderBoards(): void {
   const S = app.S, el = $('tab-boards');
@@ -74,13 +75,14 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
   if (sel.kind === 'breaker') {
     const b = breakerById(S, sel.id)!;
     const has = (...kinds: Breaker['kind'][]) => kinds.includes(b.kind);
+    const field = (f: 'In' | 'curve' | 'idn') => ({ owner: 'breaker' as const, id: b.id, field: f });
     const opt = <T extends string>(vals: readonly T[], cur: T, label: (v: T) => string = (v) => v) => vals.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label(v))}</option>`).join('');
     return `<h3>Апарат</h3><div class="props">
       <label for="bName">Име</label><input type="text" id="bName" value="${esc(b.name)}">
       <label for="bKind">Вид</label><select id="bKind">${opt(BreakerKindSchema.options, b.kind, (k) => BREAKER_KINDS_BG[k])}</select>
-      ${has('main', 'mcb', 'rcbo', 'rcd') ? `<label for="bIn">I_n</label><div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>` : ''}
-      ${has('mcb', 'rcbo') ? `<label for="bCurve">Характеристика</label><select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>` : ''}
-      ${has('rcd', 'rcbo') ? `<label for="bIdn">I_Δn</label><div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>
+      ${has('main', 'mcb', 'rcbo', 'rcd') ? `<label for="bIn">I_n</label>${unresolvedControl(field('In'), `<div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>`)}` : ''}
+      ${has('mcb', 'rcbo') ? `<label for="bCurve">Характеристика</label>${unresolvedControl(field('curve'), `<select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>`)}` : ''}
+      ${has('rcd', 'rcbo') ? `<label for="bIdn">I_Δn</label>${unresolvedControl(field('idn'), `<div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>`)}
         <label for="bType">Тип</label><select id="bType">${opt(['AC', 'A'] as const, b.rcdType)}</select>` : ''}
       <label for="bPoles">Полюси</label><select id="bPoles">${opt(['1P', '1P+N', '2P'] as const, b.poles)}</select>
       <label for="bWidth">Ширина</label><div><input type="number" id="bWidth" min="1" step="1" value="${b.width}"> DIN модула</div>

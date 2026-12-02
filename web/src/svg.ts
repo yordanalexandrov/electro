@@ -1,5 +1,6 @@
 // Small helpers that write SVG markup, shared by the Plan and the Разгъвка.
 import { esc } from './util.ts';
+import { UNRESOLVED_YELLOW } from './theme.ts';
 
 /** A number for an attribute: at most two decimals, no trailing zeros. */
 export const num = (v: number): string => String(Math.round(v * 100) / 100);
@@ -23,4 +24,9 @@ export function text(x: number, y: number, str: string, t: TextStyle): string {
 export function badge(x: number, y: number, colour: string, sign: string, c: { paper: string; font: string }): string {
   return el('circle', { cx: x, cy: y, r: 7, fill: colour, stroke: c.paper, 'stroke-width': 1.5 })
     + text(x, y + 0.5, sign, { fill: c.paper, size: 10, family: c.font, align: 'center', base: 'middle', bold: true });
+}
+
+/** The yellow dot of an object with a Нерешена стойност (§11 т. 4), at (x, y): small, as the outline is for the Проверки. */
+export function unresolvedDot(x: number, y: number, fg: string): string {
+  return el('circle', { cx: x, cy: y, r: 4.5, fill: UNRESOLVED_YELLOW, stroke: fg, 'stroke-width': 1, 'data-unresolved': '' });
 }

@@ -477,7 +477,7 @@ describe('Значки и контури (§10 т. 6)', () => {
 
   it('shows the most severe one an object has', () => {
     const row = (id: string, level: 'error' | 'warning') => ({ check: { ...checkById(level === 'error' ? 'Л15' : 'Л16')! }, sel: { kind: 'device' as const, id }, name: id });
-    const r = { errors: [row('a', 'error')], warnings: [row('a', 'warning'), row('b', 'warning')], accepted: [row('b', 'error'), row('c', 'error')], keep: [] };
+    const r = { errors: [row('a', 'error')], warnings: [row('a', 'warning'), row('b', 'warning')], accepted: [row('b', 'error'), row('c', 'error')], unresolved: [], keep: [] };
     expect(checkMarks(r, null, true)).toEqual(new Map([['a', 'error'], ['b', 'warning'], ['c', 'accepted']]));
   });
 });

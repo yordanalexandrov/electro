@@ -1,4 +1,4 @@
-// Project document, schema v14. Plan coordinates in metres:
+// Project document, schema v15. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,29 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
+
+/**
+ * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
+ * list of possibilities, which may be empty, and a note why it is unresolved („B10 или B16“, „според
+ * пералнята“). Only the fields of a closed list can be one: I_n, характеристика and I_Δn of an Апарат,
+ * сечение and брой Жила of a Кабел, мощност of a Уред. The field itself keeps its last value, which
+ * the app shows and computes with until the value is resolved; the Проверки go through the possibilities.
+ */
+const unresolved = <T extends z.ZodType>(value: T) => z.object({
+  options: z.array(value).default([]),
+  note: z.string().default(''),
+});
+/** A Нерешена стойност of a field whose values are `T`. */
+export interface Unresolved<T = number | string> { options: T[]; note: string }
+/**
+ * What an Обяснение adds to the source of a field that is a Нерешена стойност: its possibilities, each
+ * as `text` writes it, and its note: „; нерешено: B10 | B16 (според доставчика)“; '' without one.
+ */
+export function unresolvedWords<T>(u: Unresolved<T> | undefined, text: (v: T) => string): string {
+  if (!u) return '';
+  return `; нерешено: ${u.options.length ? u.options.map(text).join(' | ') : 'без възможности'}${u.note ? ` (${u.note})` : ''}`;
+}
 
 /** Табло, Разклонителна кутия, Рамка, Лампа, Извод за кабел */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light', 'outlet']);
@@ -172,8 +194,10 @@ export const ApplianceSchema = z.object({
   id: z.string(),
   name: z.string(),
   template: ApplianceTemplateSchema,
-  /** мощност, W; 0 is not entered yet (Л19), until the Нерешена стойност comes (#47) */
+  /** мощност, W; 0 is not entered yet (Л19) */
   power: z.number().nonnegative(),
+  /** the мощност as a Нерешена стойност (§11) */
+  unresolved: z.object({ power: unresolved(z.number().nonnegative()).optional() }).optional(),
 });
 export type Appliance = z.infer<typeof ApplianceSchema>;
 
@@ -206,15 +230,20 @@ export type CableSegment = z.infer<typeof CableSegmentSchema>;
 /** Вид на Кабел, by default: СВТ, многожилен, PVC, Cu. */
 export const CABLE_KIND = 'СВТ';
 
+/** Сечение на Жило, mm²: one of the table of I_Z. */
+const SectionSchema = z.number().refine(isSection, { message: `Сечението е едно от ${SECTIONS.join('; ').replace(/\./g, ',')} mm².` });
+/** Брой Жила of a многожилен Кабел: 2 to 5. */
+const CoresSchema = z.int().min(2).max(5);
+
 export const CableSchema = z.object({
   id: z.string(),
   name: z.string(),
   /** вид: СВТ, NYM… */
   kind: z.string().default(CABLE_KIND),
   /** брой Жила: многожилен, 2 to 5 */
-  cores: z.int().min(2).max(5),
+  cores: CoresSchema,
   /** сечение на Жило, mm², one of the table of I_Z */
-  section: z.number().refine(isSection, { message: `Сечението е едно от ${SECTIONS.join('; ').replace(/\./g, ',')} mm².` }),
+  section: SectionSchema,
   /**
    * the Участъци: `segments[i]` is between `points[i]` and `points[i + 1]`. One that is
    * missing is „в мазилка“ in a тръба, and those past the last point mean nothing (`cableSegments`).
@@ -224,6 +253,8 @@ export const CableSchema = z.object({
   /** the Верига the Cable is on; null until it is put on one (spec #27, §5.3) */
   circuitId: z.string().nullable().default(null),
   points: z.array(CablePointSchema).min(2, 'Кабелът трябва да има поне 2 точки.'),
+  /** the сечение and the брой Жила as Нерешени стойности (§11) */
+  unresolved: z.object({ section: unresolved(SectionSchema).optional(), cores: unresolved(CoresSchema).optional() }).optional(),
 });
 export type Cable = z.infer<typeof CableSchema>;
 
@@ -240,6 +271,9 @@ export const RCD_KINDS: readonly BreakerKind[] = ['rcd', 'rcbo'];
 /** The width of an Апарат of `kind` by default, in DIN модули: an автомат 1, the rest 2 (§5). */
 export const breakerWidth = (kind: BreakerKind): number => (kind === 'mcb' ? 1 : 2);
 
+/** Характеристика на автомат: B или C. */
+const CurveSchema = z.enum(['B', 'C']);
+
 /**
  * Апарат in a Табло (spec #27, §5, §6 т. 1). The Апарати of a Табло make a tree:
  * `parentId` is the Апарат it is under, null at the top. Every field is kept for
@@ -255,7 +289,7 @@ export const BreakerSchema = z.object({
   /** I_n, A */
   In: z.number().positive().default(16),
   /** характеристика B или C */
-  curve: z.enum(['B', 'C']).default('B'),
+  curve: CurveSchema.default('B'),
   /** I_Δn, mA */
   idn: z.number().positive().default(30),
   /** тип на ДТЗ: AC или A */
@@ -263,6 +297,12 @@ export const BreakerSchema = z.object({
   poles: z.enum(['1P', '1P+N', '2P']).default('1P+N'),
   /** ширина в DIN модули; по подразбиране автомат 1, останалите 2 */
   width: z.int().min(1).optional(),
+  /** I_n, характеристика and I_Δn as Нерешени стойности (§11) */
+  unresolved: z.object({
+    In: unresolved(z.number().positive()).optional(),
+    curve: unresolved(CurveSchema).optional(),
+    idn: unresolved(z.number().positive()).optional(),
+  }).optional(),
 }).transform((b) => ({ ...b, width: b.width ?? breakerWidth(b.kind) }));
 export type Breaker = z.infer<typeof BreakerSchema>;
 /** Вид на Апарат in words. */

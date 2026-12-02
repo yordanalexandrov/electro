@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import { emptyProject, num, type Device, type Project } from '@electro/shared';
+import { canAccept, checkMarks, checkReport, MAX_COMBINATIONS, validate, type CheckReport } from './validate.ts';
+import { cableIZ, protection } from './rating.ts';
+import { circuitIB } from './circuits.ts';
+import { optionText, parseOptions, resolveValue, setUnresolved, unresolvedDots, unresolvedReach, unresolvedValues, type UnresolvedRef } from './unresolved.ts';
+
+/**
+ * Табло Т1 feeds the Лампа Л1 on V (Q1, B16) with Каб1, 3 × 1,5 mm², over an Окачен таван with
+ * вата and without a тръба: in the изолация, A1, I_Z 14,5 A. A B10 passes, a B16 does not. The lamp is
+ * in no Осветителна група, so Л5 is turned off.
+ */
+function lamp(): Project {
+  const P = emptyProject();
+  const at = { wallId: null, x: 0, y: 0, z: null };
+  P.devices.push({ ...at, id: 't', name: 'Т1', type: 'panel' }, { ...at, id: 'l', name: 'Л1', type: 'light', power: 15, ip: 'IP20', group: null });
+  P.breakers.push({ id: 'Q1', panelId: 't', parentId: null, kind: 'mcb', name: 'Q1', In: 16, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
+  P.circuits.push({ id: 'V', breakerId: 'Q1', name: '', kc: null });
+  P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]], h: 2.4, insulation: true });
+  P.cables.push({
+    id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [{ place: 'insulation', conduit: false }], color: '', circuitId: 'V',
+    points: [{ kind: 'device', deviceId: 't' }, { kind: 'device', deviceId: 'l' }],
+  });
+  P.settings.disabledWarnings = ['Л5'];
+  return P;
+}
+const In: UnresolvedRef = { owner: 'breaker', id: 'Q1', field: 'In' };
+/** A row of the report as the panel reads it: the Проверка, the object and the value against the norm. */
+const rows = (r: CheckReport, group: 'errors' | 'warnings') => r[group].map((x) => [x.check.id, x.name, x.detail]);
+
+describe('Нерешени стойности (§11)', () => {
+  it('the lamp of the tests fails В2 with a B16 and passes with a B10', () => {
+    const P = lamp();
+    expect(validate(P).map((f) => [f.check, f.detail])).toEqual([['В2', 'I_n 16 A > I_Z 14,5 A'], ['Л5', undefined]]);
+    P.breakers[0]!.In = 10;
+    expect(validate(P).map((f) => f.check)).toEqual(['Л5']);
+  });
+
+  it('I_n „B10 | B16“ on 1,5 mm² gives a Предупреждение „B16 не минава“ in place of the Грешка, even with the Предупреждения off', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: 'според доставчика' });
+    P.settings.disabledWarnings = ['Л5', 'В2', 'В9'];
+    const r = checkReport(P);
+    expect(r.errors).toEqual([]);
+    expect(rows(r, 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', 'B16 не минава: I_n 16 A > I_Z 14,5 A']]);
+    expect(r.warnings[0]!.unresolved).toEqual(['B16']);
+  });
+
+  it('a Предупреждение turned off for the Project shows when it fails with only some possibilities: the мощност of a Уред and В9', () => {
+    const P = lamp();
+    P.devices.push({ id: 'i', name: 'И1', type: 'outlet', wallId: null, x: 0, y: 0, z: null, ip: 'IP20', group: null, appliance: 'u1' } as Device);
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 });
+    P.cables.push({ ...P.cables[0]!, id: 'c2', name: 'Каб2', points: [{ kind: 'device', deviceId: 't' }, { kind: 'device', deviceId: 'i' }] });
+    P.settings.disabledWarnings.push('В9');
+    expect(checkReport(P).warnings.filter((w) => w.check.id === 'В9')).toEqual([]);
+    setUnresolved(P, { owner: 'appliance', id: 'u1', field: 'power' }, { options: [1500, 3000], note: '' });
+    expect(rows(checkReport(P), 'warnings').filter(([id]) => id === 'В9')).toEqual([
+      ['В9', 'Извод за кабел И1', `${num(3000, 0)} W не минава: Бойлер 3,0 kW > 2 kW, а на Веригата има и Л1`],
+    ]);
+  });
+
+  it('gives the Грешка as usual when no possibility passes, and nothing when all pass', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [16, 20], note: '' });
+    expect(rows(checkReport(P), 'errors')).toEqual([['В2', 'Верига Q1 Осветление', 'I_n 16 A > I_Z 14,5 A']]);
+    expect(checkReport(P).warnings.filter((w) => w.check.id === 'В2')).toEqual([]);
+    setUnresolved(P, In, { options: [6, 10], note: '' });
+    expect(checkReport(P).errors).toEqual([]);
+    expect(checkReport(P).warnings).toEqual([]);
+  });
+
+  it('names only the value the outcome turns on, with two Нерешени стойности', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    setUnresolved(P, { owner: 'breaker', id: 'Q1', field: 'curve' }, { options: ['B', 'C'], note: '' });
+    expect(rows(checkReport(P), 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', 'B16 не минава: I_n 16 A > I_Z 14,5 A']]);
+    // both values matter: 1,5 mm² with a B16 fails, 2,5 mm² (A1, 19,5 A) passes
+    setUnresolved(P, { owner: 'cable', id: 'c1', field: 'section' }, { options: [1.5, 2.5], note: '' });
+    expect(rows(checkReport(P), 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', 'B16 с 1,5 mm² не минава: I_n 16 A > I_Z 14,5 A']]);
+  });
+
+  it('without possibilities does not run the Проверки that read the field, and says „не може да се провери“', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [], note: 'B10 или B16, според доставчика' });
+    const r = checkReport(P);
+    expect(r.errors).toEqual([]);
+    expect(r.unresolved).toEqual([{
+      value: { ...In, options: [], note: 'B10 или B16, според доставчика' }, name: 'Апарат Q1', field: 'I_n', options: [],
+      sel: { kind: 'breaker', id: 'Q1' }, unchecked: 'empty',
+    }]);
+  });
+
+  it('keeps an acceptance whose Проверка is not run while the value has no possibilities', () => {
+    const P = lamp();
+    P.accepted.push({ check: 'В2', objectId: 'V', reason: 'временно' });
+    setUnresolved(P, In, { options: [], note: '' });
+    expect(checkReport(P).keep).toEqual(P.accepted);
+  });
+
+  it('a finding that fails with only some possibilities cannot be accepted: it goes once the value is resolved', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    expect(canAccept(checkReport(P).warnings[0]!, 'причина')).toBe(false);
+  });
+
+  it('lists every Нерешена стойност with its possibilities in words and its note', () => {
+    const P = lamp();
+    P.devices.push({ id: 'i', name: 'И1', type: 'outlet', wallId: null, x: 0, y: 0, z: null, ip: 'IP20', group: null, appliance: 'u1' } as Device);
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 });
+    setUnresolved(P, In, { options: [10, 16], note: 'B10 или B16' });
+    setUnresolved(P, { owner: 'cable', id: 'c1', field: 'cores' }, { options: [3, 5], note: '' });
+    setUnresolved(P, { owner: 'appliance', id: 'u1', field: 'power' }, { options: [2000, 3000], note: 'според бойлера' });
+    expect(checkReport(P).unresolved.map((u) => [u.name, u.field, u.options.join(' | '), u.value.note, u.sel?.id])).toEqual([
+      ['Апарат Q1', 'I_n', 'B10 | B16', 'B10 или B16', 'Q1'],
+      ['Кабел Каб1', 'брой Жила', '3 Жила | 5 Жила', '', 'c1'],
+      ['Уред Бойлер', 'мощност', `${num(2000, 0)} W | ${num(3000, 0)} W`, 'според бойлера', 'i'],
+    ]);
+    // the Табло of the Апарат, the Кабел and the Крайна точка of the Уред get the yellow dot
+    expect([...unresolvedDots(P)].sort()).toEqual(['c1', 'i', 't']);
+  });
+
+  it('past the most combinations, the values left are not checked, as those without possibilities', () => {
+    const P = lamp();
+    const many = Array.from({ length: MAX_COMBINATIONS + 1 }, (_, i) => i + 1);
+    setUnresolved(P, In, { options: many, note: '' });
+    const r = checkReport(P);
+    expect(r.unresolved[0]!.unchecked).toBe('many');
+    expect(r.errors).toEqual([]);
+  });
+
+  it('a click on a possibility resolves the value: the field takes it and is no longer unresolved', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    resolveValue(P, In, 10);
+    expect(P.breakers[0]!.In).toBe(10);
+    expect(P.breakers[0]).not.toHaveProperty('unresolved');
+    expect(unresolvedValues(P)).toEqual([]);
+    expect(checkReport(P)).toMatchObject({ errors: [], warnings: [], unresolved: [] });
+  });
+
+  it('checking the combinations leaves the Project as it was', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 20], note: '' });
+    const before = JSON.stringify(P);
+    checkReport(P);
+    expect(JSON.stringify(P)).toBe(before);
+  });
+
+  it('marks the Верига of a finding that fails with some possibilities in yellow, as a Предупреждение', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    expect(checkMarks(checkReport(P), null, true).get('V')).toBe('warning');
+  });
+
+  it('reaches the Вериги of an Апарат, the Верига of a Кабел, and the Крайна точка, Вериги and Кабели of a Уред', () => {
+    const P = lamp();
+    expect([...unresolvedReach(P, In)]).toEqual(['Q1', 'V']);
+    expect([...unresolvedReach(P, { owner: 'cable', id: 'c1', field: 'section' })]).toEqual(['c1', 'V']);
+  });
+});
+
+describe('the Обяснение of a value that is unresolved', () => {
+  it('names its possibilities and note where the field is an input: I_n in I_B ≤ I_n ≤ I_Z, the сечение in I_Z, the мощност in I_B', () => {
+    const P = lamp();
+    setUnresolved(P, In, { options: [10, 16], note: 'според доставчика' });
+    setUnresolved(P, { owner: 'cable', id: 'c1', field: 'section' }, { options: [], note: 'ще се мери' });
+    const input = (d: { inputs: { name: string; source: { label: string } }[] }, name: string) => d.inputs.find((i) => i.name === name)!.source.label;
+    expect(input(protection(P, P.circuits[0]!).derivation, 'I_n')).toBe('I_n на Апарат Q1; нерешено: B10 | B16 (според доставчика)');
+    expect(input(cableIZ(P.cables[0]!).derivation, 'Сечение')).toBe('Сечението на Кабел Каб1; нерешено: без възможности (ще се мери)');
+    P.devices.push({ id: 'i', name: 'И1', type: 'outlet', wallId: null, x: 0, y: 0, z: null, ip: 'IP20', group: null, appliance: 'u1' } as Device);
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000, unresolved: { power: { options: [2000, 3000], note: '' } } });
+    P.cables.push({ ...P.cables[0]!, id: 'c2', name: 'Каб2', points: [{ kind: 'device', deviceId: 't' }, { kind: 'device', deviceId: 'i' }] });
+    expect(input(circuitIB(P, P.circuits[0]!).derivation, 'И1')).toBe(`Мощност на Уред Бойлер; нерешено: ${num(2000, 0)} W | ${num(3000, 0)} W`);
+  });
+});
+
+describe('possibilities typed in by hand', () => {
+  it('reads „B10 | B16“ as I_n 10 and 16 A, and a decimal comma in a сечение', () => {
+    expect(parseOptions('In', 'B10 | B16')).toEqual({ options: [10, 16], bad: [] });
+    expect(parseOptions('section', '1,5; 2,5, 4')).toEqual({ options: [1.5, 2.5, 4], bad: [] });
+    expect(parseOptions('curve', 'b, C, D')).toEqual({ options: ['B', 'C'], bad: ['D'] });
+    expect(parseOptions('cores', '3 5 7')).toEqual({ options: [3, 5], bad: ['7'] });
+    expect(parseOptions('section', '3')).toEqual({ options: [], bad: ['3'] });
+  });
+
+  it('names a possibility as the button shows it', () => {
+    const P = lamp();
+    expect(optionText(P, In, 16)).toBe('B16');
+    expect(optionText(P, { owner: 'cable', id: 'c1', field: 'section' }, 2.5)).toBe('2,5 mm²');
+  });
+});

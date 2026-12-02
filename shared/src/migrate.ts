@@ -79,6 +79,9 @@ export const MIGRATIONS: Migrations = {
   // v13 → v14 (spec #27, §5, §8): no Окачени тавани, Обшивки and Забранени зони yet. The кутии
   // stay without „с ревизионен отвор“, which is optional.
   13: (d) => ({ ...d, ceilings: d.ceilings ?? [], linings: d.linings ?? [], zones: d.zones ?? [] }),
+  // v14 → v15 (spec #27, §11): Апарати, Кабели and Уреди may keep Нерешени стойности, none yet. The
+  // field is optional, so nothing moves; the version goes up so an older app does not drop them.
+  14: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

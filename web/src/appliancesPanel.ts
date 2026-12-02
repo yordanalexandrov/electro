@@ -9,6 +9,7 @@ import {
 import { addAppliance, commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { esc, numIn } from './util.ts';
+import { unresolvedControl } from './unresolvedPanel.ts';
 
 const NEW = 'new:';
 const key = (ep: Endpoint): string => (ep.module === undefined ? 'o' : String(ep.module));
@@ -33,8 +34,8 @@ export function applianceRows(d: Device): string {
     const sel = `<label for="pApp-${k}">${label}</label><div class="row"><select id="pApp-${k}" data-app="${k}">${options}</select>${a ? `<button data-app-del="${k}" class="danger" title="Изтрий Уреда" aria-label="Изтрий Уреда ${esc(a.name)}">✕</button>` : ''}</div>`;
     if (!a) return sel;
     return sel + `<label for="pAppName-${k}">Име на Уреда</label><input type="text" id="pAppName-${k}" data-app-name="${k}" value="${esc(a.name)}">
-      <label for="pAppPow-${k}">Мощност</label><div><input type="number" id="pAppPow-${k}" data-app-pow="${k}" step="100" min="0" value="${a.power}"> W <span class="small muted">шаблон ${esc(applianceTemplate(a.template).label)}</span></div>
-      ${a.power === 0 ? `<p class="full small warn">Мощността не е въведена${applianceTemplate(a.template).note ? ': ' + esc(applianceTemplate(a.template).note!) : ''}.</p>` : ''}`;
+      <label for="pAppPow-${k}">Мощност</label>${unresolvedControl({ owner: 'appliance', id: a.id, field: 'power' }, `<div><input type="number" id="pAppPow-${k}" data-app-pow="${k}" step="100" min="0" value="${a.power}"> W <span class="small muted">шаблон ${esc(applianceTemplate(a.template).label)}</span></div>`)}
+      ${a.power === 0 && !a.unresolved?.power ? `<p class="full small warn">Мощността не е въведена${applianceTemplate(a.template).note ? ': ' + esc(applianceTemplate(a.template).note!) : ''}.</p>` : ''}`;
   }).join('');
 }
 

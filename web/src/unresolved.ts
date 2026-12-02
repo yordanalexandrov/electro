@@ -1,0 +1,168 @@
+// Нерешени стойности (spec #27, §11): the fields that may be left for later, their possibilities
+// and note, how a possibility reads, and resolving one. The field keeps its last value, which the
+// app shows and computes with; the Проверки go through the possibilities (validate.ts). Pure
+// functions of the Project.
+import { isSection, mm2, num, type Appliance, type Breaker, type Cable, type Project, type Unresolved } from '@electro/shared';
+import { applianceEndpoint } from './appliances.ts';
+import { breakerById, circuitById, deviceCircuits } from './circuits.ts';
+import { devById } from './geometry.ts';
+import type { Selection } from './validate.ts';
+
+/** A field that may be a Нерешена стойност (§11 т. 1): I_n, характеристика, I_Δn, сечение, брой Жила, мощност. */
+export type UnresolvedField = 'In' | 'curve' | 'idn' | 'section' | 'cores' | 'power';
+/** What keeps the field: an Апарат, a Кабел or a Уред. */
+export type UnresolvedOwner = 'breaker' | 'cable' | 'appliance';
+/** One Нерешена стойност: the field `field` of the object `id`. */
+export interface UnresolvedRef { owner: UnresolvedOwner; id: string; field: UnresolvedField }
+export type UnresolvedValue = UnresolvedRef & Unresolved;
+type Value = number | string;
+
+interface FieldDef {
+  owner: UnresolvedOwner;
+  /** the field in words, as „не може да се провери: нерешено <поле>“ names it */
+  label: string;
+  /**
+   * The Проверки that read the field. Without possibilities they are not run for the objects the
+   * value reaches (§11 т. 3); a new Проверка that reads the field goes in here.
+   */
+  checks: readonly string[];
+  /** a possibility as the button and the Проверка name it: „B16“, „2,5 mm²“ */
+  text: (v: Value, P: Project, id: string) => string;
+  /** a possibility typed in by hand; null for one the field cannot have */
+  parse: (s: string) => Value | null;
+}
+
+const number = (s: string): number => parseFloat(s.replace(',', '.').replace(/^[^\d.]+/, ''));
+const positive = (s: string): number | null => { const v = number(s); return v > 0 ? v : null; };
+
+export const UNRESOLVED_FIELDS: Record<UnresolvedField, FieldDef> = {
+  In: {
+    owner: 'breaker', label: 'I_n', checks: ['В2', 'В3'],
+    // an автомат or an RCBO reads with its характеристика: B16
+    text: (v, P, id) => { const b = breakerById(P, id); return b && (b.kind === 'mcb' || b.kind === 'rcbo') ? `${b.curve}${v}` : `${v} A`; },
+    parse: positive,
+  },
+  curve: { owner: 'breaker', label: 'характеристика', checks: [], text: (v) => String(v), parse: (s) => { const v = s.trim().toUpperCase(); return v === 'B' || v === 'C' ? v : null; } },
+  idn: { owner: 'breaker', label: 'I_Δn', checks: [], text: (v) => `${v} mA`, parse: positive },
+  section: {
+    owner: 'cable', label: 'сечение', checks: ['В1', 'В2'], text: (v) => mm2(Number(v)),
+    parse: (s) => { const v = number(s); return isSection(v) ? v : null; },
+  },
+  cores: { owner: 'cable', label: 'брой Жила', checks: [], text: (v) => `${v} Жила`, parse: (s) => { const v = number(s); return Number.isInteger(v) && v >= 2 && v <= 5 ? v : null; } },
+  power: {
+    owner: 'appliance', label: 'мощност', checks: ['В1', 'В2', 'В3', 'В9', 'Л6', 'Л19'], text: (v) => `${num(Number(v), 0)} W`,
+    parse: (s) => { const v = number(s); return v >= 0 ? v : null; },
+  },
+};
+
+/** The fields of an owner, in the order the panel shows them. */
+export const FIELDS_OF: Record<UnresolvedOwner, UnresolvedField[]> = { breaker: ['In', 'curve', 'idn'], cable: ['section', 'cores'], appliance: ['power'] };
+
+type Holder = { unresolved?: Partial<Record<UnresolvedField, Unresolved>> } & Record<string, unknown>;
+function holder(P: Project, owner: UnresolvedOwner, id: string): Holder | undefined {
+  const list: (Breaker | Cable | Appliance)[] = owner === 'breaker' ? P.breakers : owner === 'cable' ? P.cables : P.appliances;
+  return list.find((o) => o.id === id) as Holder | undefined;
+}
+
+/** Every Нерешена стойност of the Project: the Апарати, then the Кабели, then the Уреди. */
+export function unresolvedValues(P: Project): UnresolvedValue[] {
+  const out: UnresolvedValue[] = [];
+  const add = (owner: UnresolvedOwner, list: { id: string }[]) => {
+    for (const o of list) for (const field of FIELDS_OF[owner]) {
+      const u = (o as Holder).unresolved?.[field];
+      if (u) out.push({ owner, id: o.id, field, options: u.options, note: u.note });
+    }
+  };
+  add('breaker', P.breakers); add('cable', P.cables); add('appliance', P.appliances);
+  return out;
+}
+
+/** The Нерешена стойност of a field, if it is one. */
+export function unresolvedOf(P: Project, owner: UnresolvedOwner, id: string, field: UnresolvedField): Unresolved | undefined {
+  return holder(P, owner, id)?.unresolved?.[field];
+}
+
+/**
+ * Makes the field a Нерешена стойност with `u`, or no longer one with null. The possibilities are
+ * kept each once, in the order given; the field keeps its value.
+ */
+export function setUnresolved(P: Project, ref: UnresolvedRef, u: Unresolved | null): void {
+  const h = holder(P, ref.owner, ref.id); if (!h) return;
+  if (u) { h.unresolved = { ...h.unresolved, [ref.field]: { options: [...new Set(u.options)], note: u.note.trim() } }; return; }
+  if (!h.unresolved) return;
+  delete h.unresolved[ref.field];
+  if (!Object.keys(h.unresolved).length) delete h.unresolved;
+}
+
+/** Resolves the value with `v` (§11 т. 4): the field takes it and is no longer unresolved. */
+export function resolveValue(P: Project, ref: UnresolvedRef, v: Value): void {
+  const h = holder(P, ref.owner, ref.id); if (!h) return;
+  h[ref.field] = v;
+  setUnresolved(P, ref, null);
+}
+
+/** A possibility in words: „B16“, „2,5 mm²“, „3000 W“. */
+export const optionText = (P: Project, ref: UnresolvedRef, v: Value): string => UNRESOLVED_FIELDS[ref.field].text(v, P, ref.id);
+
+/** The possibilities typed in by hand, split at „|“, „,“ or „;“ (a decimal comma between digits stays): those the field cannot have are in `bad`. */
+export function parseOptions(field: UnresolvedField, text: string): { options: Value[]; bad: string[] } {
+  const out: { options: Value[]; bad: string[] } = { options: [], bad: [] };
+  for (const s of text.split(/[|;]|,(?!\d)|\s+(?=[A-Za-z]?\d)/).map((x) => x.trim()).filter(Boolean)) {
+    const v = UNRESOLVED_FIELDS[field].parse(s);
+    if (v === null) out.bad.push(s); else if (!out.options.includes(v)) out.options.push(v);
+  }
+  return out;
+}
+
+/** The object that keeps the value, as the panel names it: „Апарат Q1“, „Кабел Каб1“, „Уред Бойлер“. */
+export function ownerLabel(P: Project, ref: UnresolvedRef): string {
+  const h = holder(P, ref.owner, ref.id), name = String(h?.name || ref.id);
+  return `${ref.owner === 'breaker' ? 'Апарат' : ref.owner === 'cable' ? 'Кабел' : 'Уред'} ${name}`;
+}
+
+/** What a click on the value selects: the Апарат, the Кабел, or the Крайна точка of the Уред (it has no place of its own); null for an unconnected Уред. */
+export function unresolvedSel(P: Project, ref: UnresolvedRef): Selection | null {
+  if (ref.owner !== 'appliance') return { kind: ref.owner, id: ref.id };
+  const ep = applianceEndpoint(P, ref.id);
+  return ep ? { kind: 'device', id: ep.deviceId } : null;
+}
+
+/**
+ * The objects drawn with a yellow dot in 3D, the Plan and the Разгъвка (§11 т. 4): a Кабел with a
+ * Нерешена стойност, the Табло of such an Апарат, the Крайна точка of such a Уред.
+ */
+export function unresolvedDots(P: Project): Set<string> {
+  const out = new Set<string>();
+  for (const v of unresolvedValues(P)) {
+    if (v.owner === 'cable') out.add(v.id);
+    else if (v.owner === 'breaker') { const b = breakerById(P, v.id); if (b) out.add(b.panelId); }
+    else { const ep = applianceEndpoint(P, v.id); if (ep) out.add(ep.deviceId); }
+  }
+  return out;
+}
+
+/**
+ * The objects whose Проверки the value reaches: an Апарат its Вериги; a Кабел itself and its Верига;
+ * a Уред its Крайна точка, the Вериги of it and their Кабели (the Вид of a Верига changes their minimum).
+ */
+export function unresolvedReach(P: Project, ref: UnresolvedRef): Set<string> {
+  const out = new Set<string>([ref.id]);
+  if (ref.owner === 'breaker') { for (const c of P.circuits) if (c.breakerId === ref.id) out.add(c.id); }
+  else if (ref.owner === 'cable') { const c = P.cables.find((x) => x.id === ref.id); if (c?.circuitId) out.add(c.circuitId); }
+  else {
+    const ep = applianceEndpoint(P, ref.id), d = ep && devById(P, ep.deviceId);
+    if (d) {
+      out.add(d.id);
+      for (const c of deviceCircuits(P, d).value) { out.add(c.id); for (const cab of P.cables) if (circuitById(P, cab.circuitId) === c) out.add(cab.id); }
+    }
+  }
+  return out;
+}
+
+/** Runs `fn` with the values `refs[i]` set to `values[i]`, then puts the fields back as they were. */
+export function withValues<T>(P: Project, refs: readonly UnresolvedRef[], values: readonly Value[], fn: () => T): T {
+  const was = refs.map((r) => holder(P, r.owner, r.id)?.[r.field]);
+  refs.forEach((r, i) => { const h = holder(P, r.owner, r.id); if (h) h[r.field] = values[i]; });
+  try { return fn(); }
+  finally { refs.forEach((r, i) => { const h = holder(P, r.owner, r.id); if (h) h[r.field] = was[i]; }); }
+}

@@ -13,7 +13,7 @@ import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wal
 import type { PlanView } from './planSvg.ts';
 import { cleanPt, type PlaceSnap } from './snap.ts';
 import type { Draft, Selection, Snap } from './state.ts';
-import { badge as badgeSvg, el, num, text } from './svg.ts';
+import { badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
 import { markColour, type C } from './theme.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
@@ -383,6 +383,8 @@ export interface ElevScene {
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
+  /** the objects with a yellow dot: a Нерешена стойност (§11 т. 4) */
+  dots?: Set<string>;
   /** the belts of the wall, by the Project's profile, and the verticals of its devices (§9 т. 3) */
   belts?: boolean;
   /** the length of the wall under it and the heights of the ceiling and floor beside it; on unless false */
@@ -452,7 +454,7 @@ export function renderElevation(sc: ElevScene): string {
   if (fade) out.push('<g opacity="0.3">');
   // in „Осветление“ what is not lighting fades (§7 т. 4)
   const faded = (dim: boolean, draw: () => void) => { const on = sc.mode === 'lighting' && dim; if (on) out.push('<g opacity="0.3">'); draw(); if (on) out.push('</g>'); };
-  for (const c of S.cables) faded(!lightingCable(S, c), () => cable(c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
+  for (const c of S.cables) faded(!lightingCable(S, c), () => cable(c.id, c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   // what is on the other face shows faintly, as seen through the wall
   for (const o of faceDevices(S, f)) faded(!lightingDevice(o.d), () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
   if (fade) out.push('</g>');
@@ -472,13 +474,13 @@ export function renderElevation(sc: ElevScene): string {
     const a = dr.pts[0]!;
     if (a.on === 'wall' && a.wallId === f.wall.id) { const au = uOf(f, a.t); out.push(el('rect', { x: X(Math.min(au, sn.u)), y: Y(Math.max(a.z, sn.z)), width: Math.abs(sn.u - au) * view.s, height: Math.abs(sn.z - a.z) * view.s, fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-dasharray': '6 4' })); }
   }
-  if (sc.draft?.type === 'cable') cable(sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
+  if (sc.draft?.type === 'cable') cable('', sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
   if (sc.snap?.kind && (!sc.byFinger || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
   function badge(x: number, y: number, m: CheckMark): void { out.push(badgeSvg(x, y, markColour(m, C), MARK_SIGN[m], C)); }
-  function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark): void {
+  function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark): void {
     const fc = faceCable(S, f!, pts);
     for (const r of fc.runs) {
       const faint = r.back ? BACK_OPACITY : undefined;
@@ -491,6 +493,7 @@ export function renderElevation(sc: ElevScene): string {
     // the badge on the middle of the first stretch of its first run on the face, or on its point here when it only touches it
     const run = fc.runs[0]?.pts, at = run ? { u: (run[0]!.u + run[1]!.u) / 2, z: (run[0]!.z + run[1]!.z) / 2 } : fc.marks[0];
     if (mark && at) badge(X(at.u), Y(at.z), mark);
+    if (sc.dots?.has(id) && at) out.push(unresolvedDot(X(at.u) - 10, Y(at.z) - 8, C.fg));
   }
   function device(d: Device, at: FacePt, isSel: boolean, mark?: CheckMark): void {
     const x = X(at.u), y = Y(at.z), z = at.z;
@@ -503,6 +506,7 @@ export function renderElevation(sc: ElevScene): string {
     else out.push(el('circle', { cx: x, cy: y, r: 6, ...sym }));
     const ring = d.type === 'panel' ? 16 : 10;
     if (mark) { out.push(el('circle', { cx: x, cy: y, r: ring, fill: 'none', stroke: markColour(mark, C), 'stroke-width': 2.5 })); badge(x + ring * 0.75, y - ring * 0.75, mark); }
+    if (sc.dots?.has(d.id)) out.push(unresolvedDot(x - ring * 0.75, y - ring * 0.75, C.fg));
     if (sc.showLabels) {
       const below = mark ? ring + 3 : d.type === 'panel' ? 14 : 8;
       out.push(text(x, y + below, d.name, { fill: C.fg, size: 10, family: C.mono, align: 'center', base: 'top' }));

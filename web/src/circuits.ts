@@ -1,7 +1,7 @@
 // Вериги (spec #27, §6 т. 3–5): what is computed of a Верига and not kept: its
 // devices, its Вид, its Kс and I_B, the ДТЗ above it, the Верига of a device, and
 // the Верига a new Cable takes. Each shown value comes with its derivation (ADR 0001).
-import { BREAKER_KINDS_BG, num, RCD_KINDS, SMALL_APPLIANCE_W, type Appliance, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from '@electro/shared';
+import { BREAKER_KINDS_BG, num, RCD_KINDS, SMALL_APPLIANCE_W, unresolvedWords, type Appliance, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from '@electro/shared';
 import { devById, devPos, roomAt, roomName } from './geometry.ts';
 import { deviceEndpoints, endpointAppliance } from './appliances.ts';
 
@@ -52,7 +52,7 @@ type ConsumerKind = 'lamp' | 'socket' | 'outlet';
 interface Consumption { power: number; kind: ConsumerKind; inputs: DerivationInput[]; appliances: Appliance[]; plain: boolean }
 const watts = (w: number) => num(w, 0) + ' W';
 /** The power of a Уред as a source: a field of the Уред. */
-const appliancePower = (a: Appliance): Source => ({ kind: 'field', label: `Мощност на Уред ${a.name}` });
+const appliancePower = (a: Appliance): Source => ({ kind: 'field', label: `Мощност на Уред ${a.name}${unresolvedWords(a.unresolved?.power, watts)}` });
 const EMPTY_OUTLET: Source = { kind: 'calc', label: 'Изводът няма Уред, затова 0 W' };
 /** A Уред over 500 W is a big one: on a Извод or a гнездо it makes the Верига специална (§6 т. 4). */
 const isBig = (a: Appliance): boolean => a.power > SMALL_APPLIANCE_W;
