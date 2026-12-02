@@ -13,7 +13,6 @@
 // A участък that ends in an Отвор goes through the host of that Отвор, so it does not cross it.
 import { HOLE_FILL, num, OUTER_DIA_SOURCE, outerDia, type Cable, type CablePoint, type CableSegment, type Derived, type Device, type Hole, type Project, type Wall } from '@electro/shared';
 import { CEIL_EPS, TYPES } from './constants.ts';
-import { segmentCavity } from './cavityChecks.ts';
 import { liningAt } from './cavity.ts';
 import { cableLength, ceilingAt, ceilH, devById, holeById, isCeil, ptPos, sideRaw, wallById, wallLen, wallOff, type XY, type XYZ } from './geometry.ts';
 import { cableSegments, DEFAULT_SEGMENT } from './segments.ts';
@@ -25,7 +24,11 @@ export interface Route { name: string; points: CablePoint[]; segments: CableSegm
 
 export type ObstacleKind = 'beam' | 'column' | 'wall' | 'zone';
 /** An obstacle a участък crosses: where (`at`, and `s` along the участък, 0..1). */
-export interface Crossing { kind: ObstacleKind; id: string; s: number; at: XYZ }
+export interface Crossing {
+  kind: ObstacleKind; id: string; s: number; at: XYZ;
+  /** the part of the участък inside a Забранена зона, along it (0..1) */
+  span?: [number, number];
+}
 
 /** The diameter of a new Пробив, mm. */
 export const DRILL_DIA = 25;
@@ -141,7 +144,7 @@ export function segmentCrossings(P: Project, r: Pick<Route, 'points'>, i: number
     if (w.material !== 'concrete' || skip.has(w.id)) continue;
     const x = throughWall(P, w, A, B); if (x) out.push({ kind: 'wall', id: w.id, s: x.s, at: lerp(A, B, x.s) });
   }
-  for (const z of zoneClips(P, a, b, lv)) { const s = (z.clip[0] + z.clip[1]) / 2; out.push({ kind: 'zone', id: z.id, s, at: lerp(A, B, s) }); }
+  for (const z of zoneClips(P, a, b, lv)) { const s = (z.clip[0] + z.clip[1]) / 2; out.push({ kind: 'zone', id: z.id, s, at: lerp(A, B, s), span: z.clip }); }
   return out.sort((p, q) => p.s - q.s);
 }
 
@@ -157,7 +160,22 @@ export function partitionCrossings(P: Project, a: CablePoint, b: CablePoint): XY
 }
 
 /** Whether a участък is in the cavity of an Окачен таван or an Обшивка: there it passes in front of a Забранена зона. */
-const inCavity = (P: Project, r: Pick<Route, 'points'>, i: number): boolean => !!segmentCavity(P, r as Cable, i);
+/**
+ * Whether there is a cavity in front of a Забранена зона where the участък crosses it, all along that
+ * part: an Обшивка on that face of the wall, or an Окачен таван under a зона on the ceiling. A Кабел
+ * there runs in the cavity, in front of the зона (§5, К3 does not apply).
+ */
+function cavityInFront(P: Project, r: Pick<Route, 'points'>, i: number, c: Crossing): boolean {
+  const z = P.zones.find((o) => o.id === c.id), a = r.points[i]!, b = r.points[i + 1]!, [s0, s1] = c.span ?? [c.s, c.s];
+  if (!z || z.on === 'floor') return false;
+  const at = Array.from({ length: 5 }, (_, k) => s0 + (s1 - s0) * k / 4);
+  if (z.on === 'wall') {
+    const fa = onFace(P, a), fb = onFace(P, b);
+    return !!fa && !!fb && at.every((s) => !!liningAt(P, z.wallId, z.side, fa.t + (fb.t - fa.t) * s));
+  }
+  const A = facePos(P, a), B = facePos(P, b);
+  return at.every((s) => { const q = lerp(A, B, s), ceiling = ceilingAt(P, q.x, q.y); return !!ceiling && q.z >= ceiling.h - CEIL_EPS; });
+}
 
 /**
  * The Проверка a crossing breaks, or null (§10): К1 through a Колона, or through a Греда with a Пробив;
@@ -167,7 +185,7 @@ export function crossingCheck(P: Project, r: Pick<Route, 'points' | 'segments'>,
   if (c.kind === 'beam') return r.segments[i]?.drill?.[c.id] ? 'К1' : null;
   if (c.kind === 'column') return 'К1';
   if (c.kind === 'wall') return 'К2';
-  return inCavity(P, r, i) ? null : 'К3';
+  return cavityInFront(P, r, i, c) ? null : 'К3';
 }
 /** Every crossing of a Трасе that breaks a Проверка, in order: what „Поправи“ goes through (§9 т. 5). */
 export function routeProblems(P: Project, r: Pick<Route, 'points' | 'segments'>): { i: number; crossing: Crossing; check: string }[] {
@@ -329,7 +347,7 @@ export function crossingVariants(P: Project, r: Route, i: number, c: Crossing): 
       detours({ on: lv.on }, [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], A, B, (p) => (sideOfWay(A, B, p) < 0 ? 'обход отляво' : 'обход отдясно'));
     }
     for (const v of out) v.label += ' (по контура)';
-    if (inCavity(P, r, i)) add('мини пред нея, в кухината', []);
+    if (cavityInFront(P, r, i, c)) add('мини пред нея, в кухината', []);
     else add('направо през зоната', [], undefined, 'К3');
   }
   return out;
@@ -339,8 +357,8 @@ export function crossingVariants(P: Project, r: Route, i: number, c: Crossing): 
 const MAX_ASKED = 100;
 /**
  * Goes along the участъци of `r` from `from` on and settles every crossing, one after another, the new
- * участъци of a way taken too (§9 т. 4): a crossing where only one way breaks no Проверка takes it at
- * once (`auto`), any other is asked (`ask`). With `problemsOnly` only the crossings that break a Проверка
+ * участъци of a way taken too (§9 т. 4): a crossing with one way only takes it at once (`auto`), one
+ * with more is asked (`ask`), a Пробив among them. With `problemsOnly` only the crossings that break a Проверка
  * („Поправи“, §9 т. 5). Each obstacle is settled once on each участък; the участъци a way makes of one
  * keep that. The Трасе as chosen, or null when the user gave up.
  */
@@ -355,9 +373,10 @@ export async function walkCrossings(P: Project, r: Route, from: number, how: {
     const c = segmentCrossings(P, r, i).find((x) => !settled[i]!.has(x.kind + x.id) && (!how.problemsOnly || crossingCheck(P, r, i, x)));
     if (!c) { i++; continue; }
     settled[i]!.add(c.kind + c.id);
-    const ways = crossingVariants(P, r, i, c), fine = ways.filter((v) => !v.check);
+    const ways = crossingVariants(P, r, i, c);
     let v: Variant | null;
-    if (fine.length === 1) { v = fine[0]!; how.auto(c, v); } else { asked++; v = await how.ask(r, i, c, ways); }
+    // one way only is taken at once; of two or more the user chooses, a Пробив too (§9 т. 4)
+    if (ways.length === 1) { v = ways[0]!; how.auto(c, v); } else { asked++; v = await how.ask(r, i, c, ways); }
     if (!v) return null;
     r = applyVariant(r, i, c.id, v);
     settled = [...settled.slice(0, i), ...Array.from({ length: v.insert.length + 1 }, () => new Set(settled[i])), ...settled.slice(i + 1)];
@@ -433,8 +452,8 @@ export const holeCables = (P: Project, o: Hole): Cable[] => P.cables.filter((c) 
  */
 export function holeFill(P: Project, o: Hole): Derived<number> {
   const cables = holeCables(P, o), dia = o.dia * 1000;
-  // the schema keeps the Жила (2–5) and the сечение to those of the table, so every Кабел has its D
-  const D = cables.map((c) => outerDia(c.cores, c.section));
+  // D set by hand on the Кабел, else from the table (the schema keeps Жила and сечение to its rows)
+  const D = cables.map((c) => c.outerDia ?? outerDia(c.cores, c.section));
   const value = dia > 0 ? D.reduce((s, d) => s + d * d, 0) / (dia * dia) : 0;
   return {
     value,
@@ -444,7 +463,12 @@ export function holeFill(P: Project, o: Hole): Derived<number> {
       calc: 'запълване = (' + (D.length ? D.map((d) => num(d, 1) + '²').join(' + ') : '0') + ') / ' + num(dia, 0) + '² = ' + pct(value),
       inputs: [
         { name: 'Ø', value: num(dia, 0) + ' мм', source: { kind: 'field', label: 'Диаметърът на Отвор ' + o.name } },
-        ...cables.map((c, k) => ({ name: 'D ' + c.name, value: num(D[k]!, 1) + ' мм', source: { kind: 'standard' as const, label: `Външен диаметър на ${c.kind} ${c.cores}×${num(c.section, 1).replace(/,0$/, '')} mm², ${OUTER_DIA_SOURCE}` } })),
+        ...cables.map((c, k) => ({
+          name: 'D ' + c.name, value: num(D[k]!, 1) + ' мм',
+          source: c.outerDia !== undefined
+            ? { kind: 'field' as const, label: 'Външният диаметър, зададен на Кабел ' + c.name }
+            : { kind: 'standard' as const, label: `Външен диаметър на ${c.kind} ${c.cores}×${num(c.section, 1).replace(/,0$/, '')} mm²: обичайна стойност от каталозите (${OUTER_DIA_SOURCE})` },
+        })),
         { name: 'праг', value: pct(P.settings.holeFill), source: { kind: 'setting', label: 'Запълване на Отвор (К7)' + (P.settings.holeFill === HOLE_FILL ? ', подразбиране' : '') } },
       ],
       guide: 'chertane#отвор',
@@ -480,4 +504,14 @@ export function releaseHole(P: Project, o: Hole): void {
 export function releaseGoneHoles(P: Project, before: readonly Hole[]): void {
   const now = new Set(P.holes.map((o) => o.id));
   for (const o of before) if (!now.has(o.id)) releaseHole(P, o);
+}
+
+/**
+ * The Отвор a Кабел being drawn snaps into at (x, y) in the plan (§9 т. 3, т. 5): the nearest one
+ * within `tol`, or within its own radius when that is more. Its point goes into it, so the участъци
+ * on both sides of it go through its host by the Отвор: no card, no К1 or К2.
+ */
+export function holeNear(P: Project, x: number, y: number, tol: number): Hole | undefined {
+  return P.holes.map((o) => ({ o, d: Math.hypot(holePos(P, o).x - x, holePos(P, o).y - y) }))
+    .filter((h) => h.d <= Math.max(tol, h.o.dia / 2)).sort((p, q) => p.d - q.d)[0]?.o;
 }

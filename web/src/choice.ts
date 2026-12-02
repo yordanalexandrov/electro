@@ -2,7 +2,8 @@
 // Колона, a стоманобетонна стена or a Забранена зона, with the ways it may go there under the digits
 // 1, 2, 3…, each with „+ метраж · общо за Кабела“. Pointing at one draws its path on the drawing; a
 // Пробив and „направо през зоната“ are red with the code of their Проверка. Esc gives up the участък.
-// When only one way breaks no Проверка, it is taken at once, with „Отмени“ in the message.
+// When there is only one way, it is taken at once, with „Отмени“ in the message; of two or more, a
+// Пробив among them, the user always chooses.
 import { num } from '@electro/shared';
 import { applyVariant, crossingTitle, walkCrossings, type Crossing, type Route, type Variant } from './obstacles.ts';
 import { app } from './state.ts';

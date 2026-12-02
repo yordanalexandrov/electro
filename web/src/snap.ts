@@ -1,5 +1,6 @@
 // Snapping shared by 2D and 3D, plus 2D dragging of walls, devices and cable points.
-import type { CablePoint, Device, DeviceType, Wall } from '@electro/shared';
+import type { CablePoint, Device, DeviceType, Hole, Wall } from '@electro/shared';
+import { holeNear } from './obstacles.ts';
 import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from './belts.ts';
 import { TOP_BAND, TYPES, ZSTEP } from './constants.ts';
 import { frameTemplate } from './frames.ts';
@@ -45,6 +46,7 @@ export function cleanPt(p: Snap): CablePoint {
   if (p.kind === 'device') return { kind: 'device', deviceId: p.deviceId! };
   if (p.kind === 'wall') return { kind: 'wall', wallId: p.wallId!, t: p.t!, z: p.z!, side: p.side || 1 };
   if (p.kind === 'floor') return { kind: 'floor', x: p.x!, y: p.y! };
+  if (p.kind === 'hole') return { kind: 'hole', holeId: p.holeId! };
   return { kind: 'ceiling', x: p.x!, y: p.y! };
 }
 export function samePt(a: CablePoint, b: CablePoint): boolean { const p = ptPos(app.S, a), q = ptPos(app.S, b); return Math.hypot(p.x - q.x, p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6; }
@@ -104,6 +106,9 @@ export function snapCable(wx: number, wy: number): Snap {
   const S = app.S; const t = snapThr();
   const nd = nearestDevice2(wx, wy, t);
   if (nd) return { kind: 'device', deviceId: nd.dev.id, label: TYPES[nd.dev.type].label + ' ' + nd.dev.name };
+  // a click on an Отвор puts the point in it (§9 т. 5)
+  const hole = holeNear(S, wx, wy, t);
+  if (hole) return holeSnap(hole);
   const nw = nearestWall(S, wx, wy, t), lastZ = lastDraftZ();
   if (nw) {
     const z = levelHeight(S, app.cableLevel, lastZ), b = beltPoint(nw.wall, nw.t, z, t, true);
@@ -112,6 +117,9 @@ export function snapCable(wx: number, wy: number): Snap {
   if (levelSurface(S, app.cableLevel, lastZ) === 'floor') { const f = floorPoint(wx, wy, t); return { kind: 'floor', x: f.x, y: f.y, label: f.label }; }
   const c = ceilingPoint(wx, wy); return { kind: 'ceiling', x: c.x, y: c.y, label: 'таван' };
 }
+
+/** The point of a Кабел in an Отвор, as the pointer snaps to it. */
+export const holeSnap = (o: Hole): Snap => ({ kind: 'hole', holeId: o.id, label: 'в Отвор ' + o.name });
 
 export function moveDevice2(d: Device, wx: number, wy: number): void {
   if (d.wallId || TYPES[d.type].place === 'wall') { // wall-mounted items slide along walls and keep their height

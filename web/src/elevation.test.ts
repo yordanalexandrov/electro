@@ -78,6 +78,13 @@ describe('чертане в Разгъвката', () => {
     expect(snapFaceCable(room(), face(room()), 1.05, 0.35, opts())).toMatchObject({ kind: 'device', deviceId: 'd1' });
   });
 
+  it('puts a Cable point in an Отвор of the wall clicked on (§9 т. 5)', () => {
+    const S = room(); S.layout.walls[0]!.material = 'concrete';
+    S.holes.push({ id: 'o1', name: 'О1', host: 'wall', hostId: 'w1', t: 0.5, z: 2.2, dia: 0.05, status: 'existing', reason: '' });
+    expect(snapFaceCable(S, face(S), 2.02, 2.21, opts())).toEqual({ kind: 'hole', holeId: 'o1', label: 'в Отвор О1' });
+    expect(snapFaceCable(S, face(S), 2.5, 2.2, opts())).toMatchObject({ kind: 'wall' });
+  });
+
   it('puts a Cable point on the wall at the pointer, on the 10 cm and 5 cm steps, on the face it is seen from', () => {
     const S = room();
     expect(snapFaceCable(S, face(S), 2.04, 1.62, opts())).toMatchObject({ kind: 'wall', wallId: 'w1', t: 0.5, z: 1.6, side: 1 });

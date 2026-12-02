@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Cable, type CablePoint, type Project } from '@electro/shared';
 import { cableLength } from './geometry.ts';
-import { around, applyVariant, crossingVariants, holeFill, obstacleFindings, partitionCrossings, releaseGoneHoles, routeProblems, segmentCrossings, walkCrossings, type Route } from './obstacles.ts';
+import { around, applyVariant, crossingVariants, holeFill, obstacleFindings, partitionCrossings, releaseGoneHoles, routeProblems, segmentCrossings, walkCrossings, holeNear, type Route } from './obstacles.ts';
 
 // Two rooms of 4 × 3 m side by side, split by wall С2 at x = 4; ceiling at 2.6 m.
 // С1 runs along the top of both, С2 between them.
@@ -175,6 +175,10 @@ describe('Претъпкан Отвор (К7)', () => {
     p.settings.holeFill = 0.5;
     expect(obstacleFindings(p)).toEqual([]);
     expect(holeFill(p, p.holes[0]!).derivation.calc).toBe('запълване = (9,5² + 9,5²) / 20² = 45 %');
+    // an outer diameter set on the Кабел by hand comes before the table
+    p.cables[1]!.outerDia = 12;
+    expect(holeFill(p, p.holes[0]!).derivation.calc).toBe('запълване = (9,5² + 12,0²) / 20² = 59 %');
+    expect(holeFill(p, p.holes[0]!).derivation.inputs.find((i) => i.name === 'D Каб2')?.source.kind).toBe('field');
   });
 });
 
@@ -222,8 +226,8 @@ describe('Прегледът на #117', () => {
     const p = flat();
     p.beams.push({ id: 'b1', name: 'Г1', x1: 1, y1: 0, x2: 1, y2: 3, w: 0.25, off: 0, depth: 0.35 });
     p.columns.push({ id: 'k1', name: 'К1', x: 2, y: 1.5, w: 0.3, d: 0.3, a: 0 });
-    const { to, asked } = await walk(p, route([ceil(0.5, 1.5), ceil(3, 1.5)]), ['Пробив']);
-    expect(asked).toEqual(['auto b1', 'k1']);
+    const { to, asked } = await walk(p, route([ceil(0.5, 1.5), ceil(3, 1.5)]), ['обход по повърхността ѝ (страна, дъно, страна)', 'Пробив']);
+    expect(asked).toEqual(['b1', 'k1']);
     expect(to!.segments).toEqual([{ place: 'plaster', conduit: true, drill: { k1: 25 } }]);
     // 2,5 + the detour under Г1
     expect(r2(cableLength(p, to!).value)).toBe(3.2);
@@ -268,5 +272,46 @@ describe('Прегледът на #117', () => {
     const [hole] = p.holes; p.holes = [];
     releaseGoneHoles(p, [hole!]);
     expect(p.cables[0]).toMatchObject({ points: [ceil(3, 1.5), { kind: 'wall', wallId: 'w2', t: 0.5, z: 2.4, side: 1 }], segments: [{ drill: { w2: 40 } }] });
+  });
+});
+
+describe('Решенията по #117', () => {
+  it('asks at a Греда without an Отвор: its detour or a Пробив; one way only is taken at once', async () => {
+    const p = flat('concrete');
+    p.beams.push({ id: 'b1', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0, depth: 0.35 });
+    const asked: string[] = [];
+    const to = await walkCrossings(p, route([ceil(1, 1.5), ceil(5, 1.5)]), 0, {
+      problemsOnly: false,
+      auto: (c, v) => asked.push(`auto ${c.id}: ${v.label}`),
+      ask: async (_r, _i, c, ways) => { asked.push(`${c.id}: ${ways.map((w) => w.label).join(' · ')}`); return ways[0]!; },
+    });
+    // the стоманобетонна стена has no Отвор and no door: its Пробив is the one way, taken at once
+    expect(asked).toEqual(['b1: обход по повърхността ѝ (страна, дъно, страна) · Пробив', 'auto w2: Пробив']);
+    expect(to!.segments).toEqual([{ place: 'plaster', conduit: true, drill: { w2: 25 } }]);
+  });
+
+  it('offers „мини пред нея“ only with a cavity in front of the зона, and there is no К3 in it', () => {
+    const p = flat();
+    p.zones.push({ id: 'z1', name: 'ЗЗ1', on: 'ceiling', x1: 1, y1: 1, x2: 2, y2: 2, reason: '' });
+    const r = route([ceil(0.5, 1.5), ceil(2.5, 1.5)]), labels = () => crossingVariants(p, r, 0, segmentCrossings(p, r, 0)[0]!).map((v) => v.label);
+    expect(labels()).not.toContain('мини пред нея, в кухината');
+    // an Окачен таван over a part of the run, but not under the зона: still К3
+    p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 0], [0.9, 0], [0.9, 3], [0, 3]], h: 2.4, insulation: false });
+    p.cables.push(cable(r.points));
+    expect(obstacleFindings(p).map((f) => f.check)).toEqual(['К3']);
+    expect(labels()).toContain('направо през зоната');
+    // under the whole зона: the Кабел runs in the cavity, in front of it
+    p.ceilings[0]!.pts = [[0, 0], [3, 0], [3, 3], [0, 3]];
+    expect(labels()).toEqual(['обход отляво (по контура)', 'обход отдясно (по контура)', 'мини пред нея, в кухината']);
+    expect(obstacleFindings(p)).toEqual([]);
+  });
+
+  it('snaps a point near an Отвор into it', () => {
+    const p = flat('concrete');
+    p.holes.push({ id: 'o1', name: 'О1', host: 'wall', hostId: 'w2', t: 0.5, z: 2.4, dia: 0.05, status: 'existing', reason: '' });
+    expect(holeNear(p, 4.03, 1.52, 0.05)?.id).toBe('o1');
+    expect(holeNear(p, 4.2, 1.5, 0.05)).toBeUndefined();
+    // drawn into it, the Кабел crosses nothing: no card and no К2
+    expect(routeProblems(p, route([ceil(3, 1.5), { kind: 'hole', holeId: 'o1' }, ceil(5, 1.5)]))).toEqual([]);
   });
 });

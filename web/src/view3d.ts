@@ -13,7 +13,7 @@ import { BOARD, type LiningAt, type ZoneAt } from './cavity.ts';
 import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectableIn } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
-import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, beltsShown, penMode, snapOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
@@ -451,6 +451,9 @@ function snapCable3(): Snap | null {
   const S = app.S;
   const dh = hits3([T3.gDev])[0];
   if (dh) { const d = devById(S, dh.object.userData.id); if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name }; }
+  // a point on an Отвор goes into it (§9 т. 5)
+  const hh = hits3([T3.gStruct])[0], hole = hh?.object.userData.kind === 'hole' ? S.holes.find((o) => o.id === hh.object.userData.id) : undefined;
+  if (hole) return holeSnap(hole);
   const wi = firstWallHit(), tol = zone().snap / dist3PxScale();
   if (wi) {
     const raw = snapOn() ? snapZ(wi.hz) : Math.round(wi.hz * 100) / 100;

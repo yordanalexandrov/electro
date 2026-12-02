@@ -36,6 +36,8 @@ export interface Snap {
   close?: boolean;
   kind?: CablePoint['kind'];
   deviceId?: string;
+  /** a point in an Отвор (§9 т. 5) */
+  holeId?: string;
   wallId?: string;
   t?: number;
   z?: number;

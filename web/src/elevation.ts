@@ -161,6 +161,9 @@ export function snapFaceCable(S: Project, f: Frame, u: number, z: number, o: Cab
   // the Cable runs on this face: a device on the other one is seen, not reached
   const d = nearestDevice(S, f, u, z, o.tol, true);
   if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name };
+  // a click on an Отвор on the face puts the point in it (§9 т. 5)
+  const hole = allFaceHoles(S, f).map((p) => ({ o: p.o, d: Math.hypot(p.u - u, p.z - z) })).filter((h) => h.d <= Math.max(o.tol, h.o.dia / 2)).sort((p, q) => p.d - q.d)[0]?.o;
+  if (hole) return { kind: 'hole', holeId: hole.id, label: 'в Отвор ' + hole.name };
   const s = snapOnFace(S, f, u, z, o); let U = s.u, Z = s.z;
   const last = o.last && onFace(S, f, o.last);
   // along a wall a Трасе runs only across or up and down (§9 т. 3)
