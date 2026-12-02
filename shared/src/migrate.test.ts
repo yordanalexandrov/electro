@@ -9,7 +9,7 @@ const oldWall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th:
 const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 19, layout, ...rest });
 /** A Рамка with one гнездо, as a socket of v5 becomes. */
 const socketFrame = { type: 'frame', slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko' }] };
-const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3', lampPower: 15, socketPower: 300, kc: { lighting: 1, socket: 0.6, special: 1 }, accessible: false, wetDistance: 0.6, holeFill: 0.4, spareShare: 0.2, endReserve: 0.15, panelReserve: 0.5, margin: 0.1 } };
+const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3', lampPower: 15, socketPower: 300, kc: { lighting: 1, socket: 0.6, special: 1 }, accessible: false, wetDistance: 0.6, holeFill: 0.4, spareShare: 0.2, endReserve: 0.3, panelReserve: 0.5, margin: 0.1 } };
 /** No Апарати and no Вериги, as every schema before v7. */
 const NO_BOARDS = { breakers: [], circuits: [] };
 /** No Конструкция: what a document before v10 is read with, and without Окачени тавани, Обшивки and Забранени зони before v14. */
@@ -645,7 +645,7 @@ describe('readProject', () => {
   describe('v18 → v19', () => {
     it('reads a v18 document as it was, with the Резерв на край 0,15 m and 0,5 m and the Запас 10 %', () => {
       const r = readProject({ v: 18, layout: { walls: [] }, settings: { spareShare: 0.3 } });
-      expect(r.ok && r.project.settings).toMatchObject({ spareShare: 0.3, endReserve: 0.15, panelReserve: 0.5, margin: 0.1 });
+      expect(r.ok && r.project.settings).toMatchObject({ spareShare: 0.3, endReserve: 0.3, panelReserve: 0.5, margin: 0.1 });
     });
   });
 

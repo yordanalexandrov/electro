@@ -44,11 +44,11 @@ describe('the Кабел in the сметка', () => {
     frame(P, 'К1', 3);
     // Т1 at x 1, 1,5 m → up to 2,5 m → along to x 3 → down to the Рамка at 30 cm: 1 + 2 + 2,2 = 5,2 m
     cable(P, 'Каб1', [at('T'), wall(1, 2.5), wall(3, 2.5), at('К1')]);
-    // (5,2 + 0,5 at the Табло + 0,15 at the Рамка) × 1,1 = 6,435 → 6,5 m
+    // (5,2 + 0,5 at the Табло + 0,3 at the Рамка) × 1,1 = 6,6 m → 7 m
     expect(line(P, 'cable:СВТ:3x2.5').qty.value).toBe(7);
     cable(P, 'Каб2', [at('T'), wall(1, 2.5), wall(3, 2.5), at('К1')]);
-    // 6,5 + 6,5 = 13 m
-    expect(line(P, 'cable:СВТ:3x2.5').qty.value).toBe(13);
+    // 6,6 + 6,6 = 13,2 → 14 m
+    expect(line(P, 'cable:СВТ:3x2.5').qty.value).toBe(14);
     expect(line(P, 'cable:СВТ:3x2.5').name).toBe('Кабел СВТ 3×2,5 mm²');
     expect(line(P, 'cable:СВТ:3x2.5').unit).toBe('м');
   });
@@ -58,11 +58,23 @@ describe('the Кабел in the сметка', () => {
     frame(P, 'К1', 3);
     cable(P, 'Каб1', [at('T'), wall(1, 2.5), wall(3, 2.5), at('К1')]);
     P.settings.panelReserve = 1; P.settings.endReserve = 0.3; P.settings.margin = 0;
-    // 5,2 + 1 + 0,3 = 6,5 → 7 m
+    // 5,2 + 1 + 0,3 = 6,5 → 7 m (0,3 m is also the default)
     expect(line(P, 'cable:СВТ:3x2.5').qty.value).toBe(7);
     P.settings.margin = 0.5;
     // 6,5 × 1,5 = 9,75 → 9,8 → 10 m
     expect(line(P, 'cable:СВТ:3x2.5').qty.value).toBe(10);
+  });
+
+  it('has the reserve at every end, a free point too; a Табло keeps its own', () => {
+    const P = flat();
+    // Т1 at x 1, 1,5 m → up to 2,5 m → along to x 3: 1 + 2 = 3 m, ending at a free point on the wall
+    cable(P, 'Каб1', [at('T'), wall(1, 2.5), wall(3, 2.5)]);
+    // (3 + 0,5 at the Табло + 0,3 at the free end) × 1,1 = 4,18 → 4,2 → 5 m
+    expect(line(P, 'cable:СВТ:3x2.5').qty.derivation.inputs[0]!.source.label)
+      .toBe('L = 3 м по Трасето + 0,5 м (Табло Т1) + 0,3 м (свободен край) = 3,8 м; × 1,1 = 4,18 м; нагоре до 0,1 м → 4,2 м');
+    // two free ends: 2 + 0,3 + 0,3 = 2,6 × 1,1 = 2,86 → 2,9 m
+    cable(P, 'Каб2', [wall(1, 2.5), wall(3, 2.5)]);
+    expect(line(P, 'cable:СВТ:3x2.5').qty.derivation.inputs[1]!.value).toBe('2,9 м');
   });
 
   it('keeps Кабели of another вид, Жила or сечение apart', () => {
@@ -90,14 +102,14 @@ describe('the Кабел in the сметка', () => {
     frame(P, 'К1', 3);
     cable(P, 'Каб1', [at('T'), wall(1, 2.5), wall(3, 2.5), at('К1')]);
     const d = line(P, 'cable:СВТ:3x2.5').qty.derivation;
-    expect(d.calc).toBe('⌈6,5⌉ = 7 м');
+    expect(d.calc).toBe('⌈6,6⌉ = 7 м');
     expect(d.inputs.map((i) => [i.name, i.value])).toEqual([
-      ['Каб1', '6,5 м'],
+      ['Каб1', '6,6 м'],
       ['Резерв на край при Табло', '0,5 м'],
-      ['Резерв на край при устройство', '0,15 м'],
+      ['Резерв на край', '0,3 м'],
       ['Запас за кабел и гофре', '10 %'],
     ]);
-    expect(d.inputs[0]!.source.label).toBe('L = 5,2 м по Трасето + 0,5 м (Табло Т1) + 0,15 м (Рамка К1) = 5,85 м; × 1,1 = 6,435 м; нагоре до 0,1 м → 6,5 м');
+    expect(d.inputs[0]!.source.label).toBe('L = 5,2 м по Трасето + 0,5 м (Табло Т1) + 0,3 м (Рамка К1) = 6 м; × 1,1 = 6,6 м; нагоре до 0,1 м → 6,6 м');
   });
 });
 
@@ -188,10 +200,28 @@ describe('the Рамки and the Модули in the сметка', () => {
     frame(P, 'К6', 5, { modules: [sw(['g4'])] });
     frame(P, 'К7', 6, { modules: [sw([null])] });
     frame(P, 'К8', 7, { modules: [sw(['g4'])] });
-    // К4 and К8 are the ends of g4: девиаторни; К6 between them кръстат; К5 has a кръстат Клавиш on a двуклавишен ключ: двоен
+    // К4 and К8 are the ends of g4: девиаторни; К6 between them кръстат; К5 has a кръстат and an обикновен Клавиш
     expect(lines(P).filter((l) => l.startsWith('module:'))).toEqual([
-      'module:switch:cross: 1', 'module:switch:deviator: 2', 'module:switch:double: 1', 'module:switch:series: 1', 'module:switch:simple: 2',
+      'module:switch:cross: 1', 'module:switch:deviator: 2', 'module:switch:double:cross+simple: 1', 'module:switch:series: 1', 'module:switch:simple: 2',
     ]);
+  });
+
+  it('names a двуклавишен ключ by what its Клавиши are, in one order, so equal ones sum', () => {
+    const P = flat();
+    const sw = (keys: (string | null)[]) => ({ kind: 'switch' as const, size: 1, keys: keys.map((group) => ({ group })) });
+    P.groups.push({ id: 'g5', name: 'Д' }, { id: 'g6', name: 'Е' }, { id: 'g7', name: 'Ж' }, { id: 'g8', name: 'З' });
+    // g5 and g6 from К1 and К2, both on two Клавиша: двоен девиаторен twice
+    frame(P, 'К1', 1, { modules: [sw(['g5', 'g6'])] });
+    frame(P, 'К2', 2, { modules: [sw(['g6', 'g5'])] });
+    // g7 from К3 and К4: девиаторен + обикновен, written either way round
+    frame(P, 'К3', 3, { modules: [sw(['g7', null])] });
+    frame(P, 'К4', 4, { modules: [sw([null, 'g7'])] });
+    // g8 from К5, К6 and К7: on К6, between them, кръстат + обикновен
+    frame(P, 'К5', 5, { modules: [sw(['g8'])] });
+    frame(P, 'К6', 6, { modules: [sw(['g8', null])] });
+    frame(P, 'К7', 7, { modules: [sw(['g8'])] });
+    const names = bom(P, 'total')[0]!.lines.filter((l) => l.kind === 'module-switch').map((l) => `${l.name}: ${l.qty.value}`);
+    expect(names).toEqual(['Ключ девиаторен: 2', 'Ключ двоен: кръстат + обикновен: 1', 'Ключ двоен девиаторен: 2', 'Ключ двоен: девиаторен + обикновен: 2']);
   });
 });
 
@@ -202,6 +232,22 @@ function board(P: Project): void {
   P.breakers.push(b('Q0', 'main', null, { In: 40, poles: '2P' }), b('F1', 'rcd', 'Q0', { In: 40, poles: '2P' }), b('Q1', 'mcb', 'F1'), b('Q2', 'mcb', 'F1'), b('Q3', 'mcb', 'F1', { In: 10, curve: 'C' }));
   P.circuits.push({ id: 'V1', breakerId: 'Q1', name: 'Контакти', kc: null }, { id: 'V2', breakerId: 'Q2', name: 'Кухня', kc: null }, { id: 'V3', breakerId: 'Q3', name: 'Осветление', kc: null });
 }
+
+describe('the Модули by Верига', () => {
+  it('puts a гнездо in the Верига of its Кабел and a ключ in the Верига of its група; the Рамка and its кутии stay with the first Кабел', () => {
+    const P = flat();
+    board(P);
+    P.groups.push({ id: 'g1', name: 'Хол' });
+    P.devices.push({ id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: 'g1' });
+    frame(P, 'К1', 2, { slots: 2, modules: [{ kind: 'socket', size: 1, socket: 'schuko' }, { kind: 'switch', size: 1, keys: [{ group: 'g1' }] }] });
+    // the first Кабел of К1 is the one to the lamp, on the осветителна Верига; the гнездо is fed by Каб2 on V1
+    cable(P, 'Каб1', [at('К1'), at('L')], { circuitId: 'V3', segments: [{ place: 'plaster', conduit: false }] });
+    cable(P, 'Каб2', [at('T'), at('К1')], { circuitId: 'V1', segments: [{ place: 'plaster', conduit: false }] });
+    const keys = (title: string) => lines(P, 'circuit', title).filter((l) => !l.startsWith('cable:') && !l.startsWith('breaker:'));
+    expect(keys('Q1 Контакти')).toEqual(['module:socket:schuko: 1']);
+    expect(keys('Q3 Осветление')).toEqual(['box:flush:masonry: 2', 'frame:2: 1', 'module:switch:simple: 1']);
+  });
+});
 
 describe('the Табла in the сметка', () => {
   it('counts the Апарати by вид and parameters, the Корпус of the Табло and one комплект for it', () => {
@@ -226,12 +272,19 @@ describe('the Табла in the сметка', () => {
     expect(lines(P).filter((l) => /^(enclosure|kit):/.test(l))).toEqual(['enclosure:flush:3x12: 2', 'kit:72: 1']);
   });
 
-  it('puts the Апарати and the Табло in no Стая, and each автомат in its Верига', () => {
+  it('puts the Апарати and the Табло in no Стая, each автомат in its Верига and the rest of each Табло in a group of its own', () => {
     const P = flat();
     board(P);
-    expect(bom(P, 'room').map((g) => g.title)).toEqual(['Без Стая']);
+    P.devices.push({ id: 'T2', type: 'panel', name: 'Т2', wallId: 'w1', t: 6 / 8, side: 1, z: 1.5 });
+    P.breakers.push({ id: 'Q9', panelId: 'T2', parentId: null, kind: 'main', name: 'Q9', In: 25, curve: 'B', idn: 30, rcdType: 'A', poles: '2P', width: 2 });
+    // a Кабел with no Верига is the only thing left „Без Верига“
+    cable(P, 'Каб1', [at('T'), at('T2')]);
+    expect(bom(P, 'room').map((g) => g.title)).toEqual(['Кухня', 'Без Стая']);
     expect(lines(P, 'circuit', 'Q1 Контакти')).toEqual(['breaker:mcb:B16:1P+N: 1']);
-    expect(lines(P, 'circuit', 'Без Верига')).toEqual(['breaker:main:40:2P: 1', 'breaker:rcd:40:30:A:2P: 1', 'enclosure:flush:1x12: 1', 'kit:12: 1']);
+    expect(bom(P, 'circuit').map((g) => g.title)).toEqual(['Q1 Контакти', 'Q2 Кухня', 'Q3 Осветление', 'Табло Т1', 'Табло Т2', 'Без Верига']);
+    expect(lines(P, 'circuit', 'Табло Т1')).toEqual(['breaker:main:40:2P: 1', 'breaker:rcd:40:30:A:2P: 1', 'enclosure:flush:1x12: 1', 'kit:12: 1']);
+    expect(lines(P, 'circuit', 'Табло Т2')).toEqual(['breaker:main:25:2P: 1', 'enclosure:flush:1x4: 1', 'kit:4: 1']);
+    expect(lines(P, 'circuit', 'Без Верига').map((l) => l.split(':')[0])).toEqual(['cable', 'conduit']);
   });
 });
 

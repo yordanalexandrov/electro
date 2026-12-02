@@ -616,10 +616,10 @@ export const HOLE_FILL = 0.4;
 export const SPARE_SHARE = 0.2;
 
 /**
- * The defaults of the reserves of the Количествена сметка (§5.1, §12 т. 2–3): Резерв на край, m, at a Рамка
- * or a кутия (and any other device but a Табло) and at a Табло, and the Запас за кабел и гофре, a share.
+ * The defaults of the reserves of the Количествена сметка (§5.1, §12 т. 2–3): Резерв на край, m, at every end
+ * of a Кабел but a Табло (a free point too) and at a Табло, and the Запас за кабел и гофре, a share.
  */
-export const END_RESERVE = 0.15;
+export const END_RESERVE = 0.3;
 export const PANEL_RESERVE = 0.5;
 export const CABLE_MARGIN = 0.1;
 /** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */

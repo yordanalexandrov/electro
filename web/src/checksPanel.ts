@@ -245,8 +245,8 @@ const SETTINGS: Setting[] = [{
 }, {
   id: 'reserve',
   label: 'Резерв на край',
-  what: 'Колко кабел се добавя в Количествената сметка на всеки край на Кабел: при Рамка, кутия, лампа или Извод за кабел и при Табло. Краят, който не е устройство, няма резерв.',
-  byDefault: `${cm(END_RESERVE)} cm при Рамка или кутия и ${cm(PANEL_RESERVE)} cm при Табло: за свързване в кутията и за разпределяне в Таблото.`,
+  what: 'Колко кабел се добавя в Количествената сметка на всеки край на Кабел: при Табло и при всеки друг край, и свободен.',
+  byDefault: `${cm(END_RESERVE)} cm на всеки край и ${cm(PANEL_RESERVE)} cm при Табло: за свързване в кутията и за разпределяне в Таблото.`,
   source: 'Решението „Количествена сметка“ (§5.1 и §12 т. 2 на спецификацията).',
   affects: 'Метрите на всяка Позиция „Кабел“ в панела „Сметка“ и Обяснението им.',
   guide: 'kolichestvena-smetka#кабел',
@@ -292,7 +292,7 @@ export function openSettings(): void {
     ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
     ${settingHtml(SETTINGS[8]!, `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
     ${settingHtml(SETTINGS[9]!, `<div class="setlist"><label><input type="number" id="setSpare" min="0" max="100" step="5" inputmode="numeric" value="${Math.round(set.spareShare * 100)}"${ro}> %</label></div>`)}
-    ${settingHtml(SETTINGS[10]!, `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm при Рамка или кутия</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
+    ${settingHtml(SETTINGS[10]!, `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm на всеки край без Табло</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
     ${settingHtml(SETTINGS[11]!, `<div class="setlist"><label><input type="number" id="setMargin" min="0" max="100" step="1" inputmode="numeric" value="${Math.round(set.margin * 100)}"${ro}> %</label></div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);

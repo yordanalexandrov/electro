@@ -20,12 +20,16 @@ const BY: { id: BomBy; label: string }[] = [
 
 /** The key of a row: its group and its Позиция, the same from one change to the next. */
 const rowKey = (g: BomGroup, l: BomLine) => `${g.id ?? '-'}|${l.key}`;
-/** The row lights its objects now. */
-const isLit = (l: BomLine) => !!app.lit && app.lit.size === l.ids.length && l.ids.every((id) => app.lit!.has(id));
+/**
+ * The row whose objects are lit now: only it shows as selected, though another row may light the same objects
+ * (each Апарат of a Табло lights the Табло). It holds while `app.lit` does; anything that clears that clears it.
+ */
+let litRow: string | null = null;
+const isLit = (g: BomGroup, l: BomLine) => !!app.lit && litRow === rowKey(g, l);
 
 function lineHtml(g: BomGroup, l: BomLine): string {
   const key = 'bom:' + rowKey(g, l);
-  return `<tr data-bom="${esc(rowKey(g, l))}" class="${[l.unresolved ? 'ures-line' : '', isLit(l) ? 'sel' : ''].filter(Boolean).join(' ')}"${l.unresolved ? ' title="Зависи от Нерешена стойност"' : ''}>
+  return `<tr data-bom="${esc(rowKey(g, l))}" class="${[l.unresolved ? 'ures-line' : '', isLit(g, l) ? 'sel' : ''].filter(Boolean).join(' ')}"${l.unresolved ? ' title="Зависи от Нерешена стойност"' : ''}>
     <td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)} ${infoButton(key, 'Откъде идва количеството: ' + l.name)}</td><td>${l.unit}</td></tr>
     <tr class="explain" ${explainAttrs(key)}><td colspan="3"><div class="small muted">Откъде идва количеството</div>${explanationHtml(l.qty.derivation)}</td></tr>`;
 }
@@ -55,10 +59,11 @@ export function renderBom(): void {
   el.querySelectorAll<HTMLButtonElement>('[data-bomby]').forEach((b) => b.onclick = () => { app.bomBy = b.dataset.bomby as BomBy; app.lit = null; rebuild(); renderBom(); });
   el.querySelectorAll<HTMLElement>('tr[data-bom]').forEach((tr) => tr.onclick = (e) => {
     if ((e.target as HTMLElement).closest('button')) return;
-    const l = lines.get(tr.dataset.bom!)!;
+    const row = tr.dataset.bom!, l = lines.get(row)!;
     // a yellow row leads to where its Нерешена стойност is resolved: the Кабел or the Апарат in „Свойства“
     if (l.fix) { app.sel = l.fix; showTab('props'); focusSel(); rebuild(); return; }
-    app.lit = isLit(l) ? null : new Set(l.ids);
+    const off = !!app.lit && litRow === row;
+    app.lit = off ? null : new Set(l.ids); litRow = off ? null : row;
     rebuild(); renderBom();
   });
   $('bomPrint').onclick = printBom;

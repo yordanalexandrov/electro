@@ -11,7 +11,7 @@ import { enclosureOf, placesIn } from './front.ts';
 import { freeSlots } from './frames.ts';
 import { applianceEndpoint } from './appliances.ts';
 import type { Selection } from './validate.ts';
-import { groupKeys } from './lighting.ts';
+import { groupKeys, groupMembers } from './lighting.ts';
 
 /** The place in the Ръководство for the Количествена сметка. */
 const GUIDE = 'kolichestvena-smetka';
@@ -39,6 +39,8 @@ export interface BomItem {
   qty: number;
   room: string | null;
   circuit: string | null;
+  /** the Табло a piece with no Верига belongs to: its главен прекъсвач, a ДТЗ above, its Корпус and комплект */
+  panel?: string;
   /** the objects it comes from, lit by a click on its row */
   ids: string[];
   /** it depends on a Нерешена стойност (§11 т. 4, §12 т. 8) */
@@ -82,10 +84,10 @@ const circuitOfDevice = (P: Project, d: Device) => deviceCircuits(P, d).value[0]
 
 // ——— Кабел (§12 т. 2) ———
 
-/** The reserve at an end of a Кабел (§5.1): at a Табло, at any other device, and none at an end that is not one. */
-function endReserve(P: Project, p: CablePoint): { value: number; label: string } | null {
+/** The reserve at an end of a Кабел (§5.1): the Табло its own, every other end, a free point too, the Резерв на край. */
+function endReserve(P: Project, p: CablePoint): { value: number; label: string } {
   const d = p.kind === 'device' ? devById(P, p.deviceId) : undefined;
-  if (!d) return null;
+  if (!d) return { value: P.settings.endReserve, label: 'свободен край' };
   return d.type === 'panel' ? { value: P.settings.panelReserve, label: `Табло ${d.name}` } : { value: P.settings.endReserve, label: `${DEVICE_WORD[d.type]} ${d.name}` };
 }
 const DEVICE_WORD: Record<Device['type'], string> = { panel: 'Табло', box: 'кутия', frame: 'Рамка', light: 'Лампа', outlet: 'Извод за кабел' };
@@ -113,7 +115,7 @@ function cableItems(P: Project): BomItem[] {
   const k = 1 + P.settings.margin;
   return P.cables.map((c) => {
     const L = cableLength(P, c).value;
-    const ends = [c.points[0]!, c.points[c.points.length - 1]!].map((p) => endReserve(P, p)).filter((r) => r !== null);
+    const ends = [c.points[0]!, c.points[c.points.length - 1]!].map((p) => endReserve(P, p));
     const withEnds = L + ends.reduce((n, r) => n + r.value, 0), withMargin = withEnds * k, qty = upToTenth(withMargin);
     const label = `L = ${metres(L)} по Трасето${ends.map((r) => ` + ${metres(r.value)} (${r.label})`).join('')} = ${metres(withEnds)}; × ${trim(k)} = ${metres(withMargin)}; нагоре до 0,1 м → ${metres(qty)}`;
     return {
@@ -225,15 +227,17 @@ function boxItems(P: Project): BomItem[] {
 }
 
 const SOCKETS = { schuko: 'Гнездо шуко с капачета', 'schuko-ip44': 'Гнездо шуко IP44', usb: 'Гнездо USB' } as const;
-type SwitchKind = 'simple' | 'series' | 'deviator' | 'cross' | 'double';
-const SWITCHES: Record<SwitchKind, string> = { simple: 'Ключ обикновен', series: 'Ключ сериен', deviator: 'Ключ девиаторен', cross: 'Ключ кръстат', double: 'Ключ двоен' };
+type KeyRole = 'simple' | 'deviator' | 'cross';
+const ROLE: Record<KeyRole, string> = { simple: 'обикновен', deviator: 'девиаторен', cross: 'кръстат' };
+/** The order the Клавиши of a двоен ключ are named in, so that equal modules sum whatever the order of their Клавиши. */
+const ROLE_ORDER: readonly KeyRole[] = ['deviator', 'cross', 'simple'];
 
 /**
  * What a Клавиш is in its Осветителна група (§7 т. 3): обикновен when the група is switched from one place
  * (a Рамка) or the Клавиш is in none; else девиаторен at the first and the last place of the група and кръстат
  * at those between, in the order of its Клавиши.
  */
-function keyRole(P: Project, frameId: string, group: string | null): 'simple' | 'deviator' | 'cross' {
+function keyRole(P: Project, frameId: string, group: string | null): KeyRole {
   if (!group) return 'simple';
   const places = [...new Set(groupKeys(P, group).map((k) => k.frame.id))];
   if (places.length < 2) return 'simple';
@@ -241,25 +245,44 @@ function keyRole(P: Project, frameId: string, group: string | null): 'simple' | 
   return i === 0 || i === places.length - 1 ? 'deviator' : 'cross';
 }
 /**
- * The computed вид of a ключ (§12 т. 5): one Клавиш is обикновен, девиаторен or кръстат; two Клавиша are
- * сериен while each is обикновен, двоен when either switches its група from more than one place.
+ * The computed вид of a ключ (§12 т. 5) as its ключ and name: one Клавиш is обикновен, девиаторен or кръстат.
+ * Two Клавиша are named by what they are: сериен when both are обикновен, „двоен девиаторен“ or „двоен кръстат“
+ * when both are the same, else „двоен: девиаторен + обикновен“, in the order of ROLE_ORDER.
  */
-function switchKind(P: Project, f: Frame, m: Extract<Module, { kind: 'switch' }>): { kind: SwitchKind; why: string } {
+function switchKind(P: Project, f: Frame, m: Extract<Module, { kind: 'switch' }>): { key: string; name: string; why: string } {
   const roles = m.keys.map((k) => keyRole(P, f.id, k.group));
-  const ROLE = { simple: 'обикновен', deviator: 'девиаторен', cross: 'кръстат' } as const;
   const why = m.keys.map((k, i) => `Клавиш ${i + 1}: ${k.group ? `група ${P.groups.find((g) => g.id === k.group)?.name || '?'}, ` : 'без група, '}${ROLE[roles[i]!]}`).join('; ');
-  if (m.keys.length === 1) return { kind: roles[0]!, why };
-  return { kind: roles.every((r) => r === 'simple') ? 'series' : 'double', why };
+  if (roles.length === 1) return { key: roles[0]!, name: `Ключ ${ROLE[roles[0]!]}`, why };
+  const [a, b] = [...roles].sort((x, y) => ROLE_ORDER.indexOf(x) - ROLE_ORDER.indexOf(y)) as [KeyRole, KeyRole];
+  if (a === 'simple' && b === 'simple') return { key: 'series', name: 'Ключ сериен', why };
+  return { key: `double:${a}+${b}`, name: a === b ? `Ключ двоен ${ROLE[a]}` : `Ключ двоен: ${ROLE[a]} + ${ROLE[b]}`, why };
+}
+
+/** The Верига of a група: the first of its lamps' and Изводи's; null for none. */
+function groupCircuit(P: Project, group: string | null): string | null {
+  if (!group) return null;
+  for (const m of groupMembers(P, group)) { const c = deviceCircuits(P, m).value[0]; if (c) return c.id; }
+  return null;
+}
+/**
+ * The Верига of a Модул by Верига (§12 т. 9): a ключ the one of the група of its first Клавиш that has one; a гнездо
+ * the one of the Кабел of the Рамка that feeds no група of its ключове; else, either, the Верига of the Рамка.
+ */
+function moduleCircuit(P: Project, f: Frame, m: Module): string | null {
+  const switched = f.modules.flatMap((x) => (x.kind === 'switch' ? x.keys.map((k) => groupCircuit(P, k.group)) : []));
+  if (m.kind === 'switch') return m.keys.map((k) => groupCircuit(P, k.group)).find((c) => c) ?? circuitOfDevice(P, f);
+  return deviceCircuits(P, f).value.find((c) => !switched.includes(c.id))?.id ?? circuitOfDevice(P, f);
 }
 
 function frameItems(P: Project): BomItem[] {
   const out: BomItem[] = [];
   for (const d of P.devices) {
     if (d.type !== 'frame') continue;
+    const own = (item: BomItem, m: Module): BomItem => ({ ...item, circuit: moduleCircuit(P, d, m) });
     out.push(counted(P, d, 'frame', `frame:${d.slots}`, `Рамка ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`, 1, `Рамка ${d.name}: ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`));
     d.modules.forEach((m, i) => {
-      if (m.kind === 'socket') out.push(counted(P, d, 'module-socket', `module:socket:${m.socket}`, SOCKETS[m.socket], 1, `Модул ${i + 1} на Рамка ${d.name}: гнездо`));
-      else { const s = switchKind(P, d, m); out.push(counted(P, d, 'module-switch', `module:switch:${s.kind}`, SWITCHES[s.kind], 1, `Модул ${i + 1} на Рамка ${d.name}: ${s.why}`)); }
+      if (m.kind === 'socket') out.push(own(counted(P, d, 'module-socket', `module:socket:${m.socket}`, SOCKETS[m.socket], 1, `Модул ${i + 1} на Рамка ${d.name}: гнездо`), m));
+      else { const s = switchKind(P, d, m); out.push(own(counted(P, d, 'module-switch', `module:switch:${s.key}`, s.name, 1, `Модул ${i + 1} на Рамка ${d.name}: ${s.why}`), m)); }
     });
     const free = freeSlots(d);
     if (free > 0) out.push(counted(P, d, 'module-blank', 'module:blank', 'Заглушка', free, `Рамка ${d.name}: ${free} ${free === 1 ? 'празно място' : 'празни места'}`));
@@ -287,7 +310,7 @@ function boardItems(P: Project): BomItem[] {
     const panel = devById(P, b.panelId), { key, name } = breakerPosition(b);
     const circuit = P.circuits.find((c) => c.breakerId === b.id) ?? null;
     out.push({
-      kind: `breaker-${b.kind}`, key, name, unit: 'бр.', qty: 1, room: null, circuit: circuit?.id ?? null, ids: [b.panelId], unresolved: !!b.unresolved, fix: { kind: 'breaker', id: b.id },
+      kind: `breaker-${b.kind}`, key, name, unit: 'бр.', qty: 1, room: null, circuit: circuit?.id ?? null, panel: b.panelId, ids: [b.panelId], unresolved: !!b.unresolved, fix: { kind: 'breaker', id: b.id },
       input: { name: b.name || BREAKER_KINDS_BG[b.kind], value: '1 бр.', source: { kind: 'field', label: `Апарат ${b.name || BREAKER_KINDS_BG[b.kind]} в Табло ${panel?.name ?? '?'}` } },
     });
   }
@@ -296,7 +319,7 @@ function boardItems(P: Project): BomItem[] {
     const e = enclosureOf(P, d), one = { ...e, count: 1 }, n = placesIn(e);
     const how = d.enclosure ? 'избран в свойствата на Таблото' : 'автоматичен: най-малкият, в който Апаратите се събират';
     const item = (kind: BomKind, key: string, name: string, qty: number, label: string): BomItem => ({
-      kind, key, name, unit: 'бр.', qty, room: null, circuit: null, ids: [d.id], unresolved: false,
+      kind, key, name, unit: 'бр.', qty, room: null, circuit: null, panel: d.id, ids: [d.id], unresolved: false,
       input: { name: `Табло ${d.name}`, value: `${qty} бр.`, source: { kind: 'field', label } },
     });
     out.push(item('enclosure', `enclosure:flush:${e.rows}x${e.modules}`, `Табло за вграждане, ${enclosureText(one)}, ${placesIn(one)} DIN модула`, e.count, `${enclosureText(e)}, ${how}`));
@@ -317,7 +340,7 @@ function settingInputs(P: Project, kind: BomKind): DerivationInput[] {
   if (kind !== 'cable') return [];
   return [
     { name: 'Резерв на край при Табло', value: metres(P.settings.panelReserve), source: { kind: 'setting', label: 'Резерв на край: Табло (Настройки на Проекта)' } },
-    { name: 'Резерв на край при устройство', value: metres(P.settings.endReserve), source: { kind: 'setting', label: 'Резерв на край: Рамка, кутия, лампа или Извод (Настройки на Проекта)' } },
+    { name: 'Резерв на край', value: metres(P.settings.endReserve), source: { kind: 'setting', label: 'Резерв на край: всеки край без Табло, и свободен (Настройки на Проекта)' } },
     margin,
   ];
 }
@@ -357,17 +380,22 @@ function linesOf(P: Project, items: BomItem[]): BomLine[] {
 
 /**
  * The сметка by `by` (§12 т. 9): по Стаи, in the order of the layout and then „Без Стая“ (the Апарати and the
- * Табла are there, §12 т. 10); по Вериги, in their order and then „Без Верига“; or обща, one group.
+ * Табла are there, §12 т. 10); по Вериги, in their order, then one group „Табло …“ for each Табло with what of it
+ * has no Верига (its главен прекъсвач, a ДТЗ above the Вериги, its Корпус and комплект) and „Без Верига“; or обща.
  */
+/** The start of the id of the group of a Табло по Вериги. */
+const PANEL = 'panel:';
 export function bom(P: Project, by: BomBy = 'room'): BomGroup[] {
   const items = bomItems(P);
   if (by === 'total') return [{ id: null, title: 'Общо', lines: linesOf(P, items) }];
-  const order = by === 'room' ? P.layout.rooms.map((r) => r.id) : P.circuits.map((c) => c.id);
+  const panels = P.devices.filter((d) => d.type === 'panel');
+  const order = by === 'room' ? P.layout.rooms.map((r) => r.id) : [...P.circuits.map((c) => c.id), ...panels.map((d) => PANEL + d.id)];
   const title = (id: string | null) => {
     if (by === 'room') { const r = P.layout.rooms.find((x) => x.id === id); return r ? roomName(P, r) : 'Без Стая'; }
+    if (id?.startsWith(PANEL)) return `Табло ${devById(P, id.slice(PANEL.length))?.name ?? '?'}`;
     const c = circuitById(P, id); return c ? circuitLabel(P, c) : 'Без Верига';
   };
-  const of = (i: BomItem) => (by === 'room' ? i.room : i.circuit);
+  const of = (i: BomItem) => (by === 'room' ? i.room : i.circuit ?? (i.panel ? PANEL + i.panel : null));
   return [...order, null]
     .map((id) => ({ id, title: title(id), lines: linesOf(P, items.filter((i) => of(i) === id)) }))
     .filter((g) => g.lines.length);
