@@ -18,6 +18,7 @@ import { cancelChoice } from './choice.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
 import { center2D, clearPreview2, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
 import { commandBarShown, commandsFor, type Command } from './input.ts';
+import { frontCentre } from './front.ts';
 import { setPenMode } from './pointer.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
@@ -62,7 +63,7 @@ export function setTool(id: ToolId): void {
 export function updateUI(): void {
   document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
   document.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => { b.classList.toggle('on', b.dataset.mode === app.mode); b.setAttribute('aria-pressed', String(b.dataset.mode === app.mode)); });
-  $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
+  $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $('vmF').classList.toggle('on', app.viewMode === 'front'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
   $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
@@ -166,6 +167,7 @@ function renderHud(): void {
   } else if (tool === 'wall') {
     html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
   }
+  if (app.viewMode === 'front') html = '';
   if (app.viewMode === 'elev') {
     const f = elevFrame();
     html = `<div class="opt">${f ? `<label>Стена <select id="elevWall" aria-label="Стена на Разгъвката">${S.layout.walls.map((w) => `<option value="${esc(w.id)}" ${w.id === f.wall.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
@@ -218,6 +220,10 @@ function setHint(): void {
     H.select = app.viewMode !== '2d' ? 'Групите се свързват в Плана: там Клавишите излизат като квадратчета. Тук групата се сменя в свойствата на лампата и на Рамката.'
       : app.litKey ? 'Кликнете лампите, които Клавишът пали. Втори клик маха лампата от групата. Esc или клик на празно приключва.' : 'Кликнете квадратче на Клавиш, после лампите, които той пали.';
   }
+  if (app.viewMode === 'front') {
+    $('hint').textContent = app.tool === 'pan' ? H.pan! : 'Клик маркира Апарат или Таблото. Влачене мести Апарат пред друг или в празен ред, а той остава там и когато дървото се промени. Корпусът е в свойствата на Таблото.';
+    return;
+  }
   $('hint').textContent = H[app.tool] || '';
 }
 let toastT: ReturnType<typeof setTimeout> | undefined;
@@ -236,6 +242,7 @@ export function toast(msg: string, undo?: () => void): void {
 let fitted2 = false;
 export function markFitted2(): void { fitted2 = true; }
 let fittedE: string | null = null;
+let fittedF = false;
 export function setView(mode: ViewMode): void {
   if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
   const first2D = app.viewMode !== '2d' && mode === '2d' && !fitted2;
@@ -243,6 +250,7 @@ export function setView(mode: ViewMode): void {
   app.hover = null; clearHover3(); clearPointer(); savePref();
   if (mode === '2d') { draw2D(); if (first2D) { fit2D(); fitted2 = true; } }
   else if (mode === 'elev') { const f = elevFrame(); if (f && fittedE !== f.wall.id + f.side) { fit2D(); fittedE = f.wall.id + f.side; } else draw2D(); }
+  else if (mode === 'front') { if (!fittedF) { fit2D(); fittedF = true; } else draw2D(); }
   else { resize3D(); }
   rebuild(); updateUI();
 }
@@ -266,6 +274,12 @@ function toElevation(): void {
 /** Brings the selected object to the middle of the view: the camera in 3D, the Plan in 2D, the Разгъвка or the face it is on. */
 export function focusSel(): void {
   const S = app.S, sel = app.sel; if (!sel) return;
+  if (app.viewMode === 'front') {
+    // an Апарат, a Верига or a Табло is centred in the Изглед отпред; anything else opens the Plan
+    const at = frontCentre(S, sel);
+    if (at) { center2D(at.x, at.y); return; }
+    setView('2d');
+  }
   let p: { x: number; y: number; z: number } | null = null;
   if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = devPos(S, d); }
   else if (sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) p = ptPos(S, c.points[Math.floor((c.points.length - 1) / 2)]!); }
@@ -325,6 +339,7 @@ function bindKeyboard(): void {
     if (e.key === '-' || e.key === '_') { zoomBtn(1 / 1.2); return; }
     if (e.key === '3') { setView('3d'); return; } if (e.key === '2') { setView('2d'); return; }
     if (e.key.toUpperCase() === 'E' && !e.shiftKey) { setView('elev'); return; }
+    if (e.key === '4') { setView('front'); return; }
     if (e.key.startsWith('Arrow')) {
       e.preventDefault(); const k = e.key.slice(5); const view = sheetView();
       if (app.viewMode === '3d' && T3.ok) { if (k === 'Left') orbit3(-0.2, 0); if (k === 'Right') orbit3(0.2, 0); if (k === 'Up') orbit3(0, -0.12); if (k === 'Down') orbit3(0, 0.12); }
@@ -376,7 +391,7 @@ export function schemaErrorsHtml(title: string, errors: ProjectError[]): string 
 
 function bindButtons(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.onclick = () => setMode(b.dataset.mode as Mode));
-  $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev');
+  $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev'); $('vmF').onclick = () => setView('front');
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
   $('btnPen').onclick = () => { setPenMode(!penMode()); toast(penMode() ? 'Режим писалка: чертае само писалката' : 'Режим писалка е изключен: чертаят и пръстите'); updateUI(); };

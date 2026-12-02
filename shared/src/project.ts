@@ -1,4 +1,4 @@
-// Project document, schema v17. Plan coordinates in metres:
+// Project document, schema v18. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -140,14 +140,40 @@ const PlacedSchema = z.object({
   z: z.number().nullable(),
 });
 
+/**
+ * Корпус на Табло (spec #27, §5, §6 т. 7): `count` Корпуса един до друг, всеки с `rows` DIN реда по
+ * `modules` DIN модула. „2 Корпуса 3×12“ is { count: 2, rows: 3, modules: 12 }.
+ */
+export const EnclosureSchema = z.object({
+  count: z.int().min(1),
+  rows: z.int().min(1),
+  modules: z.int().min(1),
+});
+export type Enclosure = z.infer<typeof EnclosureSchema>;
+/** The Корпус of a Табло while none is chosen: 1 Корпус 3×12, the usual 36 модула of a flat. */
+export const DEFAULT_ENCLOSURE: Enclosure = { count: 1, rows: 3, modules: 12 };
+/**
+ * The usual sizes of a Корпус, rows × DIN модула на ред, as the catalogues of the makers have them
+ * (Л8 offers the smallest that are enough from these, one or two side by side).
+ */
+export const ENCLOSURE_SIZES: readonly (readonly [rows: number, modules: number])[] = [
+  [1, 4], [1, 6], [1, 8], [1, 12], [2, 12], [3, 12], [4, 12], [5, 12], [1, 18], [2, 18], [3, 18], [4, 18],
+];
+/** „Корпус 3×12“, „2 Корпуса 3×12“. */
+export const enclosureText = (e: Enclosure): string => `${e.count > 1 ? `${e.count} Корпуса` : 'Корпус'} ${e.rows}×${e.modules}`;
+
 export const DeviceSchema = z.discriminatedUnion('type', [
   /**
    * Табло (§5, §6 т. 2): a подтабло has the Верига of another Табло that feeds it (`feed`); a Входно Табло
    * has none, and its захранващ кабел is a field, without a Трасе: its length, m, and its сечение, mm²,
-   * absent until entered.
+   * absent until entered. Its Корпус (§6 т. 7) is `DEFAULT_ENCLOSURE` until one is chosen. `front` are the
+   * ръчни места на Апаратите в Изгледа отпред: the DIN редове, from the top and from the first Корпус,
+   * each with its Апарати from left to right; absent, the подредба comes from the tree.
    */
   PlacedSchema.extend({
     type: z.literal('panel'),
+    enclosure: EnclosureSchema.optional(),
+    front: z.array(z.array(z.string())).optional(),
     feed: z.string().optional(),
     supplyLength: z.number().nonnegative().optional(),
     supplySection: z.number().refine(isSection, { message: `Сечението е едно от ${SECTIONS.join('; ').replace(/\./g, ',')} mm².` }).optional(),
@@ -586,6 +612,9 @@ export const WET_DISTANCE = 0.6;
 /** The default of Запълване на Отвор (К7, §5.1): the outer sections of the Кабели through it, as a share of its area. */
 export const HOLE_FILL = 0.4;
 
+/** The default of Свободни места в Корпуса (Л9, §5.1): 20 % of the places for the Вериги to come. */
+export const SPARE_SHARE = 0.2;
+
 /** Настройки на Проекта (spec #27, §5.1). Every one has a default and an Обяснение. */
 export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
@@ -607,6 +636,8 @@ export const ProjectSettingsSchema = z.object({
   wetDistance: z.number().positive().default(WET_DISTANCE),
   /** Запълване на Отвор (К7): over this share of its area taken by the Кабели through it, an Отвор is too full */
   holeFill: z.number().positive().max(1).default(HOLE_FILL),
+  /** Свободни места в Корпуса (Л9): under this share of the places of the Корпус free, a Табло has too little reserve */
+  spareShare: z.number().min(0).max(1).default(SPARE_SHARE),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -707,6 +738,17 @@ export const ProjectSchema = z.object({
   p.cables.forEach((c, i) => { if (c.circuitId !== null) requireRef(circuits, 'Верига', c.circuitId, ['cables', i, 'circuitId']); });
   // a подтабло is fed by a Верига that exists; a cycle in the feeding is Л4, not an error of the document (§6 т. 2)
   p.devices.forEach((d, i) => { if (d.type === 'panel' && d.feed !== undefined) requireRef(circuits, 'Верига', d.feed, ['devices', i, 'feed']); });
+  // the ръчни места of a Табло are its own Апарати, each once (§6 т. 7)
+  p.devices.forEach((d, i) => {
+    if (d.type !== 'panel' || !d.front) return;
+    const placed = new Set<string>();
+    d.front.forEach((row, r) => row.forEach((id, j) => {
+      const path = ['devices', i, 'front', r, j];
+      if (breakers.get(id)?.panelId !== d.id) ctx.addIssue({ code: 'custom', path, message: `Няма Апарат „${id}“ в Таблото.` });
+      else if (placed.has(id)) ctx.addIssue({ code: 'custom', path, message: `Апарат „${id}“ е на две места.` });
+      placed.add(id);
+    }));
+  });
   // a lamp and a Клавиш are in an Осветителна група of the document, or in none (§7 т. 3)
   const groups = new Set(p.groups.map((g) => g.id));
   p.devices.forEach((d, i) => {

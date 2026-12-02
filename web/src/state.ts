@@ -16,8 +16,8 @@ import type { LiningAt, ZoneAt } from './cavity.ts';
 
 export type { Selection };
 
-/** „3D | План | Разгъвка“ (§9 т. 2) */
-export type ViewMode = '3d' | '2d' | 'elev';
+/** „3D | План | Разгъвка | Отпред“ (§9 т. 2, §6 т. 7): `front` is the Изглед отпред of the Табла */
+export type ViewMode = '3d' | '2d' | 'elev' | 'front';
 
 /**
  * What is being drawn point by point: walls, a Cable (with its Участъци, `segs[i]` between points i

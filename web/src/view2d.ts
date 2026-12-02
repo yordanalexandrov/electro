@@ -8,6 +8,7 @@ import type { XY } from './geometry.ts';
 import { activateKey, addColumn, addDevice, addHole, addRoomCeiling, commit, linkActiveKey, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { roomById, wallById } from './geometry.ts';
 import { planSheet } from './planSheet.ts';
+import { frontSheet } from './frontSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, type Role } from './input.ts';
 import { role } from './pointer.ts';
@@ -34,7 +35,7 @@ export function elevFrame(): Frame | null {
   return frameOf(app.S, e.wallId, e.side);
 }
 /** The sheet on the stage. */
-const sheet = (): Sheet => (app.viewMode === 'elev' ? elevSheet(elevFrame()) : planSheet);
+const sheet = (): Sheet => (app.viewMode === 'elev' ? elevSheet(elevFrame()) : app.viewMode === 'front' ? frontSheet : planSheet);
 /** The view of the sheet on the stage. */
 export const sheetView = () => sheet().view;
 function toWorld(sx: number, sy: number): XY { const v = sheetView(); return { x: (sx - v.ox) / v.s, y: (sy - v.oy) / v.s }; }
