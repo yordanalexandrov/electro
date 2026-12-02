@@ -307,3 +307,26 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 /* panel „Сметка“ (§12 т. 9, §11 т. 4): a row that hangs on a Нерешена стойност is yellow */
 table.list tr.ures-line td{background:color-mix(in srgb,#ffd21f 30%,var(--panel))}
 table.list.bom tr[data-bom]{cursor:pointer}
+/* Телефонна подредба (§16 т. 8–11): the drawing on the whole screen, only looked at, and the panel a
+   bottom sheet in three heights. It goes by the class `phone` on the page, not by a media query. */
+.side .grip{display:none}
+:root{--sheet-min:52px}
+.phone #app{grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "stage"}
+.phone #app aside.rail,.phone #app footer.status,.phone #app .geom,.phone #btnOrtho,.phone #draftbar,.phone #cmdbar,.phone #btnSide,.phone #btnSideClose,
+.phone header .hideM,.phone header .brand span{display:none}
+.phone #app #side{position:fixed;left:0;right:0;bottom:0;z-index:20;height:calc(var(--sheet-min) + env(safe-area-inset-bottom, 0px));border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;
+  box-shadow:0 -8px 30px rgba(0,0,0,.25);padding-bottom:env(safe-area-inset-bottom, 0px);transform:none;transition:height .25s}
+.phone #app #side[data-sheet="half"]{height:50dvh}
+.phone #app #side[data-sheet="full"]{height:calc(100dvh - max(8px, env(safe-area-inset-top, 0px)))}
+.phone #side[data-sheet="min"] .tabs,.phone #side[data-sheet="min"] .tabbody{display:none}
+.phone #side .grip{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;min-height:var(--sheet-min);flex:none;border:0;border-radius:14px 14px 0 0;background:transparent;padding:6px 16px;font-weight:600;touch-action:none;cursor:grab}
+.phone #side .grip .bar{width:40px;height:4px;border-radius:2px;background:var(--line)}
+.phone #side .grip #sheetTitle{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phone #side .tabs{padding-right:0;overflow-x:auto}
+.phone #side .tabs button{flex:none;min-height:44px;padding:0 12px}
+.phone .stage .corner{bottom:calc(var(--sheet-min) + 10px)}
+.phone .stage .toast{bottom:calc(var(--sheet-min) + 54px)}
+/* the whole label opens its Обяснение with a touch, and unfolds it in the sheet (§16 т. 11) */
+.phone .props .term,.phone .setting .term{min-height:44px;width:100%}
+.phone button.info{min-width:44px;min-height:44px}
+@media (prefers-reduced-motion: reduce){ .phone #app #side{transition:none} }

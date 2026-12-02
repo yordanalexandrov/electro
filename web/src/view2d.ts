@@ -12,7 +12,7 @@ import { frontSheet } from './frontSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, type Role } from './input.ts';
 import { role } from './pointer.ts';
-import { app, penMode, zone } from './state.ts';
+import { app, penMode, geometryOff, zone } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { choiceOpen } from './choice.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
@@ -62,7 +62,7 @@ export function draw2D(): void {
   const ct = cableType(app.cableType);
   svg.innerHTML = sheet().render({
     W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
-    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, byFinger: app.pointer === 'touch' && !taps.previewing, handle: zone().handle, draftColor: sectionColour(ct.section), draftDashed: choiceOpen(), mode: app.mode,
+    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, byFinger: app.pointer === 'touch' && !taps.previewing, handle: geometryOff() ? 0 : zone().handle, draftColor: sectionColour(ct.section), draftDashed: choiceOpen(), mode: app.mode,
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */
@@ -197,8 +197,8 @@ export function init2D(): void {
     const p: Press = { id: e.pointerId, mode: pan ? 'pan' : 'tool', role: r, track: new PressTrack(kind), sx: e.clientX, sy: e.clientY, ox0: view.ox, oy0: view.oy, wx: w.x, wy: w.y, mark: null, drag: null, right: e.button === 2, long: undefined };
     press = p;
     if (pan) return;
-    // an Изтрит Проект is only read: a drag over it moves the view, not the element
-    if (app.tool === 'select' && !app.readOnly) { const d = sh.pickDrag(w); if (d != null) p.drag = (at, start) => sh.drag(d, at, start); }
+    // an Изтрит Проект is only read, and on a phone nothing is moved (§16 т. 9): a drag moves the view, not the element
+    if (app.tool === 'select' && !app.readOnly && !geometryOff()) { const d = sh.pickDrag(w); if (d != null) p.drag = (at, start) => sh.drag(d, at, start); }
     // „Кое?“ with a long press of a mouse or a pen; the press still drags after it
     if (app.tool === 'select' && kind !== 'touch') p.long = setTimeout(() => { if (press === p && app.tool === 'select' && p.track.longPress()) offer(w, e.clientX, e.clientY); }, LONG_PRESS_MS);
     if (kind !== 'touch') app.hover = { wx: w.x, wy: w.y, snap: sh.snap(w) };

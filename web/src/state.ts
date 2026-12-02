@@ -14,6 +14,7 @@ import type { KeyRef } from './lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 import type { LiningAt, ZoneAt } from './cavity.ts';
 import type { BomBy } from './bom.ts';
+import type { SheetHeight } from './phone.ts';
 
 export type { Selection };
 
@@ -113,10 +114,16 @@ export const app = {
   pointer: 'mouse' as PointerKind,
   /** Режим писалка, as kept for the device (§16 т. 6) */
   penPref: null as PenPref,
+  /** Телефонна подредба (§16 т. 8–10): the drawing on the whole screen, only looked at, and the panel a bottom sheet */
+  phone: false,
+  /** the height of the bottom sheet in Телефонна подредба */
+  sheet: 'min' as SheetHeight,
 };
 
 /** The zones of the last pointer, px (§16 т. 3). */
 export const zone = (): Zone => ZONES[app.pointer];
+/** Nothing is drawn, moved or deleted on the drawing: Телефонна подредба is for looking and properties (§16 т. 9). */
+export const geometryOff = (): boolean => app.phone;
 /** Режим писалка is on: only the pen draws on the drawing (§16 т. 6). */
 export const penMode = (): boolean => app.penPref === 'on';
 /** Snapping is on: not turned off in the HUD and Shift is not held (§9 т. 3). */

@@ -1,7 +1,7 @@
 // The Ръководство in the „Помощ“ tab (spec #27, §15 т. 5): contents, articles,
 // search, and „Назад“ to where a link was followed from, an Обяснение included.
 import guide from 'virtual:guide';
-import { showTab } from '../panel.ts';
+import { openSide, showTab } from '../panel.ts';
 import { $, esc } from '../util.ts';
 import { searchGuide } from './build.ts';
 
@@ -28,7 +28,7 @@ function render(): void {
 function go(place: string | null, from: Back): void {
   back.push(from);
   current = place;
-  showTab('help'); $('side').classList.add('open');
+  showTab('help'); openSide();
   ($<HTMLInputElement>('gSearch')).value = '';
   render();
 }
