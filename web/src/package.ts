@@ -11,7 +11,7 @@
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { cableTypeLabel, WALL_T } from './constants.ts';
-import { breakerById, breakerLabel, circuitColour, circuitLabel, rcdOf } from './circuits.ts';
+import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from './circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
 import { deviceLabel, symbolKey } from './frames.ts';
 import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from './geometry.ts';
@@ -101,7 +101,7 @@ export function printCircuits(S: Project, checks: CheckReport): PrintCircuit[] {
     const b = breakerById(S, c.breakerId), rcd = rcdOf(S, c);
     return {
       id: c.id, name: circuitLabel(S, c), colour: circuitColour(S, c),
-      breaker: b ? breakerLabel(b) : '—', rcd: rcd ? breakerLabel(rcd) : null,
+      breaker: b ? breakerLabel(b) : '—', rcd: rcd ? rcdLabel(S, rcd, circuitPanelId(S, c)) : null,
       protection: circuitProtection(S, checks, c), noCables: !S.cables.some((x) => x.circuitId === c.id),
       cableIds: S.cables.filter((x) => x.circuitId === c.id).map((x) => x.id),
     };

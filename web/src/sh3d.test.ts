@@ -138,7 +138,7 @@ describe('importSh3d', () => {
     const { readProject } = await import('@electro/shared');
     const r = read(sh3d(BOX + '<doorOrWindow id="d" x="300" y="200" width="90" depth="10" height="210"/><doorOrWindow id="far" x="0" y="0" width="90" depth="10" height="210"/>'));
     expect(readProject(r.project)).toEqual({ ok: true, project: r.project });
-    expect(r.project).toMatchObject({ v: 15, breakers: [], circuits: [], beams: [], columns: [], holes: [], appliances: [], ceilings: [], linings: [], zones: [], devices: [], cables: [] });
+    expect(r.project).toMatchObject({ v: 16, breakers: [], circuits: [], beams: [], columns: [], holes: [], appliances: [], ceilings: [], linings: [], zones: [], devices: [], cables: [] });
   });
 
   it('says what is wrong with a file it cannot read', () => {

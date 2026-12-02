@@ -1,5 +1,5 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { amps, FRAME_SLOTS_MAX, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
+import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type CablePoint, type Frame, type ImportReport, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
@@ -21,7 +21,7 @@ import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
 import { derivedOver } from './unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
 import type { SelKind } from './validate.ts';
-import { bindNodeProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, renderBoards } from './boardsPanel.ts';
+import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, panelPropsHtml, renderBoards } from './boardsPanel.ts';
 import { breakerById, circuitById } from './circuits.ts';
 import { cableIZ, minSection, wrappedHint } from './rating.ts';
 import { cableSegments, reversePoints, setSegment } from './segments.ts';
@@ -128,6 +128,7 @@ function renderProps(): void {
       ${d.type === 'outlet' ? ipSelect(d.ip) + lampGroupRow(d) : ''}
       ${applianceRows(d)}
       ${d.type === 'box' ? boxAccessRow(d.access ?? false, boxInCavity(S, d)) : ''}
+      ${d.type === 'panel' ? panelPropsHtml(d) : ''}
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
       <div class="full row"><button id="pCable" class="primary">Нов кабел от тук</button><button id="pDel" class="danger">Изтрий</button></div></div>
@@ -147,6 +148,7 @@ function renderProps(): void {
     if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); }; bindLampGroup(el, d); }
     bindApplianceRows(el, d);
     if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
+    if (d.type === 'panel') bindPanelProps(el, d);
     if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); d.access = (e.target as HTMLInputElement).checked; commit(); };
     $('pCable').onclick = () => { app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
     $('pDel').onclick = deleteSelected;
@@ -163,6 +165,7 @@ function renderProps(): void {
       <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
       <label for="pCores">Жила</label>${unresolvedControl({ owner: 'cable', id: c.id, field: 'cores' }, `<select id="pCores">${[2, 3, 4, 5].map((n) => `<option value="${n}" ${n === c.cores ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
       <label for="pSection">Сечение</label>${unresolvedControl({ owner: 'cable', id: c.id, field: 'section' }, `<div><select id="pSection">${SECTIONS.map((v) => `<option value="${v}" ${v === c.section ? 'selected' : ''}>${esc(mm2(v))}</option>`).join('')}</select></div>`)}
+      <label for="pOuter">Външен диаметър</label><div><input type="number" id="pOuter" min="0" step="0.5" value="${c.outerDia ?? ''}" placeholder="${esc(fmtMm(outerDia(c.cores, c.section)))}"> мм <span class="small muted">${c.outerDia === undefined ? 'по таблицата' : 'зададен'}</span></div>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
       ${textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation)}
@@ -191,6 +194,8 @@ function renderProps(): void {
     $('pCores')?.addEventListener('change', (e) => { pushHistory(); c.cores = Number(val(e)); commit(); });
     // the colour goes with the сечение, unless it was set by hand
     $('pSection')?.addEventListener('change', (e) => { pushHistory(); setSection(c, Number(val(e))); commit(); });
+    // the outer diameter for В10а: set by hand, or empty for the one of the table by Жила and сечение
+    $('pOuter').onchange = (e) => { pushHistory(); const v = numIn(val(e)); if (v > 0) c.outerDia = v; else delete c.outerDia; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
     $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v)) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
@@ -367,6 +372,9 @@ function ipSelect(ip: string): string {
 const SOCKET_KINDS: Record<string, string> = { schuko: 'шуко с капачета', 'schuko-ip44': 'шуко IP44', usb: 'USB' };
 
 /** The properties of a Рамка: IP, orientation and the editor of its Модули with the places 1–5 (§7 т. 1). */
+/** A diameter in mm the Bulgarian way: „9,5“. */
+const fmtMm = (v: number) => (Number.isFinite(v) ? num(v, 1).replace(/,0$/, '') : '');
+
 function frameProps(d: Frame): string {
   const used = d.slots - freeSlots(d);
   const cells = slotCells(d).map((c, i) => {

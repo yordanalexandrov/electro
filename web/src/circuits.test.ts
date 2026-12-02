@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { amps, emptyProject, num, type Circuit, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
 import { plus, remove } from './boards.ts';
-import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, newCableCircuit, rcdOf } from './circuits.ts';
+import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, feedCycle, isFedFrom, newCableCircuit, panelIB, rcdOf, rcdsAbove, rcdsAboveBreaker } from './circuits.ts';
 
 /** A device of `type` at (x, 0); a Рамка holds one гнездо, or a ключ with `tpl` 'switch1'. */
 function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2' | 'switch1' = 'socket1'): Device {
@@ -107,6 +107,93 @@ describe('ДТЗ над Веригата', () => {
     expect(rcdOf(P, circuit(P, 'V2'))).toBeNull();
     P.breakers.find((b) => b.id === 'Q2')!.kind = 'rcbo';
     expect(rcdOf(P, circuit(P, 'V2'))?.id).toBe('Q2');
+  });
+});
+
+/**
+ * The Табло of `board()` with a подтабло T2 fed by V3 (автомат Q3 right under Q0, Kс 0,8 set on it).
+ * T2: автомат Q5 with V5 to a Рамка K2 with 2 гнезда, and автомат Q6 with V6 to a лампа L4.
+ */
+function subBoard(): Project {
+  const P = board();
+  P.devices.push({ ...dev('T2', 'panel', 6), feed: 'V3' } as Device, dev('K2', 'frame', 7, 'socket2'), dev('L4', 'light', 8));
+  const mcb = (id: string, panelId: string, parentId: string | null, In = 16) => ({ id, panelId, parentId, kind: 'mcb' as const, name: id, In, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
+  P.breakers.push(mcb('Q3', 'T', 'Q0', 25), mcb('Q5', 'T2', null), mcb('Q6', 'T2', null, 10));
+  P.circuits.push({ id: 'V3', breakerId: 'Q3', name: '', kc: 0.8 }, { id: 'V5', breakerId: 'Q5', name: '', kc: null }, { id: 'V6', breakerId: 'Q6', name: '', kc: null });
+  link(P, 'c8', 'T', 'T2', 'V3'); link(P, 'c9', 'T2', 'K2', 'V5'); link(P, 'c10', 'T2', 'L4', 'V6');
+  return P;
+}
+
+describe('Подтабло', () => {
+  // V5: 2 × 300 W × 0,6 / 230 V = 1,5652 A; V6: 15 W × 1,0 / 230 V = 0,0652 A
+  const SUB = 360 / 230 + 15 / 230;
+
+  it('has the I_B of its Вериги together, with each of them in the Обяснение', () => {
+    const P = subBoard(), ib = panelIB(P, 'T2');
+    expect(ib.value).toBeCloseTo(SUB, 6);
+    expect(ib.derivation.calc).toBe('I_B = 1,57 A + 0,07 A = 1,63 A');
+    expect(ib.derivation.inputs.map((i) => i.name)).toEqual(['Q5', 'Q6']);
+  });
+
+  it('gives its захранваща Верига the whole I_B of the подтабло: its Вериги have their Kс already', () => {
+    const P = subBoard(), ib = circuitIB(P, circuit(P, 'V3'));
+    expect(ib.value).toBeCloseTo(SUB, 6);
+    expect(ib.derivation.formula).toBe('I_B = ΣP × Kс / 230 V + ΣI_B на подтаблата');
+    expect(ib.derivation.calc).toBe('I_B = 0 W × 0,8 / 230 V + 1,63 A = 1,63 A');
+    expect(ib.derivation.inputs.map((i) => `${i.name} ${i.value}`)).toEqual(['Kс 0,8', 'U 230 V', 'Табло T2 1,63 A']);
+  });
+
+  it('takes the Kс of the захранваща Верига for its own consumers only', () => {
+    const P = subBoard(); P.devices.push(dev('K3', 'frame', 9, 'socket1')); link(P, 'c11', 'T', 'K3', 'V3');
+    // one гнездо on V3: 300 W × 0,8 / 230 V, and the подтабло in full
+    expect(circuitIB(P, circuit(P, 'V3')).value).toBeCloseTo(300 * 0.8 / 230 + SUB, 6);
+  });
+
+  it('does not go round a cycle in the feeding: the cycle is found, and the I_B stays finite', () => {
+    const P = subBoard();
+    (device(P, 'T') as Device & { feed?: string }).feed = 'V5';
+    expect(feedCycle(P, 'T')).toEqual(['T', 'T2', 'T']);
+    expect(feedCycle(P, 'T2')).toEqual(['T2', 'T', 'T2']);
+    expect(Number.isFinite(circuitIB(P, circuit(P, 'V3')).value)).toBe(true);
+    expect(Number.isFinite(panelIB(P, 'T').value)).toBe(true);
+  });
+
+  it('counts the own load of a Верига once though the cycle comes back to it', () => {
+    const P = subBoard();
+    (device(P, 'T') as Device & { feed?: string }).feed = 'V5';
+    // V5 feeds T, whose V3 feeds T2 again: V5 carries its 2 гнезда and T, but not itself a second time
+    const v5 = circuitIB(P, circuit(P, 'V5')).value, t = panelIB(P, 'T', new Set(['T2'])).value;
+    expect(v5).toBeCloseTo(600 * 0.6 / 230 + t, 6);
+  });
+
+  it('is fed from every Табло up its захранващи Вериги, and from itself', () => {
+    const P = subBoard();
+    expect([isFedFrom(P, 'T2', 'T'), isFedFrom(P, 'T2', 'T2'), isFedFrom(P, 'T', 'T2')]).toEqual([true, true, false]);
+    (device(P, 'T') as Device & { feed?: string }).feed = 'V5';
+    expect(isFedFrom(P, 'T', 'T2')).toBe(true);
+  });
+
+  it('has no cycle while it is fed from a Входно Табло', () => {
+    expect(feedCycle(subBoard(), 'T2')).toBeNull();
+  });
+
+  it('never finds a ДТЗ below as above, though a cycle in the feeding comes back to its Табло', () => {
+    const P = subBoard();
+    // T2: ДТЗ F5 at the top, the RCBO Q5 under it; T is fed from Q5, and T feeds T2 back (Л4)
+    P.breakers.push({ id: 'F5', panelId: 'T2', parentId: null, kind: 'rcd', name: 'F5', In: 40, curve: 'B', idn: 30, rcdType: 'A', poles: '2P', width: 2 });
+    Object.assign(P.breakers.find((b) => b.id === 'Q5')!, { parentId: 'F5', kind: 'rcbo' });
+    (device(P, 'T') as Device & { feed?: string }).feed = 'V5';
+    const f5 = P.breakers.find((b) => b.id === 'F5')!;
+    expect(rcdsAboveBreaker(P, f5).map((b) => b.id)).toEqual([]);
+  });
+
+  it('is protected by the ДТЗ above its захранваща Верига in the other Табло', () => {
+    const P = subBoard();
+    expect(rcdOf(P, circuit(P, 'V5'))).toBeNull();
+    circuit(P, 'V3').breakerId = 'Q1'; P.circuits = P.circuits.filter((c) => c.id !== 'V1');
+    P.breakers.find((b) => b.id === 'Q5')!.kind = 'rcbo';
+    expect(rcdsAbove(P, circuit(P, 'V5')).map((b) => b.id)).toEqual(['Q5', 'F1']);
+    expect(rcdOf(P, circuit(P, 'V6'))?.id).toBe('F1');
   });
 });
 

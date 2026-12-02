@@ -22,8 +22,9 @@ function flat(): Project {
     { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
     { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
   );
-  const mcb = (id: string) => ({ id, panelId: 't', parentId: null, kind: 'mcb' as const, name: id, In: 16, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
-  P.breakers.push(mcb('Q1'), mcb('Q2'));
+  // главен прекъсвач Q0 with a SPD and a ДТЗ 30 mA, the автомати under it (В4, В5, В10)
+  const at = (id: string, kind: 'main' | 'spd' | 'rcd' | 'mcb', parentId: string | null) => ({ id, panelId: 't', parentId, kind, name: id, In: kind === 'mcb' ? 16 : 40, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
+  P.breakers.push(at('Q0', 'main', null), at('F9', 'spd', 'Q0'), at('F1', 'rcd', 'Q0'), at('Q1', 'mcb', 'F1'), at('Q2', 'mcb', 'F1'));
   P.circuits.push({ id: 'V1', breakerId: 'Q1', name: 'Контакти', kc: null }, { id: 'V2', breakerId: 'Q2', name: 'Осветление', kc: null });
   P.cables.push(
     // down from the panel, along the belt over the floor and up to the Рамка (Т1, Т2)
@@ -321,9 +322,9 @@ describe('Пакет за изпълнение: листове по Стаи', (
  */
 function wired(P: Project): Project {
   const q1 = P.breakers.find((b) => b.id === 'Q1')!, q2 = P.breakers.find((b) => b.id === 'Q2')!;
-  P.breakers.unshift({ ...q1, id: 'F1', kind: 'rcd', name: 'F1', In: 40, idn: 30, width: 2 });
+  // the flat has the ДТЗ F1 40 A / 30 mA over both автомати already
   q1.parentId = 'F1';
-  q2.In = 10;
+  q2.parentId = 'Q0'; q2.In = 10;
   const [v1, v2] = P.circuits as [Circuit, Circuit];
   Object.assign(v1, { kc: 1, color: '#00aa00' });
   Object.assign(v2, { kc: 1, color: '#aa00aa' });
@@ -345,6 +346,15 @@ describe('Пакет за изпълнение: Веригите от модел
       { id: 'V1', name: 'Q1 Контакти', colour: '#00aa00', breaker: 'Q1 · автомат B16', rcd: 'F1 · ДТЗ 40 A / 30 mA A', protection: expect.objectContaining({ text: '1,3 A ≤ 16 A ≤ 23 A', verdict: 'ok' }), noCables: false, cableIds: ['c1'] },
       { id: 'V2', name: 'Q2 Осветление', colour: '#aa00aa', breaker: 'Q2 · автомат B10', rcd: null, protection: expect.objectContaining({ text: '0,07 A ≤ 10 A ≤ 16,5 A', verdict: 'ok' }), noCables: false, cableIds: ['c2'] },
     ]);
+  });
+
+  it('names the Табло of a ДТЗ in another one, above a подтабло', () => {
+    const P = wired(flat());
+    P.devices.push({ id: 't2', type: 'panel', name: 'Т2', wallId: null, x: 1, y: 1, z: null, feed: 'V1' });
+    P.breakers.push({ id: 'Q7', panelId: 't2', parentId: null, kind: 'mcb', name: 'Q7', In: 10, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
+    P.circuits.push({ id: 'V7', breakerId: 'Q7', name: 'Склад', kc: null });
+    expect(printCircuits(P, checkReport(P)).find((v) => v.id === 'V7')!.rcd).toBe('F1 · ДТЗ 40 A / 30 mA A, в Табло Т1');
+    expect(printCircuits(P, checkReport(P)).find((v) => v.id === 'V1')!.rcd).toBe('F1 · ДТЗ 40 A / 30 mA A');
   });
 
   it('gives a Верига without a kept colour the same one as the Plan does', () => {

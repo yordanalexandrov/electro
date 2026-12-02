@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, readProject, type Project } from '@electro/shared';
-import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, removePanel, setBreakerKind } from './boards.ts';
+import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, removePanel, setBreakerKind, setFeed } from './boards.ts';
 
 /** A Project with the Табло T and a кутия B, joined by a Cable c1, and the кутия by c2 to a lamp. */
 function project(): Project {
@@ -139,5 +139,26 @@ describe('„✕“', () => {
     P.devices = P.devices.filter((d) => d.id !== 'T');
     removePanel(P, 'T');
     expect([P.breakers, P.circuits, P.cables[1]!.circuitId]).toEqual([[], [], null]);
+  });
+
+  it('on the захранваща Верига of a подтабло makes it a Входно Табло', () => {
+    const { P, rcd, circuit } = built();
+    P.devices.push({ id: 'T2', type: 'panel', name: 'Т2', wallId: null, x: 3, y: 0, z: null, feed: circuit.id });
+    remove(P, { kind: 'breaker', id: rcd.id });
+    expect(P.devices.find((d) => d.id === 'T2')).not.toHaveProperty('feed');
+    valid(P);
+  });
+});
+
+describe('the захранване of a Табло', () => {
+  it('drops the захранващ кабел when the Табло becomes a подтабло, so it does not come back without a feed', () => {
+    const { P, circuit } = built();
+    P.devices.push({ id: 'T2', type: 'panel', name: 'Т2', wallId: null, x: 3, y: 0, z: null, supplyLength: 12, supplySection: 4 });
+    setFeed(P, 'T2', circuit.id);
+    expect(P.devices.find((d) => d.id === 'T2')).toMatchObject({ feed: circuit.id });
+    setFeed(P, 'T2', null);
+    const t2 = P.devices.find((d) => d.id === 'T2')!;
+    expect(['feed', 'supplyLength', 'supplySection'].filter((k) => k in t2)).toEqual([]);
+    valid(P);
   });
 });

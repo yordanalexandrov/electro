@@ -1,4 +1,4 @@
-// Project document, schema v15. Plan coordinates in metres:
+// Project document, schema v16. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -141,7 +141,17 @@ const PlacedSchema = z.object({
 });
 
 export const DeviceSchema = z.discriminatedUnion('type', [
-  PlacedSchema.extend({ type: z.literal('panel') }),
+  /**
+   * Табло (§5, §6 т. 2): a подтабло has the Верига of another Табло that feeds it (`feed`); a Входно Табло
+   * has none, and its захранващ кабел is a field, without a Трасе: its length, m, and its сечение, mm²,
+   * absent until entered.
+   */
+  PlacedSchema.extend({
+    type: z.literal('panel'),
+    feed: z.string().optional(),
+    supplyLength: z.number().nonnegative().optional(),
+    supplySection: z.number().refine(isSection, { message: `Сечението е едно от ${SECTIONS.join('; ').replace(/\./g, ',')} mm².` }).optional(),
+  }),
   /** Разклонителна кутия; one in an Окачен таван or an Обшивка needs „с ревизионен отвор“ (К5), absent is without */
   PlacedSchema.extend({ type: z.literal('box'), access: z.boolean().optional() }),
   /** Рамка: the point of mounting, with places (1–5) for its Модули. Cables reach the Рамка, not the Модули. */
@@ -241,6 +251,8 @@ export const CableSchema = z.object({
    * missing is „в мазилка“ in a тръба, and those past the last point mean nothing (`cableSegments`).
    */
   segments: z.array(CableSegmentSchema).default([]),
+  /** the outer diameter, mm, set by hand; absent, it comes from the table by Жила and сечение (`outerDia`) */
+  outerDia: z.number().positive().optional(),
   color: z.string(),
   /** the Верига the Cable is on; null until it is put on one (spec #27, §5.3) */
   circuitId: z.string().nullable().default(null),
@@ -286,6 +298,8 @@ export const BreakerSchema = z.object({
   idn: z.number().positive().default(30),
   /** тип на ДТЗ: AC или A */
   rcdType: z.enum(['AC', 'A']).default('A'),
+  /** закъснение на ДТЗ: absent is обикновена, `S` селективна (В10б); only a ДТЗ or RCBO reads it */
+  rcdDelay: z.enum(['S']).optional(),
   poles: z.enum(['1P', '1P+N', '2P']).default('1P+N'),
   /** ширина в DIN модули; по подразбиране автомат 1, останалите 2 */
   width: z.int().min(1).optional(),
@@ -676,6 +690,8 @@ export const ProjectSchema = z.object({
   });
   const circuits = new Set(p.circuits.map((c) => c.id));
   p.cables.forEach((c, i) => { if (c.circuitId !== null) requireRef(circuits, 'Верига', c.circuitId, ['cables', i, 'circuitId']); });
+  // a подтабло is fed by a Верига that exists; a cycle in the feeding is Л4, not an error of the document (§6 т. 2)
+  p.devices.forEach((d, i) => { if (d.type === 'panel' && d.feed !== undefined) requireRef(circuits, 'Верига', d.feed, ['devices', i, 'feed']); });
   // a lamp and a Клавиш are in an Осветителна група of the document, or in none (§7 т. 3)
   const groups = new Set(p.groups.map((g) => g.id));
   p.devices.forEach((d, i) => {

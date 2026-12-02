@@ -1,13 +1,13 @@
 // The tab „Табла“ of the side panel (spec #27, §6 т. 6): the tree of every Табло with
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
-import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
-import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, type BoardNode } from './boards.ts';
+import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, mm2, num, SECTIONS, SUPPLY_MIN_MM2, type Breaker, type Circuit, type Device } from '@electro/shared';
+import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, setFeed, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
-  circuitKc, circuitKind, circuitLabel, deviceCircuits, rcdOf,
+  circuitKc, circuitKind, circuitLabel, circuitPanelId, deviceCircuits, fedPanels, feedOf, isFedFrom, panelIB, rcdLabel, rcdOf,
 } from './circuits.ts';
-import { textRow } from './explanation.ts';
+import { calcRow, textRow } from './explanation.ts';
 import { circuitIZ } from './rating.ts';
 import { derivedOver } from './unresolved.ts';
 import { circuitProtection, protectionVerdict } from './validate.ts';
@@ -50,7 +50,10 @@ function panelTree(d: Device): string {
     const label = r.kind === 'breaker' ? esc(breakerLabel(r.breaker)) : `<span class="swatch" style="background:${circuitColour(S, r.circuit)}"></span>Верига ${esc(circuitLabel(S, r.circuit))}`;
     return row(node, label, r.depth + 1);
   });
-  return `<div class="tree" role="tree" aria-label="Табло ${esc(d.name)}">${row({ kind: 'panel', id: d.id }, `<b>Табло ${esc(d.name)}</b>`, 0)}${rows.join('')}</div>`;
+  // a подтабло shows its захранваща Верига; its I_B, with the Обяснение, is in its properties (§6 т. 6)
+  const feed = feedOf(S, d.id);
+  const fed = feed ? ` <span class="small muted">← Верига ${esc(circuitLabel(S, feed))}</span>` : '';
+  return `<div class="tree" role="tree" aria-label="Табло ${esc(d.name)}">${row({ kind: 'panel', id: d.id }, `<b>Табло ${esc(d.name)}</b>${fed}`, 0)}${rows.join('')}</div>`;
 }
 
 function row(node: BoardNode, label: string, depth: number): string {
@@ -85,7 +88,8 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
       ${shows('In') ? `<label for="bIn">I_n</label>${unresolvedControl(field('In'), `<div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>`)}` : ''}
       ${shows('curve') ? `<label for="bCurve">Характеристика</label>${unresolvedControl(field('curve'), `<select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>`)}` : ''}
       ${shows('idn') ? `<label for="bIdn">I_Δn</label>${unresolvedControl(field('idn'), `<div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>`)}
-        <label for="bType">Тип</label><select id="bType">${opt(['AC', 'A'] as const, b.rcdType)}</select>` : ''}
+        <label for="bType">Тип</label><select id="bType">${opt(['AC', 'A'] as const, b.rcdType)}</select>
+        <label for="bDelay">Закъснение</label><select id="bDelay">${opt(['general', 'S'] as const, b.rcdDelay ?? 'general', (v) => (v === 'S' ? 'S (селективна)' : 'обикновена'))}</select>` : ''}
       <label for="bPoles">Полюси</label><select id="bPoles">${opt(['1P', '1P+N', '2P'] as const, b.poles)}</select>
       <label for="bWidth">Ширина</label><div><input type="number" id="bWidth" min="1" step="1" value="${b.width}"> DIN модула</div>
       <label>Табло</label><div>${esc(devById(S, b.panelId)?.name ?? '?')}</div>
@@ -96,7 +100,7 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
   const kindWords = (k: ReturnType<typeof circuitKind>['value']) => (k ? CIRCUIT_KINDS[k] : 'без консуматори');
   const name = circuitName(S, c), kind = derivedOver(S, c.id, ['power'], () => circuitKind(S, c), kindWords), rcd = rcdOf(S, c), devs = circuitDevices(S, c);
   const ib = derivedOver(S, c.id, ['power'], () => circuitIB(S, c), amps);
-  const iz = circuitIZ(S, c) && derivedOver(S, c.id, ['section'], () => circuitIZ(S, c)!, amps), pr = circuitProtection(S, app.checks, c);
+  const iz = circuitIZ(S, c) && derivedOver(S, c.id, ['section'], () => circuitIZ(S, c)!, amps), pr = circuitProtection(S, app.checks, c), fed = fedPanels(S, c);
   // the Kс the Верига takes while none is set on it, as I_B takes it
   const kcDefault = circuitKc(S, { ...c, kc: null }).value;
   return `<h3><span class="swatch" style="background:${circuitColour(S, c)}"></span>Верига ${esc(circuitLabel(S, c))}</h3><div class="props">
@@ -108,7 +112,8 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
     ${textRow('ib:' + c.id, 'I_B', ib.text, ib.derivation)}
     ${iz ? textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation) : '<label>I_Z</label><div class="muted">няма Кабели</div>'}
     ${textRow('prot:' + c.id, 'I_B ≤ I_n ≤ I_Z', `${pr.text} ${protectionVerdict(pr)}`, pr.derivation)}
-    <label>ДТЗ</label><div>${rcd ? esc(breakerLabel(rcd)) : '<span class="pill warn">няма</span>'}</div>
+    <label>ДТЗ</label><div>${rcd ? esc(rcdLabel(S, rcd, circuitPanelId(S, c))) : '<span class="pill warn">няма</span>'}</div>
+    ${fed.length ? `<label>Захранва</label><div>${fed.map((d) => `<button class="pill" data-dev="${esc(d.id)}">Табло ${esc(d.name)}</button>`).join(' ')}</div>` : ''}
     <label>Устройства</label><div>${devs.length ? devs.map((d) => `<button class="pill" data-dev="${esc(d.id)}">${esc(d.name)}</button>`).join(' ') : '<span class="muted">няма</span>'}</div>
     <div class="full row"><button id="vDel" class="danger">Изтрий Веригата</button></div></div>
     <p class="small muted">Устройствата и Видът идват от Кабелите на Веригата: сменете Веригата на Кабел в свойствата му. I_Z е по най-слабия Кабел на Веригата, а неговото по най-лошия му Участък.</p>`;
@@ -124,6 +129,7 @@ export function bindNodeProps(el: HTMLElement, sel: { kind: 'breaker' | 'circuit
     on('bCurve', (e) => { b.curve = val(e) === 'C' ? 'C' : 'B'; });
     on('bIdn', (e) => { const v = numIn(val(e)); if (v > 0) b.idn = v; });
     on('bType', (e) => { b.rcdType = val(e) === 'AC' ? 'AC' : 'A'; });
+    on('bDelay', (e) => { if (val(e) === 'S') b.rcdDelay = 'S'; else delete b.rcdDelay; });
     on('bPoles', (e) => { const v = val(e); if (v === '1P' || v === '1P+N' || v === '2P') b.poles = v; });
     on('bWidth', (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) b.width = v; });
     el.querySelector<HTMLElement>('#bDel')!.onclick = () => change(() => { remove(S, sel); app.sel = null; });
@@ -136,6 +142,30 @@ export function bindNodeProps(el: HTMLElement, sel: { kind: 'breaker' | 'circuit
   el.querySelector<HTMLElement>('#vDel')!.onclick = () => change(() => { remove(S, sel); app.sel = null; });
 }
 function toastRefused(): void { openModal(`<h2>Видът не е сменен</h2><p>Под Апарата има Апарати или Вериги, които новият вид не може да държи: Апарати стоят под главен прекъсвач или ДТЗ, а Вериги — на автомат или RCBO.</p><div class="row"><button id="mOk" class="primary">Добре</button></div>`); $('mOk').onclick = closeModal; }
+
+/**
+ * The захранване of a Табло in its properties (§5, §6 т. 2): the захранваща Верига of a подтабло, with
+ * the I_B of the подтабло, or the захранващ кабел of a Входно Табло, its length and сечение.
+ */
+export function panelPropsHtml(d: Extract<Device, { type: 'panel' }>): string {
+  // not a Верига of this Табло or of one it feeds, down the line: that would close a cycle (Л4); the current one stays
+  const S = app.S;
+  const options = S.circuits.filter((c) => c.id === d.feed || !isFedFrom(S, circuitPanelId(S, c), d.id)).map((c) => `<option value="${esc(c.id)}" ${c.id === d.feed ? 'selected' : ''}>Верига ${esc(circuitLabel(S, c))} (Табло ${esc(devById(S, circuitPanelId(S, c))?.name ?? '?')})</option>`);
+  const feed = feedOf(S, d.id);
+  const ib = panelIB(S, d.id);
+  const supply = feed ? calcRow('panelib:' + d.id, 'I_B', ib, 'A')
+    : `<label for="pSupLen">Захранващ кабел</label><div><input type="number" id="pSupLen" min="0" step="0.5" value="${d.supplyLength ?? ''}" placeholder="дължина"> м</div>
+      <label for="pSupSec">Сечение</label><div><select id="pSupSec"><option value="" ${d.supplySection === undefined ? 'selected' : ''}>не е въведено</option>${SECTIONS.map((v) => `<option value="${v}" ${v === d.supplySection ? 'selected' : ''}>${mm2(v)}</option>`).join('')}</select> <span class="small muted">поне ${mm2(SUPPLY_MIN_MM2)}</span></div>`;
+  return `<label for="pFeed">Захранване</label><select id="pFeed"><option value="" ${feed ? '' : 'selected'}>Входно Табло</option>${options.join('')}</select>
+    ${supply}`;
+}
+export function bindPanelProps(el: HTMLElement, d: Extract<Device, { type: 'panel' }>): void {
+  const val = (e: Event) => (e.target as HTMLInputElement).value;
+  const on = (id: string, fn: (e: Event) => unknown) => { const x = el.querySelector<HTMLElement>('#' + id); if (x) x.onchange = (e) => change(() => fn(e)); };
+  on('pFeed', (e) => setFeed(app.S, d.id, val(e) || null));
+  on('pSupLen', (e) => { const v = numIn(val(e)); if (Number.isFinite(v) && v >= 0) d.supplyLength = v; else delete d.supplyLength; });
+  on('pSupSec', (e) => { const v = parseFloat(val(e)); if ((SECTIONS as readonly number[]).includes(v)) d.supplySection = v; else delete d.supplySection; });
+}
 
 /** The Верига of a device in its properties: computed from its Cables, with its Обяснение (§6 т. 3). */
 export function deviceCircuitRow(d: Device): string {

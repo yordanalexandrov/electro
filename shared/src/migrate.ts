@@ -82,6 +82,11 @@ export const MIGRATIONS: Migrations = {
   // v14 → v15 (spec #27, §11): Апарати, Кабели and Уреди may keep Нерешени стойности, none yet. The
   // field is optional, so nothing moves; the version goes up so an older app does not drop them.
   14: (d) => d,
+  // v15 → v16 (spec #27, §5, §6 т. 2): a Табло may be a подтабло, fed by a Верига of another, and a
+  // Входно Табло may have its захранващ кабел; a ДТЗ may be selective (S) and a Кабел may have its outer
+  // diameter set by hand. All are optional: every Табло stays a Входно Табло, every ДТЗ обикновена, and
+  // every Кабел takes its diameter from the table. Nothing to move.
+  15: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

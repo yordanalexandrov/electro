@@ -54,3 +54,31 @@ export function izFromTable(section: number, method: LayingMethod): number {
   const i = (SECTIONS as readonly number[]).indexOf(section);
   return i < 0 ? NaN : TABLE[method][i]!;
 }
+
+/**
+ * The outer diameter of a многожилен Кабел, mm, by Жила (2–5) and сечение, in the order of `SECTIONS`:
+ * the usual values for NYM-J and СВТ in the makers' catalogues, rounded to 0,5 mm. The app uses it for
+ * the outer section of a Кабел through an Отвор (К7).
+ */
+const OUTER_DIA: Record<2 | 3 | 4 | 5, readonly number[]> = {
+  2: [8, 9, 11, 12, 14, 17, 20, 22],
+  3: [8.5, 9.5, 11.5, 12.5, 15, 18, 22, 24.5],
+  4: [9, 10.5, 12.5, 14, 17, 20, 24, 27],
+  5: [10, 11.5, 13.5, 15, 18.5, 22, 27, 30],
+};
+/** Where the outer diameters come from, as the Обяснение names it. */
+export const OUTER_DIA_SOURCE = 'ориентировъчно, по каталозите на производителите за NYM-J и СВТ';
+/** The outer diameter of a Кабел, mm; NaN for Жила or a сечение the table does not have. */
+export function outerDia(cores: number, section: number): number {
+  const row = OUTER_DIA[cores as 2 | 3 | 4 | 5], i = (SECTIONS as readonly number[]).indexOf(section);
+  return row && i >= 0 ? row[i]! : NaN;
+}
+
+/** The source of the коефициент за групиране. */
+export const GROUPING_SOURCE = 'IEC 60364-5-52, табл. B.52.17, ред 1 (снопове във въздуха, по повърхност, вградени или в тръба)';
+/** The коефициент за групиране by the number of Вериги side by side: IEC 60364-5-52, table B.52.17, item 1. */
+const GROUPING: readonly (readonly [number, number])[] = [[1, 1], [2, 0.8], [3, 0.7], [4, 0.65], [5, 0.6], [6, 0.57], [7, 0.54], [8, 0.52], [9, 0.5], [12, 0.45], [16, 0.41], [20, 0.38]];
+/** The коефициент за групиране of `n` Вериги in one трасе; between two rows of the table, the one for more Вериги. */
+export function groupingFactor(n: number): number {
+  return (GROUPING.find(([k]) => k >= n) ?? GROUPING[GROUPING.length - 1]!)[1];
+}

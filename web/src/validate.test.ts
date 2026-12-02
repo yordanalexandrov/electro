@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { checkById, emptyProject as newProject, readProject, sampleProject, type Device, type Project } from '@electro/shared';
+import { checkById, emptyProject as newProject, readProject, sampleProject, type Breaker, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
-import { acceptDeviation, checkMarks, checkReport, validate } from './validate.ts';
+import { acceptDeviation, checkMarks, checkReport, setWarningOff, validate } from './validate.ts';
 
 /** A device of `type` at the origin; a Рамка holds one гнездо, or a ключ with `tpl` 'switch1', 30 cm high. */
 function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 'switch1' = 'socket1'): Device {
@@ -11,16 +11,23 @@ function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 's
   if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
 }
-/** An empty Project whose Табло `t` (not placed yet) has the автомати Q1 and Q2 with the Вериги V and V2. */
+/** An Апарат of `kind` in the Табло `panelId`; B16, or 40 A for a главен прекъсвач and a ДТЗ 30 mA тип A. */
+const breaker = (id: string, kind: Breaker['kind'], parentId: string | null, panelId = 't') =>
+  ({ id, panelId, parentId, kind, name: id, In: kind === 'mcb' || kind === 'rcbo' ? 16 : 40, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
+/**
+ * An empty Project whose Табло `t` (not placed yet) has главен прекъсвач Q0 with a SPD F9 and a ДТЗ F1 under it,
+ * and under F1 the автомати Q1 and Q2 with the Вериги V and V2.
+ */
 function emptyProject(): Project {
   const P = newProject();
-  const mcb = (id: string) => ({ id, panelId: 't', parentId: null, kind: 'mcb' as const, name: id, In: 16, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
-  P.breakers.push(mcb('Q1'), mcb('Q2'));
+  P.breakers.push(breaker('Q0', 'main', null), breaker('F9', 'spd', 'Q0'), breaker('F1', 'rcd', 'Q0'), breaker('Q1', 'mcb', 'F1'), breaker('Q2', 'mcb', 'F1'));
   P.circuits.push({ id: 'V', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q2', name: '', kc: null });
   return P;
 }
 const link = (P: Project, id: string, a: string, b: string, circuitId: string | null = 'V') =>
   P.cables.push({ id, name: id, kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId, points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }] });
+/** The автомат Q1, on which the Верига V hangs. */
+const q1 = (P: Project) => P.breakers.find((b) => b.id === 'Q1')!;
 const found = (P: Project) => validate(P).map((f) => `${f.check} ${f.name}`);
 
 /** A panel, a box with one cable (Л16), and a Рамка without a cable (Л15). */
@@ -64,7 +71,8 @@ describe('Проверки', () => {
     link(P, 'c1', 't', 'b', 'V2'); link(P, 'c2', 'b', 'k1', 'V'); link(P, 'c3', 'b', 'k2', 'V2');
     // V from another Табло is not V from its own
     link(P, 'c4', 't2', 'k2', 'V');
-    expect(found(P)).toEqual(['Л1 c2', 'Л1 c4', 'Л2 Рамка К2']);
+    // Т2 is a Входно Табло without a SPD (В10в), which is not looked at here
+    expect(found(P).filter((f) => !f.startsWith('В10в'))).toEqual(['Л1 c2', 'Л1 c4', 'Л2 Рамка К2']);
   });
 
   describe('сечение и защита (В1, В2, В3)', () => {
@@ -85,7 +93,7 @@ describe('Проверки', () => {
     it('find 1,5 mm² to a контакт (В1), and I_n over I_Z (В2) on the Верига', () => {
       const P = socket(1.5);
       expect(detail(P, 'В1')).toEqual([['c1', '1,5 mm² < 2,5 mm²']]);
-      P.cables[0]!.section = 2.5; P.breakers[0]!.In = 25;
+      P.cables[0]!.section = 2.5; q1(P).In = 25;
       expect(validate(P)).toEqual([{ check: 'В2', sel: { kind: 'circuit', id: 'V' }, name: 'Верига Q1 Контакти', detail: 'I_n 25 A > I_Z 23 A' }]);
     });
 
@@ -94,7 +102,7 @@ describe('Проверки', () => {
       // the Участък runs over an Окачен таван with вата: in the изолация unless „над изолацията“ is kept
       P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]], h: 2.4, insulation: true });
       P.cables[0]!.segments = [{ place: 'insulation', conduit: false }];
-      P.breakers[0]!.In = 20;
+      q1(P).In = 20;
       expect(detail(P, 'В2')).toEqual([['Верига Q1 Контакти', 'I_n 20 A > I_Z 19,5 A']]);
     });
 
@@ -102,7 +110,7 @@ describe('Проверки', () => {
       const P = emptyProject();
       P.devices.push(dev('t', 'panel', 'Т1'), dev('l', 'light', 'Л1'));
       link(P, 'c1', 't', 'l');
-      P.breakers[0]!.In = 20;
+      q1(P).In = 20;
       expect(detail(P, 'В3')).toEqual([['Верига Q1 Осветление', '20 A > 16 A']]);
     });
   });
@@ -641,5 +649,171 @@ describe('В9: Уред над 2 kW на отделна Верига', () => {
     const P = flat(); P.appliances[1]!.power = 2000; P.devices.push(dev('l1', 'light', 'Л1')); link(P, 'c3', 'i1', 'l1', null);
     P.cables.find((c) => c.id === 'c1')!.circuitId = null;
     expect(v9(P)).toEqual([]);
+  });
+});
+
+describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10в)', () => {
+  /**
+   * Табло t: Q1 (B16 under the ДТЗ F1) feeds the Рамка К1 on V, and Q2 (B16 under F1) feeds on V2 the подтабло t2.
+   * t2: the автомат Q5 (B10) right in the Табло, with V5 to the лампа Л1.
+   */
+  function sub(): Project {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('k', 'frame', 'К1'), { ...dev('t2', 'panel', 'Т2'), feed: 'V2' } as Device, dev('l', 'light', 'Л1'));
+    P.breakers.push({ ...breaker('Q5', 'mcb', null, 't2'), In: 10 });
+    P.circuits.push({ id: 'V5', breakerId: 'Q5', name: '', kc: null });
+    link(P, 'c1', 't', 'k'); link(P, 'c2', 't', 't2', 'V2'); link(P, 'c3', 't2', 'l', 'V5');
+    return P;
+  }
+  const at = (P: Project, check: string) => validate(P).filter((f) => f.check === check).map((f) => [f.name, f.detail ?? '']);
+  const b = (P: Project, id: string) => P.breakers.find((x) => x.id === id)!;
+  const panel = (P: Project, id: string) => P.devices.find((d) => d.id === id) as Extract<Device, { type: 'panel' }>;
+
+  it('pass for a подтабло fed from under a ДТЗ 30 mA, with the SPD in the Входно Табло', () => {
+    // the lamp Л1 is in no Осветителна група (Л5), which is not looked at here
+    expect(validate(sub()).filter((f) => f.check !== 'Л5')).toEqual([]);
+  });
+
+  it('find a cycle in the feeding on every Табло in it (Л4)', () => {
+    const P = sub(); panel(P, 't').feed = 'V5';
+    expect(at(P, 'Л4')).toEqual([['Табло Т1', 'Т1 → Т2 → Т1'], ['Табло Т2', 'Т2 → Т1 → Т2']]);
+  });
+
+  it('find a захранващ кабел of the Входно Табло under 6 mm² (В1), and pass it at 6 mm² or not entered', () => {
+    const P = sub();
+    expect(at(P, 'В1')).toEqual([]);
+    panel(P, 't').supplySection = 4;
+    expect(validate(P).filter((f) => f.check === 'В1')).toEqual([{ check: 'В1', sel: { kind: 'device', id: 't' }, name: 'Табло Т1', detail: '4 mm² < 6 mm²' }]);
+    panel(P, 't').supplySection = 6;
+    expect(at(P, 'В1')).toEqual([]);
+  });
+
+  it('find контакти and подово отопление without a ДТЗ 30 mA (В4), with the ДТЗ that is too coarse', () => {
+    const P = sub();
+    b(P, 'Q1').parentId = 'Q0';
+    expect(at(P, 'В4')).toEqual([['Верига Q1 Контакти', 'контакти: няма ДТЗ']]);
+    b(P, 'F1').idn = 100; b(P, 'Q1').parentId = 'F1';
+    expect(at(P, 'В4')).toEqual([['Верига Q1 Контакти', 'контакти: ДТЗ F1 100 mA > 30 mA']]);
+    P.devices.push({ ...dev('i', 'outlet', 'И1'), appliance: 'u1' } as Device);
+    P.appliances.push({ id: 'u1', name: 'Подово отопление', template: 'floorHeating', power: 1000 });
+    link(P, 'c4', 't', 'i', 'V2');
+    expect(at(P, 'В4')).toEqual([['Верига Q1 Контакти', 'контакти: ДТЗ F1 100 mA > 30 mA'], ['Верига Q2 Специална', 'подово отопление: ДТЗ F1 100 mA > 30 mA']]);
+  });
+
+  it('find lighting without a ДТЗ 30 mA as a Предупреждение (В5), also in a подтабло fed from outside every ДТЗ', () => {
+    const P = sub();
+    b(P, 'Q2').parentId = 'Q0';
+    expect(at(P, 'В5')).toEqual([['Верига Q5 Осветление', 'осветление: няма ДТЗ']]);
+    expect(at(P, 'В4')).toEqual([]);
+  });
+
+  it('find every Верига with a consumer in the баня without a ДТЗ 30 mA (В5)', () => {
+    const P = sub();
+    b(P, 'Q2').parentId = 'Q0';
+    P.layout.rooms.push({ id: 'r1', name: 'Баня', kind: 'bathroom', bonding: true, pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]] });
+    expect(at(P, 'В5')).toEqual([['Верига Q5 Осветление Баня', 'осветление, баня: няма ДТЗ']]);
+  });
+
+  it('find a ДТЗ of тип AC (В6) on the Апарат', () => {
+    const P = sub(); b(P, 'F1').rcdType = 'AC';
+    expect(validate(P).filter((f) => f.check === 'В6')).toEqual([{ check: 'В6', sel: { kind: 'breaker', id: 'F1' }, name: 'Апарат F1', detail: 'тип AC' }]);
+  });
+
+  it('find over 25 A of I_B behind one ДТЗ (В7), the подтабло counted through its захранваща Верига', () => {
+    const P = sub();
+    // К1: 1 гнездо × 9 000 W × 0,6 / 230 V = 23,48 A, and Л1 on t2: 15 W → 0,07 A
+    P.settings.socketPower = 9000;
+    expect(at(P, 'В7')).toEqual([]);
+    // Л1 at 4 000 W: 17,39 A more through V2
+    (P.devices.find((d) => d.id === 'l') as Extract<Device, { type: 'light' }>).power = 4000;
+    expect(at(P, 'В7')).toEqual([['Апарат F1', '40,87 A > 25 A']]);
+  });
+
+  it('leave out of В7 a ДТЗ over 30 mA, which is not there for people', () => {
+    const P = sub(); P.settings.socketPower = 9000;
+    (P.devices.find((d) => d.id === 'l') as Extract<Device, { type: 'light' }>).power = 4000;
+    b(P, 'F1').idn = 300;
+    expect(at(P, 'В7')).toEqual([]);
+  });
+
+  it('name the Табло of a ДТЗ in another one (В4)', () => {
+    const P = sub(); b(P, 'F1').idn = 100;
+    P.devices.push(dev('k5', 'frame', 'К5')); link(P, 'c5', 't2', 'k5', 'V5');
+    expect(at(P, 'В4')).toEqual([['Верига Q1 Контакти', 'контакти: ДТЗ F1 100 mA > 30 mA'], ['Верига Q5 Контакти', 'контакти: ДТЗ F1 (Табло Т1) 100 mA > 30 mA']]);
+  });
+
+  it('find more контакти on a Верига than NF C 15-100 allows (В8), unless В8 is turned off', () => {
+    const P = sub();
+    for (let i = 2; i <= 5; i++) { P.devices.push(dev('k' + i, 'frame', 'К' + i)); link(P, 'ck' + i, 'k', 'k' + i); }
+    for (const d of P.devices) if (d.type === 'frame') { d.slots = 2; d.modules = [{ kind: 'socket', size: 1, socket: 'schuko' }, { kind: 'socket', size: 1, socket: 'schuko' }]; }
+    expect(at(P, 'В8')).toEqual([]);
+    for (const c of P.cables) if (c.circuitId === 'V') c.section = 1.5;
+    expect(at(P, 'В8')).toEqual([['Верига Q1 Контакти', '10 > 8 на 1,5 mm²']]);
+    // the setting „В8 по NF C 15-100“ and the list of Предупреждения turn off the same В8, once
+    setWarningOff(P, 'В8', true); setWarningOff(P, 'В8', true);
+    expect(P.settings.disabledWarnings).toEqual(['В8']);
+    expect(checkReport(P).warnings.filter((w) => w.check.id === 'В8')).toEqual([]);
+    setWarningOff(P, 'В8', false);
+    expect(checkReport(P).warnings.map((w) => w.check.id)).toContain('В8');
+  });
+
+  it('find a Входно Табло without a SPD (В10в), but not a подтабло', () => {
+    const P = sub(); P.breakers = P.breakers.filter((x) => x.id !== 'F9');
+    expect(at(P, 'В10в')).toEqual([['Табло Т1', 'няма SPD']]);
+  });
+
+  it('find a подтабло whose захранващ автомат is not over every автомат in it (В10б)', () => {
+    const P = sub(); b(P, 'Q5').In = 16;
+    expect(at(P, 'В10б')).toEqual([['Табло Т2', 'Q2 (Табло Т1) 16 A ≤ Q5 16 A']]);
+  });
+
+  it('find a ДТЗ under one that is not S with 3 × its I_Δn (В10б), and pass it under a 100 mA S', () => {
+    const P = sub();
+    P.breakers.push(breaker('F5', 'rcd', null, 't2')); b(P, 'Q5').parentId = 'F5';
+    expect(validate(P).filter((f) => f.check === 'В10б')).toEqual([{ check: 'В10б', sel: { kind: 'breaker', id: 'F5' }, name: 'Апарат F5', detail: 'над нея F1 (Табло Т1) 30 mA, обикновена: нужна е S с I_Δn ≥ 90 mA' }]);
+    b(P, 'F1').idn = 300;
+    expect(at(P, 'В10б')).toEqual([['Апарат F5', 'над нея F1 (Табло Т1) 300 mA, обикновена: нужна е S с I_Δn ≥ 90 mA']]);
+    b(P, 'F1').rcdDelay = 'S'; b(P, 'F1').idn = 60;
+    expect(at(P, 'В10б')).toEqual([['Апарат F5', 'над нея F1 (Табло Т1) 60 mA, S: нужна е S с I_Δn ≥ 90 mA']]);
+    b(P, 'F1').idn = 100;
+    expect(at(P, 'В10б')).toEqual([]);
+  });
+
+  /** Табло t feeds Л1 at x = 5 on V (B10) and Л2 at (5, y) on V2 (B16), both 3 × 1,5 mm², D = 8,5 mm. */
+  function twoRuns(y: number): Project {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), { ...dev('l1', 'light', 'Л1'), x: 5 } as Device, { ...dev('l2', 'light', 'Л2'), x: 5, y } as Device);
+    link(P, 'c1', 't', 'l1', 'V'); link(P, 'c2', 't', 'l2', 'V2');
+    for (const c of P.cables) c.section = 1.5;
+    b(P, 'Q1').In = 10;
+    return P;
+  }
+
+  it('find Вериги in a common трасе whose автомат is over k × I_Z (В10а): a gap under 2 × D', () => {
+    // 2 cm apart at the far end: under D + 2D = 25,5 mm all the way
+    // 1,5 mm² in a тръба в мазилка: I_Z 16,5 A (B2); two Вериги: k = 0,8
+    expect(at(twoRuns(0.02), 'В10а')).toEqual([['Верига Q2 Осветление', '2 Вериги в общо трасе: I_n 16 A > 0,8 × 16,5 A = 13,2 A']]);
+    expect(at(twoRuns(2), 'В10а')).toEqual([]);
+  });
+
+  it('take the outer diameter of a Кабел set by hand (В10а)', () => {
+    // 5 cm apart at the far end: over 25,5 mm for 2,5 m of the 5 m; with D = 20 mm (60 mm) all the way
+    const P = twoRuns(0.05);
+    expect(at(P, 'В10а')).toEqual([['Верига Q2 Осветление', '2 Вериги в общо трасе: I_n 16 A > 0,8 × 16,5 A = 13,2 A']]);
+    const far = twoRuns(0.2);
+    expect(at(far, 'В10а')).toEqual([]);
+    for (const c of far.cables) c.outerDia = 20;
+    expect(at(far, 'В10а')).toEqual([['Верига Q2 Осветление', '2 Вериги в общо трасе: I_n 16 A > 0,8 × 16,5 A = 13,2 A']]);
+  });
+
+  it('count only one continuous stretch of 1 m in a common трасе, not several short crossings (В10а)', () => {
+    const P = emptyProject();
+    // Каб c1 runs straight to Л1 at x = 5; c2 zigzags across it ten times, under 0,2 m each, to Л2 far away
+    const zig = Array.from({ length: 10 }, (_, i) => ({ kind: 'ceiling' as const, x: 0.5 * (i + 1), y: i % 2 ? -0.08 : 0.08 }));
+    P.devices.push(dev('t', 'panel', 'Т1'), { ...dev('l1', 'light', 'Л1'), x: 5 } as Device, { ...dev('l2', 'light', 'Л2'), x: 5, y: 3 } as Device);
+    link(P, 'c1', 't', 'l1', 'V'); link(P, 'c2', 't', 'l2', 'V2');
+    P.cables[1]!.points.splice(1, 0, ...zig);
+    for (const c of P.cables) c.section = 1.5;
+    expect(at(P, 'В10а')).toEqual([]);
   });
 });

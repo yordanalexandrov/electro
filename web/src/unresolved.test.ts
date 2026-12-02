@@ -17,7 +17,12 @@ function lamp(): Project {
   const P = emptyProject();
   const at = { wallId: null, x: 0, y: 0, z: null };
   P.devices.push({ ...at, id: 't', name: 'Т1', type: 'panel' }, { ...at, id: 'l', name: 'Л1', type: 'light', power: 15, ip: 'IP20', group: null });
-  P.breakers.push({ id: 'Q1', panelId: 't', parentId: null, kind: 'mcb', name: 'Q1', In: 16, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
+  // Q1 first, as the tests read it; above it a ДТЗ 30 mA, and a SPD beside, so В5 and В10в pass
+  const brk = { panelId: 't', curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 };
+  P.breakers.push(
+    { ...brk, id: 'Q1', parentId: 'F1', kind: 'mcb', name: 'Q1', In: 16 },
+    { ...brk, id: 'Q0', parentId: null, kind: 'main', name: 'Q0', In: 40 }, { ...brk, id: 'F9', parentId: 'Q0', kind: 'spd', name: 'F9', In: 40 }, { ...brk, id: 'F1', parentId: 'Q0', kind: 'rcd', name: 'F1', In: 40 },
+  );
   P.circuits.push({ id: 'V', breakerId: 'Q1', name: '', kc: null });
   P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]], h: 2.4, insulation: true });
   P.cables.push({

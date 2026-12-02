@@ -123,10 +123,12 @@ export function moveUnder(P: Project, node: BoardNode, target: string | null): b
   return true;
 }
 
-/** Drops the Вериги `ids`; their Cables are left without a Верига. */
+/** Drops the Вериги `ids`; their Cables are left without a Верига, and the Табла they fed without a захранваща Верига. */
 function dropCircuits(P: Project, ids: Set<string>): void {
   P.circuits = P.circuits.filter((c) => !ids.has(c.id));
   for (const c of P.cables) if (c.circuitId !== null && ids.has(c.circuitId)) c.circuitId = null;
+  // a подтабло fed by a deleted Верига becomes a Входно Табло
+  for (const d of P.devices) if (d.type === 'panel' && d.feed !== undefined && ids.has(d.feed)) delete d.feed;
 }
 /** Drops the Апарати `gone` with the Вериги on them. */
 function dropBreakers(P: Project, gone: Set<string>): void {
@@ -144,4 +146,17 @@ export function remove(P: Project, node: BoardNode): void {
 /** The Апарати and Вериги of a deleted Табло go with it; its Cables stay without a Верига. */
 export function removePanel(P: Project, panelId: string): void {
   dropBreakers(P, new Set(P.breakers.filter((b) => b.panelId === panelId).map((b) => b.id)));
+}
+
+/**
+ * The захранване of a Табло (§5, §6 т. 2): the Верига `feed` makes it a подтабло, null a Входно Табло.
+ * A подтабло has no захранващ кабел of its own, so the one entered before is dropped and does not
+ * come back (with its В1) when the feed is taken away again.
+ */
+export function setFeed(P: Project, panelId: string, feed: string | null): void {
+  const d = P.devices.find((x) => x.id === panelId);
+  if (d?.type !== 'panel') return;
+  if (feed === null) { delete d.feed; return; }
+  d.feed = feed;
+  delete d.supplyLength; delete d.supplySection;
 }

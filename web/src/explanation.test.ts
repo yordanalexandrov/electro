@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { explanationHtml } from './explanation.ts';
 import { buildGuide } from './guide/build.ts';
 import { cableShown, projectShown } from './shown.ts';
-import { circuitIB, circuitKind, circuitName, deviceCircuits } from './circuits.ts';
+import { circuitIB, circuitKind, circuitName, deviceCircuits, panelIB } from './circuits.ts';
 import { cableIZ, circuitIZ, minSection, protection } from './rating.ts';
 import { controlOf } from './lighting.ts';
 
@@ -62,6 +62,19 @@ describe('the computed values of the Вериги', () => {
       const ib = circuitIB(P, c);
       expect(ib.derivation.calc.endsWith('= ' + num(ib.value) + ' A')).toBe(true);
     }
+  });
+});
+
+describe('the I_B of a подтабло', () => {
+  it('has a derivation that ends in the shown number, names each of its Вериги and leads into the Ръководство', () => {
+    const P = sampleProject();
+    P.devices.push({ id: 't2', type: 'panel', name: 'Т2', wallId: null, x: 1, y: 1, z: null, feed: 'V2' });
+    for (const ib of [panelIB(P, 'd1'), circuitIB(P, P.circuits.find((c) => c.id === 'V2')!)]) {
+      expect(ib.derivation.calc.endsWith('= ' + num(ib.value) + ' A')).toBe(true);
+      for (const i of ib.derivation.inputs) expect(i.source.label).not.toBe('');
+      expect(places).toContain(ib.derivation.guide);
+    }
+    expect(panelIB(P, 'd1').derivation.inputs.map((i) => i.name)).toEqual(['Q1', 'Q2', 'Q3', 'Q4']);
   });
 });
 

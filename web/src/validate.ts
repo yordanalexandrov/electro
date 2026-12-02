@@ -17,6 +17,7 @@ import {
   blockingWords, derivedOver, MAX_COMBINATIONS, optionText, ownerLabel, UNRESOLVED_FIELDS, unresolvedReach, unresolvedSel, unresolvedValues, withValues,
   type UnresolvedValue,
 } from './unresolved.ts';
+import { boardFindings } from './boardChecks.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
 export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone';
@@ -61,6 +62,8 @@ export function validate(P: Project): Finding[] {
     if (!p.holds) out.push({ check: 'В2', sel, name, detail: p.detail });
     if (circuitKind(P, v).value === 'lighting' && p.In > LIGHTING_MAX) out.push({ check: 'В3', sel, name, detail: `${amps(p.In)} > ${amps(LIGHTING_MAX)}` });
   }
+  // the Табла, the ДТЗ and the подтабла: Л4, В1 for the захранващ кабел, В4–В8 and В10
+  out.push(...boardFindings(P));
   const bath = bathChecks(P);
   for (const d of P.devices) {
     const n = deviceCables(P, d).length, name = `${TYPES[d.type].label} ${d.name}`;
@@ -369,4 +372,10 @@ export function circuitProtection(P: Project, r: CheckReport, c: Circuit): Circu
 export function protectionVerdict(p: CircuitProtection): string {
   return p.verdict === 'ok' ? '✓' : p.verdict === 'bad' ? `✗ ${p.detail}` : p.verdict === 'accepted' ? `✗ ${p.detail} (прието отклонение)`
     : p.verdict === 'partial' ? `⚠ ${p.detail}` : `не може да се провери: ${p.detail}`;
+}
+
+/** Turns a Предупреждение off for the whole Project, or on again (§10 т. 3): the one list both switches of В8 write. */
+export function setWarningOff(P: Project, id: string, off: boolean): void {
+  const list = P.settings.disabledWarnings.filter((x) => x !== id);
+  P.settings.disabledWarnings = off ? [...list, id] : list;
 }

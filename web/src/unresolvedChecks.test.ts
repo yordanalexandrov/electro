@@ -20,8 +20,11 @@ const PROBES: Record<UnresolvedField, readonly (number | string)[]> = {
 
 /**
  * A flat with a Табло and three Вериги: осветителна (Q1: a lamp and a Аспиратор on a Извод, in one група),
- * контактна behind an RCBO (Q2: a Рамка with a Пералня and an empty гнездо) and специална behind a ДТЗ
- * (Q3: a Бойлер on a Извод, with a lamp beside it), with 1,5 mm² in the изолация of an Окачен таван.
+ * контактна behind an RCBO (Q2: a Рамка with a Пералня and an empty гнездо, and two Рамки with 4 гнезда
+ * more: 10 контакта, В8 on 1,5 mm²) and специална behind an RCBO under a ДТЗ (Q3: a Бойлер on a Извод,
+ * with a lamp beside it; В10б), with 1,5 mm² in the изолация of an Окачен таван. The Cables of Q2 and Q3
+ * run 3 m side by side, 8,5 cm apart at the far end: in one трасе (В10а) by 1 m only with the thicker
+ * Кабели. Q1 feeds the подтабло Т2 with an автомат as big as its own (В10б).
  */
 function flat(): Project {
   const P = emptyProject();
@@ -32,8 +35,10 @@ function flat(): Project {
     { ...at, id: 't', name: 'Т1', type: 'panel' },
     { ...at, id: 'l1', name: 'Л1', type: 'light', power: 15, ip: 'IP20', group: 'g' },
     outlet('i1', 'u1', 'g'),
-    { ...at, id: 'k1', name: 'К1', type: 'frame', z: 0.3, slots: 2, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko', appliance: 'u2' }, { kind: 'socket', size: 1, socket: 'schuko' }] },
-    outlet('i3', 'u3'),
+    { ...at, id: 'k1', name: 'К1', type: 'frame', x: 3, y: 0.085, slots: 2, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko', appliance: 'u2' }, { kind: 'socket', size: 1, socket: 'schuko' }] },
+    ...['k2', 'k3'].map((id): Device => ({ ...at, id, name: id, type: 'frame', x: 3, y: 0.085, slots: 4, ip: 'IP20', orient: 'h', modules: Array.from({ length: 4 }, () => ({ kind: 'socket' as const, size: 1, socket: 'schuko' as const })) })),
+    { ...outlet('i3', 'u3'), x: 3 } as Device,
+    { ...at, id: 't2', name: 'Т2', type: 'panel', feed: 'V1' },
     { ...at, id: 'l3', name: 'Л3', type: 'light', power: 15, ip: 'IP20', group: null },
   );
   P.appliances.push(
@@ -42,7 +47,7 @@ function flat(): Project {
     { id: 'u3', name: 'Бойлер', template: 'boiler', power: 3000 },
   );
   const brk = (id: string, kind: Breaker['kind'], parentId: string | null = null): Breaker => ({ id, panelId: 't', parentId, kind, name: id, In: 16, curve: 'B', idn: 30, rcdType: 'A', poles: '1P+N', width: 1 });
-  P.breakers.push(brk('Q0', 'main'), brk('Q1', 'mcb', 'Q0'), brk('Q2', 'rcbo', 'Q0'), brk('F3', 'rcd', 'Q0'), brk('Q3', 'mcb', 'F3'));
+  P.breakers.push(brk('Q0', 'main'), brk('Q1', 'mcb', 'Q0'), brk('Q2', 'rcbo', 'Q0'), brk('F3', 'rcd', 'Q0'), brk('Q3', 'rcbo', 'F3'), { ...brk('Q5', 'mcb'), panelId: 't2' });
   P.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null }, { id: 'V2', breakerId: 'Q2', name: '', kc: null }, { id: 'V3', breakerId: 'Q3', name: '', kc: null });
   P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]], h: 2.4, insulation: true });
   const cable = (id: string, a: string, b: string, circuitId: string) => P.cables.push({
@@ -50,6 +55,7 @@ function flat(): Project {
     points: [{ kind: 'device', deviceId: a }, { kind: 'device', deviceId: b }],
   });
   cable('c1', 't', 'l1', 'V1'); cable('c2', 'l1', 'i1', 'V1'); cable('c3', 't', 'k1', 'V2'); cable('c4', 't', 'i3', 'V3'); cable('c5', 'i3', 'l3', 'V3');
+  cable('c6', 'k1', 'k2', 'V2'); cable('c7', 'k1', 'k3', 'V2'); cable('c8', 't', 't2', 'V1');
   return P;
 }
 
