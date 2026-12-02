@@ -94,7 +94,7 @@ describe('the Кабел in the сметка', () => {
     expect(d.inputs.map((i) => [i.name, i.value])).toEqual([
       ['Каб1', '6,5 м'],
       ['Резерв на край при Табло', '0,5 м'],
-      ['Резерв на край при Рамка или кутия', '0,15 м'],
+      ['Резерв на край при устройство', '0,15 м'],
       ['Запас за кабел и гофре', '10 %'],
     ]);
     expect(d.inputs[0]!.source.label).toBe('L = 5,2 м по Трасето + 0,5 м (Табло Т1) + 0,15 м (Рамка К1) = 5,85 м; × 1,1 = 6,435 м; нагоре до 0,1 м → 6,5 м');
@@ -214,7 +214,7 @@ describe('the Табла in the сметка', () => {
     ]);
     expect(bom(P, 'total')[0]!.lines.map((l) => l.name)).toEqual([
       'Главен прекъсвач 40 A, 2P', 'ДТЗ 40 A, 30 mA, тип A, 2P', 'Автомат B16, 1P+N', 'Автомат C10, 1P+N',
-      'Табло за вграждане, Корпус 1×12, 12 модула', 'Комплект за табло 12 модула',
+      'Табло за вграждане, Корпус 1×12, 12 DIN модула', 'Комплект за табло 12 DIN модула',
     ]);
   });
 
@@ -243,8 +243,12 @@ describe('the rows that hang on a Нерешена стойност', () => {
     cable(P, 'Каб1', [at('T'), at('К1')], { unresolved: { section: { options: [2.5, 4], note: '' } } });
     cable(P, 'Каб2', [at('T'), at('К1')], { section: 1.5, segments: [{ place: 'plaster', conduit: false }] });
     P.breakers.find((b) => b.id === 'Q3')!.unresolved = { In: { options: [10, 16], note: '' } };
-    const yellow = bom(P, 'total')[0]!.lines.filter((l) => l.unresolved).map((l) => l.key);
-    expect(yellow).toEqual(['cable:СВТ:3x2.5', 'conduit:plain:20', 'breaker:mcb:C10:1P+N']);
+    const lines = bom(P, 'total')[0]!.lines, yellow = lines.filter((l) => l.unresolved);
+    expect(yellow.map((l) => l.key)).toEqual(['cable:СВТ:3x2.5', 'conduit:plain:20', 'breaker:mcb:C10:1P+N']);
+    // a click on a yellow row leads to where the value is resolved; the other rows have nowhere to lead
+    const каб1 = P.cables.find((c) => c.name === 'Каб1')!.id;
+    expect(yellow.map((l) => l.fix)).toEqual([{ kind: 'cable', id: каб1 }, { kind: 'cable', id: каб1 }, { kind: 'breaker', id: 'Q3' }]);
+    expect(lines.filter((l) => !l.unresolved).every((l) => l.fix === null)).toBe(true);
   });
 });
 

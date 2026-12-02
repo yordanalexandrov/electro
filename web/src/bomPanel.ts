@@ -8,7 +8,8 @@ import { bindExplanations, explainAttrs, explanationHtml, infoButton } from './e
 import { openGuide } from './guide/view.ts';
 import { fmtDate } from './origin.ts';
 import { app } from './state.ts';
-import { rebuild } from './ui.ts';
+import { focusSel, rebuild } from './ui.ts';
+import { showTab } from './panel.ts';
 import { $, esc } from './util.ts';
 
 const BY: { id: BomBy; label: string }[] = [
@@ -44,7 +45,7 @@ export function renderBom(): void {
   for (const g of groups) for (const l of g.lines) lines.set(rowKey(g, l), l);
   el.innerHTML = `<h3>Количествена сметка</h3>
     <div class="seg" role="group" aria-label="Разбивка">${BY.map((b) => `<button type="button" data-bomby="${b.id}" class="${b.id === app.bomBy ? 'on' : ''}" aria-pressed="${b.id === app.bomBy}">${b.label}</button>`).join('')}</div>
-    <p class="small muted">Клик на ред осветява обектите му в Плана и в 3D. ⓘ показва откъде идва количеството. Жълтите редове зависят от Нерешена стойност.</p>
+    <p class="small muted">Клик на ред осветява обектите му в Плана и в 3D. ⓘ показва откъде идва количеството. Жълтите редове зависят от Нерешена стойност: клик на такъв ред отваря мястото, където тя се решава.</p>
     ${groups.map((g) => `<h4>${esc(g.title)}</h4>
       <table class="list bom"><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th></tr>${g.lines.map((l) => lineHtml(g, l)).join('')}</table>`).join('') || '<p class="muted small">Няма Позиции.</p>'}
     ${consumersHtml()}
@@ -54,6 +55,8 @@ export function renderBom(): void {
   el.querySelectorAll<HTMLElement>('tr[data-bom]').forEach((tr) => tr.onclick = (e) => {
     if ((e.target as HTMLElement).closest('button')) return;
     const l = lines.get(tr.dataset.bom!)!;
+    // a yellow row leads to where its Нерешена стойност is resolved: the Кабел or the Апарат in „Свойства“
+    if (l.fix) { app.sel = l.fix; showTab('props'); focusSel(); rebuild(); return; }
     app.lit = isLit(l) ? null : new Set(l.ids);
     rebuild(); renderBom();
   });
