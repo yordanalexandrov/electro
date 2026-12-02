@@ -6,7 +6,7 @@ import { newCableCircuit } from './circuits.ts';
 import { addBeam, addCable, addWalls, editable } from './model.ts';
 import { cleanPt, samePt } from './snap.ts';
 import { app, snapOn, type Snap } from './state.ts';
-import { render, toast, updateUI } from './ui.ts';
+import { clearPointer, render, toast, updateUI } from './ui.ts';
 
 export function wallTap(p: Snap): void {
   if (!editable()) return;
@@ -49,5 +49,5 @@ function addCableFrom(pts: CablePoint[]): void {
   const c = addCable(pts, 'circuitId' in pick ? pick.circuitId : null);
   if (c && 'ask' in pick) askCableCircuit(c.id, pick.ask);
 }
-export function cancelDraft(): void { app.draft = null; updateUI(); render(); }
-export function undoPoint(): void { const draft = app.draft; if (!draft) return; draft.pts.pop(); if (!draft.pts.length) app.draft = null; updateUI(); render(); }
+export function cancelDraft(): void { app.draft = null; clearPointer(); updateUI(); render(); }
+export function undoPoint(): void { const draft = app.draft; if (!draft) return; clearPointer(); draft.pts.pop(); if (!draft.pts.length) app.draft = null; updateUI(); render(); }

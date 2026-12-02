@@ -16,8 +16,8 @@ function room(): Project {
 }
 
 beforeEach(() => {
-  // 100 px per metre: the pointer's reach is 12 cm
-  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1', mode: 'route', litKey: null });
+  // 100 px per metre: a mouse grabs at 8 cm and snaps at 10 cm (§16 т. 3)
+  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1', mode: 'route', litKey: null, pointer: 'mouse' });
 });
 
 describe('Планът като лист', () => {
@@ -39,7 +39,7 @@ describe('Планът като лист', () => {
 
   describe('a tap', () => {
     it('with „Избор“ selects the device under it, else the wall, else nothing', () => {
-      expect(planSheet.tap({ x: 1, y: 0.05 })).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
+      expect(planSheet.tap({ x: 1, y: 0.15 })).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
       expect(planSheet.tap({ x: 3, y: 0.05 })).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
       expect(planSheet.tap({ x: 3, y: 1 })).toEqual({ kind: 'select', sel: null });
     });
@@ -78,6 +78,13 @@ describe('Планът като лист', () => {
       expect(planSheet.tap({ x: 2, y: 2 })).toEqual({ kind: 'link', memberId: 'd2' });
     });
 
+    it('links a lamp taken from „Кое?“ or by a finger with the active Клавиш, as a click does', () => {
+      expect(planSheet.choose({ kind: 'device', id: 'd2' })).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd2' } });
+      app.litKey = { frameId: 's', module: 0, key: 0 };
+      expect(planSheet.choose({ kind: 'device', id: 'd2' })).toEqual({ kind: 'link', memberId: 'd2' });
+      expect(planSheet.choose({ kind: 'wall', id: 'w1' })).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
+    });
+
     it('elsewhere selects as „Избор“ does', () => {
       app.litKey = { frameId: 's', module: 0, key: 0 };
       expect(planSheet.tap({ x: 3, y: 1.5 })).toEqual({ kind: 'select', sel: null });
@@ -88,11 +95,47 @@ describe('Планът като лист', () => {
     });
   });
 
+  describe('the zones of the pointer (§16 т. 3)', () => {
+    it('grab a wall farther away with a finger than with a mouse', () => {
+      app.pointer = 'mouse';
+      expect(planSheet.tap({ x: 3, y: 0.2 })).toEqual({ kind: 'select', sel: null });
+      app.pointer = 'touch';
+      expect(planSheet.tap({ x: 3, y: 0.2 })).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
+    });
+
+    it('grab a device just as far as the table says, the same as any object: 8 px with a mouse', () => {
+      const at = (dy: number) => planSheet.tap({ x: 1, y: 0.17 + dy }); // the Рамка is drawn 17 cm off the axis of С1
+      expect(at(0.075)).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
+      expect(at(0.09)).toEqual({ kind: 'select', sel: null });
+    });
+
+    it('snap a wall corner farther away with a pen than with a mouse', () => {
+      app.tool = 'wall';
+      app.pointer = 'mouse';
+      expect(planSheet.snap({ x: 4.09, y: 0.05 })).not.toMatchObject({ label: 'ъгъл' });
+      app.pointer = 'pen';
+      expect(planSheet.snap({ x: 4.09, y: 0.05 })).toMatchObject({ x: 4, y: 0, label: 'ъгъл' });
+    });
+  });
+
+  describe('„Кое?“', () => {
+    it('lists every object under the pointer, the one a tap selects first', () => {
+      app.pointer = 'touch';
+      expect(planSheet.pickAll({ x: 1, y: 0.1 })).toEqual([{ kind: 'device', id: 'd1' }, { kind: 'wall', id: 'w1' }]);
+      expect(planSheet.pickAll({ x: 3, y: 1 })).toEqual([]);
+    });
+
+    it('lists a Cable over a wall, nearest first', () => {
+      app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.5, z: 2.5, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.9, z: 2.5, side: 1 }] });
+      expect(planSheet.pickAll({ x: 3, y: 0.06 })).toEqual([{ kind: 'cable', id: 'c1' }, { kind: 'wall', id: 'w1' }]);
+    });
+  });
+
   describe('a drag', () => {
     it('picks a device, and moves it along its wall, selected', () => {
-      const d = planSheet.pickDrag({ x: 1, y: 0.05 })!;
+      const d = planSheet.pickDrag({ x: 1, y: 0.15 })!;
       expect(d).toEqual({ kind: 'device', id: 'd1' });
-      planSheet.drag(d, { x: 2.5, y: 0.05 }, { x: 1, y: 0.05 });
+      planSheet.drag(d, { x: 2.5, y: 0.05 }, { x: 1, y: 0.15 });
       expect(app.S.devices[0]).toMatchObject({ wallId: 'w1', t: 0.625, x: 2.5, y: 0 });
       expect(app.sel).toEqual({ kind: 'device', id: 'd1' });
     });

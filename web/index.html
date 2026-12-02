@@ -51,6 +51,7 @@
       <button id="btnUndoPt" title="Махни последната точка">← точка</button>
       <button id="btnCancel">Отказ Esc</button>
     </div>
+    <div class="cmdbar" id="cmdbar" role="toolbar" aria-label="Лента с команди" hidden></div>
     <div class="corner">
       <button id="btnTop" title="Поглед отгоре (Shift+F)">Отгоре</button>
       <button id="btnFit" title="Побери в екрана (F)">Побери</button>
@@ -58,6 +59,7 @@
       <button id="btnLbl" class="on" title="Етикети (N)">Етикети</button>
       <button id="btnBelts" title="Слой с поясите (P)">Пояси</button>
       <button id="btnZones" title="Слой със зоните 0/1/2 в банята (Z)">Зони</button>
+      <button id="btnPen" title="Режим писалка: на чертежа чертае само писалката, а пръстите местят и мащабират" aria-pressed="false" hidden>Писалка</button>
       <button id="zoomOut" title="Намали (−)" aria-label="Намали">−</button>
       <button id="zoomIn" title="Увеличи (+)" aria-label="Увеличи">+</button>
     </div>
@@ -109,6 +111,7 @@
 
 <div id="newVersion" class="banner" role="alert" hidden>Има нова версия — <button id="btnReload" class="primary">презареди</button></div>
 
+<div id="which" class="which" role="menu" aria-labelledby="whichCap" hidden></div>
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="printRoot"></div>
 <script type="module" src="/src/main.ts"></script>

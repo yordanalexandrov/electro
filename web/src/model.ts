@@ -13,7 +13,7 @@ import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropHoles, markBeam, markColumn, newHo
 import { renderSide } from './panel.ts';
 import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from './lighting.ts';
 import { scheduleChecks } from './checksPanel.ts';
-import { rebuild, toast, updateUI } from './ui.ts';
+import { clearPointer, rebuild, toast, updateUI } from './ui.ts';
 
 let _uid = 0;
 export function uid(p: string): string { _uid++; return p + Date.now().toString(36).slice(-4) + _uid.toString(36); }
@@ -32,8 +32,21 @@ export const undoStack: string[] = [];
 export const redoStack: string[] = [];
 /** Keeps the Project as it is (or as `before`, taken before a change that may not happen) for undo. */
 export function pushHistory(before = JSON.stringify(app.S)): void { if (app.readOnly) return; undoStack.push(before); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
-export function undo(): void { if (!undoStack.length || !editable()) return; redoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(undoStack.pop()!); app.draft = null; app.sel = null; app.litKey = null; commit(); toast('Отменено'); }
-export function redo(): void { if (!redoStack.length || !editable()) return; undoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(redoStack.pop()!); app.draft = null; app.sel = null; app.litKey = null; commit(); toast('Повторено'); }
+export function undo(): void { if (!undoStack.length || !editable()) return; clearPointer(); redoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(undoStack.pop()!); app.draft = null; app.sel = null; app.litKey = null; commit(); toast('Отменено'); }
+/** Where the history was when a change began: what `revertChange` takes it back to. */
+export interface HistoryMark { undo: number; redo: string[] }
+/** `pushHistory` for a change that may yet be taken back (a drag), with the mark to take it back to. */
+export function pushHistoryMark(): HistoryMark { const redo = [...redoStack]; pushHistory(); return { undo: undoStack.length, redo }; }
+/**
+ * Takes back a change begun with `pushHistoryMark` and not yet committed, Redo and all: a drag the
+ * system cancelled (§16 т. 2). Nothing changes when the history has moved on since.
+ */
+export function revertChange(m: HistoryMark): void {
+  if (undoStack.length !== m.undo || !m.undo) return;
+  app.S = JSON.parse(undoStack.pop()!); redoStack.splice(0, redoStack.length, ...m.redo);
+  rebuild(); renderSide(); updateUI();
+}
+export function redo(): void { if (!redoStack.length || !editable()) return; clearPointer(); undoStack.push(JSON.stringify(app.S)); app.S = JSON.parse(redoStack.pop()!); app.draft = null; app.sel = null; app.litKey = null; commit(); toast('Повторено'); }
 
 let onCommit: () => void = () => {};
 /** Called after every commit; the open Project is saved from there (`projects.ts`). */

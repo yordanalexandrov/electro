@@ -2,11 +2,11 @@
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
-import { dragOnFace, fitFace, frameOf, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapU, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapU, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
 import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from './structure.ts';
 import type { Sheet } from './sheet.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, beltsShown, snapOn, type Selection, type Snap } from './state.ts';
+import { app, beltsShown, snapOn, zone, type Selection, type Snap } from './state.ts';
 import { cm, fmt } from './util.ts';
 import { checkMarks } from './validate.ts';
 
@@ -32,12 +32,14 @@ export function elevWall(S: Project, chosen: { wallId: string | null; side: Face
   return { wallId: next, side: 1, notice };
 }
 
-/** The pointer's reach on the sheet, m: 12 px. */
-const reach = () => 12 / app.elev.view.s;
+/** The reach to grab an object or a handle on the sheet, m: by the last pointer (§16 т. 3). */
+const reach = () => zone().grab / app.elev.view.s;
+/** The reach to snap to on the sheet, m: by the last pointer (§16 т. 3). */
+const snapReach = () => zone().snap / app.elev.view.s;
 /** A device of `tool` at (u, z) on the face: at the height set in the HUD, or „по клика“. */
 const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? placeZ(tool) : null);
 /** How a Cable point snaps on the face now: to the belts of the Project's profile, unless Shift is held (§9 т. 3). */
-const faceSnap = (): SnapOpts => ({ tol: reach(), profile: app.S.settings.beltProfile, snap: snapOn() });
+const faceSnap = (): SnapOpts => ({ tol: snapReach(), profile: app.S.settings.beltProfile, snap: snapOn() });
 function snap(f: Frame, u: number, z: number): Snap | null {
   const tool = app.tool;
   if (tool === 'beam') { const p = inFrontOfFace(f, snapU(f, u), BEAM_W / 2); return { ...p, label: app.draft?.type === 'beam' ? 'край на Гредата' : 'начало на Греда' }; }
@@ -61,7 +63,7 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       const tool = app.tool, u = w.x, z = f.H - w.y;
       if (tool === 'select') return { kind: 'select', sel: hitFace(app.S, f, u, z, reach(), app.mode) ?? { kind: 'wall', id: f.wall.id } };
       // a Колона stands close up to the face, a Греда runs along it under the ceiling (§8 т. 3)
-      if (tool === 'column') { const p = inFrontOfFace(f, snapU(f, u), COLUMN_SIZE / 2); return { kind: 'column', at: columnPlace(app.S, p.x, p.y, reach()) }; }
+      if (tool === 'column') { const p = inFrontOfFace(f, snapU(f, u), COLUMN_SIZE / 2); return { kind: 'column', at: columnPlace(app.S, p.x, p.y, snapReach()) }; }
       if (tool === 'beam') return { kind: 'beamPt', at: inFrontOfFace(f, snapU(f, u), BEAM_W / 2) };
       if (tool === 'material') return { kind: 'material', wallId: f.wall.id };
       if (tool === 'hole') {
@@ -73,6 +75,10 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       if (tool === 'cable') { const s = snap(f, u, z); return s && { kind: 'cablePt', at: s }; }
       return null;
     },
+    // the wall itself is under everything on its face
+    pickAll: (w) => (f ? [...hitFaceAll(app.S, f, w.x, f.H - w.y, reach(), app.mode), { kind: 'wall', id: f.wall.id }] : []),
+    choose: (sel) => ({ kind: 'select', sel }),
+    background: (s) => !!f && s.kind === 'wall' && s.id === f.wall.id,
     pickDrag(w) {
       if (!f) return null;
       const d = pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach());

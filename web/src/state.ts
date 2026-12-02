@@ -11,6 +11,7 @@ import type { Face } from './elevation.ts';
 import type { CableLevel } from './belts.ts';
 import type { Mode } from './structure.ts';
 import type { KeyRef } from './lighting.ts';
+import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 
 export type { Selection };
 
@@ -91,9 +92,16 @@ export const app = {
   /** the Материал the tool „Материал“ gives a wall it is clicked on */
   material: 'concrete' as WallMaterial,
   spaceDown: false,
-  isTouchOnly: false,
+  /** the kind of the last pointer event (§16 т. 1): the zones, the handles and the Лента с команди go by it */
+  pointer: 'mouse' as PointerKind,
+  /** Режим писалка, as kept for the device (§16 т. 6) */
+  penPref: null as PenPref,
 };
 
+/** The zones of the last pointer, px (§16 т. 3). */
+export const zone = (): Zone => ZONES[app.pointer];
+/** Режим писалка is on: only the pen draws on the drawing (§16 т. 6). */
+export const penMode = (): boolean => app.penPref === 'on';
 /** Snapping is on: not turned off in the HUD and Shift is not held (§9 т. 3). */
 export const snapOn = (): boolean => !app.snapOff && !app.shiftDown;
 /** The belts glow while the tool „Кабел“ is active, and show with their layer on. */

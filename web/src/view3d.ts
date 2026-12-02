@@ -5,17 +5,20 @@ import type { CablePoint, Device } from '@electro/shared';
 import { cableType, CEIL_EPS, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
   bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
-import { addColumn, addDevice, addHole, commit, pushHistory, setMaterial } from './model.ts';
+import { addColumn, addDevice, addHole, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
+import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
+import { role } from './pointer.ts';
+import { closeWhich, offerWhich } from './which.ts';
 import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectableIn } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
-import { app, beltsShown, snapOn, type Snap } from './state.ts';
+import { app, beltsShown, penMode, snapOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors } from './theme.ts';
 import { beamTap, cableTap, wallTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
-import { checkMarks, MARK_SIGN, type CheckMark } from './validate.ts';
+import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
 import { lightingCable, lightingDevice } from './lighting.ts';
 
 /** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
@@ -277,10 +280,11 @@ export function rebuild3D(): void {
       const k = Math.floor((P.length - 1) / 2); addBadge3(mark, P[k]!.clone().lerp(P[k + 1]!, 0.5));
     }
   }
-  // handles for the selection
+  // handles for the selection, as big as the last pointer wants them (§16 т. 3): a mouse's are as they were
+  const hsz = zone().handle / ZONES.mouse.handle;
   const hm = mat3('handle', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false, transparent: true, opacity: 0.9 }));
-  if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
-  if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
+  if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) c.points.forEach((p, i) => { if (p.kind === 'device') return; const b = ball3(T3.gHandles, pt3(p), 0.045 * hsz, hm, { kind: 'handle', h: 'cablePt', id: c.id, idx: i }); b.renderOrder = 10; }); }
+  if (sel && sel.kind === 'wall') { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09 * hsz, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
   overlay3D();
 }
 function addBadge3(m: CheckMark, pos: THREE.Vector3): void {
@@ -394,11 +398,11 @@ function snapCable3(): Snap | null {
   const S = app.S;
   const dh = hits3([T3.gDev])[0];
   if (dh) { const d = devById(S, dh.object.userData.id); if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name }; }
-  const wi = firstWallHit(), tol = 12 / dist3PxScale();
+  const wi = firstWallHit(), tol = zone().snap / dist3PxScale();
   if (wi) {
     const raw = snapOn() ? snapZ(wi.hz) : Math.round(wi.hz * 100) / 100;
     // the belts pull from the pointer's own height; the 5 cm step is for the rest
-    const b = beltPoint(wi.wall, wi.t, wi.hz, tol * 1.5);
+    const b = beltPoint(wi.wall, wi.t, wi.hz, tol);
     let t = b.t, z = b.z !== wi.hz ? b.z : raw;
     const lp = lastDraftPt();
     if (snapOn() && app.ortho && lp) { // keep runs on the same wall horizontal or vertical
@@ -412,7 +416,7 @@ function snapCable3(): Snap | null {
   }
   if (levelSurface(S, app.cableLevel, lastDraftZ()) === 'floor') {
     const f = floorPt(); if (!f) return null;
-    const q = floorPoint(f.x, f.y, tol * 1.5); return { kind: 'floor', x: q.x, y: q.y, label: q.label };
+    const q = floorPoint(f.x, f.y, tol); return { kind: 'floor', x: q.x, y: q.y, label: q.label };
   }
   const c = ceilPt(); if (!c) return null;
   // the edge of the ceiling and the wall
@@ -434,7 +438,7 @@ function struct3(): Struct3 {
     const d = app.draft, p = d?.type === 'beam' ? beamEnd(S, d.pts[0]!, c.x, c.y, snapOn()) : snapOn() ? { x: snapGrid(c.x), y: snapGrid(c.y) } : c;
     return { kind: 'beamPt', x: p.x, y: p.y, label: d?.type === 'beam' ? 'край на Гредата · ' + fmt(Math.hypot(p.x - d.pts[0]!.x, p.y - d.pts[0]!.y)) + ' м' : 'начало на Греда' };
   }
-  if (tool === 'column') { const f = floorPt(); if (!f) return { kind: 'none', label: 'Посочете пода' }; const p = columnPlace(S, f.x, f.y, 12 / dist3PxScale() * 1.5); return { kind: 'column', ...p, label: 'Колона' }; }
+  if (tool === 'column') { const f = floorPt(); if (!f) return { kind: 'none', label: 'Посочете пода' }; const p = columnPlace(S, f.x, f.y, zone().snap / dist3PxScale()); return { kind: 'column', ...p, label: 'Колона' }; }
   const h = hits3([T3.gStruct, T3.gWalls])[0];
   if (tool === 'material') {
     const wi = h?.object.userData.kind === 'wall' ? wallInfo(h) : null;
@@ -495,7 +499,7 @@ function applyDrag3(d: Drag): void {
   if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
     // a dragged point snaps as a drawn one does (§9 т. 3)
-    const tol = 12 / dist3PxScale() * 1.5;
+    const tol = zone().snap / dist3PxScale();
     if (p.kind === 'wall') {
       const wi = firstWallHit(); if (!wi) return;
       const ceil = isCeil(S, p.z), b = beltPoint(wi.wall, wi.t, ceil ? p.z : wi.hz, tol, ceil);
@@ -507,7 +511,7 @@ function applyDrag3(d: Drag): void {
 }
 function tap3(): void {
   const tool = app.tool;
-  if (tool === 'select') { app.sel = pick3(); commit(); if (app.sel && app.isTouchOnly && window.innerWidth <= 860) toast('Влачете маркирания елемент, за да го местите'); return; }
+  if (tool === 'select') { app.sel = pick3(); commit(); if (app.sel && app.pointer === 'touch' && window.innerWidth <= 860) toast('Влачете маркирания елемент, за да го местите'); return; }
   if (tool === 'wall') { const f = floorPt(); if (f) wallTap(snapWallPoint3(f.x, f.y)); return; }
   if (tool === 'beam' || tool === 'column' || tool === 'hole' || tool === 'material') {
     const s = struct3();
@@ -521,22 +525,81 @@ function tap3(): void {
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
   if (tool === 'cable') { const s = snapCable3(); if (s) cableTap(s); else toast('Посочете стена, таван или елемент'); }
 }
+/** Every object under the pointer, the one a click selects first: what „Кое?“ offers (§16 т. 3). */
+function pickAll3(): Selection[] {
+  const first = pickHit3(); if (!first) return [];
+  const groups = selectableIn(app.mode, 'device') ? [T3.gDev, T3.gCab, T3.gStruct, T3.gWalls] : [T3.gStruct, T3.gWalls];
+  const out: Selection[] = [];
+  for (const h of [first, ...hits3(groups)]) { const u = h.object.userData; if (!out.some((s) => s.kind === u.kind && s.id === u.id)) out.push({ kind: u.kind, id: u.id }); }
+  return out;
+}
+/** „Кое?“ for the objects under the client point (cx, cy), when there are several; nothing is selected until one is picked. */
+function offer3(cx: number, cy: number, current = 0, list = (cast3({ clientX: cx, clientY: cy }), pickAll3())): void {
+  // in 3D nothing is under everything: the floor is not picked
+  offerWhich(app.S, list, () => false, current, cx, cy, (sel) => { taps3.clear(); app.sel = sel; commit(); });
+}
+/** the taps of a finger: a second tap at the same place, and the preview of a point (client px) */
+const taps3 = new FingerTaps<{ clientX: number; clientY: number }>();
+/** Drops a finger's preview and „Кое?“ as it was: the tool, the view or the draft changed. */
+export function clearPreview3(): void { if (taps3.previewing) hover3 = null; taps3.clear(); }
+
+/** A finger tapped at the client point (cx, cy): it selects, or shows and then puts a point. In 3D a double tap does nothing more. */
+function fingerTap3(cx: number, cy: number): void {
+  const at = { clientX: cx, clientY: cy };
+  const t = taps3.tap({ x: cx, y: cy, t: performance.now() }, { tool: app.tool, role: 'tool', here: at, list: () => (cast3(at), pickAll3()) });
+  if (t.do === 'select') { app.sel = t.sel; commit(); offer3(cx, cy, t.i, t.list); }
+  else if (t.do === 'confirm') { cast3(t.at); tap3(); hover3 = null; overlay3D(); }
+  else if (t.do === 'preview') { cast3(t.at); hover3 = { snap: computeSnap3() }; overlay3D(); }
+}
+
+/** Where the camera is, to put it back when the system takes a press away (§16 т. 2). */
+type Cam3 = { pos: THREE.Vector3; target: THREE.Vector3 };
+const camNow = (): Cam3 => ({ pos: T3.camera.position.clone(), target: T3.controls.target.clone() });
+function camBack(c: Cam3): void { T3.camera.position.copy(c.pos); T3.controls.target.copy(c.target); T3.controls.update(); dirty3 = true; }
+
 function bindPointer3(el: HTMLCanvasElement): void {
-  let p3: { id: number; x: number; y: number; t: number; drag: Drag | null; moved: boolean; pushed: boolean } | null = null; const down = new Set<number>();
+  let p3: { id: number; track: PressTrack; x: number; y: number; t: number; drag: Drag | null; mark: HistoryMark | null; cam: Cam3; long: ReturnType<typeof setTimeout> | undefined } | null = null;
+  const down = new Set<number>();
+  /** the presses left out (the palm in Režим писалка), and the fingers that only turn the view, with the camera before them */
+  const ignored = new Set<number>(), viewOnly = new Set<number>();
+  let viewCam: Cam3 | null = null;
+  /** a right click of the mouse: „Кое?“ when it does not move */
+  let right: { x: number; y: number } | null = null;
+  // OrbitControls takes a finger from the touch events: the palm and the pen (which it takes as a mouse) do not reach it
+  const blockTouch = (e: TouchEvent) => {
+    const pen = [...e.touches].some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus');
+    if (pen || ignored.size) e.stopImmediatePropagation();
+  };
+  el.addEventListener('touchstart', blockTouch); el.addEventListener('touchmove', blockTouch);
   el.addEventListener('pointerdown', (e) => {
-    down.add(e.pointerId); app.isTouchOnly = e.pointerType === 'touch';
-    if (down.size > 1) { if (p3 && p3.pushed) commit(); p3 = null; T3.controls.enabled = true; return; }
-    if (e.pointerType === 'mouse' && e.button !== 0) { p3 = null; return; }
+    const kind = pointerKind(e.pointerType), r = role(e);
+    // our handlers run before OrbitControls': the palm does not reach it
+    if (r === 'ignore') { ignored.add(e.pointerId); e.stopImmediatePropagation(); return; }
+    if (viewOnly.size && yieldsToPen('view', kind, penMode())) {
+      // a palm that came down before the pen was near: the camera it turned goes back, and it is left out from now on
+      if (viewCam) camBack(viewCam);
+      for (const id of viewOnly) { ignored.add(id); down.delete(id); }
+      viewOnly.clear(); viewCam = null;
+    }
+    down.add(e.pointerId);
+    if (r === 'view') { if (!viewOnly.size) viewCam = camNow(); viewOnly.add(e.pointerId); return; }
+    if (down.size - viewOnly.size > 1) { if (p3?.mark) commit(); if (p3) clearTimeout(p3.long); p3 = null; T3.controls.enabled = true; return; }
+    if (kind === 'mouse' && e.button === 2) { right = { x: e.clientX, y: e.clientY }; p3 = null; return; }
+    if (kind === 'mouse' && e.button !== 0) { p3 = null; return; }
     cast3(e);
-    // an Изтрит Проект is only read: a drag over it turns the camera, not the element
-    const drag = (app.tool === 'select' && !app.spaceDown && !app.readOnly) ? pickDrag3() : null;
-    p3 = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), drag, moved: false, pushed: false };
+    // a finger only turns the view (§16 т. 4); an Изтрит Проект is only read: a drag over it turns the camera, not the element
+    const drag = (pressMode(kind, { role: r, tool: app.tool, button: e.button, space: app.spaceDown }) === 'tool' && app.tool === 'select' && !app.readOnly) ? pickDrag3() : null;
+    const p = p3 = { id: e.pointerId, track: new PressTrack(kind), x: e.clientX, y: e.clientY, t: performance.now(), drag, mark: null as HistoryMark | null, cam: camNow(), long: undefined as ReturnType<typeof setTimeout> | undefined };
     if (drag) { T3.controls.enabled = false; try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+    // „Кое?“ with a long press of a mouse or a pen; the press still drags after it
+    if (app.tool === 'select' && kind !== 'touch') p.long = setTimeout(() => { if (p3 === p && app.tool === 'select' && app.viewMode === '3d' && p.track.longPress()) offer3(p.x, p.y); }, LONG_PRESS_MS);
   });
   el.addEventListener('pointermove', (e) => {
+    if (ignored.has(e.pointerId)) return;
+    if (right && Math.hypot(e.clientX - right.x, e.clientY - right.y) > ZONES.mouse.move) right = null;
     if (p3 && p3.id === e.pointerId) {
-      if (Math.hypot(e.clientX - p3.x, e.clientY - p3.y) > (e.pointerType === 'touch' ? 10 : 5)) p3.moved = true;
-      if (p3.drag && p3.moved) { cast3(e); if (!p3.pushed) { pushHistory(); p3.pushed = true; } applyDrag3(p3.drag); rebuild3D(); }
+      if (p3.track.move(e.clientX - p3.x, e.clientY - p3.y)) { clearTimeout(p3.long); closeWhich(); }
+      if (p3.drag && p3.track.hasMoved) { cast3(e); p3.mark ??= pushHistoryMark(); applyDrag3(p3.drag); rebuild3D(); }
       return;
     }
     if (e.pointerType === 'touch') return;
@@ -547,13 +610,29 @@ function bindPointer3(el: HTMLCanvasElement): void {
     el.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? (over ? 'pointer' : 'default') : 'crosshair';
   });
   const up = (e: PointerEvent) => {
-    down.delete(e.pointerId); if (!p3 || p3.id !== e.pointerId) return;
-    const p = p3; p3 = null; T3.controls.enabled = true;
-    if (p.drag && p.moved) { if (p.pushed) commit(); return; }
-    if (!p.moved && performance.now() - p.t < 800 && e.type === 'pointerup') { cast3(e); tap3(); if (e.pointerType === 'touch') { hover3 = null; overlay3D(); } }
+    if (ignored.delete(e.pointerId)) return;
+    const cancel = e.type === 'pointercancel';
+    down.delete(e.pointerId);
+    if (viewOnly.delete(e.pointerId)) {
+      // a finger that only turned the view: a cancel puts the camera back (§16 т. 2)
+      if (cancel && viewCam) camBack(viewCam);
+      if (!viewOnly.size) viewCam = null;
+      return;
+    }
+    if (cancel && e.pointerType === 'mouse') right = null;
+    if (right && e.pointerType === 'mouse' && e.button === 2) { const r = right; right = null; if (!cancel && app.tool === 'select') offer3(r.x, r.y); return; }
+    if (!p3 || p3.id !== e.pointerId) return;
+    const p = p3; p3 = null; T3.controls.enabled = true; clearTimeout(p.long);
+    // a press the system took away (§16 т. 2): what it dragged and where it turned the camera go back
+    if (cancel) { if (p.mark) revertChange(p.mark); camBack(p.cam); return; }
+    const how = p.track.release();
+    if (how === 'moved') { if (p.mark) commit(); return; }
+    if (how === 'offered' || performance.now() - p.t >= 800) return;
+    if (p.track.kind === 'touch') { fingerTap3(e.clientX, e.clientY); return; }
+    closeWhich(); cast3(e); tap3();
   };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-  el.addEventListener('pointerleave', () => { if (!p3) { hover3 = null; overlay3D(); } });
+  el.addEventListener('pointerleave', () => { if (!p3 && !taps3.previewing) { hover3 = null; overlay3D(); } });
 }
 export function fit3D(top: boolean): void {
   if (!T3.ok) return; resize3D(); const S = app.S; const b = bounds(S); const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2; const size = Math.max(3, b.maxx - b.minx, b.maxy - b.miny);

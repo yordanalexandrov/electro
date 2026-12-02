@@ -19,10 +19,10 @@ const face = (): Frame => frameOf(app.S, 'w1', 1)!;
 const at = (u: number, z: number) => ({ x: u, y: 2.5 - z });
 
 beforeEach(() => {
-  // 100 px per metre: the pointer's reach is 12 cm
+  // 100 px per metre: a mouse grabs at 8 cm and snaps at 10 cm (§16 т. 3)
   Object.assign(app, {
     S: room(), viewMode: 'elev', elev: { wallId: 'w1', side: 1, view: { s: 100, ox: 0, oy: 0 } },
-    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1',
+    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1', pointer: 'mouse',
   });
 });
 

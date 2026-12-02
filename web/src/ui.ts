@@ -11,11 +11,14 @@ import { cableById, ceilH, devById, devPos, isEmptyProject, polyCentroid, ptPos,
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, type ViewMode } from './state.ts';
+import { app, penMode, snapOn, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
-import { center2D, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
-import { clearHover3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
+import { center2D, clearPreview2, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
+import { commandBarShown, commandsFor, type Command } from './input.ts';
+import { setPenMode } from './pointer.ts';
+import { closeWhich } from './which.ts';
+import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
 export function rebuild(): void { if (app.viewMode === '3d' && T3.ok) rebuild3D(); render(); }
@@ -39,16 +42,18 @@ export const isViewTool = (tool: string | undefined) => tool === 'select' || too
  */
 export function setMode(mode: Mode): void {
   if (app.mode === mode) return;
-  app.mode = mode; app.draft = null; app.hover = null; app.litKey = null; clearHover3();
+  app.mode = mode; app.draft = null; app.hover = null; app.litKey = null; clearHover3(); clearPointer();
   if (!toolsOf(mode).some((t) => t.id === app.tool)) { app.tool = 'select'; setTool3(false); }
   if (app.sel && !selectableIn(mode, app.sel.kind)) app.sel = null;
   // the mode is the view's, not the Project's: nothing is saved
   savePref(); buildRail(); rebuild(); renderSide(); updateUI();
 }
+/** A finger's preview and „Кое?“ belong to the tool, the view and the draft they were made in. */
+export function clearPointer(): void { clearPreview2(); clearPreview3(); closeWhich(); }
 export function setTool(id: ToolId): void {
   // a drawing tool is not taken up in an Изтрит Проект, whether from the rail or a key
   if (!isViewTool(id) && !editable()) return;
-  if (app.draft) app.draft = null; app.tool = id; app.hover = null; clearHover3();
+  if (app.draft) app.draft = null; app.tool = id; app.hover = null; clearHover3(); clearPointer();
   setTool3(id === 'pan');
   updateUI(); render();
 }
@@ -63,12 +68,65 @@ export function updateUI(): void {
   const ro = app.readOnly;
   document.querySelectorAll<HTMLButtonElement>('#rail button').forEach((b) => { b.disabled = ro && !isViewTool(b.dataset.tool); });
   for (const id of ['projName', 'ceilH', 'btnImport']) $<HTMLInputElement>(id).disabled = ro;
-  $('draftbar').hidden = !app.draft;
+  const bar = commandBarShown(app.tool, app.pointer) && !ro;
+  // the Лента с команди has the buttons of the draft bar, for a pen and a finger (§16 т. 7)
+  $('draftbar').hidden = !app.draft || bar;
+  renderCommands(bar);
+  const pen = $('btnPen'); pen.hidden = app.penPref === null; pen.classList.toggle('on', penMode()); pen.setAttribute('aria-pressed', String(penMode()));
   $('firstSteps').hidden = !isEmptyProject(app.S) || !!app.draft || ro;
   if (document.activeElement !== $('ceilH')) $<HTMLInputElement>('ceilH').value = String(cm(ceilH(app.S)));
   if (document.activeElement !== $('projName')) $<HTMLInputElement>('projName').value = app.S.name;
   planEl.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? 'default' : 'crosshair';
   renderHud(); setHint();
+}
+/** The buttons of the Лента с команди (§16 т. 7), with the key each stands for. */
+const COMMANDS: Record<Command, { label: string; title: string }> = {
+  snap: { label: 'Прилепване', title: 'Прилепване вкл./изкл. (Shift)' },
+  level: { label: 'Ниво', title: 'Следващото ниво (Tab)' },
+  undoPt: { label: '← Точка', title: 'Махни последната точка (Backspace)' },
+  cancel: { label: 'Отказ', title: 'Откажи чертането (Esc)' },
+  finish: { label: 'Готово', title: 'Завърши (Enter)' },
+  undo: { label: '↶', title: 'Отмени (Ctrl+Z)' },
+  redo: { label: '↷', title: 'Повтори (Ctrl+Y)' },
+  toElev: { label: 'Към Разгъвката', title: 'Разгъвката на стената на последната точка или под показалеца' },
+};
+/**
+ * Shows the Лента с команди and the buttons of the tool. The buttons are made once and only shown,
+ * hidden and turned on or off here: one made anew under a finger would lose its tap.
+ */
+function renderCommands(shown: boolean): void {
+  const bar = $('cmdbar'); bar.hidden = !shown; if (!shown) return;
+  if (!bar.childElementCount) {
+    bar.innerHTML = (Object.keys(COMMANDS) as Command[]).map((c) => `<button data-cmd="${c}" title="${esc(COMMANDS[c].title)}" aria-label="${esc(COMMANDS[c].title)}">${esc(COMMANDS[c].label)}</button>`).join('');
+    bar.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((b) => b.onclick = () => runCommand(b.dataset.cmd as Command));
+  }
+  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode);
+  const state: Partial<Record<Command, { on?: boolean; off?: boolean; label?: string }>> = {
+    snap: { on: snapOn() }, level: { label: 'Ниво: ' + level.label.toLowerCase() },
+    undoPt: { off: !draft }, cancel: { off: !draft }, finish: { off: !draft, on: draft },
+    undo: { off: !undoStack.length }, redo: { off: !redoStack.length },
+  };
+  bar.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((b) => {
+    const c = b.dataset.cmd as Command, st = state[c] ?? {}, label = st.label ?? COMMANDS[c].label;
+    b.hidden = !these.includes(c); b.disabled = !!st.off; b.classList.toggle('on', !!st.on);
+    if (c === 'snap') b.setAttribute('aria-pressed', String(!!st.on));
+    if (b.textContent !== label) b.textContent = label;
+  });
+}
+function runCommand(c: Command): void {
+  if (c === 'snap') { app.snapOff = !app.snapOff; updateUI(); render(); }
+  else if (c === 'level') nextLevel();
+  else if (c === 'undoPt') undoPoint();
+  else if (c === 'cancel') cancelDraft();
+  else if (c === 'finish') finishDraft();
+  else if (c === 'undo') undo();
+  else if (c === 'redo') redo();
+  else toElevation();
+}
+/** Tab with „Кабел“: the next level of a Cable point. */
+function nextLevel(): void {
+  const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
+  app.cableLevel = next.id; updateUI(); render(); toast('Ниво: ' + next.label.toLowerCase());
 }
 function renderHud(): void {
   const S = app.S, tool = app.tool;
@@ -111,7 +169,7 @@ function renderHud(): void {
   const value = (e: Event) => (e.target as HTMLInputElement).value;
   h.querySelectorAll<HTMLButtonElement>('[data-mat]').forEach((b) => b.onclick = () => { app.material = WallMaterialSchema.parse(b.dataset.mat); renderHud(); render(); });
   h.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.onclick = () => { app.cableLevel = b.dataset.level as typeof app.cableLevel; renderHud(); setHint(); render(); });
-  on('snapTgl', 'onclick', () => { app.snapOff = !app.snapOff; renderHud(); render(); });
+  on('snapTgl', 'onclick', () => { app.snapOff = !app.snapOff; updateUI(); render(); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
   on('toElev', 'onclick', toElevation);
   on('plH', 'onchange', (e) => { const k = app.tool; if (isDeviceTool(k)) app.placeH[k] = clamp((numIn(value(e)) || 0) / 100, 0, ceilH(app.S)); });
@@ -159,7 +217,7 @@ export function setView(mode: ViewMode): void {
   if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
   const first2D = app.viewMode !== '2d' && mode === '2d' && !fitted2;
   app.viewMode = mode; planEl.hidden = mode === '3d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
-  app.hover = null; clearHover3(); savePref();
+  app.hover = null; clearHover3(); clearPointer(); savePref();
   if (mode === '2d') { draw2D(); if (first2D) { fit2D(); fitted2 = true; } }
   else if (mode === 'elev') { const f = elevFrame(); if (f && fittedE !== f.wall.id + f.side) { fit2D(); fittedE = f.wall.id + f.side; } else draw2D(); }
   else { resize3D(); }
@@ -229,8 +287,7 @@ function bindKeyboard(): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Enter') { if (app.draft) { e.preventDefault(); finishDraft(); } return; }
     if (e.key === 'Tab' && app.tool === 'cable') {
-      e.preventDefault(); const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
-      app.cableLevel = next.id; renderHud(); setHint(); render(); toast('Ниво: ' + next.label.toLowerCase()); return;
+      e.preventDefault(); nextLevel(); return;
     }
     if (e.key === 'Backspace' && app.draft) { e.preventDefault(); undoPoint(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { if (app.sel) { e.preventDefault(); deleteSelected(); } return; }
@@ -293,6 +350,7 @@ function bindButtons(): void {
   $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev');
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
+  $('btnPen').onclick = () => { setPenMode(!penMode()); toast(penMode() ? 'Режим писалка: чертае само писалката' : 'Режим писалка е изключен: чертаят и пръстите'); updateUI(); };
   $('btnFit').onclick = () => fitBtn(false); $('btnTop').onclick = () => fitBtn(true);
   $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels; $('btnBelts').onclick = toggleBelts; $('btnZones').onclick = toggleZones;
   $('btnOrtho').onclick = () => { app.ortho = !app.ortho; updateUI(); };

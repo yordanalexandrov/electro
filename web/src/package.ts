@@ -176,7 +176,7 @@ function planSvg(S: Project, e: Extent, k: number, o: PlanOptions): string {
   const s = UNITS * 50 / k, W = (e.x1 - e.x0) * s, H = (e.y1 - e.y0) * s;
   const scene: PlanScene = {
     S, view: { s, ox: -e.x0 * s, oy: -e.y0 * s }, W, H, colors: INK,
-    sel: null, draft: null, snap: null, showGrid: false, showLabels: o.labels, isTouchOnly: true, draftColor: '',
+    sel: null, draft: null, snap: null, showGrid: false, showLabels: o.labels, byFinger: true, draftColor: '',
     // only the unresolved Грешки: open Предупреждения are not printed (§13 т. 5)
     marks: checkMarks(o.checks, null, false),
   };
@@ -223,7 +223,7 @@ function symbol(d: Device): string {
   S.devices.push({ ...d, id: 'd', name: '', wallId: null, t: undefined, side: undefined, x: 0, y: 0, z: null });
   const W = 60, H = 40;
   // drawn large, the symbol as the Plan draws it when zoomed in
-  const plan = renderPlan({ S, view: { s: 150, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, isTouchOnly: true, draftColor: '' });
+  const plan = renderPlan({ S, view: { s: 150, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, byFinger: true, draftColor: '' });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="9mm" height="6mm" viewBox="0 0 ${W} ${H}">${plan}</svg>`;
 }
 
@@ -331,7 +331,7 @@ function elevationSvg(S: Project, { f, u0, u1 }: RoomWall, k: number, checks: Ch
   const W = (u1 - u0) * s, H = f.H * s + foot;
   const body = renderElevation({
     S, wallId: f.wall.id, side: f.side, view: { s, ox: -u0 * s, oy: 0 }, W, H, colors: INK,
-    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, isTouchOnly: true, draftColor: '',
+    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, byFinger: true, draftColor: '',
     marks: checkMarks(checks, null, false), belts: true, measures: false,
   });
   const edge = el('rect', { width: W, height: f.H * s, fill: 'none', stroke: INK.wall, 'stroke-width': 2 });

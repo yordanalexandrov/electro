@@ -19,7 +19,7 @@ function room(): Project {
 function scene(S: Project, over: Partial<PlanScene> = {}): PlanScene {
   return {
     S, view: { s: 50, ox: 10, oy: 20 }, W: 400, H: 300, colors,
-    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, isTouchOnly: false, draftColor: '#draft',
+    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, byFinger: false, draftColor: '#draft',
     ...over,
   };
 }
@@ -41,8 +41,16 @@ describe('Планът като SVG', () => {
     const svg = renderPlan(scene(room(), { sel: { kind: 'wall', id: 'w1' } }));
     expect(tags(svg, 'line').filter((l) => l.stroke === '#wall')).toHaveLength(0);
     expect(tags(svg, 'line').find((l) => l.stroke === '#acc')).toMatchObject({ x1: '10', x2: '210' });
-    const handles = tags(svg, 'circle').filter((c) => c.r === '6');
+    const handles = tags(svg, 'circle').filter((c) => c.r === '5');
     expect(handles.map((c) => [c.cx, c.cy])).toEqual([['10', '20'], ['210', '20']]);
+  });
+
+  it('draws the handles as big as the last pointer wants them (§16 т. 3)', () => {
+    const sel = { kind: 'wall', id: 'w1' } as const;
+    const r = (handle: number) => tags(renderPlan(scene(room(), { sel, handle })), 'circle').map((c) => c.r);
+    expect(r(8)).toEqual(['5', '5']); // a mouse: 8 px across, with the stroke
+    expect(r(12)).toEqual(['7', '7']); // a pen
+    expect(r(20)).toEqual(['11', '11']); // a finger
   });
 
   it('labels a wall with its name and length once zoomed in enough', () => {
@@ -391,8 +399,8 @@ describe('Планът като SVG', () => {
 
     it('shows no snap mark under a finger unless something is being drawn', () => {
       const snap = { x: 1, y: 1, label: 'ъгъл' };
-      expect(texts(renderPlan(scene(emptyProject(), { snap, isTouchOnly: true })))).not.toContain('ъгъл');
-      expect(texts(renderPlan(scene(emptyProject(), { snap, isTouchOnly: true, draft: { type: 'wall', pts: [{ x: 0, y: 0 }] } })))).toContain('ъгъл');
+      expect(texts(renderPlan(scene(emptyProject(), { snap, byFinger: true })))).not.toContain('ъгъл');
+      expect(texts(renderPlan(scene(emptyProject(), { snap, byFinger: true, draft: { type: 'wall', pts: [{ x: 0, y: 0 }] } })))).toContain('ъгъл');
     });
   });
 });

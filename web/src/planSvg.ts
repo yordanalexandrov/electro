@@ -29,10 +29,12 @@ export interface PlanScene {
   snap: Snap | null;
   showGrid: boolean;
   showLabels: boolean;
-  /** the last pointer was a finger: the snap mark shows only while drafting */
-  isTouchOnly: boolean;
+  /** the last pointer was a finger, with no preview of a tap: the snap mark shows only while drafting */
+  byFinger: boolean;
   /** colour of the Cable being drafted */
   draftColor: string;
+  /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said */
+  handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
   /** „Цвят на плана“ (§6 т. 6): by the сечение of the Cable or by its Верига; absent, each Cable in its own colour */
@@ -58,7 +60,7 @@ const cross = (x: number, y: number, h: number): string => `M${num(x - h)} ${num
 interface Mark { colour: string; text: string }
 
 export function renderPlan(sc: PlanScene): string {
-  const { S, view, colors: C, sel } = sc;
+  const { S, view, colors: C, sel } = sc, hs = sc.handle ?? 8;
   const toScreen = (x: number, y: number) => ({ x: view.ox + x * view.s, y: view.oy + y * view.s });
   const points = (pts: XY[]) => pts.map((p) => { const q = toScreen(p.x, p.y); return num(q.x) + ',' + num(q.y); }).join(' ');
   const out: string[] = [el('rect', { width: sc.W, height: sc.H, fill: C.paper })];
@@ -94,7 +96,7 @@ export function renderPlan(sc: PlanScene): string {
       let ra = ang; if (ra > Math.PI / 2 || ra < -Math.PI / 2) ra += Math.PI;
       out.push(text(px, py, w.name + ' · ' + fmt(wallLen(w)) + ' м', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle', transform: `rotate(${num(deg(ra))} ${num(px)} ${num(py)})` }));
     }
-    if (isSel) for (const p of [a, b]) out.push(el('circle', { cx: p.x, cy: p.y, r: 6, fill: C.dev, stroke: C.acc, 'stroke-width': 2 }));
+    if (isSel) for (const p of [a, b]) out.push(el('circle', { cx: p.x, cy: p.y, r: hs / 2 + 1, fill: C.dev, stroke: C.acc, 'stroke-width': 2 }));
   }
   for (const o of S.layout.doors) { // a gap in the wall, crossed by an accent line
     const w = wallById(S, o.wallId); if (!w) continue; const L = wallLen(w);
@@ -124,7 +126,7 @@ export function renderPlan(sc: PlanScene): string {
   if (fade) out.push('</g>');
   const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
-  if (snap && (!sc.isTouchOnly || sc.draft)) snapMark(snap);
+  if (snap && (!sc.byFinger || sc.draft)) snapMark(snap);
   const o = toScreen(0, 0);
   out.push(el('path', { d: cross(o.x, o.y, 8), stroke: C.gM, 'stroke-width': 1 }));
   // lines end and join round unless they say otherwise, as the canvas Plan drew them
@@ -156,7 +158,7 @@ export function renderPlan(sc: PlanScene): string {
     }
   }
   /** A square handle on a screen point, as the corners and ends of the Конструкция have. */
-  function handle(p: XY): void { out.push(el('rect', { x: p.x - 5, y: p.y - 5, width: 10, height: 10, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
+  function handle(p: XY): void { out.push(el('rect', { x: p.x - hs / 2, y: p.y - hs / 2, width: hs, height: hs, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
   /** Греди (dashed: they hang under the ceiling), Колони (filled) and Отвори (rings), with their handles. */
   function structure(): void {
     for (const b of S.beams) {
@@ -286,7 +288,8 @@ export function renderPlan(sc: PlanScene): string {
     for (let i = 0; i < P.length; i++) {
       if (pts[i]!.kind === 'device') continue; const s = toScreen(P[i]!.x, P[i]!.y);
       const riser = (i > 0 && Math.abs(Z[i - 1]! - Z[i]!) > CEIL_EPS) || (i < P.length - 1 && Math.abs(Z[i + 1]! - Z[i]!) > CEIL_EPS);
-      out.push(el('circle', { cx: s.x, cy: s.y, r: riser ? 5 : 3, fill: C.dev, stroke: color, 'stroke-width': riser ? 2 : 1.5 }));
+      // the points of the selected Cable are its handles
+      out.push(el('circle', { cx: s.x, cy: s.y, r: isSel ? Math.max(hs / 2, riser ? 5 : 3) : riser ? 5 : 3, fill: C.dev, stroke: color, 'stroke-width': riser ? 2 : 1.5 }));
       if (riser) out.push(el('circle', { cx: s.x, cy: s.y, r: 1.5, fill: color }));
       if (isSel && view.s >= 45 && !isCeil(S, Z[i]!)) out.push(text(s.x + 6, s.y - 4, String(cm(Z[i]!)), { fill: C.muted, size: 10, family: C.mono, align: 'left', base: 'bottom' }));
     }
