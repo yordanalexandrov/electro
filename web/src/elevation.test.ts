@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import {
-  dragOnFace, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
+  dragOnFace, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
 import { frameFromTemplate } from './frames.ts';
 
@@ -23,7 +23,7 @@ const face = (S: Project, side: 1 | -1 = 1): Frame => frameOf(S, 'w1', side)!;
 function scene(S: Project, over: Partial<ElevScene> = {}): ElevScene {
   return {
     S, wallId: 'w1', side: 1, view: { s: 100, ox: 10, oy: 20 }, W: 500, H: 300, colors,
-    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, isTouchOnly: false, draftColor: '#draft',
+    sel: null, draft: null, snap: null, showGrid: false, showLabels: true, byFinger: false, draftColor: '#draft',
     ...over,
   };
 }
@@ -94,7 +94,7 @@ describe('чертане в Разгъвката', () => {
   it('snaps a Cable point to the belt under the ceiling and to the vertical over a Рамка (§9 т. 3)', () => {
     const S = room();
     expect(snapFaceCable(S, face(S), 2, 2.21, opts())).toMatchObject({ t: 0.5, z: 2.3, label: 'стена С1 · h 230 см · пояс под тавана' });
-    expect(snapFaceCable(S, face(S), 1.12, 1.6, opts())).toMatchObject({ t: 0.25, z: 1.6, label: 'стена С1 · h 160 см · вертикала на К1' });
+    expect(snapFaceCable(S, face(S), 1.08, 1.6, opts())).toMatchObject({ t: 0.25, z: 1.6, label: 'стена С1 · h 160 см · вертикала на К1' });
     expect(snapFaceCable(S, face(S), 2, 2.21, opts({ profile: 'din' }))).toMatchObject({ z: 2.2 });
   });
 
@@ -106,7 +106,7 @@ describe('чертане в Разгъвката', () => {
   it('snaps a dragged Cable point as a drawn one', () => {
     const S = room();
     S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
-    dragOnFace(S, face(S), { kind: 'cablePt', id: 'c1', idx: 1 }, 1.1, 2.25, opts());
+    dragOnFace(S, face(S), { kind: 'cablePt', id: 'c1', idx: 1 }, 1.06, 2.25, opts());
     expect(S.cables[0]!.points[1]).toMatchObject({ t: 0.25, z: 2.3 });
   });
 
@@ -131,6 +131,13 @@ describe('чертане в Разгъвката', () => {
     expect(hitFace(S, face(S), 1, 0.3, 0.1)).toEqual({ kind: 'device', id: 'd1' });
     expect(hitFace(S, face(S), 2, 0.33, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
     expect(hitFace(S, face(S), 2, 1.5, 0.1)).toBeNull();
+  });
+
+  it('lists every object under the pointer for „Кое?“, the one a click selects first', () => {
+    const S = room();
+    S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.3 }] });
+    expect(hitFaceAll(S, face(S), 1.05, 0.3, 0.1)).toEqual([{ kind: 'device', id: 'd1' }, { kind: 'cable', id: 'c1' }]);
+    expect(hitFaceAll(S, face(S), 2, 1.5, 0.1)).toEqual([]);
   });
 
   it('selects a Cable that only touches the face, by its point or where it leaves for the ceiling', () => {

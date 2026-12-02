@@ -202,12 +202,18 @@ const inPoly = (pts: XY[], x: number, y: number): boolean => {
  * or a Греда under it. `holes` false looks only for what an Отвор can go into.
  */
 export function hitStructure(S: Project, x: number, y: number, tol: number, holes = true): Selection | null {
-  let best: { id: string; d: number } | null = null;
-  if (holes) for (const o of S.holes) { const p = holePos(S, o), d = Math.hypot(p.x - x, p.y - y); if (d <= Math.max(tol, o.dia / 2) && (!best || d < best.d)) best = { id: o.id, d }; }
-  if (best) return { kind: 'hole', id: best.id };
-  for (let i = S.columns.length - 1; i >= 0; i--) { const c = S.columns[i]!; if (inPoly(columnCorners(c), x, y)) return { kind: 'column', id: c.id }; }
-  for (let i = S.beams.length - 1; i >= 0; i--) { const b = S.beams[i]!; if (inPoly(beamCorners(b), x, y)) return { kind: 'beam', id: b.id }; }
-  return null;
+  return hitStructureAll(S, x, y, tol, holes)[0] ?? null;
+}
+/** Every Отвор (nearest first), Колона and Греда (the last drawn first) at (x, y): what „Кое?“ offers (§16 т. 3). */
+export function hitStructureAll(S: Project, x: number, y: number, tol: number, holes = true): Selection[] {
+  const out: Selection[] = [];
+  if (holes) {
+    S.holes.map((o) => { const p = holePos(S, o); return { id: o.id, d: Math.hypot(p.x - x, p.y - y), r: Math.max(tol, o.dia / 2) }; })
+      .filter((h) => h.d <= h.r).sort((a, b) => a.d - b.d).forEach((h) => out.push({ kind: 'hole', id: h.id }));
+  }
+  for (let i = S.columns.length - 1; i >= 0; i--) { const c = S.columns[i]!; if (inPoly(columnCorners(c), x, y)) out.push({ kind: 'column', id: c.id }); }
+  for (let i = S.beams.length - 1; i >= 0; i--) { const b = S.beams[i]!; if (inPoly(beamCorners(b), x, y)) out.push({ kind: 'beam', id: b.id }); }
+  return out;
 }
 /** Deletes a Греда, a Колона or an Отвор; a Греда or a Колона takes its Отвори with it. */
 export function removeStructure(S: Project, sel: Selection): void {

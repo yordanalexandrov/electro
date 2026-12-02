@@ -6,7 +6,7 @@ import { frameTemplate } from './frames.ts';
 import { applianceTemplate } from './appliances.ts';
 import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from './geometry.ts';
 import type { Placement } from './model.ts';
-import { app, snapOn, type Snap } from './state.ts';
+import { app, snapOn, zone, type Snap } from './state.ts';
 import { dragBeamEnd, dragColumnCorner } from './structure.ts';
 import { clamp, cm } from './util.ts';
 
@@ -49,16 +49,19 @@ export function cleanPt(p: Snap): CablePoint {
 export function samePt(a: CablePoint, b: CablePoint): boolean { const p = ptPos(app.S, a), q = ptPos(app.S, b); return Math.hypot(p.x - q.x, p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6; }
 
 // 2D snapping
-export function thr(): number { return 12 / app.view.s; }
+/** The reach to grab an object or a handle in the Plan, m: by the last pointer (§16 т. 3). */
+export function thr(): number { return zone().grab / app.view.s; }
+/** The reach to snap to in the Plan, m: by the last pointer (§16 т. 3). */
+export function snapThr(): number { return zone().snap / app.view.s; }
 export function nearestDevice2(x: number, y: number, max: number) {
   let best: { dev: Device; d: number } | null = null;
   for (const d of app.S.devices) { const p = devRP(app.S, d); const dd = Math.hypot(p.x - x, p.y - y); if (dd <= max && (!best || dd < best.d)) best = { dev: d, d: dd }; }
   return best;
 }
 export function snapWallPoint(wx: number, wy: number): Snap {
-  const S = app.S, draft = app.draft; const t = thr(); let best: Snap & { d: number } | null = null;
-  for (const w of S.layout.walls) { for (const [x, y] of [[w.x1, w.y1], [w.x2, w.y2]] as const) { const d = Math.hypot(x - wx, y - wy); if (d <= t * 1.3 && (!best || d < best.d)) best = { x, y, d, label: 'ъгъл' }; } }
-  if (draft && draft.type === 'wall' && draft.pts.length > 2) { const f = draft.pts[0]!; const d = Math.hypot(f.x - wx, f.y - wy); if (d <= t * 1.5 && (!best || d < best.d)) best = { x: f.x, y: f.y, d, label: 'затваря контура', close: true }; }
+  const S = app.S, draft = app.draft; const t = snapThr(); let best: Snap & { d: number } | null = null;
+  for (const w of S.layout.walls) { for (const [x, y] of [[w.x1, w.y1], [w.x2, w.y2]] as const) { const d = Math.hypot(x - wx, y - wy); if (d <= t && (!best || d < best.d)) best = { x, y, d, label: 'ъгъл' }; } }
+  if (draft && draft.type === 'wall' && draft.pts.length > 2) { const f = draft.pts[0]!; const d = Math.hypot(f.x - wx, f.y - wy); if (d <= t && (!best || d < best.d)) best = { x: f.x, y: f.y, d, label: 'затваря контура', close: true }; }
   if (best) return best;
   const nw = nearestWall(S, wx, wy, t); if (nw) return { x: nw.x, y: nw.y, label: 'върху стена ' + nw.wall.name };
   let x = wx, y = wy;
@@ -82,7 +85,7 @@ export function placesOnWall(kind: DeviceType): boolean {
   return T.place === 'wall' || (T.place === 'any' && (kind === 'outlet' ? app.outletPlace : app.boxPlace) === 'wall');
 }
 export function snapDevicePlace(kind: DeviceType, wx: number, wy: number): PlaceSnap {
-  const t = thr() * 1.6;
+  const t = snapThr();
   const wantWall = placesOnWall(kind);
   if (wantWall) {
     const nw = nearestWall(app.S, wx, wy, t);
@@ -97,21 +100,21 @@ export function snapDevicePlace(kind: DeviceType, wx: number, wy: number): Place
  * the level (§9 т. 3), or by the level a point on the ceiling or in the floor.
  */
 export function snapCable(wx: number, wy: number): Snap {
-  const S = app.S; const t = thr();
-  const nd = nearestDevice2(wx, wy, t * 1.6);
+  const S = app.S; const t = snapThr();
+  const nd = nearestDevice2(wx, wy, t);
   if (nd) return { kind: 'device', deviceId: nd.dev.id, label: TYPES[nd.dev.type].label + ' ' + nd.dev.name };
-  const nw = nearestWall(S, wx, wy, t * 1.3), lastZ = lastDraftZ();
+  const nw = nearestWall(S, wx, wy, t), lastZ = lastDraftZ();
   if (nw) {
-    const z = levelHeight(S, app.cableLevel, lastZ), b = beltPoint(nw.wall, nw.t, z, t * 1.5, true);
+    const z = levelHeight(S, app.cableLevel, lastZ), b = beltPoint(nw.wall, nw.t, z, t, true);
     return { kind: 'wall', wallId: nw.wall.id, t: b.t, z, side: sideOf(nw.wall, wx, wy), label: wallPtLabel(S, nw.wall, z) + (b.label ? ' · ' + b.label : '') };
   }
-  if (levelSurface(S, app.cableLevel, lastZ) === 'floor') { const f = floorPoint(wx, wy, t * 1.5); return { kind: 'floor', x: f.x, y: f.y, label: f.label }; }
+  if (levelSurface(S, app.cableLevel, lastZ) === 'floor') { const f = floorPoint(wx, wy, t); return { kind: 'floor', x: f.x, y: f.y, label: f.label }; }
   const c = ceilingPoint(wx, wy); return { kind: 'ceiling', x: c.x, y: c.y, label: 'таван' };
 }
 
 export function moveDevice2(d: Device, wx: number, wy: number): void {
   if (d.wallId || TYPES[d.type].place === 'wall') { // wall-mounted items slide along walls and keep their height
-    const nw = nearestWall(app.S, wx, wy, thr() * 1.6); if (!nw) return;
+    const nw = nearestWall(app.S, wx, wy, snapThr()); if (!nw) return;
     d.wallId = nw.wall.id; d.t = nw.t; d.side = sideOf(nw.wall, wx, wy); d.x = nw.x; d.y = nw.y;
   } else { d.x = snapGrid(wx); d.y = snapGrid(wy); }
 }
@@ -145,8 +148,8 @@ export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; 
   else if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device') return;
     // a dragged point snaps as a drawn one does (§9 т. 3)
-    if (p.kind === 'wall') { const nw = nearestWall(S, wx, wy, thr() * 2); if (nw) { p.wallId = nw.wall.id; p.t = beltPoint(nw.wall, nw.t, p.z, thr() * 1.5, true).t; p.side = sideOf(nw.wall, wx, wy); } }
-    else if (p.kind === 'floor') { const f = floorPoint(wx, wy, thr() * 1.5); p.x = f.x; p.y = f.y; }
-    else { const nw = nearestWall(S, wx, wy, thr()); if (nw) c.points[d.idx] = { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: ceilH(S), side: sideOf(nw.wall, wx, wy) }; else { p.x = snapGrid(wx); p.y = snapGrid(wy); } }
+    if (p.kind === 'wall') { const nw = nearestWall(S, wx, wy, snapThr()); if (nw) { p.wallId = nw.wall.id; p.t = beltPoint(nw.wall, nw.t, p.z, snapThr(), true).t; p.side = sideOf(nw.wall, wx, wy); } }
+    else if (p.kind === 'floor') { const f = floorPoint(wx, wy, snapThr()); p.x = f.x; p.y = f.y; }
+    else { const nw = nearestWall(S, wx, wy, snapThr()); if (nw) c.points[d.idx] = { kind: 'wall', wallId: nw.wall.id, t: nw.t, z: ceilH(S), side: sideOf(nw.wall, wx, wy) }; else { p.x = snapGrid(wx); p.y = snapGrid(wy); } }
   }
 }

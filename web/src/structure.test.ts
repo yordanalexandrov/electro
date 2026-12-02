@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
 import {
-  beamDetours, beamEnd, columnCorners, columnPlace, dragBeamEnd, dragColumnCorner, hitStructure, markBeam, markColumn,
+  beamDetours, beamEnd, columnCorners, columnPlace, dragBeamEnd, dragColumnCorner, hitStructure, hitStructureAll, markBeam, markColumn,
   dropHoles, newHole, holePos, removeStructure, selectableIn, setWallMaterial, structureEditableIn,
 } from './structure.ts';
 
@@ -128,6 +128,14 @@ describe('избор и изтриване', () => {
     expect(hitStructure(p, 1.2, 1.1, 0.05)).toEqual({ kind: 'beam', id: 'b1' });
     expect(hitStructure(p, 2.15, 2.1, 0.05)).toEqual({ kind: 'column', id: 'k1' });
     expect(hitStructure(p, 3.5, 2.5, 0.05)).toBeNull();
+  });
+
+  it('lists a Отвор, a Колона and a Греда one over another, for „Кое?“', () => {
+    const p = flat();
+    p.beams.push({ id: 'b1', name: 'Г1', x1: 1, y1: 1, x2: 3, y2: 1, w: 0.25, off: 0, depth: 0.35 });
+    p.columns.push({ id: 'k1', name: 'К1', x: 2, y: 1, w: 0.4, d: 0.4, a: 0 });
+    p.holes.push({ id: 'o1', name: 'О1', host: 'beam', hostId: 'b1', t: 0.5, z: 2.4, dia: 0.05, status: 'existing', reason: '' });
+    expect(hitStructureAll(p, 2, 1.02, 0.1)).toEqual([{ kind: 'hole', id: 'o1' }, { kind: 'column', id: 'k1' }, { kind: 'beam', id: 'b1' }]);
   });
 
   it('takes the Отвори of a deleted Греда, Колона or стена with it', () => {

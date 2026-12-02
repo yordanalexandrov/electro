@@ -48,6 +48,12 @@ export interface Sheet<D = unknown> {
   snap(w: XY): Snap | null;
   /** What a tap at `w` does with the current tool. */
   tap(w: XY): TapAction | null;
+  /** Every object at `w` with „Избор“, the one a tap selects first: what „Кое?“ offers (§16 т. 3). */
+  pickAll(w: XY): Selection[];
+  /** What taking `sel` from under the pointer does: it selects it, or does what the mode does with it. From a tap and from „Кое?“. */
+  choose(sel: Selection | null): TapAction;
+  /** What is under everything on the sheet: it does not count for „Кое?“. */
+  background(s: Selection): boolean;
   /** What a press at `w` with „Избор“ drags, if anything. */
   pickDrag(w: XY): D | null;
   /** Moves what is dragged to `w`; the press was at `start`. Changes the Project. */

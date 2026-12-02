@@ -15,11 +15,16 @@ import { currentTab, initPanel, renderSide } from './panel.ts';
 import { initProjects } from './projects.ts';
 import { app } from './state.ts';
 import { readColors } from './theme.ts';
-import { fitBtn, initUI, markFitted2, setView, updateUI } from './ui.ts';
+import { fitBtn, initUI, markFitted2, rebuild, setView, toast, updateUI } from './ui.ts';
+import { initPointer } from './pointer.ts';
+import { initWhich } from './which.ts';
 import { $ } from './util.ts';
 import { draw2D, init2D, planEl } from './view2d.ts';
 import { applyTheme3, init3D, resize3D, T3 } from './view3d.ts';
 
+// the zones, the handles and the Лента с команди go by the last pointer (§16 т. 1)
+initPointer(() => { rebuild(); updateUI(); }, () => toast('Режим писалка: чертае само писалката, а пръстите местят. Изключва се от бутона „Писалка“.'));
+initWhich();
 init2D();
 initPanel();
 initGuide();

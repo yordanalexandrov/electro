@@ -417,7 +417,7 @@ describe('Пакет за изпълнение: цветът на Веригат
 
   it('is the one the Plan on the screen draws „по Верига“', () => {
     const P = wired(closed());
-    const screen = renderPlan({ S: P, view: { s: 50, ox: 0, oy: 0 }, W: 400, H: 300, colors: C, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, isTouchOnly: true, draftColor: '', colorBy: 'circuit' });
+    const screen = renderPlan({ S: P, view: { s: 50, ox: 0, oy: 0 }, W: 400, H: 300, colors: C, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, byFinger: true, draftColor: '', colorBy: 'circuit' });
     const [routes] = packageSheets(input(P, { sections: only('plans') }));
     expect(strokes(screen)).toEqual(new Set(['#00aa00', '#aa00aa']));
     expect(strokes(routes!.html).has('#aa00aa')).toBe(true);

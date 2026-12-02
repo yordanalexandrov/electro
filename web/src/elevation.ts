@@ -136,7 +136,7 @@ export interface CableOpts extends SnapOpts {
 function snapOnFace(S: Project, f: Frame, u: number, z: number, o: SnapOpts): UZ & { label?: string } {
   const cmOf = (v: number) => Math.round(v * 100) / 100;
   if (!o.snap) return { u: clamp(cmOf(u), 0, f.L), z: clamp(cmOf(z), 0, f.H) };
-  const t = tOf(f, u), b = snapToBelts(S, f.wall, t * f.L, z, o.profile, o.tol * 1.5);
+  const t = tOf(f, u), b = snapToBelts(S, f.wall, t * f.L, z, o.profile, o.tol);
   const U = b.u !== t * f.L ? uOf(f, b.u / f.L) : snapU(f, u), Z = b.z !== z ? b.z : snapHeight(z, f.H);
   return b.label ? { u: U, z: Z, label: b.label } : { u: U, z: Z };
 }
@@ -149,7 +149,7 @@ function nearestDevice(S: Project, f: Frame, u: number, z: number, max: number, 
 /** The next point of a Cable at (u, z) on the face: a device on this face, or a point on it. */
 export function snapFaceCable(S: Project, f: Frame, u: number, z: number, o: CableOpts): Snap {
   // the Cable runs on this face: a device on the other one is seen, not reached
-  const d = nearestDevice(S, f, u, z, o.tol * 1.6, true);
+  const d = nearestDevice(S, f, u, z, o.tol, true);
   if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name };
   const s = snapOnFace(S, f, u, z, o); let U = s.u, Z = s.z;
   const last = o.last && onFace(S, f, o.last);
@@ -236,25 +236,35 @@ export function holeOnFace(S: Project, f: Frame, u: number, z: number): { at: Ho
  * Cable that runs on it. In „Конструкция“ the devices and the Cables are not selected (§8 т. 2).
  */
 export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route'): Selection | null {
-  let hole: { id: string; dist: number } | null = null;
-  for (const p of allFaceHoles(S, f)) { const dist = Math.hypot(p.u - u, p.z - z); if (dist <= Math.max(tol, p.o.dia / 2) && (!hole || dist < hole.dist)) hole = { id: p.o.id, dist }; }
-  if (hole) return { kind: 'hole', id: hole.id };
-  const fs = faceStructure(S, f);
-  const structure = (): Selection | null => {
-    const c = fs.columns.find((x) => inBox(x, u, z)); if (c) return { kind: 'column', id: c.c.id };
-    const b = fs.beams.find((x) => inBox(x, u, z)); return b ? { kind: 'beam', id: b.b.id } : null;
-  };
-  if (!selectableIn(mode, 'device')) return structure();
-  const d = nearestDevice(S, f, u, z, tol * 1.6, false); if (d) return { kind: 'device', id: d.id };
-  let best: { id: string; dist: number } | null = null;
-  const near = (id: string, dist: number) => { if (dist <= tol && (!best || dist < best.dist)) best = { id, dist }; };
-  for (const c of S.cables) {
-    const fc = faceCable(S, f, c.points);
-    for (const { pts: run } of [...fc.runs, ...fc.stubs]) for (let i = 1; i < run.length; i++) { const a = run[i - 1]!, b = run[i]!; near(c.id, distSeg(u, z, a.u, a.z, b.u, b.z)); }
-    for (const m of fc.marks) near(c.id, Math.hypot(m.u - u, m.z - z));
+  return hitFaceAll(S, f, u, z, tol, mode)[0] ?? null;
+}
+/**
+ * Every object under (u, z), the one a click selects first: the Отвори, the devices and the Cables,
+ * each nearest first, then the Колона and the Греда. What „Кое?“ offers (§16 т. 3).
+ */
+export function hitFaceAll(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route'): Selection[] {
+  const out: Selection[] = [];
+  const nearest = (kind: Selection['kind'], hits: Map<string, number>) => [...hits].sort((a, b) => a[1] - b[1]).forEach(([id]) => out.push({ kind, id }));
+  const near = (hits: Map<string, number>, id: string, dist: number, max: number) => { if (dist <= max && dist < (hits.get(id) ?? Infinity)) hits.set(id, dist); };
+  const holes = new Map<string, number>();
+  for (const p of allFaceHoles(S, f)) near(holes, p.o.id, Math.hypot(p.u - u, p.z - z), Math.max(tol, p.o.dia / 2));
+  nearest('hole', holes);
+  if (selectableIn(mode, 'device')) {
+    const devices = new Map<string, number>();
+    for (const d of faceDevices(S, f)) near(devices, d.d.id, Math.hypot(d.u - u, d.z - z), tol);
+    nearest('device', devices);
+    const cables = new Map<string, number>();
+    for (const c of S.cables) {
+      const fc = faceCable(S, f, c.points);
+      for (const { pts: run } of [...fc.runs, ...fc.stubs]) for (let i = 1; i < run.length; i++) { const a = run[i - 1]!, b = run[i]!; near(cables, c.id, distSeg(u, z, a.u, a.z, b.u, b.z), tol); }
+      for (const m of fc.marks) near(cables, c.id, Math.hypot(m.u - u, m.z - z), tol);
+    }
+    nearest('cable', cables);
   }
-  const hit = best as { id: string } | null;
-  return hit ? { kind: 'cable', id: hit.id } : structure();
+  const fs = faceStructure(S, f);
+  for (const c of fs.columns) if (inBox(c, u, z)) out.push({ kind: 'column', id: c.c.id });
+  for (const b of fs.beams) if (inBox(b, u, z)) out.push({ kind: 'beam', id: b.b.id });
+  return out;
 }
 export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number } | { kind: 'hole'; id: string };
 /**
@@ -264,16 +274,16 @@ export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: s
 export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: number, z: number, tol: number): FaceDrag | null {
   if (sel?.kind === 'hole') {
     const p = allFaceHoles(S, f).find((x) => x.o.id === sel.id);
-    return p && Math.hypot(p.u - u, p.z - z) <= Math.max(tol * 1.4, p.o.dia / 2) ? { kind: 'hole', id: sel.id } : null;
+    return p && Math.hypot(p.u - u, p.z - z) <= Math.max(tol, p.o.dia / 2) ? { kind: 'hole', id: sel.id } : null;
   }
   if (sel?.kind === 'cable') {
     const c = S.cables.find((x) => x.id === sel.id);
     if (c) for (let i = 0; i < c.points.length; i++) {
       const p = c.points[i]!; const q = p.kind === 'wall' ? onFace(S, f, p) : null;
-      if (q && !q.back && Math.hypot(q.u - u, q.z - z) <= tol * 1.4) return { kind: 'cablePt', id: c.id, idx: i };
+      if (q && !q.back && Math.hypot(q.u - u, q.z - z) <= tol) return { kind: 'cablePt', id: c.id, idx: i };
     }
   }
-  const d = nearestDevice(S, f, u, z, tol * 1.6, true);
+  const d = nearestDevice(S, f, u, z, tol, true);
   return d ? { kind: 'device', id: d.id } : null;
 }
 /**
@@ -318,10 +328,12 @@ export interface ElevScene {
   snap: Snap | null;
   showGrid: boolean;
   showLabels: boolean;
-  /** the last pointer was a finger: the snap mark shows only while drafting */
-  isTouchOnly: boolean;
+  /** the last pointer was a finger, with no preview of a tap: the snap mark shows only while drafting */
+  byFinger: boolean;
   /** colour of the Cable being drafted */
   draftColor: string;
+  /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said */
+  handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
   /** the belts of the wall, by the Project's profile, and the verticals of its devices (§9 т. 3) */
@@ -385,7 +397,7 @@ export function renderElevation(sc: ElevScene): string {
     out.push(el('rect', { x: X(Math.min(a, b)), y: Y(f.H), width: Math.abs(b - a) * view.s, height: BEAM_DEPTH * view.s, fill: C.acc, 'fill-opacity': 0.3, stroke: C.acc, 'stroke-dasharray': '8 4' }));
   }
   if (sc.draft?.type === 'cable') cable(sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
-  if (sc.snap?.kind && (!sc.isTouchOnly || sc.draft)) snapMark(sc.snap);
+  if (sc.snap?.kind && (!sc.byFinger || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
@@ -399,7 +411,7 @@ export function renderElevation(sc: ElevScene): string {
       out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': r.back ? BACK_DASH : undefined }));
     }
     for (const r of fc.stubs) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-opacity': r.back ? BACK_OPACITY : undefined }));
-    for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));
+    for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: isSel && !m.back ? Math.max(3, (sc.handle ?? 8) / 2) : 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));
     // the badge on the middle of the first stretch of its first run on the face, or on its point here when it only touches it
     const run = fc.runs[0]?.pts, at = run ? { u: (run[0]!.u + run[1]!.u) / 2, z: (run[0]!.z + run[1]!.z) / 2 } : fc.marks[0];
     if (mark && at) badge(X(at.u), Y(at.z), mark);
