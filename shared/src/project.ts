@@ -589,6 +589,8 @@ export const ImportCountsSchema = z.object({
     added: z.number(),
     moved: z.number(),
     removed: z.number(),
+    /** the walls of the layout before the import that a wall of the file took (moved or not) */
+    kept: z.number(),
     devices: z.number(),
     cables: z.number(),
     detached: z.number(),

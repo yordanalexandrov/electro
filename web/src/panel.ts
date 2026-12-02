@@ -11,7 +11,7 @@ import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavit
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from './cavity.ts';
 import { isStructureKind, structureEditableIn } from './structure.ts';
 import { fmtDate, originText } from './origin.ts';
-import { changesHtml, reportRowHtml, reportRowLive } from './report.ts';
+import { changesHtml, originWarningHtml, reportRowHtml, reportRowLive } from './report.ts';
 import { askReimport, detachSh3d, undoImport } from './sh3dDialog.ts';
 import { app, geometryOff } from './state.ts';
 import { noteSelection, setSheet } from './layout.ts';
@@ -570,7 +570,8 @@ function bindSh3d(el: HTMLElement): void {
 function reportHtml(S: Project, r: ImportReport): string {
   const left = r.rows.filter((x) => !x.reviewed).length;
   return `<h3 class="sec">Доклад от вноса</h3><p class="small muted">${esc(r.file)}, ${esc(fmtDate(r.at))}${r.rows.length ? ` · за преглед ${left} от ${r.rows.length}` : ''}</p>
+    ${originWarningHtml(r.counts.changes)}
+    ${r.undo ? '<div class="row"><button id="pUndoImport" title="Връща Автоматичната Версия отпреди вноса">Отмени вноса</button></div>' : ''}
     ${r.counts.changes ? `<div class="props small">${changesHtml(r.counts.changes)}</div>` : ''}
-    ${r.rows.length ? `<ul class="small report">${r.rows.map((row, i) => reportRowLive(S, row, i)).join('')}</ul>` : `<p class="small muted">${r.counts.changes ? 'Нищо не е откачено или преместено с повече от 5 см.' : 'Всички врати и прозорци са закачени към стени.'}</p>`}
-    ${r.undo ? '<div class="row"><button id="pUndoImport" title="Връща Автоматичната Версия отпреди вноса">Отмени вноса</button></div>' : ''}`;
+    ${r.rows.length ? `<ul class="small report">${r.rows.map((row, i) => reportRowLive(S, row, i)).join('')}</ul>` : `<p class="small muted">${r.counts.changes ? 'Нищо не е откачено или преместено с повече от 5 см.' : 'Всички врати и прозорци са закачени към стени.'}</p>`}`;
 }

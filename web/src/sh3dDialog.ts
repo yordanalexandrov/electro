@@ -6,7 +6,7 @@ import type { Project } from '@electro/shared';
 import { api, ApiError, errText, type ProjectWithData } from './api.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { reimportSh3d, type Reimport } from './reimport.ts';
-import { changesHtml, reportRowHtml } from './report.ts';
+import { changesHtml, originWarningHtml, reportRowHtml } from './report.ts';
 import { importSh3d, Sh3dError, type Sh3dImport } from './sh3d.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
@@ -138,7 +138,7 @@ function reimportPreviewHtml(r: Reimport, was: string, ask: boolean): string {
     ? `<label for="mLevel">Ниво</label><select id="mLevel">${ask ? '<option value="" selected disabled>изберете…</option>' : ''}${r.levels.map((l) => `<option value="${esc(l.id)}"${!ask && l.id === r.level ? ' selected' : ''}>${esc(l.name || l.id)}</option>`).join('')}</select>`
     : '';
   const rows = r.project.report!.rows;
-  return `${warn}<h3 class="sec">Какво се променя</h3><div class="props">${level}
+  return `${warn}${originWarningHtml(c.changes)}<h3 class="sec">Какво се променя</h3><div class="props">${level}
     <label>Стени във файла</label><div class="num">${c.walls}</div>${changesHtml(c.changes)}
     <label>Таван</label><div class="num">${Math.round(r.project.layout.H * 100)} см</div></div>
     ${rows.length ? `<p class="small">Редове в Доклада от вноса:</p><ul class="small">${rows.map((row) => reportRowHtml(row, app.S)).join('')}</ul>` : ''}

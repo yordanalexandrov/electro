@@ -2,6 +2,7 @@
 import type { ImportCounts, Project, ReportObject, ReportRow } from '@electro/shared';
 import { TYPES } from './constants.ts';
 import { devById } from './geometry.ts';
+import { mostWallsUnmatched } from './reimport.ts';
 import { esc } from './util.ts';
 
 /** The object of a row as the Доклад names it: „Рамка К1“, „Кабел Каб1“. */
@@ -36,6 +37,13 @@ export function reportRowLive(P: Project, row: ReportRow, i: number): string {
   const text = reportRowText(row, P);
   const body = `<button class="link" data-report-go="${i}" title="${row.kind === 'unattached' ? 'Покажи мястото в Плана' : 'Покажи обекта'}">${text}</button>`;
   return `<li class="${row.reviewed ? 'muted' : ''}"><input type="checkbox" data-report-seen="${i}"${row.reviewed ? ' checked' : ''} title="Прегледан" aria-label="Прегледан ред">${body}</li>`;
+}
+
+/** The warning when most of the old walls found no wall in the file (`mostWallsUnmatched`); empty otherwise. */
+export function originWarningHtml(c: ImportCounts['changes']): string {
+  return c && mostWallsUnmatched(c)
+    ? `<p class="small" role="alert"><b>Повечето стени не съвпадат. Вероятно началото на координатите е различно.</b> Съвпаднаха ${c.kept} от ${c.kept + c.removed} стени, а обектите по другите са Откачени. Ако това не е очаквано, „Отмени вноса“ връща Проекта.</p>`
+    : '';
 }
 
 /** What a Повторен внос changes (§14 т. 8), counted before „Приложи“ and kept in the Доклад. */

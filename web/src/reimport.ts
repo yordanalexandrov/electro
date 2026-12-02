@@ -138,10 +138,23 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
   N.sh3d = { ...fresh.sh3d!, origin: P.sh3d?.origin ?? fresh.sh3d!.origin };
   const changes = {
     added: walls.length - matches.size, moved: [...moved].filter((id) => P.layout.walls.some((w) => w.id === id)).length, removed: [...removed].filter((id) => P.layout.walls.some((w) => w.id === id)).length,
+    kept: [...matches.keys()].filter((id) => P.layout.walls.some((w) => w.id === id)).length,
     devices: devices.size, cables, detached: detached.length,
   };
   N.report = { ...fresh.report!, counts: { ...fresh.report!.counts, changes }, rows: [...fresh.report!.rows, ...rows] };
   return { project: N, changes };
+}
+
+/** Below this share of the old walls taken by a wall of the file, the Доклад warns that the origin may differ. */
+export const MIN_KEPT = 0.5;
+
+/**
+ * Less than half of the walls the Project had found a wall in the file: most likely the file and the Project
+ * have different origins (a Project drawn by hand, §14 т. 6), and everything on them is Откачено. Only a warning.
+ */
+export function mostWallsUnmatched(c: NonNullable<ImportCounts['changes']>): boolean {
+  const old = c.kept + c.removed;
+  return old > 0 && c.kept / old < MIN_KEPT;
 }
 
 /** Where a point at `t` on a matched wall goes: its plan point projected on the new axis, at its end if it falls off. */

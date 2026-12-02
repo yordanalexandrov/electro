@@ -3,7 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { Device, Project } from '@electro/shared';
 import { importSh3d } from './sh3d.ts';
-import { pruneGoneWalls, reimportSh3d } from './reimport.ts';
+import { mostWallsUnmatched, pruneGoneWalls, reimportSh3d } from './reimport.ts';
 import { validate } from './validate.ts';
 import { devPos } from './geometry.ts';
 
@@ -43,7 +43,7 @@ describe('reimportSh3d', () => {
     expect(d.wallId).toBe('w1');
     expect(r.project.layout.walls[0]).toMatchObject({ id: 'w1', name: 'С1', x1: 0, y1: 0.04, x2: 4, y2: 0.04 });
     expect(devPos(r.project, d)).toEqual({ x: 2, y: 0.04, z: 0.3 });
-    expect(r.counts.changes).toEqual({ added: 0, moved: 1, removed: 0, devices: 1, cables: 0, detached: 0 });
+    expect(r.counts.changes).toEqual({ added: 0, moved: 1, removed: 0, kept: 4, devices: 1, cables: 0, detached: 0 });
   });
 
   it('keeps the origin of the first import, so a wall grown past the corner does not move the rest', () => {
@@ -87,7 +87,7 @@ describe('reimportSh3d', () => {
       { kind: 'detached', object: { kind: 'device', id: 'd1' }, name: 'd1', reviewed: false },
       { kind: 'detached', object: { kind: 'cable', id: 'c1' }, name: 'Каб1', reviewed: false },
     ]);
-    expect(r.counts.changes).toEqual({ added: 0, moved: 0, removed: 1, devices: 1, cables: 1, detached: 2 });
+    expect(r.counts.changes).toEqual({ added: 0, moved: 0, removed: 1, kept: 3, devices: 1, cables: 1, detached: 2 });
     const l11 = validate(r.project).filter((f) => f.check === 'Л11').map((f) => f.sel);
     expect(l11).toEqual([{ kind: 'device', id: 'd1' }, { kind: 'cable', id: 'c1' }]);
   });
@@ -153,5 +153,30 @@ describe('reimportSh3d', () => {
     pruneGoneWalls(N);
     expect(N.goneWalls).toEqual([]);
     expect(validate(N).some((f) => f.check === 'Л11')).toBe(false);
+  });
+
+  it('counts the old walls a new one took, for the warning about the origin', () => {
+    const P = first(A + B + C + D);
+    expect(reimport(P, A + B + D).counts.changes).toMatchObject({ kept: 3, removed: 1 });
+  });
+});
+
+describe('mostWallsUnmatched', () => {
+  const c = (kept: number, removed: number) => ({ added: 0, moved: 0, removed, kept, devices: 0, cables: 0, detached: 0 });
+  it('warns when less than half of the old walls found a new one', () => {
+    expect(mostWallsUnmatched(c(1, 3))).toBe(true);
+    expect(mostWallsUnmatched(c(0, 4))).toBe(true);
+  });
+  it('does not warn from half up, nor for a Project without walls', () => {
+    expect(mostWallsUnmatched(c(2, 2))).toBe(false);
+    expect(mostWallsUnmatched(c(4, 0))).toBe(false);
+    expect(mostWallsUnmatched(c(0, 0))).toBe(false);
+  });
+  it('warns for a Project drawn by hand from another origin than the file', () => {
+    const P = first(A + B + C + D, (p) => {
+      delete p.sh3d; delete p.report;
+      for (const w of p.layout.walls) { w.x1 += 1; w.x2 += 1; w.y1 += 1; w.y2 += 1; }
+    });
+    expect(mostWallsUnmatched(reimport(P, A + B + C + D).counts.changes)).toBe(true);
   });
 });
