@@ -70,6 +70,9 @@ export const MIGRATIONS: Migrations = {
   // and every Участък is „в мазилка“ in a тръба, as the defaults say. A type the schema would refuse
   // (a сечение not in the table of I_Z, or Жила outside 2–5) is 3×2,5, so the Project still opens.
   10: (d) => ({ ...d, cables: mapDocs(d.cables, toV11Cable) }),
+  // v11 → v12 (spec #27, §7 т. 5): Уреди, none yet, and the Извод за кабел as a device. The гнезда
+  // stay without a Уред.
+  11: (d) => ({ ...d, appliances: d.appliances ?? [] }),
 };
 
 /** A Cable of v10 in v11: its type as СВТ with Жила and сечение, and a Участък between every two points. */
@@ -102,7 +105,7 @@ function mapDocs(list: unknown, fn: (o: Doc, i: number) => Doc): unknown {
 /** Every id a stored document already uses. */
 function allIds(d: Doc): string[] {
   const layout = isDoc(d.layout) ? d.layout : {};
-  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits, d.beams, d.columns, d.holes]
+  return [layout.walls, layout.doors, layout.rooms, d.devices, d.cables, d.breakers, d.circuits, d.beams, d.columns, d.holes, d.appliances]
     .flatMap((list) => (Array.isArray(list) ? list : []))
     .flatMap((o) => (isDoc(o) && typeof o.id === 'string' ? [o.id] : []));
 }

@@ -9,7 +9,7 @@ import { addColumn, addDevice, addHole, commit, pushHistory, setMaterial } from 
 import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectableIn } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
-import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, beltsShown, snapOn, type Snap } from './state.ts';
 import { C, markColour, readColors } from './theme.ts';
 import { beamTap, cableTap, wallTap } from './tools.ts';
@@ -245,6 +245,7 @@ export function rebuild3D(): void {
       }
     }
     else if (d.type === 'box') { Cy(0.05, 0.04, 0.02, '#8d96a2'); Cy(0.052, 0.006, 0.042, '#aab2bc'); }
+    else if (d.type === 'outlet') { B(0.09, 0.09, 0.03, 0.015, '#f7f8fa'); Cy(0.012, 0.03, 0.045, '#3b434e'); }
     else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, fadeL('#ffd27a', { emissive: '#ffb43a', emissiveIntensity: 0.6 })); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
     const isSel = !!sel && sel.kind === 'device' && sel.id === d.id;
     if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(h); }
@@ -317,7 +318,7 @@ export function overlay3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, draft = app.draft;
   const g = T3.gOver; g.children.slice().forEach((o) => { g.remove(o); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
-  if (T3.ceilGrid) { T3.ceilGrid.visible = ['cable', 'light', 'box', 'beam'].includes(app.tool); T3.ceilGrid.position.y = ceilH(S); }
+  if (T3.ceilGrid) { T3.ceilGrid.visible = (['cable', 'light', 'box', 'beam'].includes(app.tool) || (app.tool === 'outlet' && app.outletPlace === 'ceiling')); T3.ceilGrid.position.y = ceilH(S); }
   T3.gBelts.visible = beltsShown();
   T3.gZones.visible = app.showBathZones;
   T3.tip = null;
@@ -369,7 +370,7 @@ function wallInfo(h: THREE.Intersection) {
 }
 function firstWallHit() { const h = hits3([T3.gWalls])[0]; return h ? wallInfo(h) : null; }
 function snapPlace3(kind: Device['type']) {
-  const S = app.S; const T = TYPES[kind]; const wantWall = T.place === 'wall' || (T.place === 'any' && app.boxPlace === 'wall');
+  const S = app.S; const wantWall = placesOnWall(kind);
   if (wantWall) {
     const wi = firstWallHit(); if (!wi) return { ok: false as const, label: 'Посочете лицето на стена' };
     const z = app.fixDevH ? placeZ(kind) : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Circuit, type Device, type Project } from '@electro/shared';
+import { emptyProject, num, type Circuit, type Device, type Project } from '@electro/shared';
 import { frameFromTemplate } from './frames.ts';
 import { plus, remove } from './boards.ts';
 import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, newCableCircuit, rcdOf } from './circuits.ts';
@@ -9,6 +9,7 @@ function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2'
   const at = { id, name: id, wallId: null, x, y: 0.5, z: null };
   if (type === 'frame') return { ...at, type, ...frameFromTemplate(tpl, null) };
   if (type === 'light') return { ...at, type, power: 15, ip: 'IP20' };
+  if (type === 'outlet') return { ...at, type, ip: 'IP20' };
   return { ...at, type };
 }
 const link = (P: Project, id: string, a: string, b: string, circuitId: string | null) =>
@@ -202,5 +203,65 @@ describe('Настройки на Проекта for I_B', () => {
   it('leave a Kс set on the Верига over the setting', () => {
     const P = board(); P.settings.kc.socket = 0.5; circuit(P, 'V1').kc = 0.9;
     expect(circuitIB(P, circuit(P, 'V1')).value).toBeCloseTo(615 * 0.9 / 230, 6);
+  });
+});
+
+describe('Уреди in a Верига', () => {
+  /** V2 of the board without its lamps: T → Извод И (Бойлер 3 kW), and V1 with Пералня 2,2 kW on the first гнездо of K. */
+  function withAppliances(): Project {
+    const P = board();
+    P.cables = P.cables.filter((c) => c.circuitId !== 'V2');
+    P.devices.push({ id: 'I', name: 'I', type: 'outlet', wallId: null, x: 3, y: 0.5, z: null, ip: 'IP44', appliance: 'u1' });
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 }, { id: 'u2', name: 'Пералня', template: 'washer', power: 2200 });
+    const k = device(P, 'K'); if (k.type === 'frame' && k.modules[0]!.kind === 'socket') k.modules[0]!.appliance = 'u2';
+    link(P, 'c4', 'T', 'I', 'V2');
+    return P;
+  }
+
+  it('puts the power of the Уред of a Извод into I_B, and the Верига is специална', () => {
+    const P = withAppliances(), ib = circuitIB(P, circuit(P, 'V2'));
+    expect(circuitKind(P, circuit(P, 'V2')).value).toBe('special');
+    expect(ib.value).toBeCloseTo(3000 / 230, 6);
+    expect(ib.derivation.inputs[0]).toEqual({ name: 'I', value: num(3000, 0) + ' W', source: { kind: 'field', label: 'Мощност на Уред Бойлер' } });
+  });
+
+  it('says in the Вид of the Верига the power of the Уред and the threshold of a small one', () => {
+    const P = withAppliances(), k = circuitKind(P, circuit(P, 'V2'));
+    expect(k.derivation.inputs).toEqual([
+      { name: 'I', value: 'Извод за кабел, Бойлер ' + num(3000, 0) + ' W', source: { kind: 'field', label: 'Мощност на Уред Бойлер' } },
+      { name: 'Малък Уред', value: 'до 500 W', source: { kind: 'standard', label: 'Л6: Уред над 500 W в Осветителна група е Предупреждение' } },
+    ]);
+  });
+
+  it('shows how the power of подово отопление was worked out', () => {
+    const P = withAppliances(); Object.assign(P.appliances[0]!, { name: 'Подово отопление', template: 'floorHeating', power: 1800, basis: '150 W/m² × 12,00 m² на Баня' });
+    expect(circuitIB(P, circuit(P, 'V2')).derivation.inputs[0]!.source.label).toBe('Мощност на Уред Подово отопление = 150 W/m² × 12,00 m² на Баня');
+  });
+
+  it('puts the power of the Уред of a гнездо in place of the Мощност на гнездо', () => {
+    const P = withAppliances(), ib = circuitIB(P, circuit(P, 'V1'));
+    // (2200 + 300 + 15) W × 0,6 / 230 V
+    expect(ib.value).toBeCloseTo(2515 * 0.6 / 230, 6);
+    expect(ib.derivation.inputs.slice(0, 2)).toEqual([
+      { name: 'K · Пералня', value: num(2200, 0) + ' W', source: { kind: 'field', label: 'Мощност на Уред Пералня' } },
+      { name: 'K', value: '300 W', source: { kind: 'setting', label: '1 × Мощност на гнездо (300 W)' } },
+    ]);
+  });
+
+  it('counts a Извод without a Уред with 0 W, and says so', () => {
+    const P = withAppliances(); const i = device(P, 'I'); if (i.type === 'outlet') delete i.appliance;
+    const ib = circuitIB(P, circuit(P, 'V2'));
+    expect(ib.value).toBe(0);
+    expect(ib.derivation.inputs[0]).toEqual({ name: 'I', value: '0 W', source: { kind: 'calc', label: 'Изводът няма Уред, затова 0 W' } });
+    expect(circuitKind(P, circuit(P, 'V2')).value).toBe('special');
+  });
+
+  it('is осветителна with lamps and a small Уред on a Извод, специална with a big one, and контактна with гнезда', () => {
+    const P = withAppliances(); link(P, 'c5', 'I', 'L2', 'V2');
+    expect(circuitKind(P, circuit(P, 'V2')).value).toBe('special');
+    P.appliances[0]!.power = 60;
+    expect(circuitKind(P, circuit(P, 'V2')).value).toBe('lighting');
+    link(P, 'c6', 'I', 'K', 'V2');
+    expect(circuitKind(P, circuit(P, 'V2')).value).toBe('socket');
   });
 });

@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { addModule, frameFromTemplate, frameSummary, FRAME_TEMPLATES, freeSlots, removeModule, setKeys, setSlots, slotCells, type FrameTemplateId } from './frames.ts';
+import { addModule, frameFromTemplate, frameTemplate, frameSummary, FRAME_TEMPLATES, freeSlots, removeModule, setKeys, setSlots, slotCells, type FrameTemplateId } from './frames.ts';
 
 describe('шаблони на Рамка', () => {
   it('has the templates of §7 т. 1', () => {
-    expect(FRAME_TEMPLATES.map((t) => t.label)).toEqual(['1 гнездо', '2 гнезда', 'Ключ с 1 Клавиш', 'Ключ с 2 Клавиша', 'Ключ + гнездо']);
+    expect(FRAME_TEMPLATES.map((t) => t.label)).toEqual(['1 гнездо', '2 гнезда', 'Ключ с 1 Клавиш', 'Ключ с 2 Клавиша', 'Ключ + гнездо', 'Гнездо за пералня', 'Гнездо за съдомиялна']);
   });
 
   it('puts a гнездо at 30 cm and a ключ at 100 cm', () => {
-    expect(FRAME_TEMPLATES.map((t) => [t.id, t.z])).toEqual([['socket1', 0.3], ['socket2', 0.3], ['switch1', 1], ['switch2', 1], ['switchSocket', 1]]);
+    expect(FRAME_TEMPLATES.map((t) => [t.id, t.z])).toEqual([['socket1', 0.3], ['socket2', 0.3], ['switch1', 1], ['switch2', 1], ['switchSocket', 1], ['washer', 1.1], ['dishwasher', 0.3]]);
+  });
+
+  it('makes the гнездо of a Уред on its own контакт with the height and IP of the Уред (§7 т. 5)', () => {
+    expect(frameTemplate('washer')).toMatchObject({ appliance: 'washer', z: 1.1 });
+    expect(frameFromTemplate('washer', null)).toEqual({ slots: 1, ip: 'IP44', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko-ip44' }] });
+    expect(frameFromTemplate('dishwasher', 'kitchen')).toEqual({ slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko' }] });
+    expect(frameFromTemplate('dishwasher', 'bathroom')).toMatchObject({ ip: 'IP44', modules: [{ socket: 'schuko-ip44' }] });
   });
 
   it('makes a horizontal IP20 Рамка with as many places as its Модули take', () => {

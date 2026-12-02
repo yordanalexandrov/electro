@@ -196,7 +196,7 @@ export function renderPlan(sc: PlanScene): string {
   function device(d: Device, isSel: boolean, mark?: Mark): void {
     const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
     let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
-    const turned = d.type === 'panel' || d.type === 'frame';
+    const turned = d.type === 'panel' || d.type === 'frame' || d.type === 'outlet';
     out.push(`<g${attrs({ transform: `translate(${num(s.x)} ${num(s.y)}) rotate(${turned ? num(deg(ang)) : 0})` })}>`);
     const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.8 }, line = { fill: 'none', stroke: C.fg, 'stroke-width': 1.8 };
     if (isSel) out.push(el('circle', { r: r * 1.9, fill: C.acc, 'fill-opacity': 0.3 }));
@@ -220,6 +220,10 @@ export function renderPlan(sc: PlanScene): string {
           out.push(el('path', { d: `M${num(x)} 0L${num(x + r * 1.1)} ${num(-r * 1.4)}${ticks.join('')}`, ...line }));
         }
       });
+    } else if (d.type === 'outlet') {
+      // Извод за кабел: a box with the cable coming out of it
+      out.push(el('rect', { x: -r * 0.8, y: -r * 0.8, width: r * 1.6, height: r * 1.6, ...sym }));
+      out.push(el('path', { d: `M0 ${num(r * 0.4)}V${num(-r * 1.6)}M${num(-r * 0.4)} ${num(-r * 1.2)}L0 ${num(-r * 1.6)}L${num(r * 0.4)} ${num(-r * 1.2)}`, ...line }));
     } else if (d.type === 'light') {
       const k = r * 0.6;
       out.push(el('circle', { r: r * 0.85, ...sym }));

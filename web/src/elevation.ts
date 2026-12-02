@@ -408,6 +408,7 @@ export function renderElevation(sc: ElevScene): string {
     if (isSel) out.push(el('circle', { cx: x, cy: y, r: 13, fill: C.acc, 'fill-opacity': 0.3 }));
     if (d.type === 'panel') out.push(el('rect', { x: x - 9, y: y - 12, width: 18, height: 24, fill: C.fg }));
     else if (d.type === 'box') out.push(el('rect', { x: x - 5, y: y - 5, width: 10, height: 10, transform: `rotate(45 ${num(x)} ${num(y)})`, ...sym }));
+    else if (d.type === 'outlet') { out.push(el('rect', { x: x - 6, y: y - 6, width: 12, height: 12, ...sym })); out.push(el('path', { d: `M${num(x)} ${num(y - 3)}V${num(y + 3)}M${num(x - 3)} ${num(y)}H${num(x + 3)}`, fill: 'none', stroke: C.fg, 'stroke-width': 1.5 })); }
     else out.push(el('circle', { cx: x, cy: y, r: 6, ...sym }));
     const ring = d.type === 'panel' ? 16 : 10;
     if (mark) { out.push(el('circle', { cx: x, cy: y, r: ring, fill: 'none', stroke: markColour(mark, C), 'stroke-width': 2.5 })); badge(x + ring * 0.75, y - ring * 0.75, mark); }
