@@ -58,7 +58,7 @@ function editUnresolved(ref: UnresolvedRef): void {
     <div class="row"><button id="uSave" class="primary"${ro}>Запази</button>${u ? `<button id="uDrop"${ro}>Не е нерешено</button>` : ''}<button id="uNo">Откажи</button></div>`);
   $('uNo').onclick = closeModal;
   $('uSave').onclick = () => {
-    const { options, bad } = parseOptions(ref.field, $<HTMLInputElement>('uOpts').value);
+    const { options, bad } = parseOptions(S, ref, $<HTMLInputElement>('uOpts').value);
     if (bad.length) { toast(`Не е възможност за ${label}: ${bad.join(', ')}`); return; }
     if (!editable()) return;
     pushHistory(); setUnresolved(S, ref, { options, note: $<HTMLTextAreaElement>('uNote').value }); closeModal(); commit();

@@ -73,10 +73,11 @@ describe('Нерешени стойности (§11)', () => {
     const P = lamp();
     setUnresolved(P, In, { options: [10, 16], note: '' });
     setUnresolved(P, { owner: 'breaker', id: 'Q1', field: 'curve' }, { options: ['B', 'C'], note: '' });
-    expect(rows(checkReport(P), 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', 'B16 не минава: I_n 16 A > I_Z 14,5 A']]);
+    // no Проверка reads the характеристика, so only I_n is gone through; it reads without one while that is unresolved
+    expect(rows(checkReport(P), 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', '16 A не минава: I_n 16 A > I_Z 14,5 A']]);
     // both values matter: 1,5 mm² with a B16 fails, 2,5 mm² (A1, 19,5 A) passes
     setUnresolved(P, { owner: 'cable', id: 'c1', field: 'section' }, { options: [1.5, 2.5], note: '' });
-    expect(rows(checkReport(P), 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', 'B16 с 1,5 mm² не минава: I_n 16 A > I_Z 14,5 A']]);
+    expect(rows(checkReport(P), 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', '16 A с 1,5 mm² не минава: I_n 16 A > I_Z 14,5 A']]);
   });
 
   it('without possibilities does not run the Проверки that read the field, and says „не може да се провери“', () => {
@@ -95,6 +96,16 @@ describe('Нерешени стойности (§11)', () => {
     P.accepted.push({ check: 'В2', objectId: 'V', reason: 'временно' });
     setUnresolved(P, In, { options: [], note: '' });
     expect(checkReport(P).keep).toEqual(P.accepted);
+  });
+
+  it('an acceptance of the Грешка does not hide the Предупреждение once the value is unresolved', () => {
+    const P = lamp();
+    P.accepted.push({ check: 'В2', objectId: 'V', reason: 'временно' });
+    setUnresolved(P, In, { options: [10, 16], note: '' });
+    const r = checkReport(P);
+    expect(rows(r, 'warnings')).toEqual([['В2', 'Верига Q1 Осветление', 'B16 не минава: I_n 16 A > I_Z 14,5 A']]);
+    expect(r.accepted).toEqual([]);
+    expect(r.keep).toEqual(P.accepted);
   });
 
   it('a finding that fails with only some possibilities cannot be accepted: it goes once the value is resolved', () => {
@@ -176,11 +187,16 @@ describe('the Обяснение of a value that is unresolved', () => {
 
 describe('possibilities typed in by hand', () => {
   it('reads „B10 | B16“ as I_n 10 and 16 A, and a decimal comma in a сечение', () => {
-    expect(parseOptions('In', 'B10 | B16')).toEqual({ options: [10, 16], bad: [] });
-    expect(parseOptions('section', '1,5; 2,5, 4')).toEqual({ options: [1.5, 2.5, 4], bad: [] });
-    expect(parseOptions('curve', 'b, C, D')).toEqual({ options: ['B', 'C'], bad: ['D'] });
-    expect(parseOptions('cores', '3 5 7')).toEqual({ options: [3, 5], bad: ['7'] });
-    expect(parseOptions('section', '3')).toEqual({ options: [], bad: ['3'] });
+    const P = lamp(), f = (field: UnresolvedRef['field']) => ({ ...In, owner: field === 'section' || field === 'cores' ? 'cable' as const : 'breaker' as const, id: field === 'section' || field === 'cores' ? 'c1' : 'Q1', field });
+    expect(parseOptions(P, In, 'B10 | B16')).toEqual({ options: [10, 16], bad: [] });
+    expect(parseOptions(P, f('section'), '1,5; 2,5, 4')).toEqual({ options: [1.5, 2.5, 4], bad: [] });
+    expect(parseOptions(P, f('curve'), 'b, C, D')).toEqual({ options: ['B', 'C'], bad: ['D'] });
+    expect(parseOptions(P, f('cores'), '3 5 7')).toEqual({ options: [3, 5], bad: ['7'] });
+    expect(parseOptions(P, f('section'), '3')).toEqual({ options: [], bad: ['3'] });
+  });
+
+  it('does not take „C16“ as I_n of an Апарат with характеристика B: the характеристика is a field of its own', () => {
+    expect(parseOptions(lamp(), In, 'B10 | C16 | 20')).toEqual({ options: [10, 20], bad: ['C16'] });
   });
 
   it('names a possibility as the button shows it', () => {

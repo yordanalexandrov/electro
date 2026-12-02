@@ -212,8 +212,10 @@ function resolvedFindings(P: Project): { findings: Resolved[]; hidden: Finding[]
   const values = unresolvedValues(P);
   const varied: UnresolvedValue[] = [], unchecked = new Map<UnresolvedValue, 'empty' | 'many'>();
   let n = 1;
-  for (const v of values) {
+  // the values with fewer possibilities first, so as many as can are checked; one no Проверка reads is not gone through
+  for (const v of [...values].sort((a, b) => a.options.length - b.options.length)) {
     if (!v.options.length) unchecked.set(v, 'empty');
+    else if (!UNRESOLVED_FIELDS[v.field].checks.length) continue;
     else if (n * v.options.length > MAX_COMBINATIONS) unchecked.set(v, 'many');
     else { varied.push(v); n *= v.options.length; }
   }
@@ -283,10 +285,12 @@ export function checkReport(P: Project): CheckReport {
     const accepted = acceptanceOf(f);
     if (accepted) kept.add(accepted);
     const row: CheckRow = { ...f, check, ...(unresolved ? { unresolved } : {}) };
-    // a Предупреждение turned off is not shown at all, accepted or not; one that turns on a Нерешена стойност is
-    if (check.level === 'warning' && off.has(check.id) && !unresolved) continue;
+    // one that fails with only some possibilities is a Предупреждение, shown even when they are off and even when it was accepted (§11 т. 2)
+    if (unresolved) { r.warnings.push(row); continue; }
+    // a Предупреждение turned off is not shown at all, accepted or not
+    if (check.level === 'warning' && off.has(check.id)) continue;
     if (accepted) r.accepted.push({ ...row, accepted });
-    else (check.level === 'error' && !unresolved ? r.errors : r.warnings).push(row);
+    else (check.level === 'error' ? r.errors : r.warnings).push(row);
   }
   // an unknown Проверка (renamed, or from a newer catalog) is not known to pass, so its acceptance stays with its object
   const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups, ...P.beams, ...P.columns, ...P.holes, ...P.ceilings, ...P.linings, ...P.zones].map((o) => o.id));

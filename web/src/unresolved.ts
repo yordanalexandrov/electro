@@ -28,8 +28,8 @@ interface FieldDef {
   checks: readonly string[];
   /** a possibility as the button and the Проверка name it: „B16“, „2,5 mm²“ */
   text: (v: Value, P: Project, id: string) => string;
-  /** a possibility typed in by hand; null for one the field cannot have */
-  parse: (s: string) => Value | null;
+  /** a possibility typed in by hand for the object `id`; null for one the field cannot have */
+  parse: (s: string, P: Project, id: string) => Value | null;
 }
 
 const number = (s: string): number => parseFloat(s.replace(',', '.').replace(/^[^\d.]+/, ''));
@@ -38,9 +38,10 @@ const positive = (s: string): number | null => { const v = number(s); return v >
 export const UNRESOLVED_FIELDS: Record<UnresolvedField, FieldDef> = {
   In: {
     owner: 'breaker', label: 'I_n', checks: ['В2', 'В3'],
-    // an автомат or an RCBO reads with its характеристика: B16
-    text: (v, P, id) => { const b = breakerById(P, id); return b && (b.kind === 'mcb' || b.kind === 'rcbo') ? `${b.curve}${v}` : `${v} A`; },
-    parse: positive,
+    // an автомат or an RCBO reads with its характеристика, B16, unless that is unresolved too
+    text: (v, P, id) => { const b = breakerById(P, id); return b && (b.kind === 'mcb' || b.kind === 'rcbo') && !b.unresolved?.curve ? `${b.curve}${v}` : `${v} A`; },
+    // „B16“ only on an Апарат with характеристика B: the характеристика is a field of its own
+    parse: (s, P, id) => { const m = /^\s*([A-Za-z])?/.exec(s)!, b = breakerById(P, id); return !m[1] || (m[1].toUpperCase() === b?.curve && !b.unresolved?.curve) ? positive(s) : null; },
   },
   curve: { owner: 'breaker', label: 'характеристика', checks: [], text: (v) => String(v), parse: (s) => { const v = s.trim().toUpperCase(); return v === 'B' || v === 'C' ? v : null; } },
   idn: { owner: 'breaker', label: 'I_Δn', checks: [], text: (v) => `${v} mA`, parse: positive },
@@ -105,10 +106,10 @@ export function resolveValue(P: Project, ref: UnresolvedRef, v: Value): void {
 export const optionText = (P: Project, ref: UnresolvedRef, v: Value): string => UNRESOLVED_FIELDS[ref.field].text(v, P, ref.id);
 
 /** The possibilities typed in by hand, split at „|“, „,“ or „;“ (a decimal comma between digits stays): those the field cannot have are in `bad`. */
-export function parseOptions(field: UnresolvedField, text: string): { options: Value[]; bad: string[] } {
+export function parseOptions(P: Project, ref: UnresolvedRef, text: string): { options: Value[]; bad: string[] } {
   const out: { options: Value[]; bad: string[] } = { options: [], bad: [] };
   for (const s of text.split(/[|;]|,(?!\d)|\s+(?=[A-Za-z]?\d)/).map((x) => x.trim()).filter(Boolean)) {
-    const v = UNRESOLVED_FIELDS[field].parse(s);
+    const v = UNRESOLVED_FIELDS[ref.field].parse(s, P, ref.id);
     if (v === null) out.bad.push(s); else if (!out.options.includes(v)) out.options.push(v);
   }
   return out;
