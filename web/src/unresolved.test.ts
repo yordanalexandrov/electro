@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyProject, num, type Device, type Project } from '@electro/shared';
 import { canAccept, checkMarks, checkReport, MAX_COMBINATIONS, validate, type CheckReport } from './validate.ts';
 import { cableIZ, protection } from './rating.ts';
+import { sectionColour } from './constants.ts';
 import { circuitIB } from './circuits.ts';
 import { optionText, parseOptions, resolveValue, setUnresolved, unresolvedDots, unresolvedReach, unresolvedValues, type UnresolvedRef } from './unresolved.ts';
 
@@ -139,6 +140,34 @@ describe('Нерешени стойности (§11)', () => {
     expect(r.errors).toEqual([]);
   });
 
+  it('resolving the сечение changes the colour of the Кабел with it, unless the colour was set by hand', () => {
+    const P = lamp(), section = { owner: 'cable' as const, id: 'c1', field: 'section' as const }, c = P.cables[0]!;
+    c.color = sectionColour(1.5);
+    setUnresolved(P, section, { options: [1.5, 2.5], note: '' });
+    resolveValue(P, section, 2.5);
+    expect([c.section, c.color]).toEqual([2.5, sectionColour(2.5)]);
+    c.color = '#123456';
+    setUnresolved(P, section, { options: [4], note: '' });
+    resolveValue(P, section, 4);
+    expect([c.section, c.color]).toEqual([4, '#123456']);
+  });
+
+  it('without possibilities, the мощност of a Уред is not checked by В9 on the other devices of its Верига either', () => {
+    // Т1 feeds Л1 and the Изводи И1 (Бойлер, 3 kW) and И2 (Климатик, unresolved) on V: В9 on И1 counts И2 only with a power
+    const P = lamp();
+    const outlet = (id: string, name: string, appliance: string) => ({ id, name, type: 'outlet', wallId: null, x: 0, y: 0, z: null, ip: 'IP20', group: null, appliance }) as Device;
+    P.devices.push(outlet('i1', 'И1', 'u1'), outlet('i2', 'И2', 'u2'));
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 }, { id: 'u2', name: 'Климатик', template: 'ac', power: 0 });
+    P.cables = [P.cables[0]!, ...['i1', 'i2'].map((d, n) => ({ ...P.cables[0]!, id: 'k' + n, name: 'К' + n, points: [{ kind: 'device' as const, deviceId: 't' }, { kind: 'device' as const, deviceId: d }] }))];
+    P.cables[0]!.points[1] = { kind: 'device', deviceId: 'i1' };
+    P.cables[1]!.points[0] = { kind: 'device', deviceId: 'i1' }; P.cables[1]!.points[1] = { kind: 'device', deviceId: 'l' };
+    // with 0 W the empty Климатик does not count, so only the lamp shares the Верига: В9 on И1 either way
+    expect(validate(P).filter((f) => f.check === 'В9').map((f) => f.sel?.id)).toEqual(['i1']);
+    setUnresolved(P, { owner: 'appliance', id: 'u2', field: 'power' }, { options: [], note: 'според модела' });
+    expect(checkReport(P).warnings.filter((w) => w.check.id === 'В9')).toEqual([]);
+    expect(unresolvedReach(P, { owner: 'appliance', id: 'u2', field: 'power' }).has('i1')).toBe(true);
+  });
+
   it('a click on a possibility resolves the value: the field takes it and is no longer unresolved', () => {
     const P = lamp();
     setUnresolved(P, In, { options: [10, 16], note: '' });
@@ -193,6 +222,18 @@ describe('possibilities typed in by hand', () => {
     expect(parseOptions(P, f('curve'), 'b, C, D')).toEqual({ options: ['B', 'C'], bad: ['D'] });
     expect(parseOptions(P, f('cores'), '3 5 7')).toEqual({ options: [3, 5], bad: ['7'] });
     expect(parseOptions(P, f('section'), '3')).toEqual({ options: [], bad: ['3'] });
+  });
+
+  it('reads back the possibilities as the dialog writes them, with a space between the thousands: „1 500 W | 3 000 W“', () => {
+    const P = lamp();
+    P.appliances.push({ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 });
+    const power = { owner: 'appliance' as const, id: 'u1', field: 'power' as const };
+    const text = [1500, 3000, 12000].map((v) => optionText(P, power, v)).join(' | ');
+    expect(parseOptions(P, power, text)).toEqual({ options: [1500, 3000, 12000], bad: [] });
+    expect(parseOptions(P, power, '1 500 | 2000 3000')).toEqual({ options: [1500, 2000, 3000], bad: [] });
+    const section = { owner: 'cable' as const, id: 'c1', field: 'section' as const };
+    expect(parseOptions(P, section, [1.5, 2.5].map((v) => optionText(P, section, v)).join(' | '))).toEqual({ options: [1.5, 2.5], bad: [] });
+    expect(parseOptions(P, In, [10, 16].map((v) => optionText(P, In, v)).join(' | '))).toEqual({ options: [10, 16], bad: [] });
   });
 
   it('does not take „C16“ as I_n of an Апарат with характеристика B: the характеристика is a field of its own', () => {

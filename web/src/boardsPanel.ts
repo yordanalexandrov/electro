@@ -1,7 +1,7 @@
 // The tab „Табла“ of the side panel (spec #27, §6 т. 6): the tree of every Табло with
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
-import { amps, BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
+import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, num, type Breaker, type Circuit, type Device } from '@electro/shared';
 import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, type BoardNode } from './boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
@@ -74,15 +74,15 @@ export function nodePropsHtml(sel: { kind: 'breaker' | 'circuit'; id: string }):
   const S = app.S;
   if (sel.kind === 'breaker') {
     const b = breakerById(S, sel.id)!;
-    const has = (...kinds: Breaker['kind'][]) => kinds.includes(b.kind);
+    const shows = (f: 'In' | 'curve' | 'idn') => BREAKER_FIELDS[b.kind].includes(f);
     const field = (f: 'In' | 'curve' | 'idn') => ({ owner: 'breaker' as const, id: b.id, field: f });
     const opt = <T extends string>(vals: readonly T[], cur: T, label: (v: T) => string = (v) => v) => vals.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label(v))}</option>`).join('');
     return `<h3>Апарат</h3><div class="props">
       <label for="bName">Име</label><input type="text" id="bName" value="${esc(b.name)}">
       <label for="bKind">Вид</label><select id="bKind">${opt(BreakerKindSchema.options, b.kind, (k) => BREAKER_KINDS_BG[k])}</select>
-      ${has('main', 'mcb', 'rcbo', 'rcd') ? `<label for="bIn">I_n</label>${unresolvedControl(field('In'), `<div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>`)}` : ''}
-      ${has('mcb', 'rcbo') ? `<label for="bCurve">Характеристика</label>${unresolvedControl(field('curve'), `<select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>`)}` : ''}
-      ${has('rcd', 'rcbo') ? `<label for="bIdn">I_Δn</label>${unresolvedControl(field('idn'), `<div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>`)}
+      ${shows('In') ? `<label for="bIn">I_n</label>${unresolvedControl(field('In'), `<div><input type="number" id="bIn" min="1" step="1" value="${b.In}"> A</div>`)}` : ''}
+      ${shows('curve') ? `<label for="bCurve">Характеристика</label>${unresolvedControl(field('curve'), `<select id="bCurve">${opt(['B', 'C'] as const, b.curve)}</select>`)}` : ''}
+      ${shows('idn') ? `<label for="bIdn">I_Δn</label>${unresolvedControl(field('idn'), `<div><input type="number" id="bIdn" min="1" step="1" value="${b.idn}"> mA</div>`)}
         <label for="bType">Тип</label><select id="bType">${opt(['AC', 'A'] as const, b.rcdType)}</select>` : ''}
       <label for="bPoles">Полюси</label><select id="bPoles">${opt(['1P', '1P+N', '2P'] as const, b.poles)}</select>
       <label for="bWidth">Ширина</label><div><input type="number" id="bWidth" min="1" step="1" value="${b.width}"> DIN модула</div>

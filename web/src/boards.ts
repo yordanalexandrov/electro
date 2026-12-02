@@ -2,7 +2,7 @@
 // автомати and RCBO. The edits of the panel „Табла“ — „+“, „↳“ and „✕“ — as pure
 // functions of the Project; a Cable of a deleted Верига is left without one.
 import { freeCircuitColour } from './circuits.ts';
-import { breakerWidth, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Project } from '@electro/shared';
+import { breakerUnresolved, breakerWidth, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Project } from '@electro/shared';
 
 /** A row of the tree: the Табло itself, an Апарат or a Верига. */
 export type BoardNode = { kind: 'panel' | 'breaker' | 'circuit'; id: string };
@@ -79,6 +79,9 @@ export function setBreakerKind(P: Project, id: string, kind: BreakerKind): boole
   if (P.breakers.some((x) => x.parentId === id) && !PARENT_KINDS.includes(kind)) return false;
   if (P.circuits.some((c) => c.breakerId === id) && !OVERCURRENT_KINDS.includes(kind)) return false;
   b.kind = kind; b.width = breakerWidth(kind);
+  // the Нерешени стойности of fields the new kind does not have go with them (§11)
+  const u = breakerUnresolved(kind, b.unresolved);
+  if (u) b.unresolved = u; else delete b.unresolved;
   return true;
 }
 

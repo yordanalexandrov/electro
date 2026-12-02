@@ -730,6 +730,19 @@ describe('readProject', () => {
       ]);
     });
 
+    it('drops the Нерешена стойност of a field the kind of the Апарат does not have: I_Δn of an автомат, any of an SPD', () => {
+      const r = read({
+        breakers: [
+          { id: 'Q1', panelId: 'T', kind: 'mcb', name: 'Q1', unresolved: { In: { options: [10] }, idn: { options: [30] } } },
+          { id: 'F1', panelId: 'T', kind: 'spd', name: 'F1', unresolved: { In: { options: [10] } } },
+        ],
+        appliances: [{ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 }],
+      });
+      if (!r.ok) throw new Error(JSON.stringify(r.errors));
+      expect(r.project.breakers[0]!.unresolved).toEqual({ In: { options: [10], note: '' } });
+      expect(r.project.breakers[1]).not.toHaveProperty('unresolved');
+    });
+
     it('drops a field outside the closed list (§11 т. 1): the вид of a Кабел cannot be unresolved', () => {
       const r = read({ cables: [{ ...cable, unresolved: { kind: { options: ['NYM'] } } }], appliances: [{ id: 'u1', name: 'Бойлер', template: 'boiler', power: 3000 }] });
       expect(r.ok && r.project.cables[0]!.unresolved).toEqual({});

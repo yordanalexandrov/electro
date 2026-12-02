@@ -2,10 +2,11 @@
 // and note, how a possibility reads, and resolving one. The field keeps its last value, which the
 // app shows and computes with; the Проверки go through the possibilities (validate.ts). Pure
 // functions of the Project.
-import { isSection, mm2, num, type Appliance, type Breaker, type Cable, type Project, type Unresolved } from '@electro/shared';
+import { BREAKER_FIELDS, isSection, mm2, num, type Appliance, type Breaker, type Cable, type Project, type Unresolved } from '@electro/shared';
 import { applianceEndpoint } from './appliances.ts';
-import { breakerById, circuitById, deviceCircuits } from './circuits.ts';
+import { breakerById, circuitById, circuitDevices, deviceCircuits } from './circuits.ts';
 import { devById } from './geometry.ts';
+import { setSection } from './constants.ts';
 import type { Selection } from './validate.ts';
 
 /** A field that may be a Нерешена стойност (§11 т. 1): I_n, характеристика, I_Δn, сечение, брой Жила, мощност. */
@@ -69,7 +70,7 @@ function holder(P: Project, owner: UnresolvedOwner, id: string): Holder | undefi
 export function unresolvedValues(P: Project): UnresolvedValue[] {
   const out: UnresolvedValue[] = [];
   const add = (owner: UnresolvedOwner, list: { id: string }[]) => {
-    for (const o of list) for (const field of FIELDS_OF[owner]) {
+    for (const o of list) for (const field of owner === 'breaker' ? BREAKER_FIELDS[(o as Breaker).kind] : FIELDS_OF[owner]) {
       const u = (o as Holder).unresolved?.[field];
       if (u) out.push({ owner, id: o.id, field, options: u.options, note: u.note });
     }
@@ -98,7 +99,8 @@ export function setUnresolved(P: Project, ref: UnresolvedRef, u: Unresolved | nu
 /** Resolves the value with `v` (§11 т. 4): the field takes it and is no longer unresolved. */
 export function resolveValue(P: Project, ref: UnresolvedRef, v: Value): void {
   const h = holder(P, ref.owner, ref.id); if (!h) return;
-  h[ref.field] = v;
+  // the сечение as the panel sets it: the colour follows it, unless set by hand
+  if (ref.field === 'section') setSection(h as unknown as Cable, Number(v)); else h[ref.field] = v;
   setUnresolved(P, ref, null);
 }
 
@@ -108,7 +110,9 @@ export const optionText = (P: Project, ref: UnresolvedRef, v: Value): string => 
 /** The possibilities typed in by hand, split at „|“, „,“ or „;“ (a decimal comma between digits stays): those the field cannot have are in `bad`. */
 export function parseOptions(P: Project, ref: UnresolvedRef, text: string): { options: Value[]; bad: string[] } {
   const out: { options: Value[]; bad: string[] } = { options: [], bad: [] };
-  for (const s of text.split(/[|;]|,(?!\d)|\s+(?=[A-Za-z]?\d)/).map((x) => x.trim()).filter(Boolean)) {
+  // „1 500 W“ as `optionText` writes it: a space between digits groups thousands, it does not split
+  const plain = text.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1');
+  for (const s of plain.split(/[|;]|,(?!\d)|\s+(?=[A-Za-z]?\d)/).map((x) => x.trim()).filter(Boolean)) {
     const v = UNRESOLVED_FIELDS[ref.field].parse(s, P, ref.id);
     if (v === null) out.bad.push(s); else if (!out.options.includes(v)) out.options.push(v);
   }
@@ -144,7 +148,8 @@ export function unresolvedDots(P: Project): Set<string> {
 
 /**
  * The objects whose Проверки the value reaches: an Апарат its Вериги; a Кабел itself and its Верига;
- * a Уред its Крайна точка, the Вериги of it and their Кабели (the Вид of a Верига changes their minimum).
+ * a Уред its Крайна точка, the Вериги of it with their devices (В9 on each counts the Уред) and their Кабели
+ * (the Вид of a Верига changes their minimum).
  */
 export function unresolvedReach(P: Project, ref: UnresolvedRef): Set<string> {
   const out = new Set<string>([ref.id]);
@@ -154,7 +159,12 @@ export function unresolvedReach(P: Project, ref: UnresolvedRef): Set<string> {
     const ep = applianceEndpoint(P, ref.id), d = ep && devById(P, ep.deviceId);
     if (d) {
       out.add(d.id);
-      for (const c of deviceCircuits(P, d).value) { out.add(c.id); for (const cab of P.cables) if (circuitById(P, cab.circuitId) === c) out.add(cab.id); }
+      // В9 on another device of the Верига counts the power of this Уред too
+      for (const c of deviceCircuits(P, d).value) {
+        out.add(c.id);
+        for (const x of circuitDevices(P, c)) out.add(x.id);
+        for (const cab of P.cables) if (circuitById(P, cab.circuitId) === c) out.add(cab.id);
+      }
     }
   }
   return out;

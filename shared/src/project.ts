@@ -295,8 +295,25 @@ export const BreakerSchema = z.object({
     curve: unresolved(CurveSchema).optional(),
     idn: unresolved(z.number().positive()).optional(),
   }).optional(),
-}).transform((b) => ({ ...b, width: b.width ?? breakerWidth(b.kind) }));
+}).transform(({ unresolved, ...b }) => {
+  // a Нерешена стойност of a field the kind does not have is dropped: the panel could not reach it
+  const u = breakerUnresolved(b.kind, unresolved);
+  return { ...b, width: b.width ?? breakerWidth(b.kind), ...(u ? { unresolved: u } : {}) };
+});
 export type Breaker = z.infer<typeof BreakerSchema>;
+/**
+ * The fields of an Апарат of `kind` that the panel shows, and so the ones that may be a Нерешена стойност
+ * (§11 т. 1): I_n for all but the SPD, the характеристика on an автомат or RCBO, I_Δn on a ДТЗ or RCBO.
+ */
+export const BREAKER_FIELDS: Record<BreakerKind, readonly ('In' | 'curve' | 'idn')[]> = {
+  main: ['In'], mcb: ['In', 'curve'], rcd: ['In', 'idn'], rcbo: ['In', 'curve', 'idn'], spd: [],
+};
+/** The Нерешени стойности of an Апарат without those of fields its `kind` does not have; none left is none. */
+export function breakerUnresolved<U extends Partial<Record<'In' | 'curve' | 'idn', unknown>>>(kind: BreakerKind, u: U | undefined): U | undefined {
+  if (!u) return undefined;
+  const out = Object.fromEntries(Object.entries(u).filter(([f, v]) => v !== undefined && (BREAKER_FIELDS[kind] as readonly string[]).includes(f))) as U;
+  return Object.keys(out).length ? out : undefined;
+}
 /** Вид на Апарат in words. */
 export const BREAKER_KINDS_BG: Record<BreakerKind, string> = { main: 'главен прекъсвач', mcb: 'автомат', rcd: 'ДТЗ', rcbo: 'RCBO', spd: 'SPD' };
 

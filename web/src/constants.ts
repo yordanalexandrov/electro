@@ -1,4 +1,4 @@
-import { mm2, type DeviceType, type RoomKind, type WallMaterial } from '@electro/shared';
+import { mm2, type Cable, type DeviceType, type RoomKind, type WallMaterial } from '@electro/shared';
 
 export const CEIL_EPS = 0.015;
 export const GRID = 0.1; // m, plan snap step
@@ -39,6 +39,12 @@ export const SECTION_COLOURS: Record<number, string> = {
   1.5: '#d98a2b', 2.5: '#2f7fd9', 4: '#8e44c9', 6: '#c23b5b', 10: '#2a9d7b', 16: '#6b8e23', 25: '#8b5a2b', 35: '#555555',
 };
 export const sectionColour = (section: number): string => SECTION_COLOURS[section] ?? '#888888';
+/** Sets the сечение of a Cable; its colour follows the сечение, unless it was set by hand. */
+export function setSection(c: Cable, section: number): void {
+  const was = sectionColour(c.section);
+  c.section = section;
+  if (c.color === was) c.color = sectionColour(section);
+}
 /** How a Cable reads by what it is: „СВТ 3×2,5 mm²“. */
 export const cableTypeLabel = (c: { kind: string; cores: number; section: number }): string => `${c.kind} ${c.cores}×${mm2(c.section)}`;
 
