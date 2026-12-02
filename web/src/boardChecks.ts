@@ -1,5 +1,5 @@
 // Проверки of the Табла, the ДТЗ and the подтабла (spec #27, §6 т. 1, 2, §10): Л4, В1 for the
-// захранващ кабел of a Входно Табло, В4–В8 and В10а–В10в. Pure functions of the Project; the words of each
+// захранващ кабел of a Входно Табло, В4–В8 and В10а–В10г. Pure functions of the Project; the words of each
 // Проверка are in the catalog in shared/.
 import {
   amps, groupingFactor, mm2, num, NFC_SOCKETS, NFC_THICK_MM2, OVERCURRENT_KINDS, RCD_KINDS, RCD_LOAD_A, RCD_PERSONAL_MA, RCD_SELECTIVE_RATIO, SUPPLY_MIN_MM2,
@@ -45,7 +45,7 @@ export function boardFindings(P: Project): Finding[] {
       // селективност: the автомат of the захранваща Верига is over every автомат in the подтабло
       const fb = breakerById(P, feed.breakerId);
       const top = P.breakers.filter((b) => b.panelId === d.id && OVERCURRENT_KINDS.includes(b.kind)).sort((a, b) => b.In - a.In)[0];
-      if (fb && top && fb.In <= top.In) out.push({ check: 'В10б', sel, name, detail: `${breakerRef(P, fb, d.id)} ${amps(fb.In)} ≤ ${nm(top)} ${amps(top.In)}` });
+      if (fb && top && fb.In <= top.In) out.push({ check: 'В10г', sel, name, detail: `${breakerRef(P, fb, d.id)} ${amps(fb.In)} ≤ ${nm(top)} ${amps(top.In)}` });
     }
   }
 

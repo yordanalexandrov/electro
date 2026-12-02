@@ -652,7 +652,7 @@ describe('В9: Уред над 2 kW на отделна Верига', () => {
   });
 });
 
-describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10в)', () => {
+describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10г)', () => {
   /**
    * Табло t: Q1 (B16 under the ДТЗ F1) feeds the Рамка К1 on V, and Q2 (B16 under F1) feeds on V2 the подтабло t2.
    * t2: the автомат Q5 (B10) right in the Табло, with V5 to the лампа Л1.
@@ -762,9 +762,10 @@ describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10в)', ()
     expect(at(P, 'В10в')).toEqual([['Табло Т1', 'няма SPD']]);
   });
 
-  it('find a подтабло whose захранващ автомат is not over every автомат in it (В10б)', () => {
+  it('find a подтабло whose захранващ автомат is not over every автомат in it (В10г), apart from the ДТЗ (В10б)', () => {
     const P = sub(); b(P, 'Q5').In = 16;
-    expect(at(P, 'В10б')).toEqual([['Табло Т2', 'Q2 (Табло Т1) 16 A ≤ Q5 16 A']]);
+    expect(at(P, 'В10г')).toEqual([['Табло Т2', 'Q2 (Табло Т1) 16 A ≤ Q5 16 A']]);
+    expect(at(P, 'В10б')).toEqual([]);
   });
 
   it('find a ДТЗ under one that is not S with 3 × its I_Δn (В10б), and pass it under a 100 mA S', () => {
@@ -797,16 +798,35 @@ describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10в)', ()
   });
 
   it('take the outer diameter of a Кабел set by hand (В10а)', () => {
-    // 5 cm apart at the far end: over 25,5 mm for 2,5 m of the 5 m; with D = 20 mm (60 mm) all the way
+    // 5 cm apart at the far end: under 25,5 mm for the first 2,5 m. 50 cm apart: for 0,26 m only, but with D = 20 mm (60 mm) for 0,6 m
     const P = twoRuns(0.05);
     expect(at(P, 'В10а')).toEqual([['Верига Q2 Осветление', '2 Вериги в общо трасе: I_n 16 A > 0,8 × 16,5 A = 13,2 A']]);
-    const far = twoRuns(0.2);
+    const far = twoRuns(0.5);
     expect(at(far, 'В10а')).toEqual([]);
     for (const c of far.cables) c.outerDia = 20;
     expect(at(far, 'В10а')).toEqual([['Верига Q2 Осветление', '2 Вериги в общо трасе: I_n 16 A > 0,8 × 16,5 A = 13,2 A']]);
   });
 
-  it('count only one continuous stretch of 1 m in a common трасе, not several short crossings (В10а)', () => {
+  /** Табло t feeds Л1 at x = 5 on V (B10) and, on V2 (B16), Л2 at (5, 3) along c1 for `along` m first, then away. */
+  function partway(along: number): Project {
+    const P = twoRuns(3);
+    P.cables[1]!.points.splice(1, 0, { kind: 'ceiling', x: along, y: 0.01 });
+    return P;
+  }
+
+  it('count a common трасе from 0,35 m without a break (В10а)', () => {
+    expect(at(partway(0.5), 'В10а')).toEqual([['Верига Q2 Осветление', '2 Вериги в общо трасе: I_n 16 A > 0,8 × 16,5 A = 13,2 A']]);
+    expect(at(partway(0.25), 'В10а')).toEqual([]);
+  });
+
+  it('not count a Кабел crossing another at an angle (В10а)', () => {
+    // c2 crosses c1 at x = 2,5 at about 31°: near it for some 10 cm only
+    const P = twoRuns(3);
+    P.cables[1]!.points.splice(1, 0, { kind: 'ceiling', x: 2, y: -0.3 }, { kind: 'ceiling', x: 3, y: 0.3 });
+    expect(at(P, 'В10а')).toEqual([]);
+  });
+
+  it('count only one continuous stretch of 0,35 m in a common трасе, not several short crossings (В10а)', () => {
     const P = emptyProject();
     // Каб c1 runs straight to Л1 at x = 5; c2 zigzags across it ten times, under 0,2 m each, to Л2 far away
     const zig = Array.from({ length: 10 }, (_, i) => ({ kind: 'ceiling' as const, x: 0.5 * (i + 1), y: i % 2 ? -0.08 : 0.08 }));

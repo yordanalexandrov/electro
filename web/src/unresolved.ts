@@ -41,7 +41,7 @@ const positive = (s: string): number | null => { const v = number(s); return v >
 
 export const UNRESOLVED_FIELDS: Record<UnresolvedField, FieldDef> = {
   In: {
-    owner: 'breaker', label: 'I_n', checks: ['В2', 'В3', 'В10а', 'В10б'],
+    owner: 'breaker', label: 'I_n', checks: ['В2', 'В3', 'В10а', 'В10г'],
     // an автомат or an RCBO reads with its характеристика, B16, unless that is unresolved too
     text: (v, P, id) => { const b = breakerById(P, id); return b && (b.kind === 'mcb' || b.kind === 'rcbo') && !b.unresolved?.curve ? `${b.curve}${v}` : `${v} A`; },
     // „B16“ only on an Апарат with характеристика B: the характеристика is a field of its own

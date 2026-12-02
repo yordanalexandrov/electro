@@ -23,8 +23,8 @@ const PROBES: Record<UnresolvedField, readonly (number | string)[]> = {
  * контактна behind an RCBO (Q2: a Рамка with a Пералня and an empty гнездо, and two Рамки with 4 гнезда
  * more: 10 контакта, В8 on 1,5 mm²) and специална behind an RCBO under a ДТЗ (Q3: a Бойлер on a Извод,
  * with a lamp beside it; В10б), with 1,5 mm² in the изолация of an Окачен таван. The Cables of Q2 and Q3
- * run 3 m side by side, 8,5 cm apart at the far end: in one трасе (В10а) by 1 m only with the thicker
- * Кабели. Q1 feeds the подтабло Т2 with an автомат as big as its own (В10б).
+ * run 3 m side by side, 8,5 cm apart at the far end: in one трасе (В10а) for the first 0,9 m and more,
+ * by the diameter of the Кабели. Q1 feeds the подтабло Т2 with an автомат as big as its own (В10г).
  */
 function flat(): Project {
   const P = emptyProject();
