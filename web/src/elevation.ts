@@ -390,6 +390,8 @@ export interface ElevScene {
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
+  /** the text in the badge of a mark by object id, instead of its sign: the number of the mark in the Пакет („Е1“, „Н1“, §13 т. 2) */
+  markLabels?: Map<string, string>;
   /** the objects with a yellow dot: a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;
   /** the belts of the wall, by the Project's profile, and the verticals of its devices (§9 т. 3) */
@@ -455,6 +457,8 @@ export function renderElevation(sc: ElevScene): string {
     if (isSel) out.push(el('circle', { cx: X(p.u), cy: Y(p.z), r: r + 5, fill: C.acc, 'fill-opacity': 0.3 }));
     out.push(el('circle', { cx: X(p.u), cy: Y(p.z), r, fill: C.paper, stroke: p.o.status === 'permitted' ? C.warn : C.fg, 'stroke-width': 2 }));
     if (sc.showLabels) out.push(text(X(p.u) + r + 3, Y(p.z), p.o.name, { ...small, align: 'left', base: 'middle' }));
+    const mark = sc.marks?.get(p.o.id);
+    if (mark) badge(X(p.u) - r - 6, Y(p.z) - r - 6, mark, p.o.id);
   }
   const markOf = (id: string) => sc.marks?.get(id);
   const fade = sc.mode === 'construction';
@@ -486,7 +490,7 @@ export function renderElevation(sc: ElevScene): string {
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
-  function badge(x: number, y: number, m: CheckMark): void { out.push(badgeSvg(x, y, markColour(m, C), MARK_SIGN[m], C)); }
+  function badge(x: number, y: number, m: CheckMark, id: string): void { out.push(badgeSvg(x, y, markColour(m, C), sc.markLabels?.get(id) ?? MARK_SIGN[m], C)); }
   function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark, dashed = false): void {
     const fc = faceCable(S, f!, pts);
     for (const r of fc.runs) {
@@ -499,7 +503,7 @@ export function renderElevation(sc: ElevScene): string {
     for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: isSel && !m.back ? Math.max(3, (sc.handle ?? 8) / 2) : 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));
     // the badge on the middle of the first stretch of its first run on the face, or on its point here when it only touches it
     const run = fc.runs[0]?.pts, at = run ? { u: (run[0]!.u + run[1]!.u) / 2, z: (run[0]!.z + run[1]!.z) / 2 } : fc.marks[0];
-    if (mark && at) badge(X(at.u), Y(at.z), mark);
+    if (mark && at) badge(X(at.u), Y(at.z), mark, id);
     if (sc.dots?.has(id) && at) out.push(unresolvedDot(X(at.u) - 10, Y(at.z) - 8, C.fg));
   }
   function device(d: Device, at: FacePt, isSel: boolean, mark?: CheckMark): void {
@@ -512,7 +516,7 @@ export function renderElevation(sc: ElevScene): string {
     else if (d.type === 'outlet') { out.push(el('rect', { x: x - 6, y: y - 6, width: 12, height: 12, ...sym })); out.push(el('path', { d: `M${num(x)} ${num(y - 3)}V${num(y + 3)}M${num(x - 3)} ${num(y)}H${num(x + 3)}`, fill: 'none', stroke: C.fg, 'stroke-width': 1.5 })); }
     else out.push(el('circle', { cx: x, cy: y, r: 6, ...sym }));
     const ring = d.type === 'panel' ? 16 : 10;
-    if (mark) { out.push(el('circle', { cx: x, cy: y, r: ring, fill: 'none', stroke: markColour(mark, C), 'stroke-width': 2.5 })); badge(x + ring * 0.75, y - ring * 0.75, mark); }
+    if (mark) { out.push(el('circle', { cx: x, cy: y, r: ring, fill: 'none', stroke: markColour(mark, C), 'stroke-width': 2.5 })); badge(x + ring * 0.75, y - ring * 0.75, mark, d.id); }
     if (sc.dots?.has(d.id)) out.push(unresolvedDot(x - ring * 0.75, y - ring * 0.75, C.fg));
     if (sc.showLabels) {
       const below = mark ? ring + 3 : d.type === 'panel' ? 14 : 8;

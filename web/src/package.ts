@@ -4,25 +4,27 @@
 // function of the Project, its Проверки, the sections picked and where it was
 // printed from; the dialog and the print are in `packageDialog.ts`.
 //
-// Printed today: the title sheet, the general plans, the section „Табло“
-// (`boardSheets.ts`), the sheets per Стая and per Верига, the title block on every
-// sheet and the draft with its section „Нерешени грешки“ (#59, #60, #61). The other
-// sections of §13 т. 2 are listed so the dialog can show them, but print nothing yet.
+// Every section of §13 т. 2: the title sheet, the general plans, the section „Табло“
+// (`boardSheets.ts`), the sheets per Стая and per Верига, the Количествена сметка
+// (`bomSheets.ts`) and „Отклонения, нерешени грешки и стойности за уточняване“
+// (`notesSheets.ts`), with the title block on every sheet and the draft.
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
-import { boardSheets, type SldLayout } from './boardSheets.ts';
+import { boardSheets, type NumberedMarks, type SldLayout } from './boardSheets.ts';
+import type { BomBy } from './bom.ts';
+import { bomSheets } from './bomSheets.ts';
+import { hasNotes, notesSheets, packageMarks, packageNotes, type PackageNotes } from './notesSheets.ts';
 import { cableTypeLabel, WALL_T } from './constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from './circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
 import { deviceLabel, symbolKey } from './frames.ts';
 import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from './geometry.ts';
-import { sourceText } from './guide/build.ts';
 import { fmtDate } from './origin.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 import { el, num, text } from './svg.ts';
 import { PRINT_INK as INK } from './theme.ts';
 import { clamp, cm, esc, fmt, swatch } from './util.ts';
-import { checkMarks, circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
+import { circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
 
 export type SectionId = 'cover' | 'plans' | 'board' | 'rooms' | 'circuits' | 'bom' | 'notes';
 
@@ -44,18 +46,17 @@ export const PACKAGE_SECTIONS: readonly SectionDef[] = [
   { id: 'board', title: 'Табло', what: 'еднолинейна схема, а за всяко Табло Изгледът отпред на A3 в М 1:2 и легенда на A4', byDefault: true, ready: true },
   { id: 'rooms', title: 'Листове по Стаи', what: 'план на Стаята, четирите ѝ стени разгънати и таблица с устройствата', byDefault: true, ready: true },
   { id: 'circuits', title: 'Листове по Вериги', what: 'планът само с една Верига, Апаратът и ДТЗ, I_B ≤ I_n ≤ I_Z, устройствата и Кабелите с дължини', byDefault: false, ready: true },
-  { id: 'bom', title: 'Количествена сметка', what: 'по Стаи, по Вериги или обща, с „Откъде идва количеството“', byDefault: true, ready: false },
-  { id: 'notes', title: 'Отклонения, нерешени грешки и стойности за уточняване', what: 'нерешените Грешки; с тях Пакетът е чернова и разделът е задължителен', byDefault: false, ready: true },
+  { id: 'bom', title: 'Количествена сметка', what: 'по Стаи, по Вериги или обща, с „Откъде идва количеството“', byDefault: true, ready: true },
+  { id: 'notes', title: 'Отклонения, нерешени грешки и стойности за уточняване', what: 'Приетите отклонения и разрешените Отвори (обект, правило, източник, причина), нерешените Грешки и Нерешените стойности; номерата Н1 и Е1 са и на чертежите. Излиза само когато има какво, а с нерешени Грешки е задължителен', byDefault: false, ready: true },
 ];
 
 /**
- * The sections picked when the dialog opens: the last one only when it has
- * something in it. Today that is the unresolved Грешки and values; the Приети
- * отклонения join them with the rest of the section (#62).
+ * The sections picked when the dialog opens: the last one only when it has something in it, an Прието
+ * отклонение, a разрешен Отвор, a нерешена Грешка or a Нерешена стойност.
  */
-export function defaultSections(checks: CheckReport, unresolved = 0): Set<SectionId> {
+export function defaultSections(S: Project, checks: CheckReport): Set<SectionId> {
   const out = new Set(PACKAGE_SECTIONS.filter((s) => s.byDefault).map((s) => s.id));
-  if (checks.errors.length || unresolved) out.add('notes');
+  if (hasNotes(packageNotes(S, checks))) out.add('notes');
   return out;
 }
 
@@ -74,6 +75,8 @@ export interface PackageInput {
   unresolved: number;
   /** the подредба of the еднолинейна схема, picked at the print (§13 т. 3); E when not given */
   sld?: SldLayout;
+  /** the breakdown of the Количествена сметка, picked at the print (§13 т. 2, раздел 6); по Стаи when not given */
+  bom?: BomBy;
 }
 
 /**
@@ -111,8 +114,10 @@ export function printCircuits(S: Project, checks: CheckReport): PrintCircuit[] {
   });
 }
 
-/** The input with the Вериги of its Project read out, as the sheets use it. */
-type Prepared = PackageInput & { circuits: readonly PrintCircuit[] };
+/** The marks of the Проверки on the drawings of the Пакет, with the number of each in its badge (`packageMarks`). */
+type Marks = NumberedMarks;
+/** The input with the Вериги of its Project, its section „Отклонения…“ and the marks on its drawings read out, as the sheets use it. */
+type Prepared = PackageInput & { circuits: readonly PrintCircuit[]; notes: PackageNotes; marks: Marks };
 
 export interface Sheet {
   title: string;
@@ -164,7 +169,7 @@ function planScale(e: Extent, box: { w: number; h: number }): number {
   return SCALES.find(fits) ?? SCALES[SCALES.length - 1]!;
 }
 
-interface PlanOptions { labels: boolean; dims: boolean; checks: CheckReport }
+interface PlanOptions { labels: boolean; dims: boolean; marks: Marks }
 
 /** The Plan of `e` as an SVG drawn at 1:k on paper. */
 function planSvg(S: Project, e: Extent, k: number, o: PlanOptions): string {
@@ -172,8 +177,8 @@ function planSvg(S: Project, e: Extent, k: number, o: PlanOptions): string {
   const scene: PlanScene = {
     S, view: { s, ox: -e.x0 * s, oy: -e.y0 * s }, W, H, colors: INK,
     sel: null, draft: null, snap: null, showGrid: false, showLabels: o.labels, byFinger: true, draftColor: '',
-    // only the unresolved Грешки: open Предупреждения are not printed (§13 т. 5)
-    marks: checkMarks(o.checks, null, false),
+    // the unresolved Грешки and the Приети отклонения, numbered: open Предупреждения are not printed (§13 т. 5)
+    marks: o.marks.marks, markLabels: o.marks.labels,
   };
   const mm = (m: number) => num(m * 1000 / k);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${mm(e.x1 - e.x0)}mm" height="${mm(e.y1 - e.y0)}mm" viewBox="0 0 ${num(W)} ${num(H)}">${renderPlan(scene)}${o.dims ? dimensions(S, scene.view) : ''}</svg>`;
@@ -233,7 +238,7 @@ const inFloor = (S: Project) => S.cables.some((c) => c.points.some((p) => p.kind
  * The legend in the margin of a plan: the symbols, the lines and the Cables by type and colour.
  * With Вериги the colour is theirs: the Cables are by type only and the Вериги by colour.
  */
-function legend(S: Project, checks: CheckReport, circuits: readonly PrintCircuit[]): string {
+function legend(S: Project, marks: Marks, circuits: readonly PrintCircuit[]): string {
   // one row per symbol: a Рамка per the Модули it holds
   const kinds = [...new Map(S.devices.map((d) => [symbolKey(d), d])).values()];
   const byCircuit = circuits.length > 0;
@@ -244,8 +249,16 @@ function legend(S: Project, checks: CheckReport, circuits: readonly PrintCircuit
     <div class="cap">Линии</div>${row(line(''), 'Кабел по стена')}${row(line('7 5'), 'Кабел по таван')}${inFloor(S) ? row(line('2 4'), 'Кабел в пода') : ''}
     ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', byCircuit ? INK.fg : c.color || INK.fg), cableTypeLabel(c))).join('')}` : ''}
     ${byCircuit ? `<div class="cap">Вериги</div>${circuits.map((v) => row(line('', v.colour), v.name)).join('')}` : ''}
-    ${checks.errors.length ? `<div class="cap">Маркери</div>${row('<span class="mark-g">!</span>', 'Нерешена Грешка')}` : ''}
+    ${markLegend(marks, row)}
   </div>`;
+}
+
+/** The rows of the legend for the numbered marks: Е1 when some object has a нерешена Грешка, Н1 when one has an отклонение. */
+function markLegend({ marks, labels }: Marks, row: (sym: string, label: string) => string): string {
+  const nos = [...labels.values()].join(', ');
+  const g = nos.includes('Е'), o = nos.includes('Н');
+  if (!marks.size) return '';
+  return `<div class="cap">Маркери</div>${g ? row('<span class="mark-g">Е1</span>', 'Нерешена Грешка') : ''}${o ? row('<span class="mark-o">Н1</span>', 'Прието отклонение или разрешен Отвор') : ''}`;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -253,13 +266,13 @@ export const unresolvedText = (n: number) => plural(n, 'стойност за у
 export const errorsText = (n: number) => plural(n, 'нерешена грешка', 'нерешени грешки');
 
 function plans(inp: Prepared): Sheet[] {
-  const { S, checks, circuits } = inp;
+  const { S, marks, circuits } = inp;
   const e = extent(S), k = planScale(e, A3_BOX), scale = `1:${k}`;
   const sheet = (title: string, dims: boolean, note: string): Sheet => ({
     title, size: 'A3', scale,
     html: `<h2>${esc(title)} <span class="scale">М ${scale}</span></h2>
-      <div class="plan-row"><div class="drawing">${planSvg(S, e, k, { labels: true, dims, checks })}</div>
-      <div class="margin">${note ? `<p class="note">${esc(note)}</p>` : ''}${legend(S, checks, circuits)}</div></div>`,
+      <div class="plan-row"><div class="drawing">${planSvg(S, e, k, { labels: true, dims, marks })}</div>
+      <div class="margin">${note ? `<p class="note">${esc(note)}</p>` : ''}${legend(S, marks, circuits)}</div></div>`,
   });
   return [
     sheet('План с трасетата', false, `Кабелите по стена са с плътна линия, а по таван с пунктир${inFloor(S) ? ', в пода с точки' : ''}. Цветът е на ${circuits.length ? 'Веригата' : 'Кабела'}.`),
@@ -321,13 +334,13 @@ function elevationsFit(walls: RoomWall[], k: number): boolean {
 }
 
 /** The stretch u0..u1 of a face unfolded at 1:k on paper, with the belts of the Project's profile. */
-function elevationSvg(S: Project, { f, u0, u1 }: RoomWall, k: number, checks: CheckReport): string {
+function elevationSvg(S: Project, { f, u0, u1 }: RoomWall, k: number, marks: Marks): string {
   const s = UNITS * 50 / k, foot = ELEV_FOOT * k / 1000 * s;
   const W = (u1 - u0) * s, H = f.H * s + foot;
   const body = renderElevation({
     S, wallId: f.wall.id, side: f.side, view: { s, ox: -u0 * s, oy: 0 }, W, H, colors: INK,
     sel: null, draft: null, snap: null, showGrid: false, showLabels: true, byFinger: true, draftColor: '',
-    marks: checkMarks(checks, null, false), belts: true, measures: false,
+    marks: marks.marks, markLabels: marks.labels, belts: true, measures: false,
   });
   const edge = el('rect', { width: W, height: f.H * s, fill: 'none', stroke: INK.wall, 'stroke-width': 2 });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${num((u1 - u0) * 1000 / k)}mm" height="${num(f.H * 1000 / k + ELEV_FOOT)}mm" viewBox="0 0 ${num(W)} ${num(H)}">${body}${edge}</svg>`;
@@ -352,7 +365,7 @@ function devicesTable(S: Project, devices: Device[], circuits: readonly PrintCir
 
 /** One A3 sheet per Стая (§13 т. 2, раздел 4): its plan, its walls unfolded with the belts and the table of its devices. */
 function roomSheets(inp: Prepared): Sheet[] {
-  const { S, checks } = inp;
+  const { S, marks } = inp;
   return S.layout.rooms.map((r) => {
     const walls = roomWalls(S, r);
     const xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]);
@@ -362,11 +375,11 @@ function roomSheets(inp: Prepared): Sheet[] {
     const scale = kPlan === k ? `1:${k}` : `1:${k}, план 1:${kPlan}`;
     const title = r.name.trim() ? `Стая ${r.name.trim()}` : roomName(S, r);
     const devices = S.devices.filter((d) => deviceRoom(S, d) === r);
-    const elevs = walls.map((rw) => `<div class="elev"><div class="cap"><b>${esc(rw.f.wall.name)} · ${fmt(rw.u1 - rw.u0)} м</b></div>${elevationSvg(S, rw, k, checks)}</div>`).join('');
+    const elevs = walls.map((rw) => `<div class="elev"><div class="cap"><b>${esc(rw.f.wall.name)} · ${fmt(rw.u1 - rw.u0)} м</b></div>${elevationSvg(S, rw, k, marks)}</div>`).join('');
     return {
       title, size: 'A3', scale,
       html: `<h2>${esc(title)} <span class="scale">М ${scale}</span></h2>
-        <div class="room-row"><div class="room-left"><div class="room-plan">${planSvg(S, e, kPlan, { labels: true, dims: false, checks })}</div>${devicesTable(S, devices, inp.circuits)}</div>
+        <div class="room-row"><div class="room-left"><div class="room-plan">${planSvg(S, e, kPlan, { labels: true, dims: false, marks })}</div>${devicesTable(S, devices, inp.circuits)}</div>
         <div class="elevs">${elevs || '<p class="note">Стаята не лежи по стени: няма какво да се разгъне.</p>'}</div></div>`,
     };
   });
@@ -385,7 +398,7 @@ function verdictHtml(p: CircuitProtection): string {
 }
 
 function circuitSheets(inp: Prepared): Sheet[] {
-  const { S, checks } = inp;
+  const { S, marks } = inp;
   const e = extent(S), k = planScale(e, CIRCUIT_BOX), scale = `1:${k}`;
   return inp.circuits.map((v) => {
     const cables = S.cables.filter((c) => v.cableIds.includes(c.id));
@@ -400,7 +413,7 @@ function circuitSheets(inp: Prepared): Sheet[] {
     return {
       title, size: 'A3', scale,
       html: `<h2>${swatch(v.colour)}${esc(title)} <span class="scale">М ${scale}</span></h2>
-        <div class="plan-row circuit"><div class="drawing">${planSvg(circuitProject, e, k, { labels: true, dims: false, checks })}</div>
+        <div class="plan-row circuit"><div class="drawing">${planSvg(circuitProject, e, k, { labels: true, dims: false, marks })}</div>
         <div class="margin">
           <dl class="prov"><dt>Апарат</dt><dd>${esc(v.breaker)}</dd><dt>ДТЗ</dt><dd>${v.rcd ? esc(v.rcd) : 'няма'}</dd>
             <dt>I_B ≤ I_n ≤ I_Z</dt><dd>${verdictHtml(v.protection)}${v.noCables ? '<br><span class="muted small">I_Z: Веригата няма Кабели</span>' : ''}</dd></dl>
@@ -420,21 +433,11 @@ function inCircuitColours(inp: Prepared): Prepared {
   return { ...inp, S: { ...inp.S, cables: inp.S.cables.map((c) => (colour.has(c.id) ? { ...c, color: colour.get(c.id)! } : c)) } };
 }
 
-function errorsSheet(inp: PackageInput): Sheet {
-  const rows = inp.checks.errors.map((r, i) => `<tr><td><span class="mark-g">Г${i + 1}</span></td><td>${esc(r.name)}</td><td>${esc(r.check.id)} · ${esc(r.check.title)}</td><td>${esc(sourceText(r.check.source))}</td></tr>`).join('');
-  return {
-    title: 'Нерешени грешки', size: 'A4',
-    html: `<h2>Нерешени грешки</h2>
-      <p class="note">Докато ги има, Пакетът е чернова. Отворените Предупреждения не се печатат.</p>
-      <table><tr><th>№</th><th>Обект</th><th>Проверка</th><th>Източник</th></tr>${rows}</table>`,
-  };
-}
-
-function cover(inp: PackageInput, toc: Sheet[]): Sheet {
+function cover(inp: Prepared, toc: Sheet[]): Sheet {
   const { S } = inp;
   // as large as fits, not to a scale
   const e = extent(S), k = Math.max((e.x1 - e.x0) * 1000 / KEY_BOX.w, (e.y1 - e.y0) * 1000 / KEY_BOX.h);
-  const key = S.layout.walls.length ? `<h3>Ключов план</h3>${planSvg(S, e, k, { labels: false, dims: false, checks: inp.checks })}` : '';
+  const key = S.layout.walls.length ? `<h3>Ключов план</h3>${planSvg(S, e, k, { labels: false, dims: false, marks: inp.marks })}` : '';
   return {
     title: 'Заглавен лист', size: 'A4',
     html: `<div class="cover">
@@ -450,16 +453,18 @@ function cover(inp: PackageInput, toc: Sheet[]): Sheet {
   };
 }
 
-/** The sheets of the package, in order. With unresolved Грешки „Нерешени грешки“ is always there (§13 т. 5). */
+/** The sheets of the package, in order. With unresolved Грешки they are listed even when the last section is not picked (§13 т. 5). */
 export function packageSheets(given: PackageInput): Sheet[] {
-  const inp = inCircuitColours({ ...given, circuits: printCircuits(given.S, given.checks) });
-  const on = (id: SectionId) => inp.sections.has(id);
+  const on = (id: SectionId) => given.sections.has(id);
+  const notes = packageNotes(given.S, given.checks);
+  const inp = inCircuitColours({ ...given, circuits: printCircuits(given.S, given.checks), notes, marks: packageMarks(notes, on('notes')) });
   const body: Sheet[] = [];
   if (on('plans')) body.push(...plans(inp));
-  if (on('board')) body.push(...boardSheets(inp.S, inp.checks, inp.sld ?? 'E'));
+  if (on('board')) body.push(...boardSheets(inp.S, inp.checks, inp.sld ?? 'E', inp.marks));
   if (on('rooms')) body.push(...roomSheets(inp));
   if (on('circuits')) body.push(...circuitSheets(inp));
-  if (inp.checks.errors.length) body.push(errorsSheet(inp));
+  if (on('bom')) body.push(...bomSheets(inp.S, inp.bom ?? 'room'));
+  body.push(...notesSheets(inp.notes, on('notes')));
   if (!on('cover')) return body;
   const placeholder: Sheet = { title: 'Заглавен лист', size: 'A4', html: '' };
   return [cover(inp, [placeholder, ...body]), ...body];

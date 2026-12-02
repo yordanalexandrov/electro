@@ -7,6 +7,7 @@ import { api, errText } from './api.ts';
 import { fmtDate, originText } from './origin.ts';
 import { unresolvedValues } from './unresolved.ts';
 import { SLD_LAYOUTS, type SldLayout } from './boardSheets.ts';
+import { BOM_BYS, type BomBy } from './bom.ts';
 import { defaultSections, errorsText, PACKAGE_SECTIONS, renderPackage, unresolvedText, versionText, type SectionId } from './package.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
@@ -32,22 +33,29 @@ export function initPackage(h: PackageHooks): void {
 
 /** The подредба of the еднолинейна схема (§13 т. 3), picked at the print: E unless the user says otherwise. */
 function layoutPicker(on: boolean): string {
-  return `<fieldset class="pkg-sld small"${on ? '' : ' disabled'}>Подредба на еднолинейната схема:${SLD_LAYOUTS.map((l, i) => `
+  return `<fieldset class="pkg-sld small" data-for="board"${on ? '' : ' disabled'}>Подредба на еднолинейната схема:${SLD_LAYOUTS.map((l, i) => `
     <label><input type="radio" name="pkgSld" value="${l.id}"${i === 0 ? ' checked' : ''}> ${esc(l.title)} <span class="muted">· ${esc(l.what)}</span></label>`).join('')}</fieldset>`;
+}
+
+/** The breakdown of the Количествена сметка (§13 т. 2, раздел 6), picked at the print: по Стаи unless the user says otherwise. */
+function bomPicker(on: boolean): string {
+  return `<fieldset class="pkg-sld small" data-for="bom"${on ? '' : ' disabled'}>Разбивка:${BOM_BYS.map((b, i) => `
+    <label><input type="radio" name="pkgBom" value="${b.id}"${i === 0 ? ' checked' : ''}> ${esc(b.label)}${b.id === 'room' ? ' <span class="muted">· матрица с колона за всяка Стая</span>' : ''}</label>`).join('')}</fieldset>`;
 }
 
 function openPackage(): void {
   if (!app.projectId) return;
   if (app.readOnly) { toast('Изтрит Проект не се печата. Първо го възстановете.'); return; }
   const checks = checkReport(app.S), errors = checks.errors.length, unresolved = unresolvedCount();
-  const picked = defaultSections(checks, unresolved);
+  const picked = defaultSections(app.S, checks), notes = picked.has('notes');
   const row = (s: (typeof PACKAGE_SECTIONS)[number], i: number) => {
-    // with unresolved Грешки the last section is always printed (§13 т. 5)
-    const forced = s.id === 'notes' && errors > 0;
-    const on = s.ready && (picked.has(s.id) || forced);
-    return `<li><label><input type="checkbox" data-section="${s.id}"${on ? ' checked' : ''}${!s.ready || forced ? ' disabled' : ''}>
-      <b>${i + 1}. ${esc(s.title)}</b>${s.ready ? '' : ' <span class="muted small">(предстои)</span>'}</label>
-      <div class="muted small">${esc(s.what)}</div>${s.id === 'board' ? layoutPicker(on) : ''}</li>`;
+    // with unresolved Грешки the last section is always printed (§13 т. 5); with nothing in it, it is not printed at all
+    const forced = s.id === 'notes' && errors > 0, empty = s.id === 'notes' && !notes;
+    const on = s.ready && !empty && (picked.has(s.id) || forced);
+    const note = !s.ready ? ' <span class="muted small">(предстои)</span>' : empty ? ' <span class="muted small">(няма какво)</span>' : '';
+    return `<li><label><input type="checkbox" data-section="${s.id}"${on ? ' checked' : ''}${!s.ready || forced || empty ? ' disabled' : ''}>
+      <b>${i + 1}. ${esc(s.title)}</b>${note}</label>
+      <div class="muted small">${esc(s.what)}</div>${s.id === 'board' ? layoutPicker(on) : s.id === 'bom' ? bomPicker(on) : ''}</li>`;
   };
   openModal(`<h2>Пакет за изпълнение</h2>
     <p class="small muted">Изберете разделите. „Печат“ отваря печата на браузъра: изберете „Запази като PDF“. Ако има промени след последната Версия, печатът прави Автоматична Версия, а заглавният лист я назовава.</p>
@@ -56,18 +64,21 @@ function openPackage(): void {
     <ul class="pkglist">${PACKAGE_SECTIONS.map(row).join('')}</ul>
     <div class="row"><button id="pkgPrint" class="primary">Печат</button><button id="mNo">Отказ</button></div>`);
   $('mNo').onclick = closeModal;
-  // the подредба is for the „Табло“ only: off with it
-  const board = $('modalBox').querySelector<HTMLInputElement>('[data-section="board"]'), picker = $('modalBox').querySelector<HTMLFieldSetElement>('.pkg-sld');
-  if (board && picker) board.onchange = () => { picker.disabled = !board.checked; };
+  // the подредба is for the „Табло“ only and the разбивка for the сметка: off with their section
+  for (const picker of $('modalBox').querySelectorAll<HTMLFieldSetElement>('.pkg-sld[data-for]')) {
+    const box = $('modalBox').querySelector<HTMLInputElement>(`[data-section="${picker.dataset.for}"]`);
+    if (box) box.onchange = () => { picker.disabled = !box.checked; };
+  }
   $('pkgPrint').onclick = () => {
     const sections = new Set([...$('modalBox').querySelectorAll<HTMLInputElement>('[data-section]:checked')].map((c) => c.dataset.section as SectionId));
     if (!sections.size) { toast('Изберете поне един раздел.'); return; }
     const sld = ($('modalBox').querySelector<HTMLInputElement>('[name="pkgSld"]:checked')?.value ?? 'E') as SldLayout;
-    void print(sections, sld);
+    const by = ($('modalBox').querySelector<HTMLInputElement>('[name="pkgBom"]:checked')?.value ?? 'room') as BomBy;
+    void print(sections, sld, by);
   };
 }
 
-async function print(sections: Set<SectionId>, sld: SldLayout): Promise<void> {
+async function print(sections: Set<SectionId>, sld: SldLayout, bom: BomBy): Promise<void> {
   const btn = $<HTMLButtonElement>('pkgPrint');
   btn.disabled = true;
   try {
@@ -76,7 +87,7 @@ async function print(sections: Set<SectionId>, sld: SldLayout): Promise<void> {
     try { version = await api.printVersion(app.projectId!); } catch (err) { toast(errText(err)); return; }
     const S = app.S;
     $('printRoot').innerHTML = renderPackage({
-      S, checks: checkReport(S), sections, sld,
+      S, checks: checkReport(S), sections, sld, bom,
       version: versionText(version),
       date: fmtDate(new Date().toISOString()),
       origin: S.origin && originText(S.origin, app.projects),

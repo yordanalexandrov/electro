@@ -41,6 +41,8 @@ export interface PlanScene {
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
+  /** the text in the badge of a mark by object id, instead of its sign: the number of the mark in the Пакет („Е1“, „Н1“, §13 т. 2) */
+  markLabels?: Map<string, string>;
   /** the objects with a yellow dot: a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;
   /** „Цвят на плана“ (§6 т. 6): by the сечение of the Cable or by its Верига; absent, each Cable in its own colour */
@@ -74,7 +76,7 @@ export function renderPlan(sc: PlanScene): string {
   const points = (pts: XY[]) => pts.map((p) => { const q = toScreen(p.x, p.y); return num(q.x) + ',' + num(q.y); }).join(' ');
   const out: string[] = [el('rect', { width: sc.W, height: sc.H, fill: C.paper })];
   if (sc.showGrid) grid();
-  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: MARK_SIGN[m] }; };
+  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: sc.markLabels?.get(id) ?? MARK_SIGN[m] }; };
   for (const r of S.layout.rooms) {
     const isSel = !!sel && sel.kind === 'room' && sel.id === r.id, mark = markOf(r.id);
     const outline = isSel ? { stroke: C.acc, 'stroke-width': 3 } : mark ? { stroke: mark.colour, 'stroke-width': 2.5 } : {};
@@ -209,6 +211,8 @@ export function renderPlan(sc: PlanScene): string {
       const r = Math.max(4, o.dia / 2 * view.s);
       if (isSel) out.push(el('circle', { cx: q.x, cy: q.y, r: r + 5, fill: C.acc, 'fill-opacity': 0.3 }));
       out.push(el('circle', { cx: q.x, cy: q.y, r, fill: C.paper, stroke: o.status === 'permitted' ? C.warn : C.fg, 'stroke-width': 2 }));
+      const mark = markOf(o.id);
+      if (mark) badge(q.x + r + 6, q.y - r - 6, mark);
     }
   }
 

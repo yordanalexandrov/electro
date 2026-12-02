@@ -20,10 +20,16 @@ export function text(x: number, y: number, str: string, t: TextStyle): string {
   return `<text${attrs({ x, y, fill: t.fill, 'font-size': t.size, 'font-family': t.family, 'font-weight': t.bold ? 'bold' : undefined, 'text-anchor': ANCHOR[t.align], 'dominant-baseline': BASELINE[t.base], transform: t.transform })}>${esc(str)}</text>`;
 }
 
-/** The badge of a Проверка (§10 т. 6): a dot in its `colour` on the `paper`, with its `sign` („!“ or „✓“). */
+/**
+ * The badge of a Проверка (§10 т. 6): a dot in its `colour` on the `paper`, with its `sign` („!“ or „✓“); a longer
+ * sign, the number of a mark in the Пакет („Е1“, „Н1, Н2“, §13 т. 2), on a rounded box as wide as it.
+ */
 export function badge(x: number, y: number, colour: string, sign: string, c: { paper: string; font: string }): string {
-  return el('circle', { cx: x, cy: y, r: 7, fill: colour, stroke: c.paper, 'stroke-width': 1.5 })
-    + text(x, y + 0.5, sign, { fill: c.paper, size: 10, family: c.font, align: 'center', base: 'middle', bold: true });
+  const w = 6.5 * [...sign].length + 6;
+  const back = [...sign].length > 1
+    ? el('rect', { x: x - w / 2, y: y - 7, width: w, height: 14, rx: 7, fill: colour, stroke: c.paper, 'stroke-width': 1.5 })
+    : el('circle', { cx: x, cy: y, r: 7, fill: colour, stroke: c.paper, 'stroke-width': 1.5 });
+  return `<g data-badge="">${back}${text(x, y + 0.5, sign, { fill: c.paper, size: 10, family: c.font, align: 'center', base: 'middle', bold: true })}</g>`;
 }
 
 /** The yellow dot of an object with a Нерешена стойност (§11 т. 4), at (x, y): small, as the outline is for the Проверки. */

@@ -26,6 +26,12 @@ export type BomKind = 'cable' | 'conduit' | 'box-flush' | 'box-junction' | 'box-
   | 'module-blank' | `breaker-${BreakerKind}` | 'enclosure' | 'kit';
 /** The breakdown of the сметка (§12 т. 9): по Стаи (the default), по Вериги or обща. */
 export type BomBy = 'room' | 'circuit' | 'total';
+/** The breakdowns in the order the panel and the print offer them, по Стаи first. */
+export const BOM_BYS: readonly { id: BomBy; label: string }[] = [
+  { id: 'room', label: 'по Стаи' },
+  { id: 'circuit', label: 'по Вериги' },
+  { id: 'total', label: 'обща' },
+];
 
 /**
  * One piece of a Позиция: what one object adds to it, in one Стая and one Верига (null for none). It is
@@ -442,6 +448,9 @@ function lineOf(P: Project, items: BomItem[]): BomLine {
     fix: items.find((i) => i.unresolved && i.fix)?.fix ?? null,
   };
 }
+
+/** „Откъде идва количеството“ of a Позиция in one line, as the print has it: the calculation, then each input with its value. */
+export const quantitySource = (l: BomLine) => `${l.qty.derivation.calc}: ${l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; ')}`;
 
 /** The order of the сметка: by kind, „за уточняване“ after the resolved of its kind, then by ключ. */
 export const byPosition = (a: Pick<BomLine, 'kind' | 'key' | 'unresolved'>, b: Pick<BomLine, 'kind' | 'key' | 'unresolved'>) =>

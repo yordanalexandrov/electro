@@ -5,7 +5,7 @@
 // „Изтегли CSV“ downloads the сметка (§12 т. 10) and „Печат“ prints only this section.
 import { num } from '@electro/shared';
 import { api, errText } from './api.ts';
-import { bom, bomConsumers, type BomBy, type BomGroup, type BomLine } from './bom.ts';
+import { bom, BOM_BYS, bomConsumers, quantitySource, type BomBy, type BomGroup, type BomLine } from './bom.ts';
 import { bomCsv, bomFileName } from './bomCsv.ts';
 import { bindExplanations, explainAttrs, explanationHtml, infoButton } from './explanation.ts';
 import { openGuide } from './guide/view.ts';
@@ -21,12 +21,6 @@ export interface BomHooks {
 }
 let hooks: BomHooks;
 export function initBom(h: BomHooks): void { hooks = h; }
-
-const BY: { id: BomBy; label: string }[] = [
-  { id: 'room', label: 'по Стаи' },
-  { id: 'circuit', label: 'по Вериги' },
-  { id: 'total', label: 'обща' },
-];
 
 /** The key of a row: its group and its Позиция, the same from one change to the next. */
 const rowKey = (g: BomGroup, l: BomLine) => `${g.id ?? '-'}|${l.key}`;
@@ -61,7 +55,7 @@ export function renderBom(): void {
   const groups = bom(app.S, app.bomBy), lines = new Map<string, BomLine>();
   for (const g of groups) for (const l of g.lines) lines.set(rowKey(g, l), l);
   el.innerHTML = `<h3>Количествена сметка</h3>
-    <div class="seg" role="group" aria-label="Разбивка">${BY.map((b) => `<button type="button" data-bomby="${b.id}" class="${b.id === app.bomBy ? 'on' : ''}" aria-pressed="${b.id === app.bomBy}">${b.label}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="Разбивка">${BOM_BYS.map((b) => `<button type="button" data-bomby="${b.id}" class="${b.id === app.bomBy ? 'on' : ''}" aria-pressed="${b.id === app.bomBy}">${b.label}</button>`).join('')}</div>
     <p class="small muted">Клик на ред осветява обектите му в Плана и в 3D. ⓘ показва откъде идва количеството. Жълтите редове зависят от Нерешена стойност: клик на такъв ред отваря мястото, където тя се решава.</p>
     ${groups.map((g) => `<h4>${esc(g.title)}</h4>
       <table class="list bom"><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th></tr>${g.lines.map((l) => lineHtml(g, l)).join('')}</table>`).join('') || '<p class="muted small">Няма Позиции.</p>'}
@@ -99,12 +93,12 @@ async function downloadCsv(btn: HTMLButtonElement): Promise<void> {
 
 /** „Печат“ (§12 т. 9): only the сметка, on A4, through the print of the browser. */
 function printBom(): void {
-  const S = app.S, groups = bom(S, app.bomBy), by = BY.find((b) => b.id === app.bomBy)!.label;
+  const S = app.S, groups = bom(S, app.bomBy), by = BOM_BYS.find((b) => b.id === app.bomBy)!.label;
   $('printRoot').innerHTML = `<div class="bomprint">
     <h1>Количествена сметка</h1>
     <p class="muted">${esc(S.name)} · ${esc(fmtDate(new Date().toISOString()))} · разбивка ${esc(by)}</p>
     ${groups.map((g) => `<h3>${esc(g.title)}</h3><table><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th><th>Откъде идва количеството</th></tr>
-      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="ures-line"' : ''}><td>${esc(l.name)}${unresolvedNote(l)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(l.qty.derivation.calc)}: ${esc(l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; '))}</td></tr>`).join('')}</table>`).join('')}
+      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="ures-line"' : ''}><td>${esc(l.name)}${unresolvedNote(l)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(quantitySource(l))}</td></tr>`).join('')}</table>`).join('')}
     <h3>Консуматори</h3>${consumersTable('')}
   </div>`;
   // the same print root and class as the Пакет: `afterprint` empties it and shows the app again

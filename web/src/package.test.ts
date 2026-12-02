@@ -42,7 +42,7 @@ function withError(): Project {
 }
 
 function input(S: Project, over: Partial<PackageInput> = {}): PackageInput {
-  return { S, checks: checkReport(S), sections: defaultSections(checkReport(S)), version: 'Версия „за оферта“', date: '01.12.2026', unresolved: 0, ...over };
+  return { S, checks: checkReport(S), sections: defaultSections(S, checkReport(S)), version: 'Версия „за оферта“', date: '01.12.2026', unresolved: 0, ...over };
 }
 const titles = (inp: PackageInput) => packageSheets(inp).map((s) => s.title);
 
@@ -55,12 +55,12 @@ describe('Пакет за изпълнение: разделите', () => {
   });
 
   it('picks every section by default but the sheets per Верига, and the last one only when there is something in it', () => {
-    expect([...defaultSections(checkReport(flat()))]).toEqual(['cover', 'plans', 'board', 'rooms', 'bom']);
-    expect(defaultSections(checkReport(withError())).has('notes')).toBe(true);
+    expect([...defaultSections(flat(), checkReport(flat()))]).toEqual(['cover', 'plans', 'board', 'rooms', 'bom']);
+    expect(defaultSections(withError(), checkReport(withError())).has('notes')).toBe(true);
   });
 
-  it('prints the title sheet, the two general plans, the section „Табло“ and a sheet per Стая, in that order', () => {
-    expect(titles(input(flat()))).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Еднолинейна схема Т1', 'Изглед отпред Т1', 'Легенда Т1', 'Стая Хол']);
+  it('prints the title sheet, the two general plans, the section „Табло“, a sheet per Стая and the сметка, in that order', () => {
+    expect(titles(input(flat()))).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Еднолинейна схема Т1', 'Изглед отпред Т1', 'Легенда Т1', 'Стая Хол', 'Количествена сметка']);
   });
 
   it('prints only the sections picked', () => {
@@ -72,17 +72,17 @@ describe('Пакет за изпълнение: разделите', () => {
 describe('Пакет за изпълнение: листовете', () => {
   it('puts the drawings on A3 landscape and the title sheet on A4 portrait', () => {
     // the legend of the Табло is a table: A4
-    expect(packageSheets(input(flat())).map((s) => s.size)).toEqual(['A4', 'A3', 'A3', 'A3', 'A3', 'A4', 'A3']);
+    expect(packageSheets(input(flat())).map((s) => s.size)).toEqual(['A4', 'A3', 'A3', 'A3', 'A3', 'A4', 'A3', 'A4']);
     const html = renderPackage(input(flat()));
-    expect(html.match(/<section class="sheet a4/g)).toHaveLength(2);
+    expect(html.match(/<section class="sheet a4/g)).toHaveLength(3);
     expect(html.match(/<section class="sheet a3/g)).toHaveLength(5);
   });
 
   it('has a title block on every sheet: Обект, Част, Чертеж, Мащаб, Лист N/M, Версия, Дата', () => {
     const blocks = renderPackage(input(flat())).split('<section').slice(1).map((s) => s.slice(s.indexOf('class="stamp"')));
-    expect(blocks).toHaveLength(7);
+    expect(blocks).toHaveLength(8);
     blocks.forEach((b, i) => {
-      for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/7`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
+      for (const t of ['Обект', 'Апартамент 48 м²', 'Част', 'Електро', 'Чертеж', 'Мащаб', 'Лист', `${i + 1}/8`, 'Версия', 'Версия „за оферта“', 'Дата', '01.12.2026']) expect(b).toContain(t);
     });
     expect(blocks[1]).toContain('План с трасетата');
     expect(blocks[1]).toContain('1:50');
@@ -178,13 +178,13 @@ describe('Пакет за изпълнение: чернова', () => {
   it('with an unresolved Грешка has the watermark and the banner on every sheet, and the section „Нерешени грешки“', () => {
     const inp = input(withError());
     const sheets = packageSheets(inp);
-    expect(sheets.map((s) => s.title)).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Еднолинейна схема Т1', 'Изглед отпред Т1', 'Легенда Т1', 'Стая Хол', 'Нерешени грешки']);
+    expect(sheets.map((s) => s.title)).toEqual(['Заглавен лист', 'План с трасетата', 'План с размери и височини', 'Еднолинейна схема Т1', 'Изглед отпред Т1', 'Легенда Т1', 'Стая Хол', 'Количествена сметка', 'Нерешени грешки']);
     expect(sheets.at(-1)!.size).toBe('A4');
     const html = renderPackage(inp);
-    expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(8);
-    expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(8);
+    expect(html.match(/class="draft-mark">ЧЕРНОВА</g)).toHaveLength(9);
+    expect(html.match(/class="draft-banner">ЧЕРНОВА: 1 нерешена грешка</g)).toHaveLength(9);
     const errors = sheets.at(-1)!.html;
-    for (const t of ['Г1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
+    for (const t of ['Е1', 'Рамка К2', 'Л15', 'Устройство без Кабел', 'Логическа проверка']) expect(errors).toContain(t);
   });
 
   it('prints „Нерешени грешки“ even when the last section is not picked', () => {
@@ -201,8 +201,8 @@ describe('Пакет за изпълнение: чернова', () => {
     const P = withError();
     acceptDeviation(P, checkReport(P).errors[0]!, 'Ще се захрани по-късно.');
     expect(renderPackage(input(P))).not.toContain('ЧЕРНОВА');
-    // the Приети отклонения are printed with the rest of the last section (#62); until then it is not picked for them
-    expect(defaultSections(checkReport(P)).has('notes')).toBe(false);
+    // it is printed in the last section, among the Приети отклонения
+    expect(defaultSections(P, checkReport(P)).has('notes')).toBe(true);
   });
 
   it('marks the object of an unresolved Грешка on the plans', () => {
@@ -373,7 +373,7 @@ describe('Пакет за изпълнение: Веригите от модел
 describe('Пакет за изпълнение: листове по Вериги', () => {
   it('is in the dialog, not picked by default, and prints one A3 sheet per Верига after the sheets per Стая', () => {
     expect(PACKAGE_SECTIONS.find((s) => s.id === 'circuits')!.ready).toBe(true);
-    expect(defaultSections(checkReport(flat())).has('circuits')).toBe(false);
+    expect(defaultSections(flat(), checkReport(flat())).has('circuits')).toBe(false);
     const sheets = packageSheets(input(wired(flat()), { sections: only('rooms', 'circuits') }));
     expect(sheets.map((s) => s.title)).toEqual(['Стая Хол', 'Верига Q1 Контакти', 'Верига Q2 Осветление']);
     expect(sheets.map((s) => s.size)).toEqual(['A3', 'A3', 'A3']);
@@ -460,5 +460,178 @@ describe('Версията на заглавния лист', () => {
   });
   it('is „незапазено състояние от <дата час>“ when the system made it', () => {
     expect(versionText({ id: 'v', kind: 'auto', label: 'печат на Пакет за изпълнение', rev: 3, createdAt: at })).toBe('незапазено състояние от 01.12.2026 12:05');
+  });
+});
+
+/** The flat with С1 on to 8 m and a second Стая „Кухня“ beside the Хол, with a Рамка К5 in it on a Кабел from the panel on Q1. */
+function twoRooms(): Project {
+  const P = flat();
+  P.layout.walls[0]!.x2 = 8;
+  for (const d of P.devices) if (d.wallId === 'w1') d.t = d.t! / 2;
+  for (const c of P.cables) for (const p of c.points) if (p.kind === 'wall') p.t /= 2;
+  P.layout.rooms.push({ id: 'r2', name: 'Кухня', kind: 'kitchen', bonding: false, pts: [[4, 0], [8, 0], [8, 3], [4, 3]], area: 4 });
+  P.devices.push({ id: 'k5', type: 'frame', name: 'К5', wallId: 'w1', t: 6 / 8, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
+  P.cables.push({ id: 'c5', name: 'Каб5', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#2f7fd9', circuitId: 'V1', points: [{ kind: 'device', deviceId: 't' }, { kind: 'wall', wallId: 'w1', t: 0.125, z: 0.2, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.75, z: 0.2, side: 1 }, { kind: 'device', deviceId: 'k5' }] });
+  return P;
+}
+/** The rows of the tables in `html`, each as the text of its cells. */
+const tableRows = (html: string) => [...html.matchAll(/<tr\b[^>]*>(.*?)<\/tr>/gs)]
+  .map((m) => [...m[1]!.matchAll(/<t[dh]\b[^>]*>(.*?)<\/t[dh]>/gs)].map((c) => c[1]!.replace(/<[^>]*>/g, '').trim()));
+
+describe('Пакет за изпълнение: Количествена сметка', () => {
+  it('is in the dialog, picked by default, and prints on A4 after the sheets per Верига', () => {
+    expect(PACKAGE_SECTIONS.find((s) => s.id === 'bom')!.ready).toBe(true);
+    const sheets = packageSheets(input(wired(flat()), { sections: only('circuits', 'bom') }));
+    expect(sheets.map((s) => s.title)).toEqual(['Верига Q1 Контакти', 'Верига Q2 Осветление', 'Количествена сметка']);
+    expect(sheets.at(-1)!.size).toBe('A4');
+  });
+
+  it('по Стаи is a matrix: a row per Позиция, a column per Стая and Общо, and where the quantity comes from', () => {
+    const [sheet] = packageSheets(input(twoRooms(), { sections: only('bom') }));
+    const rows = tableRows(sheet!.html);
+    expect(rows[0]).toEqual(['Позиция', 'Мярка', 'Хол', 'Кухня', 'Без Стая', 'Общо', 'Откъде идва количеството']);
+    const cable = rows.find((r) => r[0] === 'Кабел СВТ 3×2,5 mm²')!;
+    // Каб1 to К1 in the Хол: (1,3 + 2 + 0,1 + 0,5 + 0,3) × 1,1 = 4,62 → 4,7 m; Каб5 to К5 in the Кухня: (1,3 + 5 + 0,1 + 0,8) × 1,1 = 7,92 → 8 m;
+    // по Стаи the parts to 0,1 m, the Позиция up to a whole metre: 12,7 → 13 m
+    expect(cable.slice(1, 6)).toEqual(['м', '4,7', '8', '—', '13']);
+    expect(cable[6]).toContain('Каб1');
+    // the Апарати and the Табло have no Стая
+    const mcb = rows.find((r) => r[0]!.startsWith('Автомат'))!;
+    expect(mcb.slice(1, 6)).toEqual(['бр.', '—', '—', '2', '2']);
+  });
+
+  it('по Вериги and обща are tables per group, as the panel „Сметка“ has them, picked at the print', () => {
+    const [byCircuit] = packageSheets(input(twoRooms(), { sections: only('bom'), bom: 'circuit' }));
+    expect(byCircuit!.html).toContain('Q1 Контакти');
+    expect(byCircuit!.html).toContain('Табло Т1');
+    const [total] = packageSheets(input(twoRooms(), { sections: only('bom'), bom: 'total' }));
+    const rows = tableRows(total!.html);
+    expect(rows[0]).toEqual(['Позиция', 'Количество', 'Мярка', 'Откъде идва количеството']);
+    expect(rows.find((r) => r[0] === 'Кабел СВТ 3×2,5 mm²')!.slice(1, 3)).toEqual(['13', 'м']);
+  });
+
+  it('ends with the list „Консуматори“, for information', () => {
+    const [sheet] = packageSheets(input(flat(), { sections: only('bom') }));
+    expect(sheet!.html).toContain('Консуматори');
+    expect(sheet!.html).toContain('Лампа Л1');
+  });
+
+  it('goes on to the next sheet when it does not fit on one, with the head of the table on each', () => {
+    const P = twoRooms();
+    for (let i = 0; i < 60; i++) P.cables.push({ ...P.cables[0]!, id: `x${i}`, name: `Х${i}`, cores: 3 + (i % 3), section: [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300, 400, 500, 630, 800][i % 20]! });
+    const sheets = packageSheets(input(P, { sections: only('bom'), bom: 'total' })).filter((s) => s.title.startsWith('Количествена сметка'));
+    expect(sheets.length).toBeGreaterThan(1);
+    expect(sheets[1]!.title).toBe(`Количествена сметка (2/${sheets.length})`);
+    for (const s of sheets.slice(0, -1)) expect(s.html).toContain('<th>Откъде идва количеството</th>');
+  });
+
+  it('a Позиция that hangs on a Нерешена стойност is a yellow row „за уточняване“', () => {
+    const P = twoRooms();
+    P.cables[0]!.unresolved = { section: { options: [2.5, 4], note: '' } };
+    const [sheet] = packageSheets(input(P, { sections: only('bom'), bom: 'total' }));
+    expect(sheet!.html).toMatch(/<tr class="ures-line"><td>Кабел СВТ 3×2,5 \/ 3×4 mm²<div class="small">за уточняване/);
+  });
+});
+
+/** The flat with a Греда Г1 across the Хол and in it a разрешен Отвор О9, agreed with the конструктор. */
+function withPermittedHole(): Project {
+  const P = flat();
+  P.beams.push({ id: 'b9', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0, depth: 0.35 });
+  P.holes.push({ id: 'o9', name: 'О9', host: 'beam', hostId: 'b9', t: 0.5, z: 2.4, dia: 0.05, status: 'permitted', reason: 'Съгласувано с конструктора.' });
+  return P;
+}
+/** The texts of the badges of the marks on a drawing: „Е1“, „Н1“. */
+const badges = (html: string) => [...html.matchAll(/<g data-badge="">.*?<text[^>]*>([^<]*)<\/text><\/g>/g)].map((m) => m[1]);
+const notesSheet = (S: Project, over: Partial<PackageInput> = {}) => packageSheets(input(S, { sections: only('notes'), ...over }));
+
+describe('Пакет за изпълнение: отклонения, нерешени грешки и стойности за уточняване', () => {
+  it('lists each Прието отклонение with its number, object, rule, source and reason', () => {
+    const P = withError();
+    acceptDeviation(P, checkReport(P).errors[0]!, 'Ще се захрани по-късно.');
+    const [sheet] = notesSheet(P);
+    expect(sheet!.title).toBe('Отклонения от нормите');
+    expect(sheet!.size).toBe('A4');
+    const row = tableRows(sheet!.html).find((r) => r[0] === 'Н1')!;
+    expect(row).toEqual(['Н1', 'Рамка К2', 'Л15 · Устройство без Кабел', 'Логическа проверка', 'Ще се захрани по-късно.']);
+  });
+
+  it('lists an accepted Предупреждение too, with or without a reason', () => {
+    const P = flat();
+    const w = checkReport(P).warnings[0]!;
+    acceptDeviation(P, w, '');
+    const rows = tableRows(notesSheet(P)[0]!.html);
+    expect(rows.find((r) => r[0] === 'Н1')!.slice(1, 3)).toEqual([w.name, `${w.check.id} · ${w.check.title}`]);
+  });
+
+  it('lists a разрешен Отвор once, as an agreed Пробив, and not an existing one', () => {
+    const P = withPermittedHole();
+    P.holes.push({ id: 'o8', name: 'О8', host: 'beam', hostId: 'b9', t: 0.2, z: 2.4, dia: 0.05, status: 'existing', reason: '' });
+    const rows = tableRows(notesSheet(P)[0]!.html).filter((r) => /^Н\d/.test(r[0]!));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]![1]).toBe('Разрешен Отвор О9 Ø50 mm в Греда Г1');
+    expect(rows[0]![2]).toBe('К1 · Пробив през Греда или Колона извън Отвор');
+    expect(rows[0]![4]).toBe('Съгласувано с конструктора.');
+  });
+
+  it('lists the Нерешени стойности with their possibilities and note', () => {
+    const P = flat();
+    P.breakers.find((b) => b.id === 'Q1')!.unresolved = { In: { options: [10, 16], note: 'според фурната' } };
+    const [sheet] = notesSheet(P);
+    expect(sheet!.title).toBe('Стойности за уточняване');
+    const row = tableRows(sheet!.html)[1]!;
+    expect(row[0]).toBe('Апарат Q1');
+    expect(row.join(' ')).toContain('B10');
+    expect(row.join(' ')).toContain('според фурната');
+  });
+
+  it('puts the Отклонения, the нерешени Грешки and the стойности за уточняване under the name of the section', () => {
+    const P = withError();
+    acceptDeviation(P, checkReport(P).warnings[0]!, '');
+    P.breakers.find((b) => b.id === 'Q1')!.unresolved = { In: { options: [10, 16], note: '' } };
+    const [sheet] = notesSheet(P);
+    expect(sheet!.title).toBe('Отклонения, нерешени грешки и стойности за уточняване');
+    const caps = [...sheet!.html.matchAll(/<h3>([^<]*)<\/h3>/g)].map((m) => m[1]);
+    expect(caps).toEqual(['Отклонения от нормите', 'Нерешени грешки', 'Стойности за уточняване']);
+  });
+
+  it('is printed only when there is something in it, and picked by default only then', () => {
+    expect(notesSheet(flat())).toEqual([]);
+    expect(defaultSections(flat(), checkReport(flat())).has('notes')).toBe(false);
+    const P = withPermittedHole();
+    expect(defaultSections(P, checkReport(P)).has('notes')).toBe(true);
+  });
+
+  it('numbers the marks on the drawings as in its tables: Н1 for a Прието отклонение, Е1 for a нерешена Грешка', () => {
+    const P = withError();
+    P.devices.push({ id: 'k3', type: 'frame', name: 'К3', wallId: 'w1', t: 0.6, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
+    acceptDeviation(P, checkReport(P).errors[0]!, 'По-късно.');
+    const [routes] = packageSheets(input(P, { sections: only('plans', 'notes') }));
+    expect(badges(routes!.html).sort()).toEqual(['Е1', 'Н1']);
+    expect(routes!.html).toContain('Прието отклонение');
+    const [hol] = packageSheets(input(P, { sections: only('rooms', 'notes') }));
+    expect(badges(hol!.html)).toContain('Н1');
+  });
+
+  it('writes the numbers on the Изглед отпред too, by the Апарат', () => {
+    const P = flat();
+    // a ДТЗ тип AC (В6), accepted
+    P.breakers.find((b) => b.id === 'F1')!.rcdType = 'AC';
+    const r = checkReport(P), row = [...r.errors, ...r.warnings].find((x) => x.check.id === 'В6')!;
+    acceptDeviation(P, row, 'Сменя се при доставка.');
+    const front = (sections: SectionId[]) => packageSheets(input(P, { sections: only(...sections) })).find((s) => s.title === 'Изглед отпред Т1')!.html;
+    expect([...front(['board', 'notes']).matchAll(/data-mark-no="">\s*([^<]*)</g)].map((m) => m[1])).toEqual(['Н1']);
+    expect(front(['board'])).not.toContain('data-mark-no');
+  });
+
+  it('marks a разрешен Отвор on the plans with its number', () => {
+    const [routes] = packageSheets(input(withPermittedHole(), { sections: only('plans', 'notes') }));
+    expect(badges(routes!.html)).toEqual(['Н1']);
+  });
+
+  it('leaves the Приети отклонения off the drawings when the section is not printed', () => {
+    const P = withError();
+    acceptDeviation(P, checkReport(P).errors[0]!, 'По-късно.');
+    const [routes] = packageSheets(input(P, { sections: only('plans') }));
+    expect(badges(routes!.html)).toEqual([]);
   });
 });
