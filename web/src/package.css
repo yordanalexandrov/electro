@@ -29,6 +29,12 @@
 .sheet th{background:#eee}
 .sheet .unresolved{background:#ffd21f;padding:.3mm 1.5mm;font-weight:700}
 .sheet .mark-g{display:inline-block;background:#c62828;color:#fff;padding:0 1.2mm;font-size:2.6mm;font-weight:700}
+.sheet .mark-o{display:inline-block;background:#666;color:#fff;padding:0 1.2mm;border-radius:1.5mm;font-size:2.6mm;font-weight:700}
+/* the tables of the сметка and of „Отклонения…“ on A4: the widths of their columns as `a4Tables.ts` reckons the rows */
+.sheet table.a4t{table-layout:fixed}
+.sheet .a4t td{overflow-wrap:anywhere}
+.sheet .num{text-align:right;white-space:nowrap}
+.sheet tr.ures-line td{background:#ffe066}
 /* the title sheet */
 .cover .prov{display:grid;grid-template-columns:28mm 1fr;gap:1.5mm 4mm;margin:6mm 0 4mm;font-size:4mm}
 .cover .prov dt{color:#555}
