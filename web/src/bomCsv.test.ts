@@ -70,13 +70,18 @@ describe('the CSV of the сметка', () => {
     expect(cables[0]!['откъде']).toMatch(/^Каб1: L = .* \| Каб2: L = /);
   });
 
-  it('has the Апарати and the Табло with no Стая', () => {
+  it('has the Апарати and the Табло with no Стая, and what of a Табло has no Верига under „Табло <name>“, as the panel по Вериги', () => {
     const P = flat();
+    P.devices.push({ id: 'T2', type: 'panel', name: 'Т2', wallId: 'w1', t: 7 / 8, side: 1, z: 1.5 });
+    P.breakers.push({ id: 'Q0', panelId: 'T', parentId: null, kind: 'main', name: 'Q0', In: 40, curve: 'B', idn: 30, rcdType: 'A', poles: '2P', width: 2 });
     const rows = records(P).filter((r) => r['ключ'].startsWith('breaker:') || r['ключ'].startsWith('enclosure:') || r['ключ'].startsWith('kit:'));
-    expect(rows.map((r) => [r['ключ'], r['стая'], r['верига']])).toEqual([
-      ['breaker:mcb:B16:1P+N', '', 'Q1 Контакти'],
-      ['enclosure:flush:1x4', '', ''],
-      ['kit:4', '', ''],
+    expect(rows.map((r) => [r['ключ'], r['стая'], r['верига'], r['количество']])).toEqual([
+      ['breaker:main:40:2P', '', 'Табло Т1', '1'],
+      ['breaker:mcb:B16:1P+N', '', 'Q1 Контакти', '1'],
+      ['enclosure:flush:1x4', '', 'Табло Т1', '1'],
+      ['enclosure:flush:1x4', '', 'Табло Т2', '1'],
+      ['kit:4', '', 'Табло Т1', '1'],
+      ['kit:4', '', 'Табло Т2', '1'],
     ]);
   });
 

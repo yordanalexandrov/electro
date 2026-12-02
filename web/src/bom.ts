@@ -461,6 +461,8 @@ function linesOf(P: Project, items: BomItem[]): BomLine[] {
  */
 /** The start of the id of the group of a Табло по Вериги. */
 const PANEL = 'panel:';
+/** What of a Табло has no Верига, по Вериги and in the CSV: „Табло Т1“. */
+export const panelTitle = (P: Project, panelId: string) => `Табло ${devById(P, panelId)?.name ?? '?'}`;
 export function bom(P: Project, by: BomBy = 'room'): BomGroup[] {
   const items = bomItems(P);
   if (by === 'total') return [{ id: null, title: 'Общо', lines: linesOf(P, items) }];
@@ -468,7 +470,7 @@ export function bom(P: Project, by: BomBy = 'room'): BomGroup[] {
   const order = by === 'room' ? P.layout.rooms.map((r) => r.id) : [...P.circuits.map((c) => c.id), ...panels.map((d) => PANEL + d.id)];
   const title = (id: string | null) => {
     if (by === 'room') { const r = P.layout.rooms.find((x) => x.id === id); return r ? roomName(P, r) : 'Без Стая'; }
-    if (id?.startsWith(PANEL)) return `Табло ${devById(P, id.slice(PANEL.length))?.name ?? '?'}`;
+    if (id?.startsWith(PANEL)) return panelTitle(P, id.slice(PANEL.length));
     const c = circuitById(P, id); return c ? circuitLabel(P, c) : 'Без Верига';
   };
   const of = (i: BomItem) => (by === 'room' ? i.room : i.circuit ?? (i.panel ? PANEL + i.panel : null));

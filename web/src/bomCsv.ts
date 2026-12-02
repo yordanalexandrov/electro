@@ -3,7 +3,7 @@
 // that Excel and LibreOffice open it with the Cyrillic right. The rows are not rounded: only the sum of a Позиция is.
 import type { Project } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
-import { bomItems, byPosition, unresolvedWordsIn, type BomItem } from './bom.ts';
+import { bomItems, byPosition, panelTitle, unresolvedWordsIn, type BomItem } from './bom.ts';
 import { circuitById, circuitLabel } from './circuits.ts';
 import { roomName } from './geometry.ts';
 import { fmtDate } from './origin.ts';
@@ -18,24 +18,26 @@ const decimal = (v: number) => String(Math.round(v * 1000) / 1000).replace('.', 
 /**
  * The сметка as CSV (§12 т. 10). A row is the pieces of one Позиция in one Стая and one Верига, summed and not
  * rounded, so that a pivot by `ключ` gives the Позиции of the panel „Сметка“ before the metres go up to a whole
- * metre. The Апарати and the Табло have no Стая; the главен прекъсвач, a ДТЗ above the Вериги, the Корпус and the
- * комплект have no Верига either. A row that hangs on
- * a Нерешена стойност is a Позиция of its own (`…:нерешено`), and „нерешено“ says which values and their possibilities.
+ * metre. The Апарати and the Табло have no Стая. The главен прекъсвач, a ДТЗ above the Вериги, the Корпус and the
+ * комплект have no Верига: their „верига“ is „Табло Т1“, as the group of the panel по Вериги. A row that hangs on a
+ * Нерешена стойност is a Позиция of its own (`…:нерешено`), and „нерешено“ says which values and their possibilities.
  */
 export function bomCsv(P: Project): string {
   const rows = new Map<string, BomItem[]>();
   for (const i of bomItems(P)) {
-    const k = [i.key, i.room ?? '', i.circuit ?? ''].join('\n');
+    const k = [i.key, i.room ?? '', i.circuit ?? '', i.circuit ? '' : i.panel ?? ''].join('\n');
     rows.set(k, [...(rows.get(k) ?? []), i]);
   }
-  // in the order of the сметка, then of the Стаи in the layout and of the Вериги, „без“ last
-  const place = (list: { id: string }[], id: string | null) => { const n = list.findIndex((x) => x.id === id); return n < 0 ? Infinity : n; };
-  const groups = [...rows.values()].sort(([a], [b]) => byPosition(a!, b!) || place(P.layout.rooms, a!.room) - place(P.layout.rooms, b!.room) || place(P.circuits, a!.circuit) - place(P.circuits, b!.circuit));
+  // in the order of the сметка, then of the Стаи in the layout, of the Вериги and of the Табла, „без“ last
+  const place = (list: { id: string }[], id: string | null | undefined) => { const n = list.findIndex((x) => x.id === id); return n < 0 ? list.length : n; };
+  const panels = P.devices.filter((d) => d.type === 'panel');
+  const groups = [...rows.values()].sort(([a], [b]) => byPosition(a!, b!) || place(P.layout.rooms, a!.room) - place(P.layout.rooms, b!.room)
+    || place(P.circuits, a!.circuit) - place(P.circuits, b!.circuit) || place(panels, a!.panel) - place(panels, b!.panel));
   const lines = groups.map((items) => {
     const i = items[0]!, room = P.layout.rooms.find((r) => r.id === i.room), circuit = circuitById(P, i.circuit);
     return [
       i.key, i.name, i.unit, decimal(items.reduce((n, x) => n + x.qty, 0)),
-      room ? roomName(P, room) : '', circuit ? circuitLabel(P, circuit) : '',
+      room ? roomName(P, room) : '', circuit ? circuitLabel(P, circuit) : i.panel ? panelTitle(P, i.panel) : '',
       unresolvedWordsIn(items),
       items.map((x) => `${x.input.name}: ${x.input.source.label}`).join(' | '),
     ].map(field).join(';');
