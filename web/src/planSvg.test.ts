@@ -97,6 +97,29 @@ describe('Планът като SVG', () => {
       expect(tags(renderPlan(scene(p)), 'circle').find((c) => c.cx === '110' && c.cy === '120')).toMatchObject({ stroke: '#warn' });
     });
 
+    it('draws an Окачен таван as its outline with its name and height, and its corners as handles when selected', () => {
+      const p = room(); p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 1], [2, 1], [2, 3], [0, 3]], h: 2.4, insulation: false });
+      const svg = renderPlan(scene(p, { sel: { kind: 'ceiling', id: 't1' } }));
+      expect(tags(svg, 'polygon').find((g) => g['data-ceiling'] === 't1')).toMatchObject({ points: '10,70 110,70 110,170 10,170', stroke: '#acc' });
+      expect(texts(svg)).toContain('ОТ1 · 240 см');
+      expect(tags(svg, 'rect').filter((r) => r.class === 'handle')).toHaveLength(4);
+    });
+
+    it('draws an Обшивка as a strip in front of its face, and a Забранена зона in red', () => {
+      const p = room();
+      p.linings.push({ id: 'p1', name: 'ПО1', wallId: 'w1', side: 1, t1: 0.25, t2: 0.75, depth: 0.05, insulation: false });
+      p.zones.push({ id: 'z1', name: 'ЗЗ1', reason: '', on: 'floor', x1: 1, y1: 1, x2: 2, y2: 2 });
+      const svg = renderPlan(scene(p));
+      expect(tags(svg, 'polygon').find((g) => g['data-lining'] === 'p1')).toMatchObject({ points: '60,23 160,23 160,26.13 60,26.13' });
+      expect(tags(svg, 'polygon').find((g) => g['data-zone-id'] === 'z1')).toMatchObject({ points: '60,70 110,70 110,120 60,120', fill: '#bad' });
+    });
+
+    it('draws an Окачен таван being drawn up to the pointer', () => {
+      const p = room();
+      const svg = renderPlan(scene(p, { draft: { type: 'ceiling', pts: [{ x: 0, y: 1 }, { x: 2, y: 1 }] }, snap: { x: 2, y: 3 } }));
+      expect(tags(svg, 'polygon').find((g) => g['stroke-dasharray'] === '12 4 2 4')).toMatchObject({ points: '10,70 110,70 110,170' });
+    });
+
     it('fades the Кабели and the устройства in „Конструкция“', () => {
       const p = room(); p.devices.push({ id: 'd1', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1, z: null, power: 15, ip: 'IP20', group: null });
       expect(renderPlan(scene(p, { mode: 'construction' }))).toContain('<g opacity="0.3">');

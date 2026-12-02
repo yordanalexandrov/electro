@@ -12,14 +12,19 @@ import type { CableLevel } from './belts.ts';
 import type { Mode } from './structure.ts';
 import type { KeyRef } from './lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
+import type { LiningAt, ZoneAt } from './cavity.ts';
 
 export type { Selection };
 
 /** „3D | План | Разгъвка“ (§9 т. 2) */
 export type ViewMode = '3d' | '2d' | 'elev';
 
-/** What is being drawn point by point: walls, a Cable, or a Греда (two points, §8 т. 3). */
-export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[] } | { type: 'beam'; pts: XY[] };
+/**
+ * What is being drawn point by point: walls, a Cable, a Греда, an Обшивка or a Забранена зона (two
+ * points each), or an Окачен таван (a polygon, §8 т. 3).
+ */
+export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[] } | { type: 'beam'; pts: XY[] }
+  | { type: 'ceiling'; pts: XY[] } | { type: 'lining'; pts: LiningAt[] } | { type: 'zone'; pts: ZoneAt[] };
 
 /** A snapped pointer position: a plan point, or a Cable point in the making. */
 export interface Snap {
@@ -91,6 +96,10 @@ export const app = {
   outletPlace: 'wall' as 'ceiling' | 'wall',
   /** the Материал the tool „Материал“ gives a wall it is clicked on */
   material: 'concrete' as WallMaterial,
+  /** the tool „Окачен таван“ draws a polygon corner by corner, or takes the whole of the Стая clicked (§8 т. 3) */
+  ceilingWhole: false,
+  /** in the Plan, and off the walls in 3D, the tool „Забранена зона“ draws on the ceiling or on the floor (§8 т. 3); Tab changes it */
+  zoneOn: 'floor' as 'ceiling' | 'floor',
   spaceDown: false,
   /** the kind of the last pointer event (§16 т. 1): the zones, the handles and the Лента с команди go by it */
   pointer: 'mouse' as PointerKind,

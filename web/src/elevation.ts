@@ -5,7 +5,8 @@
 // On the face, u is metres from the left edge as seen from the face and z is the
 // height from the floor. On the screen, x = ox + u·s and y = oy + (H − z)·s, so the
 // stage treats (u, H − z) as its world point, as the Plan treats (x, y).
-import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, Project, Wall } from '@electro/shared';
+import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, Lining, Project, Wall, WallForbiddenZone } from '@electro/shared';
+import { dragLiningEnd, dragZoneEdge, type ZoneEdge } from './cavity.ts';
 import { deviceLines, snapToBelts, wallZones } from './belts.ts';
 import { CEIL_EPS, GRID, TYPES, ZSTEP } from './constants.ts';
 import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wallLen, wallPt, wallPtLabel } from './geometry.ts';
@@ -98,6 +99,13 @@ export function goToOnFace(S: Project, f: Frame | null, sel: Selection): FaceGoa
     const d = devById(S, sel.id), on = d && faceOfPoint(S, { kind: 'device', deviceId: d.id });
     if (!d || !on) return { go: 'plan' };
     return f && f.wall.id === on.wallId && f.side === on.side ? { go: 'center', u: uOf(f, d.t!), z: devPos(S, d).z } : elsewhere(on.wallId, on.side);
+  }
+  // an Обшивка or a Забранена зона on a wall: in the middle of it on its face
+  const onWallOf = sel.kind === 'lining' ? S.linings.find((x) => x.id === sel.id) : sel.kind === 'zone' ? S.zones.find((x) => x.id === sel.id) : undefined;
+  if (onWallOf) {
+    if (!('wallId' in onWallOf) || !wallById(S, onWallOf.wallId)) return { go: 'plan' };
+    const z = 'z1' in onWallOf ? (onWallOf.z1 + onWallOf.z2) / 2 : (f?.H ?? ceilH(S)) / 2;
+    return f && f.wall.id === onWallOf.wallId && f.side === onWallOf.side ? { go: 'center', u: uOf(f, (onWallOf.t1 + onWallOf.t2) / 2), z } : elsewhere(onWallOf.wallId, onWallOf.side);
   }
   const c = S.cables.find((x) => x.id === sel.id); if (!c) return { go: 'plan' };
   const here = f ? c.points.map((p) => onFace(S, f, p)).filter((q): q is FacePt => !!q && !q.back) : [];
@@ -205,6 +213,15 @@ export function faceStructure(S: Project, f: Frame): FaceStructure {
   }
   return out;
 }
+/** The Обшивки in front of this face, from the floor to the ceiling, and the Забранени зони on it (§8 т. 3). */
+export interface FaceCavities { linings: (FaceBox & { l: Lining })[]; zones: (FaceBox & { z: WallForbiddenZone })[] }
+export function faceCavities(S: Project, f: Frame): FaceCavities {
+  const span = (t1: number, t2: number) => { const a = uOf(f, t1), b = uOf(f, t2); return { u0: Math.min(a, b), u1: Math.max(a, b) }; };
+  return {
+    linings: S.linings.filter((l) => l.wallId === f.wall.id && l.side === f.side).map((l) => ({ l, ...span(l.t1, l.t2), z0: 0, z1: f.H })),
+    zones: S.zones.flatMap((z) => (z.on === 'wall' && z.wallId === f.wall.id && z.side === f.side ? [{ z, ...span(z.t1, z.t2), z0: z.z1, z1: Math.min(z.z2, f.H) }] : [])),
+  };
+}
 /** Every Отвор on the face: through the wall, a Греда or a Колона of it. */
 function allFaceHoles(S: Project, f: Frame): (UZ & { o: Hole })[] { return [...faceHoles(S, f), ...faceStructure(S, f).holes]; }
 /** The plan point `ahead` m in front of the face at u: where a Колона or a Греда drawn on the Разгъвка stands. */
@@ -240,7 +257,7 @@ export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number,
 }
 /**
  * Every object under (u, z), the one a click selects first: the Отвори, the devices and the Cables,
- * each nearest first, then the Колона and the Греда. What „Кое?“ offers (§16 т. 3).
+ * each nearest first, then the Колона and the Греда, the Забранена зона and the Обшивка. What „Кое?“ offers (§16 т. 3).
  */
 export function hitFaceAll(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route'): Selection[] {
   const out: Selection[] = [];
@@ -264,14 +281,37 @@ export function hitFaceAll(S: Project, f: Frame, u: number, z: number, tol: numb
   const fs = faceStructure(S, f);
   for (const c of fs.columns) if (inBox(c, u, z)) out.push({ kind: 'column', id: c.c.id });
   for (const b of fs.beams) if (inBox(b, u, z)) out.push({ kind: 'beam', id: b.b.id });
+  // the Забранени зони on this face, then the Обшивки in front of it
+  const fc = faceCavities(S, f);
+  for (const x of fc.zones) if (inBox(x, u, z)) out.push({ kind: 'zone', id: x.z.id });
+  for (const x of fc.linings) if (inBox(x, u, z)) out.push({ kind: 'lining', id: x.l.id });
   return out;
 }
-export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number } | { kind: 'hole'; id: string };
+export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: string; idx: number } | { kind: 'hole'; id: string }
+  /** an end of an Обшивка, an edge of a Забранена зона (§8 т. 4) */
+  | { kind: 'liningEnd'; id: string; end: 1 | 2 } | { kind: 'zoneEdge'; id: string; edge: ZoneEdge };
+/** Whether a drag changes the Конструкция, which moves only in „Конструкция“. */
+export const isStructureDrag = (d: FaceDrag): boolean => d.kind === 'hole' || d.kind === 'liningEnd' || d.kind === 'zoneEdge';
 /**
  * What a press at (u, z) drags: a point of the selected Cable on this face, or a device on it.
  * What is on the other face is not dragged from here: „Другото лице“ shows it to edit.
  */
 export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: number, z: number, tol: number): FaceDrag | null {
+  const reach = tol;
+  if (sel?.kind === 'lining') {
+    const l = faceCavities(S, f).linings.find((x) => x.l.id === sel.id)?.l; if (!l) return null;
+    const d1 = Math.abs(uOf(f, l.t1) - u), d2 = Math.abs(uOf(f, l.t2) - u);
+    return Math.min(d1, d2) <= reach ? { kind: 'liningEnd', id: l.id, end: d1 <= d2 ? 1 : 2 } : null;
+  }
+  if (sel?.kind === 'zone') {
+    const b = faceCavities(S, f).zones.find((x) => x.z.id === sel.id); if (!b) return null;
+    const inU = u >= b.u0 - reach && u <= b.u1 + reach, inZ = z >= b.z0 - reach && z <= b.z1 + reach;
+    const edges: [ZoneEdge, number][] = [];
+    if (inZ) edges.push(['t1', Math.abs(uOf(f, b.z.t1) - u)], ['t2', Math.abs(uOf(f, b.z.t2) - u)]);
+    if (inU) edges.push(['z1', Math.abs(b.z.z1 - z)], ['z2', Math.abs(b.z.z2 - z)]);
+    const best = edges.filter(([, d]) => d <= reach).sort((p, q) => p[1] - q[1])[0];
+    return best ? { kind: 'zoneEdge', id: b.z.id, edge: best[0] } : null;
+  }
   if (sel?.kind === 'hole') {
     const p = allFaceHoles(S, f).find((x) => x.o.id === sel.id);
     return p && Math.hypot(p.u - u, p.z - z) <= Math.max(tol, p.o.dia / 2) ? { kind: 'hole', id: sel.id } : null;
@@ -291,6 +331,13 @@ export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: num
  * a Cable snaps as a drawn one does (§9 т. 3), when `o` is given.
  */
 export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: number, o?: SnapOpts): void {
+  const snap = o?.snap !== false, along = () => tOf(f, snap ? snapU(f, u) : u), high = () => (snap ? snapHeight(z, f.H) : clamp(z, 0, f.H));
+  if (d.kind === 'liningEnd') { const l = S.linings.find((x) => x.id === d.id); if (l) dragLiningEnd(S, l, d.end, along()); return; }
+  if (d.kind === 'zoneEdge') {
+    const zn = S.zones.find((x) => x.id === d.id); if (zn?.on !== 'wall') return;
+    dragZoneEdge(S, zn, d.edge, d.edge === 't1' || d.edge === 't2' ? along() : high());
+    return;
+  }
   if (d.kind === 'hole') {
     const op = allFaceHoles(S, f).find((x) => x.o.id === d.id)?.o; if (!op) return;
     if (op.host === 'wall') { op.t = tOf(f, snapU(f, u)); op.z = snapHeight(z, f.H); return; }
@@ -373,6 +420,25 @@ export function renderElevation(sc: ElevScene): string {
     out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.wall, 'fill-opacity': kind === 'column' ? 0.45 : 0.2, stroke: isSel ? C.acc : C.fg, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': kind === 'beam' ? '8 4' : undefined, 'data-k': id }));
     if (sc.showLabels) out.push(text(X((b.u0 + b.u1) / 2), Y(b.z1) + 4, name, { ...small, align: 'center', base: 'top' }));
   };
+  // the Обшивки in front of this face and its Забранени зони, with the handles of the selected one (§8 т. 4)
+  const fcav = faceCavities(S, f);
+  const edgeHandles = (b: FaceBox, ends: boolean) => {
+    const hs = [[b.u0, (b.z0 + b.z1) / 2], [b.u1, (b.z0 + b.z1) / 2], ...(ends ? [] : [[(b.u0 + b.u1) / 2, b.z0], [(b.u0 + b.u1) / 2, b.z1]])] as [number, number][];
+    const size = sc.handle ?? 8;
+    for (const [hu, hz] of hs) out.push(el('rect', { x: X(hu) - size / 2, y: Y(hz) - size / 2, width: size, height: size, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' }));
+  };
+  for (const b of fcav.linings) {
+    const isSel = !!sel && sel.kind === 'lining' && sel.id === b.l.id;
+    out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.muted, 'fill-opacity': b.l.insulation ? 0.3 : 0.15, stroke: isSel ? C.acc : C.muted, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '10 3 2 3', 'data-k': b.l.id }));
+    if (sc.showLabels) out.push(text(X(b.u0) + 4, Y(b.z0) - 4, b.l.name + (b.l.insulation ? ' · вата' : ''), { ...small, align: 'left', base: 'bottom' }));
+    if (isSel) edgeHandles(b, true);
+  }
+  for (const b of fcav.zones) {
+    const isSel = !!sel && sel.kind === 'zone' && sel.id === b.z.id;
+    out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.bad, 'fill-opacity': 0.15, stroke: isSel ? C.acc : C.bad, 'stroke-width': isSel ? 2.5 : 1.5, 'data-k': b.z.id }));
+    if (sc.showLabels) out.push(text(X((b.u0 + b.u1) / 2), Y((b.z0 + b.z1) / 2), b.z.name, { fill: C.bad, size: 10, family: C.mono, align: 'center', base: 'middle' }));
+    if (isSel) edgeHandles(b, false);
+  }
   for (const c of fs.columns) box(c, c.c.id, 'column', c.c.name);
   for (const b of fs.beams) box(b, b.b.id, 'beam', b.b.name);
   for (const p of [...faceHoles(S, f), ...fs.holes]) {
@@ -395,6 +461,16 @@ export function renderElevation(sc: ElevScene): string {
     const along = (p: { x: number; y: number }) => uOf(f, clamp(((p.x - f.wall.x1) * (f.wall.x2 - f.wall.x1) + (p.y - f.wall.y1) * (f.wall.y2 - f.wall.y1)) / (f.L * f.L || 1), 0, 1));
     const a = along(sc.draft.pts[0]!), b = along({ x: sc.snap.x, y: sc.snap.y! });
     out.push(el('rect', { x: X(Math.min(a, b)), y: Y(f.H), width: Math.abs(b - a) * view.s, height: BEAM_DEPTH * view.s, fill: C.acc, 'fill-opacity': 0.3, stroke: C.acc, 'stroke-dasharray': '8 4' }));
+  }
+  // an Обшивка or a Забранена зона being drawn on this face, up to the pointer
+  const dr = sc.draft, sn = sc.snap?.kind === 'wall' && sc.snap.wallId === f.wall.id ? { u: uOf(f, sc.snap.t!), z: sc.snap.z! } : null;
+  if (dr?.type === 'lining' && dr.pts[0]!.wallId === f.wall.id && sn) {
+    const a = uOf(f, dr.pts[0]!.t);
+    out.push(el('rect', { x: X(Math.min(a, sn.u)), y: Y(f.H), width: Math.abs(sn.u - a) * view.s, height: f.H * view.s, fill: C.acc, 'fill-opacity': 0.15, stroke: C.acc, 'stroke-dasharray': '10 3 2 3' }));
+  }
+  if (dr?.type === 'zone' && sn) {
+    const a = dr.pts[0]!;
+    if (a.on === 'wall' && a.wallId === f.wall.id) { const au = uOf(f, a.t); out.push(el('rect', { x: X(Math.min(au, sn.u)), y: Y(Math.max(a.z, sn.z)), width: Math.abs(sn.u - au) * view.s, height: Math.abs(sn.z - a.z) * view.s, fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-dasharray': '6 4' })); }
   }
   if (sc.draft?.type === 'cable') cable(sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true);
   if (sc.snap?.kind && (!sc.byFinger || sc.draft)) snapMark(sc.snap);

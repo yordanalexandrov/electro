@@ -4,18 +4,19 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CablePoint, Device } from '@electro/shared';
 import { cableType, CEIL_EPS, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
-  bounds, cableById, devById, devPos, isCeil, nearestWall, projWall, ptPos, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPtLabel, ceilH } from './geometry.ts';
-import { addColumn, addDevice, addHole, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
+  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH } from './geometry.ts';
+import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
 import { closeWhich, offerWhich } from './which.ts';
+import { BOARD, type LiningAt, type ZoneAt } from './cavity.ts';
 import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectableIn } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, beltsShown, penMode, snapOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors } from './theme.ts';
-import { beamTap, cableTap, wallTap } from './tools.ts';
+import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
 import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
@@ -30,7 +31,9 @@ interface T3State {
   camera: THREE.PerspectiveCamera;
   el: HTMLCanvasElement;
   controls: OrbitControls;
-  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gStruct: THREE.Group; gBelts: THREE.Group; gZones: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
+  gStatic: THREE.Group; gFloor: THREE.Group; gWalls: THREE.Group; gStruct: THREE.Group;
+  /** Окачени тавани, Обшивки and Забранени зони: picked after anything else under the pointer, so that they do not cover the installation */
+  gCav: THREE.Group; gBelts: THREE.Group; gZones: THREE.Group; gDev: THREE.Group; gCab: THREE.Group; gHandles: THREE.Group; gOver: THREE.Group;
   ray: THREE.Raycaster;
   ndc: THREE.Vector2;
   occ?: THREE.Raycaster;
@@ -66,8 +69,8 @@ export function init3D(): boolean {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.8));
   const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(6, 14, 9); scene.add(sun);
   const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-8, 6, -5); scene.add(fill);
-  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gStruct = new THREE.Group(); T3.gBelts = new THREE.Group(); T3.gZones = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
-  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gStruct, T3.gBelts, T3.gZones, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
+  T3.gStatic = new THREE.Group(); T3.gFloor = new THREE.Group(); T3.gWalls = new THREE.Group(); T3.gStruct = new THREE.Group(); T3.gCav = new THREE.Group(); T3.gBelts = new THREE.Group(); T3.gZones = new THREE.Group(); T3.gDev = new THREE.Group(); T3.gCab = new THREE.Group(); T3.gHandles = new THREE.Group(); T3.gOver = new THREE.Group();
+  [T3.gStatic, T3.gFloor, T3.gWalls, T3.gStruct, T3.gCav, T3.gBelts, T3.gZones, T3.gDev, T3.gCab, T3.gHandles, T3.gOver].forEach((g) => scene.add(g));
   T3.ray = new THREE.Raycaster(); T3.ndc = new THREE.Vector2();
   T3.G = { cyl: new THREE.CylinderGeometry(1, 1, 1, 10, 1), sph: new THREE.SphereGeometry(1, 16, 12), box: new THREE.BoxGeometry(1, 1, 1) };
   T3.mats = {}; T3.disp = []; T3.labels = []; T3.tip = null;
@@ -144,7 +147,7 @@ export function rebuild3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, sel = app.sel, xray = app.xray;
   T3.disp.forEach((g) => g.dispose()); T3.disp = [];
-  [T3.gFloor, T3.gWalls, T3.gStruct, T3.gBelts, T3.gZones, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
+  [T3.gFloor, T3.gWalls, T3.gStruct, T3.gCav, T3.gBelts, T3.gZones, T3.gDev, T3.gCab, T3.gHandles].forEach(clearGroup);
   T3.labels = []; document.querySelectorAll('#labels .lbl').forEach((e) => e.remove());
   const H = ceilH(S);
   const see = xray ? { transparent: true, opacity: 0.28, depthWrite: false } : {};
@@ -207,6 +210,36 @@ export function rebuild3D(): void {
     const m = new THREE.Mesh(T3.G.cyl, isSel ? structSel : o.status === 'permitted' ? holePerm : holeMat);
     m.scale.set(o.dia / 2, through + 0.02, o.dia / 2); m.position.set(p.x, p.z, p.y); m.quaternion.setFromUnitVectors(T3.UP, V3(d.x, 0, d.y));
     m.userData = { kind: 'hole', id: o.id }; T3.gStruct.add(m);
+  }
+  // Окачени тавани (see-through, at the height of their gypsum board), Обшивки in front of their face, Забранени зони in red (§8)
+  const cavSel = mat3('cavSel', () => new THREE.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  const ceilMat = mat3('ceilT', () => new THREE.MeshLambertMaterial({ color: DRYWALL, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  const liningMat = lambert(DRYWALL, see), zoneMat3 = mat3('zoneT', () => new THREE.MeshBasicMaterial({ color: C.bad, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+  for (const c of S.ceilings) {
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y)))); T3.disp.push(geo);
+    const isSel = sel?.kind === 'ceiling' && sel.id === c.id;
+    const m = new THREE.Mesh(geo, isSel ? cavSel : ceilMat); m.rotation.x = Math.PI / 2; m.position.y = c.h; m.userData = { kind: 'ceiling', id: c.id }; T3.gCav.add(m);
+  }
+  for (const l of S.linings) {
+    const w = wallById(S, l.wallId); if (!w) continue;
+    const L = wallLen(w) * (l.t2 - l.t1), d = l.depth + BOARD, n = wallN(w), mid = wallPt(w, (l.t1 + l.t2) / 2), k = l.side * ((w.th || WALL_T) / 2 + d / 2);
+    const isSel = sel?.kind === 'lining' && sel.id === l.id;
+    const m = new THREE.Mesh(T3.G.box, isSel ? cavSel : liningMat); m.scale.set(L, H, d); m.position.set(mid.x + n.x * k, H / 2, mid.y + n.y * k); m.rotation.y = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    m.userData = { kind: 'lining', id: l.id }; T3.gCav.add(m);
+  }
+  for (const z of S.zones) {
+    const isSel = sel?.kind === 'zone' && sel.id === z.id, mat = isSel ? cavSel : zoneMat3;
+    if (z.on === 'wall') {
+      const w = wallById(S, z.wallId); if (!w) continue;
+      const geo = new THREE.PlaneGeometry(wallLen(w) * (z.t2 - z.t1), z.z2 - z.z1); T3.disp.push(geo);
+      const n = wallN(w), mid = wallPt(w, (z.t1 + z.t2) / 2), k = z.side * ((w.th || WALL_T) / 2 + 0.006);
+      const m = new THREE.Mesh(geo, mat); m.position.set(mid.x + n.x * k, (z.z1 + z.z2) / 2, mid.y + n.y * k); m.rotation.y = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+      m.userData = { kind: 'zone', id: z.id }; T3.gCav.add(m);
+    } else {
+      const geo = new THREE.PlaneGeometry(z.x2 - z.x1, z.y2 - z.y1); T3.disp.push(geo);
+      const cx = (z.x1 + z.x2) / 2, cy = (z.y1 + z.y2) / 2, y = z.on === 'floor' ? 0.008 : ceilingHeightAt(S, cx, cy) - 0.006;
+      const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.set(cx, y, cy); m.userData = { kind: 'zone', id: z.id }; T3.gCav.add(m);
+    }
   }
   // room floors and furniture (not pickable)
   const floorMat = lambert(C.floor, { side: THREE.DoubleSide });
@@ -327,7 +360,7 @@ export function overlay3D(): void {
   if (!T3.ok) return; readColors();
   const S = app.S, draft = app.draft;
   const g = T3.gOver; g.children.slice().forEach((o) => { g.remove(o); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
-  if (T3.ceilGrid) { T3.ceilGrid.visible = (['cable', 'light', 'box', 'beam'].includes(app.tool) || (app.tool === 'outlet' && app.outletPlace === 'ceiling')); T3.ceilGrid.position.y = ceilH(S); }
+  if (T3.ceilGrid) { T3.ceilGrid.visible = (['cable', 'light', 'box', 'beam', 'ceiling'].includes(app.tool) || (app.tool === 'outlet' && app.outletPlace === 'ceiling')); T3.ceilGrid.position.y = ceilH(S); }
   T3.gBelts.visible = beltsShown();
   T3.gZones.visible = app.showBathZones;
   T3.tip = null;
@@ -347,6 +380,18 @@ export function overlay3D(): void {
     const a = draft.pts[0]!, b = snap.pos3, L = Math.hypot(b.x - a.x, b.z - a.y);
     if (L > 0.01) { const m = new THREE.Mesh(T3.G.box, acc); m.scale.set(L, 0.35, 0.25); m.position.set((a.x + b.x) / 2, ceilH(S) - 0.175, (a.y + b.z) / 2); m.rotation.y = -Math.atan2(b.z - a.y, b.x - a.x); g.add(m); }
     const p = ball3(g, V3(a.x, ceilH(S) - 0.02, a.y), 0.05, mk); p.renderOrder = 11;
+  }
+  if (draft && draft.type === 'ceiling') {
+    // the corners of an Окачен таван being drawn, on the slab
+    const H = ceilH(S), pts = draft.pts.map((p) => V3(p.x, H - 0.02, p.y)); if (snap?.pos3) pts.push(snap.pos3);
+    for (let i = 1; i < pts.length; i++) seg3(g, pts[i - 1]!, pts[i]!, 0.015, mk);
+    pts.forEach((p) => { const b = ball3(g, p, 0.05, mk); b.renderOrder = 11; });
+  }
+  if (draft && (draft.type === 'lining' || draft.type === 'zone')) {
+    const a = draft.pts[0]!, w = 'wallId' in a ? wallById(S, a.wallId) : undefined;
+    const at = w && 't' in a ? wallPt(w, a.t) : 'x' in a ? { x: a.x, y: a.y } : null;
+    const z = 'z' in a ? a.z : 'on' in a && a.on === 'floor' ? 0.02 : 'on' in a && a.on === 'ceiling' ? ceilH(S) - 0.02 : ceilH(S) / 2;
+    if (at) { const b = ball3(g, V3(at.x, z, at.y), 0.05, mk); b.renderOrder = 11; }
   }
   if (draft && draft.type === 'cable') {
     const pts = draft.pts.slice(); if (snap && snap.kind) pts.push(cleanPt(snap));
@@ -431,6 +476,38 @@ type Struct3 =
   | { kind: 'hole'; host: 'beam' | 'column' | 'wall'; hostId: string; x: number; y: number; z: number; label: string }
   | { kind: 'material'; wallId: string; x: number; y: number; z: number; label: string }
   | { kind: 'none'; label: string };
+/** What „Окачен таван“, „Обшивка“ or „Забранена зона“ does under the pointer in 3D (§8 т. 3). */
+type Cav3 =
+  | { kind: 'ceilingPt'; x: number; y: number; close?: boolean; label: string }
+  | { kind: 'ceilingRoom'; roomId: string; x: number; y: number; label: string }
+  | { kind: 'liningPt'; at: LiningAt; x: number; y: number; z: number; label: string }
+  | { kind: 'zonePt'; at: ZoneAt; x: number; y: number; z: number; label: string }
+  | { kind: 'none'; label: string };
+function cav3(): Cav3 {
+  const S = app.S, tool = app.tool, H = ceilH(S), d = app.draft;
+  if (tool === 'ceiling') {
+    if (app.ceilingWhole) { const f = floorPt(), r = f && roomAt(S, f.x, f.y); return r ? { kind: 'ceilingRoom', roomId: r.id, x: f.x, y: f.y, label: 'Окачен таван в цялата Стая ' + roomName(S, r) } : { kind: 'none', label: 'Посочете пода на Стая' }; }
+    const c = ceilPt(); if (!c) return { kind: 'none', label: 'Посочете тавана' };
+    const first = d?.type === 'ceiling' && d.pts.length > 2 ? d.pts[0]! : null;
+    if (first && Math.hypot(first.x - c.x, first.y - c.y) <= zone().snap / dist3PxScale()) return { kind: 'ceilingPt', x: first.x, y: first.y, close: true, label: 'затваря тавана' };
+    const p = snapOn() ? { x: snapGrid(c.x), y: snapGrid(c.y) } : { x: Math.round(c.x * 100) / 100, y: Math.round(c.y * 100) / 100 };
+    return { kind: 'ceilingPt', ...p, label: d?.type === 'ceiling' ? 'следващ ъгъл' : 'първи ъгъл на Окачения таван' };
+  }
+  const wi = firstWallHit();
+  if (tool === 'lining') {
+    if (!wi) return { kind: 'none', label: 'Посочете стена' };
+    const first = d?.type === 'lining' ? d.pts[0] : undefined, L = wallLen(wi.wall) || 1, t = snapOn() ? clamp(snapGrid(wi.t * L) / L, 0, 1) : wi.t, p = wallPt(wi.wall, t);
+    return { kind: 'liningPt', at: { wallId: wi.wall.id, t, side: first?.side ?? (wi.side < 0 ? -1 : 1) }, x: p.x, y: p.y, z: wi.hz, label: (first ? 'край на Обшивката' : 'начало на Обшивка') + ' по стена ' + wi.wall.name };
+  }
+  // „Забранена зона“: on the wall under the pointer, else on the floor or the ceiling by the level
+  if (wi) {
+    const L = wallLen(wi.wall) || 1, t = snapOn() ? clamp(snapGrid(wi.t * L) / L, 0, 1) : wi.t, z = snapOn() ? snapZ(wi.hz) : Math.round(wi.hz * 100) / 100, p = wallPt(wi.wall, t);
+    return { kind: 'zonePt', at: { on: 'wall', wallId: wi.wall.id, side: wi.side < 0 ? -1 : 1, t, z }, x: p.x, y: p.y, z, label: 'Забранена зона по стена ' + wi.wall.name };
+  }
+  const on = app.zoneOn, v = on === 'floor' ? floorPt() : ceilPt(); if (!v) return { kind: 'none', label: 'Посочете стена, пода или тавана' };
+  const x = snapOn() ? snapGrid(v.x) : v.x, y = snapOn() ? snapGrid(v.y) : v.y;
+  return { kind: 'zonePt', at: { on, x, y }, x, y, z: on === 'floor' ? 0.02 : H - 0.02, label: 'Забранена зона ' + (on === 'floor' ? 'на пода' : 'на тавана') };
+}
 function struct3(): Struct3 {
   const S = app.S, tool = app.tool;
   if (tool === 'beam') {
@@ -452,6 +529,12 @@ function struct3(): Struct3 {
 }
 function computeSnap3(): Snap | null {
   const tool = app.tool;
+  if (tool === 'ceiling' || tool === 'lining' || tool === 'zone') {
+    const s = cav3(), H = ceilH(app.S);
+    if (s.kind === 'none') return { label: s.label };
+    const z = s.kind === 'ceilingPt' ? H - 0.02 : s.kind === 'ceilingRoom' ? 0.02 : s.z;
+    return { pos3: V3(s.x, z, s.y), label: s.label };
+  }
   if (tool === 'beam' || tool === 'column' || tool === 'hole' || tool === 'material') {
     const s = struct3(), S = app.S;
     if (s.kind === 'none') return { label: s.label };
@@ -468,7 +551,8 @@ function dist3PxScale(): number { const d = T3.camera.position.distanceTo(T3.con
 function pickHit3() { // small devices win over the cables that run into them
   // in „Конструкция“ the installation is not picked (§8 т. 2)
   const groups = selectableIn(app.mode, 'device') ? [T3.gDev, T3.gCab, T3.gStruct, T3.gWalls] : [T3.gStruct, T3.gWalls];
-  const all = hits3(groups); if (!all.length) return null;
+  // the see-through Окачени тавани, Обшивки and Забранени зони only where nothing else is hit
+  const all = hits3(groups); if (!all.length) return hits3([T3.gCav])[0] ?? null;
   const dh = all.find((h) => h.object.userData.kind === 'device');
   if (dh && !all.some((h) => h.object.userData.kind === 'wall' && h.distance < dh.distance - 0.05)) return dh;
   return all[0]!;
@@ -513,6 +597,15 @@ function tap3(): void {
   const tool = app.tool;
   if (tool === 'select') { app.sel = pick3(); commit(); if (app.sel && app.pointer === 'touch' && window.innerWidth <= 860) toast('Влачете маркирания елемент, за да го местите'); return; }
   if (tool === 'wall') { const f = floorPt(); if (f) wallTap(snapWallPoint3(f.x, f.y)); return; }
+  if (tool === 'ceiling' || tool === 'lining' || tool === 'zone') {
+    const s = cav3();
+    if (s.kind === 'none') toast(s.label);
+    else if (s.kind === 'ceilingPt') ceilingTap(s);
+    else if (s.kind === 'ceilingRoom') { const r = app.S.layout.rooms.find((o) => o.id === s.roomId); if (r) addRoomCeiling(r); }
+    else if (s.kind === 'liningPt') liningTap(s.at);
+    else zoneTap(s.at);
+    return;
+  }
   if (tool === 'beam' || tool === 'column' || tool === 'hole' || tool === 'material') {
     const s = struct3();
     if (s.kind === 'none') toast(s.label);
@@ -530,7 +623,8 @@ function pickAll3(): Selection[] {
   const first = pickHit3(); if (!first) return [];
   const groups = selectableIn(app.mode, 'device') ? [T3.gDev, T3.gCab, T3.gStruct, T3.gWalls] : [T3.gStruct, T3.gWalls];
   const out: Selection[] = [];
-  for (const h of [first, ...hits3(groups)]) { const u = h.object.userData; if (!out.some((s) => s.kind === u.kind && s.id === u.id)) out.push({ kind: u.kind, id: u.id }); }
+  // the see-through Окачени тавани, Обшивки and Забранени зони come last
+  for (const h of [first, ...hits3(groups), ...hits3([T3.gCav])]) { const u = h.object.userData; if (!out.some((s) => s.kind === u.kind && s.id === u.id)) out.push({ kind: u.kind, id: u.id }); }
   return out;
 }
 /** „Кое?“ for the objects under the client point (cx, cy), when there are several; nothing is selected until one is picked. */

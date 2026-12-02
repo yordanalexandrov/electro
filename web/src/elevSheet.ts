@@ -2,7 +2,8 @@
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
-import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapU, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, isStructureDrag, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapHeight, snapU, tOf, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
+import type { LiningAt, ZoneAt } from './cavity.ts';
 import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from './structure.ts';
 import type { Sheet } from './sheet.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
@@ -40,8 +41,19 @@ const snapReach = () => zone().snap / app.elev.view.s;
 const place = (f: Frame, tool: DeviceType, u: number, z: number) => placeOnFace(app.S, f, tool, u, z, app.fixDevH ? placeZ(tool) : null);
 /** How a Cable point snaps on the face now: to the belts of the Project's profile, unless Shift is held (§9 т. 3). */
 const faceSnap = (): SnapOpts => ({ tol: snapReach(), profile: app.S.settings.beltProfile, snap: snapOn() });
+/** Where a click of „Обшивка“ or „Забранена зона“ at (u, z) is on the face: on the grid with snapping on. */
+function faceAt(f: Frame, u: number, z: number): { t: number; z: number } {
+  return snapOn() ? { t: tOf(f, snapU(f, u)), z: snapHeight(z, f.H) } : { t: tOf(f, Math.round(u * 100) / 100), z: Math.round(Math.min(Math.max(z, 0), f.H) * 100) / 100 };
+}
+const liningOn = (f: Frame, u: number, z: number): LiningAt => ({ wallId: f.wall.id, t: faceAt(f, u, z).t, side: f.side });
+const zoneOn = (f: Frame, u: number, z: number): ZoneAt => ({ on: 'wall', wallId: f.wall.id, side: f.side, ...faceAt(f, u, z) });
 function snap(f: Frame, u: number, z: number): Snap | null {
   const tool = app.tool;
+  if (tool === 'lining' || tool === 'zone') {
+    const p = faceAt(f, u, z), drafting = app.draft?.type === tool;
+    const label = tool === 'lining' ? (drafting ? 'край на Обшивката' : 'начало на Обшивка') : drafting ? 'срещуположен ъгъл на Забранената зона' : 'ъгъл на Забранена зона';
+    return { kind: 'wall', wallId: f.wall.id, t: p.t, z: p.z, side: f.side, label };
+  }
   if (tool === 'beam') { const p = inFrontOfFace(f, snapU(f, u), BEAM_W / 2); return { ...p, label: app.draft?.type === 'beam' ? 'край на Гредата' : 'начало на Греда' }; }
   if (tool === 'cable') return snapFaceCable(app.S, f, u, z, { ...faceSnap(), ortho: app.ortho, last: lastDraftPt() });
   if (isDeviceTool(tool)) {
@@ -66,6 +78,9 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       if (tool === 'column') { const p = inFrontOfFace(f, snapU(f, u), COLUMN_SIZE / 2); return { kind: 'column', at: columnPlace(app.S, p.x, p.y, snapReach()) }; }
       if (tool === 'beam') return { kind: 'beamPt', at: inFrontOfFace(f, snapU(f, u), BEAM_W / 2) };
       if (tool === 'material') return { kind: 'material', wallId: f.wall.id };
+      if (tool === 'lining') return { kind: 'liningPt', at: liningOn(f, u, z) };
+      if (tool === 'zone') return { kind: 'zonePt', at: zoneOn(f, u, z) };
+      if (tool === 'ceiling') return { kind: 'say', text: 'Окаченият таван се чертае в Плана или в 3D' };
       if (tool === 'hole') {
         const o = holeOnFace(app.S, f, u, z);
         return o ? { kind: 'hole', ...o } : { kind: 'say', text: 'Кликнете върху Греда, Колона или стоманобетонна стена' };
@@ -83,7 +98,7 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       if (!f) return null;
       const d = pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach());
       // the Конструкция moves only in „Конструкция“, the installation only outside it (§8 т. 2)
-      return d && (d.kind === 'hole' ? structureEditableIn(app.mode) : selectableIn(app.mode, d.kind === 'device' ? 'device' : 'cable')) ? d : null;
+      return d && (isStructureDrag(d) ? structureEditableIn(app.mode) : selectableIn(app.mode, d.kind === 'device' ? 'device' : 'cable')) ? d : null;
     },
     drag(d, w) {
       if (!f) return;

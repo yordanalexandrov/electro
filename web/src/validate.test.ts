@@ -91,6 +91,8 @@ describe('Проверки', () => {
 
     it('find I_n over I_Z when one Участък of a Cable is in the изолация without a тръба (В2)', () => {
       const P = socket(2.5);
+      // the Участък runs over an Окачен таван with вата: in the изолация unless „над изолацията“ is kept
+      P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]], h: 2.4, insulation: true });
       P.cables[0]!.segments = [{ place: 'insulation', conduit: false }];
       P.breakers[0]!.In = 20;
       expect(detail(P, 'В2')).toEqual([['Верига Q1 Контакти', 'I_n 20 A > I_Z 19,5 A']]);

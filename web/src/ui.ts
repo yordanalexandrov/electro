@@ -1,13 +1,14 @@
 // Tools, HUD and hints, view switching, keyboard, header buttons, modal, JSON import/export.
-import { readProject, type Project, type ProjectError } from '@electro/shared';
+import { readProject, type Lining, type Project, type ProjectError, type ForbiddenZone } from '@electro/shared';
 import { LEVELS } from './belts.ts';
 import { CABLE_TYPES, GRID, isDeviceTool, STRUCTURE_TOOLS, TOOLS, WALL_MATERIALS, type Tool, type ToolId } from './constants.ts';
 import { ApplianceTemplateSchema, WallMaterialSchema } from '@electro/shared';
 import { templatesOf } from './appliances.ts';
 import { holePos, selectableIn, type Mode } from './structure.ts';
+import { liningCorners, zoneCorners } from './cavity.ts';
 import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from './frames.ts';
-import { cableById, ceilH, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from './geometry.ts';
+import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from './geometry.ts';
 import { commit, editable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
@@ -102,7 +103,7 @@ function renderCommands(shown: boolean): void {
   }
   const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode);
   const state: Partial<Record<Command, { on?: boolean; off?: boolean; label?: string }>> = {
-    snap: { on: snapOn() }, level: { label: 'Ниво: ' + level.label.toLowerCase() },
+    snap: { on: snapOn() }, level: { label: app.tool === 'zone' ? (app.zoneOn === 'ceiling' ? 'На тавана' : 'На пода') : 'Ниво: ' + level.label.toLowerCase() },
     undoPt: { off: !draft }, cancel: { off: !draft }, finish: { off: !draft, on: draft },
     undo: { off: !undoStack.length }, redo: { off: !redoStack.length },
   };
@@ -123,8 +124,9 @@ function runCommand(c: Command): void {
   else if (c === 'redo') redo();
   else toElevation();
 }
-/** Tab with „Кабел“: the next level of a Cable point. */
+/** Tab with „Кабел“: the next level of a Cable point; with „Забранена зона“ the ceiling or the floor. */
 function nextLevel(): void {
+  if (app.tool === 'zone') { app.zoneOn = app.zoneOn === 'ceiling' ? 'floor' : 'ceiling'; updateUI(); render(); toast('Забранена зона ' + (app.zoneOn === 'ceiling' ? 'на тавана' : 'на пода')); return; }
   const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
   app.cableLevel = next.id; updateUI(); render(); toast('Ниво: ' + next.label.toLowerCase());
 }
@@ -155,6 +157,11 @@ function renderHud(): void {
     html = `<div class="opt"><div class="seg" role="group" aria-label="Материал">${WallMaterialSchema.options.map((m) => `<button data-mat="${m}" class="${app.material === m ? 'on' : ''}">${WALL_MATERIALS[m]}</button>`).join('')}</div></div>`;
   } else if (tool === 'beam') {
     html = `<div class="opt">Два клика: начало и край на Гредата, на 0 или 90° към стените. Shift изключва прилепването.</div>`;
+  } else if (tool === 'ceiling') {
+    html = `<div class="opt"><div class="seg" role="group" aria-label="Окачен таван"><button id="ceilPoly" class="${app.ceilingWhole ? '' : 'on'}">По ъгли</button><button id="ceilRoom" class="${app.ceilingWhole ? 'on' : ''}">Цялата Стая</button></div>${app.ceilingWhole ? '' : '<span>Enter или клик на първия ъгъл затваря</span>'}</div>`;
+  } else if (tool === 'zone' && app.viewMode !== 'elev') {
+    // in the Plan, and off the walls in 3D, the zone is on the ceiling or on the floor (§8 т. 3)
+    html = `<div class="opt"><div class="seg" title="Таван или под (Tab)"><button data-zone-on="ceiling" class="${app.zoneOn === 'ceiling' ? 'on' : ''}">На тавана</button><button data-zone-on="floor" class="${app.zoneOn === 'floor' ? 'on' : ''}">На пода</button></div></div>`;
   } else if (tool === 'wall') {
     html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
   }
@@ -168,6 +175,7 @@ function renderHud(): void {
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => (e.target as HTMLInputElement).value;
   h.querySelectorAll<HTMLButtonElement>('[data-mat]').forEach((b) => b.onclick = () => { app.material = WallMaterialSchema.parse(b.dataset.mat); renderHud(); render(); });
+  h.querySelectorAll<HTMLButtonElement>('[data-zone-on]').forEach((b) => b.onclick = () => { app.zoneOn = b.dataset.zoneOn === 'ceiling' ? 'ceiling' : 'floor'; renderHud(); setHint(); render(); });
   h.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.onclick = () => { app.cableLevel = b.dataset.level as typeof app.cableLevel; renderHud(); setHint(); render(); });
   on('snapTgl', 'onclick', () => { app.snapOff = !app.snapOff; updateUI(); render(); });
   on('cabType', 'onchange', (e) => { app.cableType = value(e); render(); });
@@ -180,6 +188,8 @@ function renderHud(): void {
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('elevWall', 'onchange', (e) => openElevation(value(e)));
   on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fittedE = null; setView('elev'); });
+  on('ceilPoly', 'onclick', () => { app.ceilingWhole = false; app.draft = null; renderHud(); setHint(); render(); });
+  on('ceilRoom', 'onclick', () => { app.ceilingWhole = true; app.draft = null; renderHud(); setHint(); render(); });
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
 function setHint(): void {
@@ -198,8 +208,11 @@ function setHint(): void {
     column: isE ? 'Кликнете по стената: Колоната застава плътно до нея.' : 'Кликнете за Колоната. До стена застава плътно до нея.',
     hole: isE ? 'Кликнете върху Греда, Колона или стоманобетонната стена за Отвора.' : 'Кликнете върху Греда, Колона или стоманобетонна стена за Отвора.',
     material: 'Кликнете върху стена, за да ѝ дадете избрания материал.',
+    ceiling: isE ? 'Окаченият таван се чертае в Плана или в 3D.' : app.ceilingWhole ? 'Кликнете в Стая: Окаченият таван я покрива цялата.' : draft ? 'Следващ ъгъл. Enter или клик на първия ъгъл затваря тавана.' : 'Кликнете първия ъгъл на Окачения таван.',
+    lining: draft ? 'Кликнете края на Обшивката по същата стена. Esc отказва.' : isE ? 'Кликнете началото на Обшивката по стената: тя е пред това лице.' : 'Кликнете началото на Обшивката по стена, от страната ѝ.',
+    zone: draft ? 'Кликнете срещуположния ъгъл на Забранената зона. Esc отказва.' : isE || is3 ? 'Кликнете ъгъл на Забранената зона по стената, тавана или пода.' : `Кликнете ъгъл на Забранената зона ${app.zoneOn === 'ceiling' ? 'на тавана' : 'на пода'}. Tab сменя.`,
   };
-  if (app.tool === 'select' && app.mode === 'construction') H.select = 'Клик маркира Конструкцията или стена. Кабелите и елементите тук не се избират. Маркирана Греда или Колона се променя с дръжките в Плана.';
+  if (app.tool === 'select' && app.mode === 'construction') H.select = isE ? 'Клик маркира Конструкцията или стената. Ръбовете на маркирана Обшивка или Забранена зона се влачат.' : 'Клик маркира Конструкцията или стена. Кабелите и елементите тук не се избират. Маркирана Греда, Колона или Окачен таван се променя с дръжките в Плана.';
   if (app.tool === 'select' && app.mode === 'lighting') {
     H.select = app.viewMode !== '2d' ? 'Групите се свързват в Плана: там Клавишите излизат като квадратчета. Тук групата се сменя в свойствата на лампата и на Рамката.'
       : app.litKey ? 'Кликнете лампите, които Клавишът пали. Втори клик маха лампата от групата. Esc или клик на празно приключва.' : 'Кликнете квадратче на Клавиш, после лампите, които той пали.';
@@ -250,6 +263,12 @@ export function focusSel(): void {
   else if (sel.kind === 'beam') { const b = S.beams.find((o) => o.id === sel.id); if (b) p = { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2, z: ceilH(S) - b.depth }; }
   else if (sel.kind === 'column') { const c = S.columns.find((o) => o.id === sel.id); if (c) p = { x: c.x, y: c.y, z: ceilH(S) / 2 }; }
   else if (sel.kind === 'hole') { const o = S.holes.find((x) => x.id === sel.id); if (o) p = holePos(S, o); }
+  else if (sel.kind === 'ceiling') { const c = S.ceilings.find((x) => x.id === sel.id); if (c) p = { ...polyCentroid(c.pts), z: c.h }; }
+  else if (sel.kind === 'lining' || sel.kind === 'zone') {
+    const o = sel.kind === 'lining' ? S.linings.find((x) => x.id === sel.id) : S.zones.find((x) => x.id === sel.id);
+    const pts = o ? (sel.kind === 'lining' ? liningCorners(S, o as Lining) : zoneCorners(S, o as ForbiddenZone)) : [];
+    if (pts.length) p = { x: pts.reduce((a, q) => a + q.x, 0) / pts.length, y: pts.reduce((a, q) => a + q.y, 0) / pts.length, z: o && 'z1' in o ? (o.z1 + o.z2) / 2 : o && 'on' in o && o.on === 'floor' ? 0 : o && 'on' in o && o.on === 'ceiling' ? ceilingHeightAt(S, (o.x1 + o.x2) / 2, (o.y1 + o.y2) / 2) : ceilH(S) / 2 };
+  }
   else { const w = wallById(S, sel.id); if (w) p = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2, z: ceilH(S) / 2 }; }
   if (!p) return;
   if (app.viewMode === 'elev') {
@@ -286,7 +305,7 @@ function bindKeyboard(): void {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Enter') { if (app.draft) { e.preventDefault(); finishDraft(); } return; }
-    if (e.key === 'Tab' && app.tool === 'cable') {
+    if (e.key === 'Tab' && (app.tool === 'cable' || app.tool === 'zone')) {
       e.preventDefault(); nextLevel(); return;
     }
     if (e.key === 'Backspace' && app.draft) { e.preventDefault(); undoPoint(); return; }

@@ -1,9 +1,11 @@
 // Drawing actions shared by 2D and 3D: walls and cables are drafted point by point.
 import type { CablePoint } from '@electro/shared';
+import type { LiningAt, ZoneAt } from './cavity.ts';
+import type { XY } from './geometry.ts';
 import { cornerPoints } from './belts.ts';
 import { askCableCircuit } from './boardsPanel.ts';
 import { newCableCircuit } from './circuits.ts';
-import { addBeam, addCable, addWalls, editable } from './model.ts';
+import { addBeam, addCable, addCeiling, addLining, addWalls, addZone, editable } from './model.ts';
 import { cleanPt, samePt } from './snap.ts';
 import { app, snapOn, type Snap } from './state.ts';
 import { clearPointer, render, toast, updateUI } from './ui.ts';
@@ -36,9 +38,36 @@ export function beamTap(p: { x: number; y: number }): void {
   if (!draft || draft.type !== 'beam') { app.draft = { type: 'beam', pts: [{ x: p.x, y: p.y }] }; updateUI(); render(); return; }
   const a = draft.pts[0]!; app.draft = null; addBeam(a, p); updateUI(); render();
 }
+/**
+ * „Окачен таван“: each click is a corner (§8 т. 3); a click on the first corner (`close`) or on the
+ * last one, or Enter, closes the polygon. `p` is snapped already.
+ */
+export function ceilingTap(p: XY & { close?: boolean }): void {
+  if (!editable()) return;
+  const draft = app.draft;
+  if (!draft || draft.type !== 'ceiling') { app.draft = { type: 'ceiling', pts: [{ x: p.x, y: p.y }] }; updateUI(); render(); return; }
+  const last = draft.pts[draft.pts.length - 1]!;
+  if (p.close || Math.hypot(last.x - p.x, last.y - p.y) < 1e-6) { finishDraft(); return; }
+  draft.pts.push({ x: p.x, y: p.y }); updateUI(); render();
+}
+/** „Обшивка“: the first click on a wall starts it, the second on the same wall ends it (§8 т. 3). */
+export function liningTap(at: LiningAt): void {
+  if (!editable()) return;
+  const draft = app.draft;
+  if (!draft || draft.type !== 'lining') { app.draft = { type: 'lining', pts: [at] }; updateUI(); render(); return; }
+  const a = draft.pts[0]!; app.draft = null; addLining(a, at, snapOn()); updateUI(); render();
+}
+/** „Забранена зона“: two clicks on one surface are two opposite corners of it (§8 т. 3). */
+export function zoneTap(at: ZoneAt): void {
+  if (!editable()) return;
+  const draft = app.draft;
+  if (!draft || draft.type !== 'zone') { app.draft = { type: 'zone', pts: [at] }; updateUI(); render(); return; }
+  const a = draft.pts[0]!; app.draft = null; addZone(a, at); updateUI(); render();
+}
 export function finishDraft(): void {
   const draft = app.draft; if (!draft) return;
-  if (draft.type === 'beam') { cancelDraft(); return; }
+  if (draft.type === 'beam' || draft.type === 'lining' || draft.type === 'zone') { cancelDraft(); return; }
+  if (draft.type === 'ceiling') { app.draft = null; addCeiling(draft.pts.map((p) => [p.x, p.y])); updateUI(); render(); return; }
   if (draft.pts.length >= 2) { if (draft.type === 'wall') addWalls(draft.pts); else addCableFrom(draft.pts); }
   else toast('Нужни са поне две точки');
   app.draft = null; updateUI(); render();

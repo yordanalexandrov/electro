@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import {
-  dragOnFace, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
+  dragOnFace, faceCavities, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
 import { frameFromTemplate } from './frames.ts';
 
@@ -414,5 +414,56 @@ describe('Греди и Колони в Разгъвката', () => {
     const svg = renderElevation(scene(built()));
     expect(tags(svg, 'rect').find((r) => r['data-k'] === 'k1')).toMatchObject({ x: '195', y: '20', width: '30', height: '250' });
     expect(tags(svg, 'rect').find((r) => r['data-k'] === 'b1')).toMatchObject({ x: '10', y: '20', width: '150', height: '35', 'stroke-dasharray': '8 4' });
+  });
+});
+
+describe('Обшивки и Забранени зони в Разгъвката', () => {
+  // an Обшивка in front of face 1 of С1 from 1 m to 3 m, and a Забранена зона on face −1 from 0.4 m to 1.2 m, 50–150 cm high
+  function built(): Project {
+    const p = room();
+    p.linings.push({ id: 'p1', name: 'ПО1', wallId: 'w1', side: 1, t1: 0.25, t2: 0.75, depth: 0.05, insulation: true });
+    p.zones.push({ id: 'z1', name: 'ЗЗ1', reason: 'тръби', on: 'wall', wallId: 'w1', side: -1, t1: 0.1, t2: 0.3, z1: 0.5, z2: 1.5 });
+    return p;
+  }
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+
+  it('shows the Обшивка on its face from the floor to the ceiling, and the Забранена зона on its own face, seen from there', () => {
+    const p = built();
+    expect(faceCavities(p, face(p)).linings.map((b) => [b.l.id, r2(b.u0), r2(b.u1), b.z0, b.z1])).toEqual([['p1', 1, 3, 0, 2.5]]);
+    expect(faceCavities(p, face(p)).zones).toEqual([]);
+    expect(faceCavities(p, face(p, -1)).zones.map((b) => [b.z.id, r2(b.u0), r2(b.u1), b.z0, b.z1])).toEqual([['z1', 2.8, 3.6, 0.5, 1.5]]);
+  });
+
+  it('selects them on their face in „Конструкция“, the Забранена зона over the Обшивка', () => {
+    const p = built();
+    p.zones.push({ id: 'z2', name: 'ЗЗ2', reason: '', on: 'wall', wallId: 'w1', side: 1, t1: 0.4, t2: 0.6, z1: 1, z2: 2 });
+    expect(hitFace(p, face(p), 1.5, 0.5, 0.1, 'construction')).toEqual({ kind: 'lining', id: 'p1' });
+    expect(hitFace(p, face(p), 2, 1.5, 0.1, 'construction')).toEqual({ kind: 'zone', id: 'z2' });
+    // „Кое?“ offers both
+    expect(hitFaceAll(p, face(p), 2, 1.5, 0.1, 'construction')).toEqual([{ kind: 'zone', id: 'z2' }, { kind: 'lining', id: 'p1' }]);
+  });
+
+  it('drags an end of the selected Обшивка along the face, on the grid', () => {
+    const p = built(), f = face(p), sel = { kind: 'lining' as const, id: 'p1' };
+    const d = pickFaceDrag(p, f, sel, 3.02, 1, 0.1);
+    expect(d).toEqual({ kind: 'liningEnd', id: 'p1', end: 2 });
+    dragOnFace(p, f, d!, 3.47, 1, { tol: 0.1, profile: 'n3', snap: true });
+    expect(p.linings[0]!.t2).toBeCloseTo(0.875);
+    expect(pickFaceDrag(p, f, sel, 2, 1, 0.1)).toBeNull();
+  });
+
+  it('drags an edge of the selected Забранена зона: its top, or its end along the face', () => {
+    const p = built(), f = face(p, -1), sel = { kind: 'zone' as const, id: 'z1' };
+    expect(pickFaceDrag(p, f, sel, 3.2, 1.52, 0.1)).toEqual({ kind: 'zoneEdge', id: 'z1', edge: 'z2' });
+    dragOnFace(p, f, { kind: 'zoneEdge', id: 'z1', edge: 'z2' }, 3.2, 1.83, { tol: 0.1, profile: 'n3', snap: true });
+    expect(p.zones[0]).toMatchObject({ z2: 1.85 });
+    // seen from face −1 the wall runs right to left: its start is on the right
+    expect(pickFaceDrag(p, f, sel, 3.61, 1, 0.1)).toEqual({ kind: 'zoneEdge', id: 'z1', edge: 't1' });
+  });
+
+  it('draws them: the Обшивка pale and dashed, the Забранена зона in red', () => {
+    const p = built();
+    expect(tags(renderElevation(scene(p)), 'rect').find((r) => r['data-k'] === 'p1')).toMatchObject({ x: '110', y: '20', width: '200', height: '250' });
+    expect(tags(renderElevation(scene(p, { side: -1 })), 'rect').find((r) => r['data-k'] === 'z1')).toMatchObject({ x: '290', y: '120', width: '80', height: '100', fill: '#bad' });
   });
 });

@@ -1,5 +1,5 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type Device, type DeviceType, type Frame, type Project, type Wall, type WallMaterial } from '@electro/shared';
+import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
 import { cableType, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
 import { lampIp } from './bathZones.ts';
 import { frameFromTemplate, frameTemplate } from './frames.ts';
@@ -9,7 +9,8 @@ import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { dropPoints, newSegments } from './segments.ts';
 import { app } from './state.ts';
-import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropHoles, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
+import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
+import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
 import { renderSide } from './panel.ts';
 import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from './lighting.ts';
 import { scheduleChecks } from './checksPanel.ts';
@@ -157,6 +158,35 @@ export function addHole(at: HoleAt, x: number, y: number, z: number | null): voi
   const op = { id: uid('o'), name: nextName(S, 'hole', 'О'), ...o };
   S.holes.push(op); app.sel = { kind: 'hole', id: op.id }; commit();
 }
+/** An Окачен таван over the polygon `pts` (§8 т. 3), 20 cm under the slab. */
+export function addCeiling(pts: [number, number][]): void {
+  if (!structureEditable()) return;
+  const S = app.S, c = newCeiling(S, pts);
+  if (!c) { toast('Окаченият таван има поне три ъгъла'); return; }
+  pushHistory();
+  const o = { id: uid('t'), name: nextName(S, 'ceiling', 'ОТ'), ...c };
+  S.ceilings.push(o); app.sel = { kind: 'ceiling', id: o.id }; commit();
+}
+/** „Цялата Стая“: an Окачен таван over the whole of a Стая. */
+export function addRoomCeiling(r: Room): void { addCeiling(r.pts.map(([x, y]) => [x, y])); }
+/** An Обшивка between two clicks on one wall (§8 т. 3), on the face of the first. */
+export function addLining(a: LiningAt, b: LiningAt, snap: boolean): void {
+  if (!structureEditable()) return;
+  const S = app.S, l = newLining(S, a, b, snap);
+  if (!l) { toast(a.wallId === b.wallId ? 'Обшивката е твърде къса' : 'Обшивката е по една стена: кликнете края ѝ на същата стена'); return; }
+  pushHistory();
+  const o = { id: uid('p'), name: nextName(S, 'lining', 'ПО'), ...l };
+  S.linings.push(o); app.sel = { kind: 'lining', id: o.id }; commit();
+}
+/** A Забранена зона between two clicks on one surface (§8 т. 3). */
+export function addZone(a: ZoneAt, b: ZoneAt): void {
+  if (!structureEditable()) return;
+  const S = app.S, z = newZone(S, a, b);
+  if (!z) { toast(a.on !== b.on || (a.on === 'wall' && b.on === 'wall' && (a.wallId !== b.wallId || a.side !== b.side)) ? 'Забранената зона е на една повърхност: кликнете втория ъгъл на същото място' : 'Забранената зона е твърде малка'); return; }
+  pushHistory();
+  const o = { id: uid('z'), name: nextName(S, 'zone', 'ЗЗ'), reason: '', ...z };
+  S.zones.push(o); app.sel = { kind: 'zone', id: o.id }; commit();
+}
 /** „Материал“: the wall takes `m`, unless its Отвори keep it стоманобетон. */
 export function setMaterial(w: Wall, m: WallMaterial): void {
   if (!structureEditable() || w.material === m) return;
@@ -208,7 +238,7 @@ export function deleteSelected(): void {
   pushHistory(); const S = app.S;
   if (isStructure) removeStructure(S, sel);
   else if (sel.kind === 'wall') {
-    dropHoles(S, sel.id);
+    dropOnWall(S, sel.id);
     S.layout.walls = S.layout.walls.filter((w) => w.id !== sel.id); S.layout.doors = S.layout.doors.filter((o) => o.wallId !== sel.id);
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));
     for (const d of S.devices) if (gone.has(d.id) && d.type === 'panel') removePanel(S, d.id);

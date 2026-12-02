@@ -8,6 +8,7 @@ import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, ty
 import { cleanPt } from './snap.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
+import { liningCorners, zoneCorners } from './cavity.ts';
 import { attrs, badge as badgeSvg, el, num, text } from './svg.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
@@ -52,6 +53,7 @@ const wallLook = (m: string, C: typeof Colors): { stroke: string; dash?: string 
   m === 'concrete' ? { stroke: C.fg } : m === 'drywall' ? { stroke: C.muted, dash: '6 3' } : { stroke: C.wall };
 
 const deg = (rad: number): number => rad * 180 / Math.PI;
+const xy = (p: XY): [number, number] => [p.x, p.y];
 const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) * s);
 /** A plus sign of half-size `h` on (x, y). */
 const cross = (x: number, y: number, h: number): string => `M${num(x - h)} ${num(y)}H${num(x + h)}M${num(x)} ${num(y - h)}V${num(y + h)}`;
@@ -159,8 +161,28 @@ export function renderPlan(sc: PlanScene): string {
   }
   /** A square handle on a screen point, as the corners and ends of the Конструкция have. */
   function handle(p: XY): void { out.push(el('rect', { x: p.x - hs / 2, y: p.y - hs / 2, width: hs, height: hs, fill: C.dev, stroke: C.acc, 'stroke-width': 2, class: 'handle' })); }
-  /** Греди (dashed: they hang under the ceiling), Колони (filled) and Отвори (rings), with their handles. */
+  /**
+   * Окачени тавани (an outline in long dashes, with their height), Обшивки (a strip in front of the
+   * wall), Забранени зони (red), Греди (dashed: they hang under the ceiling), Колони (filled) and
+   * Отвори (rings), with their handles.
+   */
   function structure(): void {
+    for (const c of S.ceilings) {
+      const isSel = !!sel && sel.kind === 'ceiling' && sel.id === c.id, mark = markOf(c.id), pts = c.pts.map(([x, y]) => ({ x, y }));
+      out.push(el('polygon', { points: points(pts), fill: C.acc, 'fill-opacity': isSel ? 0.12 : 0.05, stroke: isSel ? C.acc : mark ? mark.colour : C.muted, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '12 4 2 4', 'data-ceiling': c.id }));
+      if (sc.showLabels && view.s >= 30) { const m = polyCentroid(c.pts), q = toScreen(m.x, m.y); out.push(text(q.x, q.y + 28, c.name + ' · ' + cm(c.h) + ' см', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
+      if (mark) { const m = polyCentroid(c.pts), q = toScreen(m.x, m.y); badge(q.x, q.y + 44, mark); }
+      if (isSel) pts.forEach((p) => handle(toScreen(p.x, p.y)));
+    }
+    for (const l of S.linings) {
+      const isSel = !!sel && sel.kind === 'lining' && sel.id === l.id, pts = liningCorners(S, l); if (!pts.length) continue;
+      out.push(el('polygon', { points: points(pts), fill: C.muted, 'fill-opacity': l.insulation ? 0.45 : 0.25, stroke: isSel ? C.acc : C.fg, 'stroke-width': isSel ? 2.5 : 1, 'data-lining': l.id }));
+    }
+    for (const z of S.zones) {
+      const isSel = !!sel && sel.kind === 'zone' && sel.id === z.id, pts = zoneCorners(S, z); if (!pts.length) continue;
+      out.push(el('polygon', { points: points(pts), fill: C.bad, 'fill-opacity': z.on === 'ceiling' ? 0.08 : 0.15, stroke: isSel ? C.acc : C.bad, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': z.on === 'ceiling' ? '7 5' : z.on === 'floor' ? '2 4' : undefined, 'data-zone-id': z.id }));
+      if (sc.showLabels && view.s >= 30 && z.on !== 'wall') { const q = toScreen((z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2); out.push(text(q.x, q.y, z.name, { fill: C.bad, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
+    }
     for (const b of S.beams) {
       const isSel = !!sel && sel.kind === 'beam' && sel.id === b.id, mark = markOf(b.id);
       out.push(el('polygon', { points: points(beamCorners(b)), fill: C.wall, 'fill-opacity': 0.12, stroke: isSel ? C.acc : mark ? mark.colour : C.fg, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '8 4' }));
@@ -184,6 +206,26 @@ export function renderPlan(sc: PlanScene): string {
 
   /** What is being drawn, up to the snapped pointer. */
   function draft(dr: Draft, snap: Snap | null): void {
+    const at = snap && snap.x != null ? { x: snap.x, y: snap.y! } : null;
+    if (dr.type === 'ceiling') {
+      const pts = at ? [...dr.pts, at] : dr.pts;
+      out.push(el('polygon', { points: points(pts), fill: C.acc, 'fill-opacity': 0.1, stroke: C.acc, 'stroke-width': 2, 'stroke-dasharray': '12 4 2 4' }));
+      for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
+      return;
+    }
+    if (dr.type === 'zone') {
+      const a = dr.pts[0]!;
+      if (a.on !== 'wall' && at) out.push(el('polygon', { points: points([{ x: a.x, y: a.y }, { x: at.x, y: a.y }, at, { x: a.x, y: at.y }]), fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
+      if (a.on !== 'wall') { const q = toScreen(a.x, a.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.bad })); }
+      return;
+    }
+    if (dr.type === 'lining') {
+      const a = dr.pts[0]!, w = wallById(S, a.wallId); if (!w) return;
+      const pa = toScreen(...xy(wallPt(w, a.t))), pb = at ? toScreen(at.x, at.y) : pa;
+      out.push(el('line', { x1: pa.x, y1: pa.y, x2: pb.x, y2: pb.y, stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': Math.max(4, 0.08 * view.s), 'stroke-linecap': 'butt' }));
+      out.push(el('circle', { cx: pa.x, cy: pa.y, r: 4, fill: C.acc }));
+      return;
+    }
     if (dr.type === 'beam') {
       const a = dr.pts[0]!, b = snap && snap.x != null ? { x: snap.x, y: snap.y! } : null;
       if (b) {
@@ -199,7 +241,7 @@ export function renderPlan(sc: PlanScene): string {
       out.push(el('polyline', { points: points(pts), fill: 'none', stroke: C.acc, 'stroke-opacity': 0.7, 'stroke-width': wallWidth(WALL_T, view.s), 'stroke-linecap': 'square' }));
       if (pts.length >= 2) { const a = pts[pts.length - 2]!, b = pts[pts.length - 1]!; const m = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2); out.push(text(m.x, m.y - 12, fmt(Math.hypot(a.x - b.x, a.y - b.y)) + ' м', { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' })); }
       for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
-    } else {
+    } else if (dr.type === 'cable') {
       const pts = dr.pts.slice(); if (snap) pts.push(snap.kind ? cleanPt(snap) : snap as CablePoint);
       cable(sc.draftColor, pts, true);
     }

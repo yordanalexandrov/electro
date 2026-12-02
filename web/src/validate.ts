@@ -12,9 +12,10 @@ import { minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
 import { groupById, groupLabel, lightingFindings } from './lighting.ts';
+import { cavityFindings } from './cavityChecks.ts';
 
 /** What can be selected: an object of the plan, of the Конструкция, a row of the tree of a Табло (an Апарат or a Верига), or an Осветителна група. */
-export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole';
+export type SelKind = 'wall' | 'device' | 'cable' | 'room' | 'breaker' | 'circuit' | 'group' | 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone';
 export interface Selection { kind: SelKind; id: string }
 
 /** One place where a Проверка fails: for an object, or for the whole Project (`sel` null). */
@@ -79,6 +80,7 @@ export function validate(P: Project): Finding[] {
     const name = d ? `${TYPES[d.type].label} ${d.name}` : g ? groupLabel(g) : f.id;
     out.push({ check: f.check, sel: { kind: f.kind, id: f.id }, name, ...(f.detail ? { detail: f.detail } : {}) });
   }
+  out.push(...cavityFindings(P));
   for (const f of placementFindings(P)) {
     const d = f.kind === 'device' ? devById(P, f.id) : undefined, r = f.kind === 'room' ? roomById(P, f.id) : undefined;
     const name = d ? `${TYPES[d.type].label} ${d.name}` : r ? roomLabel(P, r) : f.id;
@@ -186,7 +188,7 @@ export function checkReport(P: Project): CheckReport {
     else (check.level === 'error' ? r.errors : r.warnings).push(row);
   }
   // an unknown Проверка (renamed, or from a newer catalog) is not known to pass, so its acceptance stays with its object
-  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups].map((o) => o.id));
+  const objects = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups, ...P.beams, ...P.columns, ...P.holes, ...P.ceilings, ...P.linings, ...P.zones].map((o) => o.id));
   r.keep = P.accepted.filter((a) => kept.has(a) || (!checkById(a.check) && objects.has(a.objectId)));
   return r;
 }

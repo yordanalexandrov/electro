@@ -1,8 +1,10 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Project, type Room, type Wall } from '@electro/shared';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Furniture, type Ceiling, type Project, type Room, type Wall } from '@electro/shared';
 import { CABLE_RESERVE, cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
 import { beamDetours } from './structure.ts';
-import { clamp, cm } from './util.ts';
+import { clamp, cm, inPoly } from './util.ts';
+
+export { inPoly };
 
 export interface XY { x: number; y: number }
 export interface XYZ { x: number; y: number; z: number }
@@ -39,9 +41,14 @@ export function nearestWall(P: Project, x: number, y: number, max: number): Near
 }
 export function snapGrid(v: number): number { return Math.round(v / GRID) * GRID; }
 
+/**
+ * Where a device is. One on the ceiling is on it, on the gypsum board of an Окачен таван over it (§8 т. 5).
+ * One on a wall keeps its height up to the slab: over an Окачен таван it is in the cavity.
+ */
 export function devPos(P: Project, d: Device): XYZ {
   if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, ceilH(P)) }; } }
-  return { x: d.x || 0, y: d.y || 0, z: d.z == null ? ceilH(P) : Math.min(d.z, ceilH(P)) };
+  const x = d.x || 0, y = d.y || 0, top = ceilingHeightAt(P, x, y);
+  return { x, y, z: d.z == null ? top : Math.min(d.z, top) };
 }
 export function ptPos(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
@@ -145,14 +152,14 @@ export function polyCentroid(pts: [number, number][]): XY {
   if (Math.abs(A) < 1e-9) return { x: pts[0]![0], y: pts[0]![1] };
   return { x: cx / (3 * A), y: cy / (3 * A) };
 }
-/** Whether (x, y) is inside the polygon (even-odd rule). */
-export function inPoly(pts: [number, number][], x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i]!, [xj, yj] = pts[j]!;
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+/** The Окачен таван over (x, y): the last drawn, should they overlap (К4). */
+export function ceilingAt(P: Project, x: number, y: number): Ceiling | undefined {
+  for (let i = P.ceilings.length - 1; i >= 0; i--) if (inPoly(P.ceilings[i]!.pts, x, y)) return P.ceilings[i];
+  return undefined;
+}
+/** The ceiling over (x, y) (§8 т. 5): the gypsum board of an Окачен таван there, else the slab of the Project. */
+export function ceilingHeightAt(P: Project, x: number, y: number): number {
+  return ceilingAt(P, x, y)?.h ?? ceilH(P);
 }
 /** The Стая a plan point is in (Стаята на устройството, §5); the last one drawn when they overlap. */
 export function roomAt(P: Project, x: number, y: number): Room | undefined {
