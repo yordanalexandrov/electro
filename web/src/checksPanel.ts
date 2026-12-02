@@ -3,7 +3,7 @@
 // counter in the top bar and „Приеми…“. Also the Настройки на Проекта (§5.1),
 // where a Предупреждение is turned off for the whole Project, the Профил на поясите is chosen,
 // and the profile „Достъпна среда“ (Р6) and the Праг Р5 are set.
-import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, WET_DISTANCE, type BeltProfile } from '@electro/shared';
+import { CHECK_DELAY_MS, CHECKS, LEVEL_BG, mm2, NFC_SOCKETS, NFC_THICK_MM2, WET_DISTANCE, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
 import { checkPlace, sourceText, UNRESOLVED_PLACE } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
@@ -12,7 +12,7 @@ import { currentTab, showTab } from './panel.ts';
 import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
 import { $, cm, debounce, esc } from './util.ts';
-import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, type CheckReport, type CheckRow, type UnresolvedRow } from './validate.ts';
+import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, setWarningOff, type CheckReport, type CheckRow, type UnresolvedRow } from './validate.ts';
 import { UNRESOLVED_FIELDS } from './unresolved.ts';
 
 /** Runs the Проверки ~300 ms after the last call (§10 т. 4). */
@@ -205,6 +205,14 @@ const SETTINGS: Setting[] = [{
   source: 'Проучването „Норми за нормативните проверки“ не намери норма, затова решението „Кои проверки и колко строги“ (§5.1 на спецификацията) прави прага настройка.',
   affects: 'Предупреждението Р5 за всяка Рамка с гнездо.',
   guide: checkPlace({ id: 'Р5' }),
+}, {
+  id: 'В8',
+  label: 'В8 по NF C 15-100',
+  what: `Броят контакти на Верига се сравнява с френската NF C 15-100: до ${NFC_SOCKETS.thin} на Верига с 1,5 mm² и до ${NFC_SOCKETS.thick} на ${mm2(NFC_THICK_MM2)} и повече.`,
+  byDefault: 'включено като Предупреждение: българските норми не ограничават броя контакти на Верига, а френската е полезна мярка.',
+  source: 'Проучването „Норми за веригите в жилище“ и решението „Кои проверки и колко строги“ (§5.1 на спецификацията).',
+  affects: 'Предупреждението В8 за всяка Верига с повече гнезда 230 V. Отметката е същата като „изключи В8“ в „Изключени Предупреждения“.',
+  guide: checkPlace({ id: 'В8' }),
 }];
 
 const PROFILES: { id: BeltProfile; label: string }[] = [
@@ -236,6 +244,7 @@ export function openSettings(): void {
     ${settingHtml(SETTINGS[4]!, `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
     ${settingHtml(SETTINGS[5]!, `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
     ${settingHtml(SETTINGS[6]!, `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
+    ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -244,10 +253,9 @@ export function openSettings(): void {
   box.querySelectorAll<HTMLAnchorElement>('.setlist a[data-guide]').forEach((a) => a.onclick = (e) => { e.preventDefault(); guide(a.dataset.guide!); });
   box.querySelectorAll<HTMLInputElement>('[data-off]').forEach((cb) => cb.onchange = () => {
     if (!editable()) { cb.checked = !cb.checked; return; }
-    pushHistory();
-    const list = app.S.settings.disabledWarnings.filter((id) => id !== cb.dataset.off);
-    app.S.settings.disabledWarnings = cb.checked ? [...list, cb.dataset.off!] : list;
-    commit(); runChecks();
+    pushHistory(); setWarningOff(app.S, cb.dataset.off!, cb.checked); commit(); runChecks();
+    // „В8 по NF C 15-100“ above is the same switch
+    if (cb.dataset.off === 'В8') $<HTMLInputElement>('setNfc').checked = !cb.checked;
   });
   box.querySelectorAll<HTMLInputElement>('[name="beltProfile"]').forEach((r) => r.onchange = () => {
     if (!editable()) { openSettings(); return; }
@@ -266,6 +274,12 @@ export function openSettings(): void {
   $<HTMLInputElement>('setAccessible').onchange = (e) => {
     if (!editable()) { openSettings(); return; }
     pushHistory(); app.S.settings.accessible = (e.target as HTMLInputElement).checked; commit(); runChecks();
+  };
+  $<HTMLInputElement>('setNfc').onchange = (e) => {
+    if (!editable()) { openSettings(); return; }
+    const on = (e.target as HTMLInputElement).checked;
+    pushHistory(); setWarningOff(app.S, 'В8', !on); commit(); runChecks();
+    const cb = box.querySelector<HTMLInputElement>('[data-off="В8"]'); if (cb) cb.checked = !on;
   };
   $<HTMLInputElement>('setWet').onchange = (e) => {
     const input = e.target as HTMLInputElement, v = parseFloat(input.value.replace(',', '.')) / 100;

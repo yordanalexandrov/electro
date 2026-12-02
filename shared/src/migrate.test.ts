@@ -6,7 +6,7 @@ const wall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th: 0.
 /** A wall as the schemas before v6 kept it: without a Материал. */
 const oldWall = (id: string) => ({ id, name: id, x1: 0, y1: 0, x2: 1, y2: 0, th: 0.12 });
 /** A document in the current schema (v15) with the given layout and the rest of the fields. */
-const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 15, layout, ...rest });
+const doc = (layout: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ v: 16, layout, ...rest });
 /** A Рамка with one гнездо, as a socket of v5 becomes. */
 const socketFrame = { type: 'frame', slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko' }] };
 const NO_CHECKS = { accepted: [], settings: { disabledWarnings: [], beltProfile: 'n3', lampPower: 15, socketPower: 300, kc: { lighting: 1, socket: 0.6, special: 1 }, accessible: false, wetDistance: 0.6 } };
@@ -33,7 +33,7 @@ describe('readProject', () => {
     expect(r).toEqual({
       ok: true,
       project: {
-        v: 15, name: 'Стар',
+        v: 16, name: 'Стар',
         layout: { H: 2.6, walls: [{ id: 'w1', name: 'w1', x1: 0, y1: 0, x2: 1, y2: 0, th: 0.12, material: 'brick' }], doors: [], rooms: [], furniture: [] },
         devices: [], cables: [], seq: {}, ...NO_CHECKS, ...NO_BOARDS, ...NO_STRUCTURE, ...NO_APPLIANCES, ...NO_GROUPS,
       },
@@ -151,7 +151,7 @@ describe('readProject', () => {
       expect(readProject(v3)).toEqual({
         ok: true,
         project: {
-          v: 15, name: 'Рила',
+          v: 16, name: 'Рила',
           layout: { H: 2.7, walls: [wall('w1')], doors: v3.doors.map((o) => ({ ...o, kind: 'door', z: 0 })), rooms: [{ id: 'r1', name: '', kind: null, bonding: false, ...v3.rooms[0] }], furniture: v3.furniture },
           devices: [{ id: 'd1', name: 'К1', wallId: 'w1', t: 0.5, side: 1, z: 0.3, ...socketFrame }],
           cables: noCircuit(v3.cables), seq: v3.seq, ...NO_CHECKS, ...NO_BOARDS, ...NO_STRUCTURE, ...NO_APPLIANCES, ...NO_GROUPS,
@@ -178,7 +178,7 @@ describe('readProject', () => {
   describe('v4 → v5', () => {
     it('gives a v4 document no Приети отклонения and no изключени Предупреждения', () => {
       const r = readProject({ v: 4, name: 'Рила', layout: { walls: [oldWall('w1')] } });
-      expect(r.ok && r.project).toMatchObject({ v: 15, name: 'Рила', ...NO_CHECKS });
+      expect(r.ok && r.project).toMatchObject({ v: 16, name: 'Рила', ...NO_CHECKS });
     });
 
     it('keeps what a v4 document already has', () => {
@@ -251,7 +251,7 @@ describe('readProject', () => {
   describe('v7 → v8', () => {
     it('reads the doors of v7 as doors from the floor, with nothing from Sweet Home 3D', () => {
       const r = readProject({ v: 7, layout: { walls: [wall('w1')], doors: [{ id: 'o1', wallId: 'w1', t: 0.5, w: 0.9, h: 2.05 }] } });
-      expect(r.ok && r.project.v).toBe(15);
+      expect(r.ok && r.project.v).toBe(16);
       expect(r.ok && r.project.layout.doors).toEqual([{ id: 'o1', wallId: 'w1', t: 0.5, w: 0.9, h: 2.05, kind: 'door', z: 0 }]);
       expect(r.ok && r.project.sh3d).toBeUndefined();
       expect(r.ok && r.project.report).toBeUndefined();
@@ -336,7 +336,7 @@ describe('readProject', () => {
         devices: [{ id: 'd1', type: 'panel', name: 'Т', wallId: null, x: 0, y: 0, z: null }, { id: 'd2', type: 'box', name: 'РК', wallId: null, x: 1, y: 0, z: null }],
         cables: [{ id: 'c1', name: 'Каб 1', type: '3x2.5', color: '#c00', points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'device', deviceId: 'd2' }] }],
       });
-      expect(r.ok && r.project).toMatchObject({ v: 15, breakers: [], circuits: [], cables: [{ id: 'c1', circuitId: null }] });
+      expect(r.ok && r.project).toMatchObject({ v: 16, breakers: [], circuits: [], cables: [{ id: 'c1', circuitId: null }] });
     });
   });
 
@@ -697,7 +697,7 @@ describe('readProject', () => {
       const brk = { id: 'Q1', panelId: 'T', kind: 'mcb', name: 'Q1' };
       const r = readProject({ v: 14, layout: { walls: [] }, devices: [{ id: 'T', type: 'panel', name: 'T', wallId: null, x: 0, y: 0, z: null }], breakers: [brk] });
       expect(r.ok && r.project.breakers[0]).not.toHaveProperty('unresolved');
-      expect(r.ok && r.project.v).toBe(15);
+      expect(r.ok && r.project.v).toBe(16);
     });
   });
 
@@ -749,6 +749,51 @@ describe('readProject', () => {
     });
   });
 
+  describe('v15 → v16', () => {
+    it('reads every Табло of a v15 document as a Входно Табло, its ДТЗ as обикновена and its Кабели with the diameter of the table', () => {
+      const r = readProject({
+        v: 15, layout: { walls: [wall('w1')] }, devices: [{ id: 't1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.5, z: 1.5 }],
+        breakers: [{ id: 'F1', panelId: 't1', kind: 'rcd', name: 'F1' }],
+        cables: [{ id: 'c1', name: 'Каб1', cores: 3, section: 2.5, color: '', points: [{ kind: 'device', deviceId: 't1' }, { kind: 'ceiling', x: 1, y: 1 }] }],
+      });
+      expect(r.ok && r.project.devices[0]).toEqual({ id: 't1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.5, z: 1.5 });
+      expect(r.ok && r.project.breakers[0]).not.toHaveProperty('rcdDelay');
+      expect(r.ok && r.project.cables[0]).not.toHaveProperty('outerDia');
+    });
+
+    it('keeps a selective ДТЗ and an outer diameter set by hand, and rejects one of 0 mm', () => {
+      const base = { v: 16, layout: { walls: [] }, devices: [{ id: 't1', type: 'panel', name: 'Т1', wallId: null, x: 0, y: 0, z: null }] };
+      const cable = { id: 'c1', name: 'Каб1', cores: 3, section: 2.5, color: '', points: [{ kind: 'device', deviceId: 't1' }, { kind: 'ceiling', x: 1, y: 1 }] };
+      const r = readProject({ ...base, breakers: [{ id: 'F1', panelId: 't1', kind: 'rcd', name: 'F1', idn: 300, rcdDelay: 'S' }], cables: [{ ...cable, outerDia: 12 }] });
+      expect(r.ok && [r.project.breakers[0]!.rcdDelay, r.project.cables[0]!.outerDia]).toEqual(['S', 12]);
+      const bad = readProject({ ...base, cables: [{ ...cable, outerDia: 0 }] });
+      expect(!bad.ok && bad.errors.map((e) => e.path)).toEqual(['cables[0].outerDia']);
+    });
+  });
+
+  describe('Подтабло и захранващ кабел', () => {
+    const panel = (id: string, more: Record<string, unknown> = {}) => ({ id, type: 'panel', name: id, wallId: null, x: 1, y: 1, z: null, ...more });
+    const boards = {
+      breakers: [{ id: 'Q1', panelId: 't1', kind: 'mcb', name: 'Q1' }],
+      circuits: [{ id: 'V1', breakerId: 'Q1' }],
+    };
+
+    it('reads a подтабло fed by a Верига of another Табло, and a Входно Табло with its захранващ кабел', () => {
+      const r = readProject(doc({ walls: [] }, { devices: [panel('t1', { supplyLength: 12.5, supplySection: 10 }), panel('t2', { feed: 'V1' })], ...boards }));
+      expect(r.ok && r.project.devices).toMatchObject([{ id: 't1', supplyLength: 12.5, supplySection: 10 }, { id: 't2', feed: 'V1' }]);
+    });
+
+    it('rejects a захранваща Верига that is not in the document, and a захранващ кабел of a сечение not in the table', () => {
+      const r = readProject(doc({ walls: [] }, { devices: [panel('t1', { supplySection: 3 }), panel('t2', { feed: 'V9' })], ...boards }));
+      expect(!r.ok && r.errors.map((e) => e.path)).toEqual(['devices[0].supplySection', 'devices[1].feed']);
+    });
+
+    it('keeps a Табло fed by its own Верига: the cycle is Л4, not an error of the document', () => {
+      const r = readProject(doc({ walls: [] }, { devices: [panel('t1', { feed: 'V1' })], ...boards }));
+      expect(r.ok).toBe(true);
+    });
+  });
+
   describe('migrations', () => {
     // A made-up older schema: v1 stored walls as `segments` and v2 had the ceiling height in cm.
     const chain = {
@@ -759,7 +804,7 @@ describe('readProject', () => {
 
     it('runs every step from the stored version up to the current one', () => {
       const r = readProject({ v: 1, name: 'Стар', H: 270, segments: [oldWall('w1')] }, chain);
-      expect(r.ok && r.project).toMatchObject({ v: 15, layout: { H: 2.7, walls: [wall('w1')] } });
+      expect(r.ok && r.project).toMatchObject({ v: 16, layout: { H: 2.7, walls: [wall('w1')] } });
     });
 
     it('validates the migrated document', () => {
@@ -773,9 +818,9 @@ describe('readProject', () => {
     });
 
     it('rejects a document from a newer schema than the app knows', () => {
-      const r = readProject({ v: 16, layout: { walls: [] } }, chain);
+      const r = readProject({ v: 17, layout: { walls: [] } }, chain);
       expect(!r.ok && r.errors).toEqual([
-        { path: 'v', message: 'Проектът е от по-нова схема (v16), а приложението познава v15. Презаредете страницата.' },
+        { path: 'v', message: 'Проектът е от по-нова схема (v17), а приложението познава v16. Презаредете страницата.' },
       ]);
     });
   });

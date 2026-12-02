@@ -17,6 +17,8 @@ const KC_NONE = 1;
 export const VOLTAGE = 230;
 
 const GUIDE = 'tabla-i-verigi';
+/** A current in an I_B derivation: „1,63 A“, always with two digits. */
+const A = (v: number) => num(v) + ' A';
 
 export const breakerById = (P: Project, id: string | null | undefined): Breaker | undefined => P.breakers.find((b) => b.id === id);
 export const circuitById = (P: Project, id: string | null | undefined): Circuit | undefined => P.circuits.find((c) => c.id === id);
@@ -34,7 +36,7 @@ export function circuitLabel(P: Project, c: Circuit): string {
 export function breakerLabel(b: Breaker): string {
   const u = b.unresolved, In = unresolvedOr(u?.In, b.In, String), idn = unresolvedOr(u?.idn, b.idn, String);
   const curved = u?.curve ? ` ${unresolvedOr(u.curve, b.curve, String)} ${In} A` : u?.In ? ` ${unresolvedOr(u.In, b.In, (v) => b.curve + v)}` : ` ${b.curve}${b.In}`;
-  const rating = b.kind === 'mcb' || b.kind === 'rcbo' ? curved : b.kind === 'main' ? ` ${In} A` : b.kind === 'rcd' ? ` ${In} A / ${idn} mA ${b.rcdType}` : '';
+  const rating = b.kind === 'mcb' || b.kind === 'rcbo' ? curved : b.kind === 'main' ? ` ${In} A` : b.kind === 'rcd' ? ` ${In} A / ${idn} mA ${b.rcdType}${b.rcdDelay === 'S' ? ' S' : ''}` : '';
   return `${b.name ? b.name + ' · ' : ''}${BREAKER_KINDS_BG[b.kind]}${rating}`;
 }
 
@@ -141,7 +143,8 @@ export function circuitKind(P: Project, c: Circuit): Derived<CircuitKind | null>
 export function circuitKc(P: Project, c: Circuit): { value: number; input: DerivationInput } {
   if (c.kc !== null) return { value: c.kc, input: { name: 'Kс', value: num(c.kc, 1), source: { kind: 'field', label: 'Kс, зададен на Веригата' } } };
   const kind = circuitKind(P, c).value, value = kind ? P.settings.kc[kind] : KC_NONE;
-  return { value, input: { name: 'Kс', value: num(value, 1), source: kind ? { kind: 'setting', label: `Kс за ${CIRCUIT_KINDS[kind]} Верига` } : { kind: 'calc', label: 'Верига без консуматори' } } };
+  const none = fedPanels(P, c).length ? 'Верига към подтабло, без свои консуматори' : 'Верига без консуматори';
+  return { value, input: { name: 'Kс', value: num(value, 1), source: kind ? { kind: 'setting', label: `Kс за ${CIRCUIT_KINDS[kind]} Верига` } : { kind: 'calc', label: none } } };
 }
 
 /**
@@ -177,24 +180,91 @@ export function circuitName(P: Project, c: Circuit): Derived<string> {
   };
 }
 
-/** I_B = ΣP × Kс / 230 V (§6 т. 5), A: a lamp its power, a гнездо the power of its Уред or the Мощност на гнездо, a Извод за кабел the power of its Уред. */
-export function circuitIB(P: Project, c: Circuit): Derived<number> {
+/**
+ * I_B = ΣP × Kс / 230 V (§6 т. 5), A: a lamp its power, a гнездо the power of its Уред or the Мощност на гнездо, a Извод за кабел
+ * the power of its Уред. A Верига that feeds a подтабло adds its I_B in full, as its Вериги have their Kс already (§6 т. 2):
+ * I_B = ΣP × Kс / 230 V + ΣI_B на подтаблата; the Kс of the Верига is for its own consumers only.
+ * `seen` are the Табла already counted on the way here, so a cycle in the feeding (Л4) is counted once.
+ */
+export function circuitIB(P: Project, c: Circuit, seen: ReadonlySet<string> = new Set()): Derived<number> {
   const list = consumers(P, c), sum = list.reduce((s, k) => s + k.power, 0), kc = circuitKc(P, c);
-  const value = sum * kc.value / VOLTAGE;
+  // its own Табло is counted already: a cycle back to it would count this Верига twice
+  const own = circuitPanelId(P, c), next = own === undefined ? seen : new Set(seen).add(own);
+  const subs = fedPanels(P, c).filter((d) => !next.has(d.id)).map((d) => ({ d, ib: panelIB(P, d.id, next).value }));
+  const subSum = subs.reduce((s, x) => s + x.ib, 0);
+  const value = sum * kc.value / VOLTAGE + subSum;
   return {
     value,
     derivation: {
       what: 'I_B на Верига ' + circuitLabel(P, c),
-      formula: 'I_B = ΣP × Kс / 230 V',
-      calc: `I_B = ${num(sum, 0)} W × ${num(kc.value, 1)} / ${VOLTAGE} V = ${num(value)} A`,
+      formula: subs.length ? 'I_B = ΣP × Kс / 230 V + ΣI_B на подтаблата' : 'I_B = ΣP × Kс / 230 V',
+      calc: `I_B = ${num(sum, 0)} W × ${num(kc.value, 1)} / ${VOLTAGE} V${subs.map((x) => ' + ' + A(x.ib)).join('')} = ${A(value)}`,
       inputs: [
         ...list.flatMap((k) => k.inputs),
         kc.input,
         { name: 'U', value: VOLTAGE + ' V', source: { kind: 'standard', label: 'Еднофазно захранване 230 V (БДС EN 60038)' } },
+        ...subs.map((x): DerivationInput => ({ name: 'Табло ' + x.d.name, value: A(x.ib), source: { kind: 'calc', label: `I_B на подтабло ${x.d.name}, с Kс на Веригите му` } })),
       ],
       guide: GUIDE + '#i_b',
     },
   };
+}
+
+/** The Табла fed by the Верига `c`: its подтабла (§6 т. 2). */
+export const fedPanels = (P: Project, c: Circuit): Device[] => P.devices.filter((d) => d.type === 'panel' && d.feed === c.id);
+/** The захранваща Верига of a Табло; undefined for a Входно Табло. */
+export function feedOf(P: Project, panelId: string): Circuit | undefined {
+  const d = devById(P, panelId);
+  return d?.type === 'panel' ? circuitById(P, d.feed) : undefined;
+}
+/** The Вериги that start from the Табло. */
+export const panelCircuits = (P: Project, panelId: string): Circuit[] => P.circuits.filter((c) => circuitPanelId(P, c) === panelId);
+
+/**
+ * I_B на Табло (§6 т. 2, 6): the I_B of its Вериги together. For a подтабло it is what its захранваща
+ * Верига carries for it. `seen` are the Табла counted on the way here (a cycle is Л4).
+ */
+export function panelIB(P: Project, panelId: string, seen: ReadonlySet<string> = new Set()): Derived<number> {
+  const next = new Set(seen).add(panelId);
+  const list = panelCircuits(P, panelId).map((c) => ({ c, ib: circuitIB(P, c, next).value }));
+  const value = list.reduce((s, x) => s + x.ib, 0);
+  const name = devById(P, panelId)?.name ?? '?';
+  return {
+    value,
+    derivation: {
+      what: 'I_B на Табло ' + name,
+      formula: 'I_B на Таблото = ΣI_B на Веригите му',
+      calc: `I_B = ${list.length ? list.map((x) => A(x.ib)).join(' + ') : 'няма Вериги'} = ${A(value)}`,
+      inputs: list.map((x): DerivationInput => ({ name: circuitNumber(P, x.c), value: A(x.ib), source: { kind: 'calc', label: 'I_B на Верига ' + circuitLabel(P, x.c) } })),
+      guide: GUIDE + '#подтабло',
+    },
+  };
+}
+
+/** Whether the Табло `panelId` is `from` or fed from it, up its захранващи Вериги; a cycle (Л4) ends the way up. */
+export function isFedFrom(P: Project, panelId: string | undefined, from: string): boolean {
+  const seen = new Set<string>();
+  for (let at = panelId; at !== undefined && !seen.has(at); at = circuitPanelIdOf(P, feedOf(P, at))) {
+    if (at === from) return true;
+    seen.add(at);
+  }
+  return false;
+}
+const circuitPanelIdOf = (P: Project, c: Circuit | undefined) => (c ? circuitPanelId(P, c) : undefined);
+
+/**
+ * The cycle in the feeding through the Табло (Л4): the ids of the Табла from it back to it, e.g. [T1, T2, T1];
+ * null when following the захранващи Вериги up from it does not come back to it.
+ */
+export function feedCycle(P: Project, panelId: string): string[] | null {
+  const path = [panelId];
+  for (let at = panelId; ;) {
+    const feed = feedOf(P, at), next = feed && circuitPanelId(P, feed);
+    if (!next) return null;
+    if (next === panelId) return [...path, next];
+    if (path.includes(next)) return null;
+    path.push(next); at = next;
+  }
 }
 
 /** The Верига has a consumer in a Стая of Вид баня: a flag, not a Вид (§6 т. 4). */
@@ -202,11 +272,39 @@ export function circuitInBathroom(P: Project, c: Circuit): boolean {
   return consumers(P, c).some(({ d }) => { const p = devPos(P, d); return roomAt(P, p.x, p.y)?.kind === 'bathroom'; });
 }
 
-/** The ДТЗ (or RCBO) that protects the Верига: its own Апарат or the nearest above it; null for none (§6 т. 1). */
-export function rcdOf(P: Project, c: Circuit): Breaker | null {
-  for (let b = breakerById(P, c.breakerId); b; b = breakerById(P, b.parentId)) if (RCD_KINDS.includes(b.kind)) return b;
-  return null;
+/**
+ * The ДТЗ and RCBO from the Апарат `breakerId` up, the nearest first (§6 т. 1, 2): it and those above it in
+ * its Табло, then those above the захранваща Верига of a подтабло, up to the Входно Табло. A cycle (Л4) ends it.
+ */
+function rcdChain(P: Project, breakerId: string | null, seen = new Set<string>()): Breaker[] {
+  const out: Breaker[] = [];
+  for (let start = breakerById(P, breakerId); start && !seen.has(start.panelId);) {
+    seen.add(start.panelId);
+    for (let b: Breaker | undefined = start; b; b = breakerById(P, b.parentId)) if (RCD_KINDS.includes(b.kind)) out.push(b);
+    const feed = feedOf(P, start.panelId);
+    start = feed && breakerById(P, feed.breakerId);
+  }
+  return out;
 }
+/** The ДТЗ and RCBO that protect the Верига, the nearest first: in its Табло, then above the захранваща Верига of a подтабло. */
+export const rcdsAbove = (P: Project, c: Circuit): Breaker[] => rcdChain(P, c.breakerId);
+/** The ДТЗ and RCBO above the Апарат `b`, not it: in its Табло, then above the захранваща Верига of a подтабло. */
+export function rcdsAboveBreaker(P: Project, b: Breaker): Breaker[] {
+  // from the top of its Табло the way goes up its захранваща Верига; a cycle (Л4) must not bring it back below `b`
+  if (b.parentId !== null) return rcdChain(P, b.parentId);
+  return rcdChain(P, feedOf(P, b.panelId)?.breakerId ?? null, new Set([b.panelId]));
+}
+/** An Апарат as a finding names it: Q1, or „Q1 (Табло Т1)“ when it is in another Табло than `panelId`. */
+export function breakerRef(P: Project, b: Breaker, panelId: string | undefined): string {
+  const name = b.name || b.id;
+  return b.panelId === panelId ? name : `${name} (Табло ${devById(P, b.panelId)?.name ?? '?'})`;
+}
+/** A ДТЗ as the Пакет and the properties read it: its label, with its Табло when that is not `panelId`. */
+export function rcdLabel(P: Project, rcd: Breaker, panelId: string | undefined): string {
+  return breakerLabel(rcd) + (rcd.panelId === panelId ? '' : `, в Табло ${devById(P, rcd.panelId)?.name ?? '?'}`);
+}
+/** The ДТЗ (or RCBO) nearest above the Верига, in its Табло or above a подтабло; null for none (§6 т. 1). */
+export const rcdOf = (P: Project, c: Circuit): Breaker | null => rcdsAbove(P, c)[0] ?? null;
 
 /** The Табло the Верига starts from: the one of its Апарат. */
 export const circuitPanelId = (P: Project, c: Circuit): string | undefined => breakerById(P, c.breakerId)?.panelId;

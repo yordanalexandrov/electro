@@ -41,21 +41,21 @@ const positive = (s: string): number | null => { const v = number(s); return v >
 
 export const UNRESOLVED_FIELDS: Record<UnresolvedField, FieldDef> = {
   In: {
-    owner: 'breaker', label: 'I_n', checks: ['В2', 'В3'],
+    owner: 'breaker', label: 'I_n', checks: ['В2', 'В3', 'В10а', 'В10г'],
     // an автомат or an RCBO reads with its характеристика, B16, unless that is unresolved too
     text: (v, P, id) => { const b = breakerById(P, id); return b && (b.kind === 'mcb' || b.kind === 'rcbo') && !b.unresolved?.curve ? `${b.curve}${v}` : `${v} A`; },
     // „B16“ only on an Апарат with характеристика B: the характеристика is a field of its own
     parse: (s, P, id) => { const m = /^\s*([A-Za-z])?/.exec(s)!, b = breakerById(P, id); return !m[1] || (m[1].toUpperCase() === b?.curve && !b.unresolved?.curve) ? positive(s) : null; },
   },
   curve: { owner: 'breaker', label: 'характеристика', checks: [], text: (v) => String(v), parse: (s) => { const v = s.trim().toUpperCase(); return v === 'B' || v === 'C' ? v : null; } },
-  idn: { owner: 'breaker', label: 'I_Δn', checks: [], text: (v) => `${v} mA`, parse: positive },
+  idn: { owner: 'breaker', label: 'I_Δn', checks: ['В4', 'В5', 'В7', 'В10б'], text: (v) => `${v} mA`, parse: positive },
   section: {
-    owner: 'cable', label: 'сечение', checks: ['В1', 'В2'], text: (v) => mm2(Number(v)),
+    owner: 'cable', label: 'сечение', checks: ['В1', 'В2', 'В8', 'В10а'], text: (v) => mm2(Number(v)),
     parse: (s) => { const v = number(s); return isSection(v) ? v : null; },
   },
-  cores: { owner: 'cable', label: 'брой Жила', checks: [], text: (v) => `${v} Жила`, parse: (s) => { const v = number(s); return Number.isInteger(v) && v >= 2 && v <= 5 ? v : null; } },
+  cores: { owner: 'cable', label: 'брой Жила', checks: ['В10а'], text: (v) => `${v} Жила`, parse: (s) => { const v = number(s); return Number.isInteger(v) && v >= 2 && v <= 5 ? v : null; } },
   power: {
-    owner: 'appliance', label: 'мощност', checks: ['В1', 'В2', 'В3', 'В9', 'Л6', 'Л19'], text: (v) => `${num(Number(v), 0)} W`,
+    owner: 'appliance', label: 'мощност', checks: ['В1', 'В2', 'В3', 'В5', 'В7', 'В9', 'Л6', 'Л19'], text: (v) => `${num(Number(v), 0)} W`,
     parse: (s) => { const v = number(s); return v >= 0 ? v : null; },
   },
 };
