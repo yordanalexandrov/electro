@@ -1,16 +1,26 @@
 // Панел „Сметка“ (spec #27, §12 т. 9): the Количествена сметка next to „Проверки“, computed again on every
 // change while it is shown. The breakdown is по Стаи (the default), по Вериги or обща; a click on a row lights
 // its objects on the Plan and in 3D and the rest fades; ⓘ by each quantity unfolds „Откъде идва количеството“;
-// the rows that hang on a Нерешена стойност are yellow (§11 т. 4); „Печат“ prints only this section.
+// the rows that hang on a Нерешена стойност are yellow rows of their own „за уточняване“ (§11 т. 4, §12 т. 8);
+// „Изтегли CSV“ downloads the сметка (§12 т. 10) and „Печат“ prints only this section.
 import { num } from '@electro/shared';
+import { api, errText } from './api.ts';
 import { bom, bomConsumers, type BomBy, type BomGroup, type BomLine } from './bom.ts';
+import { bomCsv, bomFileName } from './bomCsv.ts';
 import { bindExplanations, explainAttrs, explanationHtml, infoButton } from './explanation.ts';
 import { openGuide } from './guide/view.ts';
 import { fmtDate } from './origin.ts';
 import { app } from './state.ts';
-import { focusSel, rebuild } from './ui.ts';
+import { focusSel, rebuild, toast } from './ui.ts';
 import { showTab } from './panel.ts';
-import { $, esc } from './util.ts';
+import { $, downloadFile, esc } from './util.ts';
+
+export interface BomHooks {
+  /** writes what is unsaved in the open Project; false when it could not */
+  savedNow: () => Promise<boolean>;
+}
+let hooks: BomHooks;
+export function initBom(h: BomHooks): void { hooks = h; }
 
 const BY: { id: BomBy; label: string }[] = [
   { id: 'room', label: 'по Стаи' },
@@ -30,9 +40,12 @@ const isLit = (g: BomGroup, l: BomLine) => !!app.lit && litRow === rowKey(g, l);
 function lineHtml(g: BomGroup, l: BomLine): string {
   const key = 'bom:' + rowKey(g, l);
   return `<tr data-bom="${esc(rowKey(g, l))}" class="${[l.unresolved ? 'ures-line' : '', isLit(g, l) ? 'sel' : ''].filter(Boolean).join(' ')}"${l.unresolved ? ' title="Зависи от Нерешена стойност"' : ''}>
-    <td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)} ${infoButton(key, 'Откъде идва количеството: ' + l.name)}</td><td>${l.unit}</td></tr>
+    <td>${esc(l.name)}${unresolvedNote(l)}</td><td class="num">${num(l.qty.value, 0)} ${infoButton(key, 'Откъде идва количеството: ' + l.name)}</td><td>${l.unit}</td></tr>
     <tr class="explain" ${explainAttrs(key)}><td colspan="3"><div class="small muted">Откъде идва количеството</div>${explanationHtml(l.qty.derivation)}</td></tr>`;
 }
+
+/** Under the name of a yellow row: „за уточняване“ and the Нерешени стойности it depends on, with their possibilities. */
+const unresolvedNote = (l: BomLine) => (l.unresolved ? `<div class="small">за уточняване: ${esc(l.unresolvedWords)}</div>` : '');
 
 /** The table „Консуматори“ (§12 т. 7), the same in the panel and in the print; a нерешена мощност is yellow. */
 function consumersTable(tableClass: string): string {
@@ -54,7 +67,7 @@ export function renderBom(): void {
       <table class="list bom"><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th></tr>${g.lines.map((l) => lineHtml(g, l)).join('')}</table>`).join('') || '<p class="muted small">Няма Позиции.</p>'}
     <h4>Консуматори</h4><p class="small muted">Лампите и Уредите не са Позиции. Списъкът е само за сведение.</p>
     ${consumersTable('list')}
-    <div class="row"><button type="button" id="bomPrint">Печат</button></div>`;
+    <div class="row"><button type="button" id="bomCsv">Изтегли CSV</button><button type="button" id="bomPrint">Печат</button></div>`;
   bindExplanations(el, (place) => openGuide(place, 'bom'));
   el.querySelectorAll<HTMLButtonElement>('[data-bomby]').forEach((b) => b.onclick = () => { app.bomBy = b.dataset.bomby as BomBy; app.lit = null; rebuild(); renderBom(); });
   el.querySelectorAll<HTMLElement>('tr[data-bom]').forEach((tr) => tr.onclick = (e) => {
@@ -67,6 +80,21 @@ export function renderBom(): void {
     rebuild(); renderBom();
   });
   $('bomPrint').onclick = printBom;
+  $('bomCsv').onclick = () => void downloadCsv($<HTMLButtonElement>('bomCsv'));
+}
+
+/**
+ * „Изтегли CSV“ (§12 т. 10): writes what is unsaved, has the server keep the state as an Автоматична Версия if it
+ * changed, as the print of the Пакет does, and saves the сметка of that state under the name of the Версия.
+ */
+async function downloadCsv(btn: HTMLButtonElement): Promise<void> {
+  btn.disabled = true;
+  try {
+    if (!app.projectId || !(await hooks.savedNow())) return;
+    let version;
+    try { version = await api.printVersion(app.projectId, 'bom'); } catch (err) { toast(errText(err)); return; }
+    downloadFile(new Blob([bomCsv(app.S)], { type: 'text/csv;charset=utf-8' }), bomFileName(app.S.name, version));
+  } finally { btn.disabled = false; }
 }
 
 /** „Печат“ (§12 т. 9): only the сметка, on A4, through the print of the browser. */
@@ -76,7 +104,7 @@ function printBom(): void {
     <h1>Количествена сметка</h1>
     <p class="muted">${esc(S.name)} · ${esc(fmtDate(new Date().toISOString()))} · разбивка ${esc(by)}</p>
     ${groups.map((g) => `<h3>${esc(g.title)}</h3><table><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th><th>Откъде идва количеството</th></tr>
-      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="ures-line"' : ''}><td>${esc(l.name)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(l.qty.derivation.calc)}: ${esc(l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; '))}</td></tr>`).join('')}</table>`).join('')}
+      ${g.lines.map((l) => `<tr${l.unresolved ? ' class="ures-line"' : ''}><td>${esc(l.name)}${unresolvedNote(l)}</td><td class="num">${num(l.qty.value, 0)}</td><td>${l.unit}</td><td class="small">${esc(l.qty.derivation.calc)}: ${esc(l.qty.derivation.inputs.map((i) => `${i.name} ${i.value}`).join('; '))}</td></tr>`).join('')}</table>`).join('')}
     <h3>Консуматори</h3>${consumersTable('')}
   </div>`;
   // the same print root and class as the Пакет: `afterprint` empties it and shows the app again

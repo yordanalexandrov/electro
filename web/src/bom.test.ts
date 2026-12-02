@@ -297,11 +297,56 @@ describe('the rows that hang on a Нерешена стойност', () => {
     cable(P, 'Каб2', [at('T'), at('К1')], { section: 1.5, segments: [{ place: 'plaster', conduit: false }] });
     P.breakers.find((b) => b.id === 'Q3')!.unresolved = { In: { options: [10, 16], note: '' } };
     const lines = bom(P, 'total')[0]!.lines, yellow = lines.filter((l) => l.unresolved);
-    expect(yellow.map((l) => l.key)).toEqual(['cable:СВТ:3x2.5', 'conduit:plain:20', 'breaker:mcb:C10:1P+N']);
+    expect(yellow.map((l) => l.key)).toEqual(['cable:СВТ:3x2.5/3x4:нерешено', 'conduit:plain:20/25:нерешено', 'breaker:mcb:C10/C16:1P+N:нерешено']);
     // a click on a yellow row leads to where the value is resolved; the other rows have nowhere to lead
     const каб1 = P.cables.find((c) => c.name === 'Каб1')!.id;
     expect(yellow.map((l) => l.fix)).toEqual([{ kind: 'cable', id: каб1 }, { kind: 'cable', id: каб1 }, { kind: 'breaker', id: 'Q3' }]);
     expect(lines.filter((l) => !l.unresolved).every((l) => l.fix === null)).toBe(true);
+  });
+
+  it('is a row of its own „за уточняване“, named with every possibility, apart from the same Позиция that is resolved', () => {
+    const P = flat();
+    frame(P, 'К1', 3);
+    cable(P, 'Каб1', [at('T'), at('К1')], { segments: [{ place: 'plaster', conduit: false }] });
+    cable(P, 'Каб2', [at('T'), at('К1')], { segments: [{ place: 'plaster', conduit: false }], unresolved: { section: { options: [2.5, 4], note: 'според пералнята' } } });
+    const resolved = line(P, 'cable:СВТ:3x2.5'), open = line(P, 'cable:СВТ:3x2.5/3x4:нерешено');
+    expect([resolved.unresolved, resolved.qty.value, resolved.unresolvedWords]).toEqual([false, 5, '']);
+    // „Кабел 3×2,5 / 3×4: 5 m“ (§12 т. 8): the length does not hang on the сечение
+    expect([open.name, open.qty.value, open.unresolved]).toEqual(['Кабел СВТ 3×2,5 / 3×4 mm²', 5, true]);
+    expect(open.unresolvedWords).toBe('Кабел Каб2: сечение 2,5 mm² | 4 mm² (според пералнята)');
+  });
+
+  it('without possibilities has „?“ for the value and the note', () => {
+    const P = flat();
+    frame(P, 'К1', 3);
+    cable(P, 'Каб1', [at('T'), at('К1')], { segments: [{ place: 'plaster', conduit: false }], unresolved: { section: { options: [], note: 'според пералнята' }, cores: { options: [3, 5], note: '' } } });
+    const open = line(P, 'cable:СВТ:3x?/5x?:нерешено');
+    expect(open.name).toBe('Кабел СВТ 3×? / 5×? mm²');
+    expect(open.unresolvedWords).toBe('Кабел Каб1: сечение без възможности (според пералнята); брой Жила 3 Жила | 5 Жила');
+  });
+
+  it('names an Апарат with every possibility of its нерешени fields', () => {
+    const P = flat();
+    board(P);
+    P.breakers.find((b) => b.id === 'Q1')!.unresolved = { In: { options: [10, 16], note: '' }, curve: { options: ['B', 'C'], note: '' } };
+    const open = bom(P, 'total')[0]!.lines.find((l) => l.unresolved)!;
+    expect([open.key, open.name]).toEqual(['breaker:mcb:B10/B16/C10/C16:1P+N:нерешено', 'Автомат B10 / B16 / C10 / C16, 1P+N']);
+    expect(open.unresolvedWords).toBe('Апарат Q1: I_n 10 A | 16 A; характеристика B | C');
+  });
+
+  it('leaves the гофре resolved when every possibility gives the same diameter', () => {
+    const P = flat();
+    frame(P, 'К1', 3);
+    cable(P, 'Каб1', [at('T'), at('К1')], { unresolved: { section: { options: [4, 6], note: '' } } });
+    expect(line(P, 'conduit:plain:25').unresolved).toBe(false);
+  });
+
+  it('comes after the resolved rows of its kind', () => {
+    const P = flat();
+    frame(P, 'К1', 3);
+    cable(P, 'Каб1', [at('T'), at('К1')], { segments: [{ place: 'plaster', conduit: false }], unresolved: { section: { options: [1.5, 2.5], note: '' } } });
+    cable(P, 'Каб2', [at('T'), at('К1')], { segments: [{ place: 'plaster', conduit: false }], section: 4 });
+    expect(lines(P).filter((l) => l.startsWith('cable:')).map((l) => l.split(': ')[0])).toEqual(['cable:СВТ:3x4', 'cable:СВТ:3x1.5/3x2.5:нерешено']);
   });
 });
 

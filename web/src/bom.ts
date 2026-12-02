@@ -2,7 +2,7 @@
 // and not kept. Each Позиция has a stable `ключ` from its вид and parameters (`cable:СВТ:3x2.5`), and the
 // same Позиции add up. Every quantity carries its derivation (ADR 0001): the objects it comes from, each
 // with its own numbers, and the settings it reads. Pure functions of the Project.
-import { BREAKER_KINDS_BG, type BreakerKind, enclosureText, mm2, num, type Breaker, type Cable, type CablePoint, type CableSegment, type Derivation, type DerivationInput, type Derived, type Device, type Frame, type Module, type Project } from '@electro/shared';
+import { BREAKER_FIELDS, BREAKER_KINDS_BG, type BreakerKind, enclosureText, mm2, num, type Breaker, type Cable, type CablePoint, type CableSegment, type Derivation, type DerivationInput, type Derived, type Device, type Frame, type Module, type Project, type Unresolved } from '@electro/shared';
 import { liningAt } from './cavity.ts';
 import { boxInCavity, effectiveSegments } from './cavityChecks.ts';
 import { circuitById, circuitLabel, deviceCircuits, powerText } from './circuits.ts';
@@ -12,6 +12,7 @@ import { freeSlots } from './frames.ts';
 import { applianceEndpoint } from './appliances.ts';
 import type { Selection } from './validate.ts';
 import { groupKeys, groupMembers } from './lighting.ts';
+import { unresolvedWordsOf } from './unresolved.ts';
 
 /** The place in the Ръководство for the Количествена сметка. */
 const GUIDE = 'kolichestvena-smetka';
@@ -43,8 +44,13 @@ export interface BomItem {
   panel?: string;
   /** the objects it comes from, lit by a click on its row */
   ids: string[];
-  /** it depends on a Нерешена стойност (§11 т. 4, §12 т. 8) */
+  /**
+   * it depends on a Нерешена стойност (§11 т. 4, §12 т. 8): then it is a Позиция of its own „за уточняване“,
+   * named with every possibility („Кабел СВТ 3×2,5 / 3×4 mm²“), its ключ ending in `:нерешено`
+   */
   unresolved: boolean;
+  /** the Нерешени стойности it depends on, in words („Кабел Каб1: сечение 2,5 mm² | 4 mm²“); '' for none */
+  unresolvedWords: string;
   /** where its Нерешена стойност is resolved: the Кабел or the Апарат (§12 т. 9) */
   fix?: Selection;
   input: DerivationInput;
@@ -59,6 +65,8 @@ export interface BomLine {
   qty: Derived<number>;
   ids: string[];
   unresolved: boolean;
+  /** the Нерешени стойности it depends on, in words, each once; '' for none */
+  unresolvedWords: string;
   /** a click on the yellow row selects this object, where the Нерешена стойност is resolved */
   fix: Selection | null;
 }
@@ -76,6 +84,40 @@ const trim = (v: number, digits = 3) => num(v, digits).replace(/,?0+$/, '');
 /** Up to 0,1 m, as each Кабел is rounded (§12 т. 2); a hair under a step stays on it. */
 const upToTenth = (v: number) => Math.ceil(v * 10 - 1e-6) / 10;
 const upToWhole = (v: number) => Math.ceil(v - 1e-6);
+
+// ——— Нерешено (§12 т. 8) ———
+
+/** A value a field may take: „?“ for a Нерешена стойност with no possibilities. */
+type Maybe<T> = T | '?';
+/** The values a field may take: its possibilities while it is a Нерешена стойност („?“ without any), else its value. */
+const mayBe = <T>(u: Unresolved<T> | undefined, v: T): Maybe<T>[] => (!u ? [v] : u.options.length ? u.options : ['?']);
+/** Every combination of one value from each list. */
+const product = <T>(lists: T[][]): T[][] => lists.reduce<T[][]>((acc, l) => acc.flatMap((a) => l.map((x) => [...a, x])), [[]]);
+
+/** The end of the ключ of a Позиция „за уточняване“: it never sums with the one that is resolved. */
+const OPEN = ':нерешено';
+/** Where a name splits into words: at a space, and at a comma before one („B16, 1P+N“), not in „2,5“. */
+const WORDS = /(\s+|,(?=\s))/;
+/**
+ * Texts that differ in a part as one (§12 т. 8): what is the same in each stays once, and what differs is
+ * between „ / “, „Кабел СВТ 3×2,5 mm²“ and „Кабел СВТ 3×4 mm²“ are „Кабел СВТ 3×2,5 / 3×4 mm²“. `sep` (with a
+ * capturing group) splits them into the parts compared, and `or` is between the parts that differ.
+ */
+function alternatives(texts: string[], sep: RegExp, or = ' / '): string {
+  const all = [...new Set(texts)].sort((a, b) => a.localeCompare(b, 'bg', { numeric: true }));
+  if (all.length === 1) return all[0]!;
+  const parts = all.map((t) => t.split(sep)), first = parts[0]!;
+  let pre = 0, suf = 0;
+  while (parts.every((p) => pre < p.length && p[pre] === first[pre])) pre++;
+  while (parts.every((p) => suf < p.length - pre && p[p.length - 1 - suf] === first[first.length - 1 - suf])) suf++;
+  return first.slice(0, pre).join('') + parts.map((p) => p.slice(pre, p.length - suf).join('')).join(or) + first.slice(first.length - suf).join('');
+}
+/** A Позиция as it is resolved, or with every possibility „за уточняване“ while more than one or none is known. */
+interface Position { key: string; name: string; unresolved: boolean }
+function positionOver(ps: { key: string; name: string }[], unresolved: boolean): Position {
+  if (!unresolved) return { ...ps[0]!, unresolved };
+  return { key: alternatives(ps.map((p) => p.key), /(:)/, '/') + OPEN, name: alternatives(ps.map((p) => p.name), WORDS), unresolved };
+}
 
 /** The Стая of a device, by its id; null outside every Стая. */
 const roomOfDevice = (P: Project, d: Device | undefined) => (d ? deviceRoom(P, d)?.id ?? null : null);
@@ -108,8 +150,12 @@ function cableRoom(P: Project, c: Cable): string | null {
   const q = ptPos(P, end);
   return roomAt(P, q.x, q.y)?.id ?? null;
 }
-const cableKey = (c: Pick<Cable, 'kind' | 'cores' | 'section'>) => `cable:${c.kind}:${c.cores}x${c.section}`;
 const unresolvedCable = (c: Cable) => !!(c.unresolved?.section || c.unresolved?.cores);
+/** The Позиция of a Кабел by its вид, Жила and сечение: „Кабел СВТ 3×2,5 mm²“, or every possibility of them. */
+function cablePosition(c: Cable): Position {
+  const one = (cores: Maybe<number>, section: Maybe<number>) => ({ key: `cable:${c.kind}:${cores}x${section}`, name: `Кабел ${c.kind} ${cores}×${section === '?' ? '? mm²' : mm2(section)}` });
+  return positionOver(product<Maybe<number>>([mayBe(c.unresolved?.cores, c.cores), mayBe(c.unresolved?.section, c.section)]).map(([k, s]) => one(k!, s!)), unresolvedCable(c));
+}
 
 function cableItems(P: Project): BomItem[] {
   const k = 1 + P.settings.margin;
@@ -118,9 +164,10 @@ function cableItems(P: Project): BomItem[] {
     const ends = [c.points[0]!, c.points[c.points.length - 1]!].map((p) => endReserve(P, p));
     const withEnds = L + ends.reduce((n, r) => n + r.value, 0), withMargin = withEnds * k, qty = upToTenth(withMargin);
     const label = `L = ${metres(L)} по Трасето${ends.map((r) => ` + ${metres(r.value)} (${r.label})`).join('')} = ${metres(withEnds)}; × ${trim(k)} = ${metres(withMargin)}; нагоре до 0,1 м → ${metres(qty)}`;
+    const { key, name, unresolved } = cablePosition(c);
     return {
-      kind: 'cable', key: cableKey(c), name: `Кабел ${c.kind} ${c.cores}×${mm2(c.section)}`, unit: 'м' as const, qty,
-      room: cableRoom(P, c), circuit: c.circuitId, ids: [c.id], unresolved: unresolvedCable(c), fix: { kind: 'cable', id: c.id },
+      kind: 'cable', key, name, unit: 'м' as const, qty, room: cableRoom(P, c), circuit: c.circuitId, ids: [c.id],
+      unresolved, unresolvedWords: unresolved ? unresolvedWordsOf(P, 'cable', c.id) : '', fix: { kind: 'cable', id: c.id },
       input: { name: c.name, value: metres(qty), source: { kind: 'calc', label } },
     };
   });
@@ -139,6 +186,17 @@ function autoDia(cables: Cable[]): { dia: number; why: string } {
   const c = cables[0]!, what = `един Кабел ${c.cores}×${mm2(c.section)}`;
   const dia = c.cores <= 3 ? (c.section <= 1.5 ? 16 : c.section <= 2.5 ? 20 : c.section <= 6 ? 25 : 32) : c.section <= 2.5 ? 25 : 32;
   return { dia, why: what };
+}
+/**
+ * The diameters a тръба may take while the Кабел in it has a Нерешена стойност, each once: „?“ for one with no
+ * possibilities. Two Кабела and more take theirs whatever their сечение.
+ */
+function diaOptions(cables: Cable[]): Maybe<number>[] {
+  if (cables.length !== 1 || !unresolvedCable(cables[0]!)) return [autoDia(cables).dia];
+  const c = cables[0]!;
+  const dias = product<Maybe<number>>([mayBe(c.unresolved?.cores, c.cores), mayBe(c.unresolved?.section, c.section)])
+    .map(([cores, section]) => (cores === '?' || section === '?' ? '?' : autoDia([{ ...c, cores, section }]).dia));
+  return [...new Set(dias)];
 }
 /** A plan point of a Трасе to the cm, so that the Участъци of two Кабели along the same points match. */
 const pointKey = (P: Project, p: CablePoint) => { const q = ptPos(P, p); return [q.x, q.y, q.z].map((v) => Math.round(v * 100)).join(','); };
@@ -160,18 +218,19 @@ function conduitItems(P: Project): BomItem[] {
     });
   }
   // what each Кабел owns, by Позиция: its Участъци in тръба, with the diameter and the вид of each
-  const owned = new Map<string, { c: Cable; key: string; name: string; runs: { i: number; run: number }[]; notes: Set<string>; unresolved: boolean; fix: Cable }>();
+  const owned = new Map<string, Position & { c: Cable; runs: { i: number; run: number }[]; notes: Set<string> }>();
   for (const t of tubes.values()) {
     const manual = Math.max(0, ...t.segs.map((s) => s.conduitDia ?? 0));
-    const auto = autoDia(t.cables), dia = manual || auto.dia;
-    const fire = t.segs.some((s) => s.place !== 'plaster');
-    const key = `conduit:${fire ? 'fr' : 'plain'}:${dia}`, id = t.owner.id + '|' + key;
-    const o = owned.get(id) ?? { c: t.owner, key, name: `Гофре Ø${dia}, ${fire ? 'негоримо' : 'обикновено'}`, runs: [], notes: new Set<string>(), unresolved: false, fix: t.owner };
+    const dias = manual ? [manual] : diaOptions(t.cables);
+    const fire = t.segs.some((s) => s.place !== 'plaster'), what = fire ? 'негоримо' : 'обикновено';
+    // the diameter hangs on a Нерешена стойност only when its possibilities give more than one, or none is known
+    const p = positionOver(dias.map((dia) => ({ key: `conduit:${fire ? 'fr' : 'plain'}:${dia}`, name: `Гофре Ø${dia}, ${what}` })), dias.length > 1 || dias[0] === '?');
+    const id = t.owner.id + '|' + p.key;
+    const o = owned.get(id) ?? { ...p, c: t.owner, runs: [], notes: new Set<string>() };
     o.runs.push({ i: t.index, run: t.run });
-    o.notes.add(manual ? `Ø${dia} сменен ръчно` : `Ø${dia}: ${auto.why}`);
+    o.notes.add(manual ? `Ø${manual} сменен ръчно` : p.unresolved ? `${dias.map((d) => `Ø${d}`).join(' / ')}: по възможностите на ${t.owner.name}` : `Ø${dias[0]}: ${autoDia(t.cables).why}`);
     if (t.cables.length > 1) o.notes.add(`обща тръба с ${t.cables.filter((c) => c !== t.owner).map((c) => c.name).join(', ')}, броена веднъж`);
     o.notes.add(fire ? 'негоримо: в кухина, открито или в топлоизолация' : 'обикновено: в мазилка');
-    if (!manual && t.cables.some(unresolvedCable)) { o.unresolved = true; o.fix = t.cables.find(unresolvedCable)!; }
     owned.set(id, o);
   }
   const k = 1 + P.settings.margin;
@@ -179,7 +238,8 @@ function conduitItems(P: Project): BomItem[] {
     const sum = o.runs.reduce((n, r) => n + r.run, 0), withMargin = sum * k, qty = upToTenth(withMargin);
     const label = `в тръба, участъци ${o.runs.map((r) => r.i + 1).join(', ')}: ${o.runs.map((r) => trim(r.run)).join(' + ')} = ${metres(sum)}; × ${trim(k)} = ${metres(withMargin)}; нагоре до 0,1 м → ${metres(qty)}; ${[...o.notes].join('; ')}`;
     return {
-      kind: 'conduit', key: o.key, name: o.name, unit: 'м' as const, qty, room: cableRoom(P, o.c), circuit: o.c.circuitId, ids: [o.c.id], unresolved: o.unresolved, fix: { kind: 'cable', id: o.fix.id },
+      kind: 'conduit', key: o.key, name: o.name, unit: 'м' as const, qty, room: cableRoom(P, o.c), circuit: o.c.circuitId, ids: [o.c.id],
+      unresolved: o.unresolved, unresolvedWords: o.unresolved ? unresolvedWordsOf(P, 'cable', o.c.id) : '', fix: { kind: 'cable', id: o.c.id },
       input: { name: o.c.name, value: metres(qty), source: { kind: 'calc', label } },
     };
   });
@@ -188,9 +248,9 @@ function conduitItems(P: Project): BomItem[] {
 // ——— Кутии, Рамки и Модули (§12 т. 4–5) ———
 
 /** A count of one object: its piece of a Позиция counted in бр. */
-function counted(P: Project, d: Device, kind: BomKind, key: string, name: string, qty: number, why: string, unresolved = false): BomItem {
+function counted(P: Project, d: Device, kind: BomKind, key: string, name: string, qty: number, why: string): BomItem {
   return {
-    kind, key, name, unit: 'бр.', qty, room: roomOfDevice(P, d), circuit: circuitOfDevice(P, d), ids: [d.id], unresolved,
+    kind, key, name, unit: 'бр.', qty, room: roomOfDevice(P, d), circuit: circuitOfDevice(P, d), ids: [d.id], unresolved: false, unresolvedWords: '',
     input: { name: d.name, value: `${qty} бр.`, source: { kind: 'field', label: why } },
   };
 }
@@ -304,13 +364,22 @@ function breakerPosition(b: Breaker): { key: string; name: string } {
   }
 }
 
+/** The Позиция of an Апарат, or every possibility of its нерешени fields: „Автомат B10 / B16, 1P+N“. */
+function breakerPositionOver(b: Breaker): Position {
+  const fields = BREAKER_FIELDS[b.kind].filter((f) => b.unresolved?.[f]);
+  const combos = product<Maybe<number | string>>(fields.map((f) => mayBe<number | string>(b.unresolved?.[f], b[f])));
+  // „?“ for a field with no possibilities stands in its place in the name: „Автомат B?, 1P+N“
+  return positionOver(combos.map((vs) => breakerPosition({ ...b, ...Object.fromEntries(fields.map((f, i) => [f, vs[i]])) } as Breaker)), fields.length > 0);
+}
+
 function boardItems(P: Project): BomItem[] {
   const out: BomItem[] = [];
   for (const b of P.breakers) {
-    const panel = devById(P, b.panelId), { key, name } = breakerPosition(b);
+    const panel = devById(P, b.panelId), { key, name, unresolved } = breakerPositionOver(b);
     const circuit = P.circuits.find((c) => c.breakerId === b.id) ?? null;
     out.push({
-      kind: `breaker-${b.kind}`, key, name, unit: 'бр.', qty: 1, room: null, circuit: circuit?.id ?? null, panel: b.panelId, ids: [b.panelId], unresolved: !!b.unresolved, fix: { kind: 'breaker', id: b.id },
+      kind: `breaker-${b.kind}`, key, name, unit: 'бр.', qty: 1, room: null, circuit: circuit?.id ?? null, panel: b.panelId, ids: [b.panelId],
+      unresolved, unresolvedWords: unresolved ? unresolvedWordsOf(P, 'breaker', b.id) : '', fix: { kind: 'breaker', id: b.id },
       input: { name: b.name || BREAKER_KINDS_BG[b.kind], value: '1 бр.', source: { kind: 'field', label: `Апарат ${b.name || BREAKER_KINDS_BG[b.kind]} в Табло ${panel?.name ?? '?'}` } },
     });
   }
@@ -319,7 +388,7 @@ function boardItems(P: Project): BomItem[] {
     const e = enclosureOf(P, d), one = { ...e, count: 1 }, n = placesIn(e);
     const how = d.enclosure ? 'избран в свойствата на Таблото' : 'автоматичен: най-малкият, в който Апаратите се събират';
     const item = (kind: BomKind, key: string, name: string, qty: number, label: string): BomItem => ({
-      kind, key, name, unit: 'бр.', qty, room: null, circuit: null, panel: d.id, ids: [d.id], unresolved: false,
+      kind, key, name, unit: 'бр.', qty, room: null, circuit: null, panel: d.id, ids: [d.id], unresolved: false, unresolvedWords: '',
       input: { name: `Табло ${d.name}`, value: `${qty} бр.`, source: { kind: 'field', label } },
     });
     out.push(item('enclosure', `enclosure:flush:${e.rows}x${e.modules}`, `Табло за вграждане, ${enclosureText(one)}, ${placesIn(one)} DIN модула`, e.count, `${enclosureText(e)}, ${how}`));
@@ -366,16 +435,20 @@ function lineOf(P: Project, items: BomItem[]): BomLine {
   return {
     kind: first.kind, key: first.key, name: first.name, unit: first.unit, qty: { value, derivation },
     ids: [...new Set(items.flatMap((i) => i.ids))], unresolved: items.some((i) => i.unresolved),
+    unresolvedWords: [...new Set(items.map((i) => i.unresolvedWords).filter(Boolean))].join('; '),
     fix: items.find((i) => i.unresolved && i.fix)?.fix ?? null,
   };
 }
 
+/** The order of the сметка: by kind, „за уточняване“ after the resolved of its kind, then by ключ. */
+export const byPosition = (a: Pick<BomLine, 'kind' | 'key' | 'unresolved'>, b: Pick<BomLine, 'kind' | 'key' | 'unresolved'>) =>
+  rank(a.kind) - rank(b.kind) || Number(a.unresolved) - Number(b.unresolved) || a.key.localeCompare(b.key, 'en', { numeric: true });
 /** The Позиции of `items` by ключ, in the order of the сметка. */
 function linesOf(P: Project, items: BomItem[]): BomLine[] {
   const by = new Map<string, BomItem[]>();
   for (const i of items) by.set(i.key, [...(by.get(i.key) ?? []), i]);
   return [...by.values()].map((g) => lineOf(P, g))
-    .sort((a, b) => rank(a.kind) - rank(b.kind) || a.key.localeCompare(b.key, 'en', { numeric: true }));
+    .sort(byPosition);
 }
 
 /**

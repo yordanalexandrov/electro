@@ -128,6 +128,22 @@ export function ownerLabel(P: Project, ref: UnresolvedRef): string {
   return `${ref.owner === 'breaker' ? 'Апарат' : ref.owner === 'cable' ? 'Кабел' : 'Уред'} ${name}`;
 }
 
+/**
+ * The Нерешени стойности of one object in words, as the сметка names them (§12 т. 8): „Кабел Каб1: сечение
+ * 2,5 mm² | 4 mm² (според пералнята); брой Жила без възможности“; '' when it has none.
+ */
+export function unresolvedWordsOf(P: Project, owner: UnresolvedOwner, id: string): string {
+  const h = holder(P, owner, id);
+  if (!h?.unresolved) return '';
+  const fields = owner === 'breaker' ? BREAKER_FIELDS[(h as unknown as Breaker).kind] : FIELDS_OF[owner];
+  const words = fields.flatMap((field) => {
+    const u = h.unresolved![field], ref = { owner, id, field };
+    if (!u) return [];
+    return [`${UNRESOLVED_FIELDS[field].label} ${u.options.length ? u.options.map((v) => optionText(P, ref, v)).join(' | ') : 'без възможности'}${u.note ? ` (${u.note})` : ''}`];
+  });
+  return words.length ? `${ownerLabel(P, { owner, id, field: fields[0]! })}: ${words.join('; ')}` : '';
+}
+
 /** What a click on the value selects: the Апарат, the Кабел, or the Крайна точка of the Уред (it has no place of its own); null for an unconnected Уред. */
 export function unresolvedSel(P: Project, ref: UnresolvedRef): Selection | null {
   if (ref.owner !== 'appliance') return { kind: ref.owner, id: ref.id };
