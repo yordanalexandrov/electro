@@ -161,6 +161,8 @@ describe('Изглед отпред и легенда на Таблото', () =
     expect(legend).toMatch(/Q3 · RCBO C20 Q3 Бойлер —/);
     expect(legend).toContain('1 1–2 Q0 · главен прекъсвач 40 A');
     expect(legend).toContain('гребенната шина');
+    // the Изглед отпред is in scale across only: its heights are in DIN модули
+    expect(legend).toContain('Ширините са в мащаб, височините са условни.');
   });
 
   it('goes on to the next A4 sheet when the Апарати are many', () => {
