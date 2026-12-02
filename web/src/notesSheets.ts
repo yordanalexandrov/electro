@@ -59,14 +59,15 @@ export const hasNotes = (n: PackageNotes) => n.deviations.length + n.errors.leng
 
 /**
  * The marks of the Пакет on its drawings: a нерешена Грешка always (§13 т. 5), an Прието отклонение and a разрешен Отвор
- * with `deviations`, when the section that lists them is printed. Each with its numbers in the badge („О1, О3“).
+ * with `deviations`, when the section that lists them is printed. Each object has every number of it in its badge
+ * („О1, О3“, „Г2, О1“), in the colour of the most severe.
  */
 export function packageMarks(n: PackageNotes, deviations: boolean): { marks: Map<string, CheckMark>; labels: Map<string, string> } {
   const marks = new Map<string, CheckMark>(), labels = new Map<string, string>();
   const put = (rows: NoteRow[], m: CheckMark) => {
     for (const r of rows) {
-      if (!r.objectId || (marks.has(r.objectId) && marks.get(r.objectId) !== m)) continue;
-      marks.set(r.objectId, m);
+      if (!r.objectId) continue;
+      if (!marks.has(r.objectId)) marks.set(r.objectId, m);
       labels.set(r.objectId, labels.has(r.objectId) ? `${labels.get(r.objectId)}, ${r.no}` : r.no);
     }
   };

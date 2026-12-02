@@ -612,6 +612,17 @@ describe('Пакет за изпълнение: отклонения, нереш
     expect(badges(hol!.html)).toContain('О1');
   });
 
+  it('writes the numbers on the Изглед отпред too, by the Апарат', () => {
+    const P = flat();
+    // a ДТЗ тип AC (В6), accepted
+    P.breakers.find((b) => b.id === 'F1')!.rcdType = 'AC';
+    const r = checkReport(P), row = [...r.errors, ...r.warnings].find((x) => x.check.id === 'В6')!;
+    acceptDeviation(P, row, 'Сменя се при доставка.');
+    const front = (sections: SectionId[]) => packageSheets(input(P, { sections: only(...sections) })).find((s) => s.title === 'Изглед отпред Т1')!.html;
+    expect([...front(['board', 'notes']).matchAll(/data-mark-no="">\s*([^<]*)</g)].map((m) => m[1])).toEqual(['О1']);
+    expect(front(['board'])).not.toContain('data-mark-no');
+  });
+
   it('marks a разрешен Отвор on the plans with its number', () => {
     const [routes] = packageSheets(input(withPermittedHole(), { sections: only('plans', 'notes') }));
     expect(badges(routes!.html)).toEqual(['О1']);

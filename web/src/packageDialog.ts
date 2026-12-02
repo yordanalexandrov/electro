@@ -8,7 +8,6 @@ import { fmtDate, originText } from './origin.ts';
 import { unresolvedValues } from './unresolved.ts';
 import { SLD_LAYOUTS, type SldLayout } from './boardSheets.ts';
 import { BOM_BYS, type BomBy } from './bom.ts';
-import { hasNotes, packageNotes } from './notesSheets.ts';
 import { defaultSections, errorsText, PACKAGE_SECTIONS, renderPackage, unresolvedText, versionText, type SectionId } from './package.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
@@ -48,7 +47,7 @@ function openPackage(): void {
   if (!app.projectId) return;
   if (app.readOnly) { toast('Изтрит Проект не се печата. Първо го възстановете.'); return; }
   const checks = checkReport(app.S), errors = checks.errors.length, unresolved = unresolvedCount();
-  const picked = defaultSections(app.S, checks), notes = hasNotes(packageNotes(app.S, checks));
+  const picked = defaultSections(app.S, checks), notes = picked.has('notes');
   const row = (s: (typeof PACKAGE_SECTIONS)[number], i: number) => {
     // with unresolved Грешки the last section is always printed (§13 т. 5); with nothing in it, it is not printed at all
     const forced = s.id === 'notes' && errors > 0, empty = s.id === 'notes' && !notes;

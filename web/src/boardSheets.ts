@@ -17,7 +17,7 @@ import { PRINT_INK, PRINT_OK, UNRESOLVED_YELLOW } from './theme.ts';
 import { derivedOver, unresolvedReach, unresolvedValues, type UnresolvedField } from './unresolved.ts';
 import { num as attr } from './svg.ts';
 import { esc, swatch } from './util.ts';
-import { checkMarks, circuitProtection, type CheckReport } from './validate.ts';
+import { checkMarks, circuitProtection, type CheckMark, type CheckReport } from './validate.ts';
 
 /** The подредба of the еднолинейна схема (§13 т. 3), picked at the print. */
 export type SldLayout = 'E' | 'D';
@@ -343,7 +343,7 @@ const FRONT_SCALES = [2, 3, 4, 5, 10];
 const FRONT_BOX = { w: 385, h: 225 };
 
 /** The Изглед отпред of the Табло on A3, at М 1:2 when it fits: the drawing of the view, in print colours. */
-function frontSheet(S: Project, checks: CheckReport, panel: Panel): Sheet {
+function frontSheet(S: Project, checks: CheckReport, panel: Panel, numbered?: NumberedMarks): Sheet {
   // the Project with only this Табло, so the view draws it alone
   const one: Project = { ...S, devices: S.devices.filter((d) => d.type !== 'panel' || d.id === panel.id) };
   const b = frontScene(one)[0]!;
@@ -353,7 +353,7 @@ function frontSheet(S: Project, checks: CheckReport, panel: Panel): Sheet {
   const body = renderFront({
     S: one, view: { s, ox: 0, oy: 0 }, W, H, colors: { ...PRINT_INK, gM: PRINT_INK.wall3 }, sel: null,
     // the yellow dot on each Апарат with a Нерешена стойност
-    marks: checkMarks(checks, null, false), dots: new Set(S.breakers.filter(breakerUnresolved).map((x) => x.id)),
+    marks: numbered?.marks ?? checkMarks(checks, null, false), markLabels: numbered?.labels, dots: new Set(S.breakers.filter(breakerUnresolved).map((x) => x.id)),
   });
   return {
     title, size: 'A3', scale: `1:${k}`,
@@ -398,8 +398,14 @@ function legendSheets(S: Project, panel: Panel): Sheet[] {
   });
 }
 
-/** The sheets of the section „Табло“: for every Табло its схема in the подредба `layout`, its Изглед отпред and its legend. */
-export function boardSheets(S: Project, checks: CheckReport, layout: SldLayout): Sheet[] {
+/** The marks of the Пакет with their numbers by object id („Г1“, „О1“), as `packageMarks` gives them. */
+export interface NumberedMarks { marks: Map<string, CheckMark>; labels: Map<string, string> }
+
+/**
+ * The sheets of the section „Табло“: for every Табло its схема in the подредба `layout`, its Изглед отпред and its
+ * legend. With `numbered`, the Изглед отпред has the marks of the Пакет and their numbers; without, the нерешени Грешки.
+ */
+export function boardSheets(S: Project, checks: CheckReport, layout: SldLayout, numbered?: NumberedMarks): Sheet[] {
   return S.devices.filter((d): d is Panel => d.type === 'panel')
-    .flatMap((panel) => [...sldSheets(S, checks, panel, layout), frontSheet(S, checks, panel), ...legendSheets(S, panel)]);
+    .flatMap((panel) => [...sldSheets(S, checks, panel, layout), frontSheet(S, checks, panel, numbered), ...legendSheets(S, panel)]);
 }

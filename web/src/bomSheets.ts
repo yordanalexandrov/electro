@@ -5,7 +5,7 @@
 // „Консуматори“ ends it. A pure function of the Project; `package.ts` puts the sheets in the package.
 import { num, type Project } from '@electro/shared';
 import { a4Sheets, A4_WIDTH, type A4Col, type A4Row, type A4Table } from './a4Tables.ts';
-import { bom, bomConsumers, bomItems, quantitySource, type BomBy, type BomLine } from './bom.ts';
+import { bom, BOM_BYS, bomConsumers, bomItems, quantitySource, type BomBy, type BomLine } from './bom.ts';
 import { roomName } from './geometry.ts';
 import type { Sheet } from './package.ts';
 import { esc } from './util.ts';
@@ -64,10 +64,8 @@ function consumers(S: Project): A4Table {
   };
 }
 
-const BY_WORDS: Record<BomBy, string> = { room: 'по Стаи', circuit: 'по Вериги', total: 'обща' };
-
 /** The sheets of the section „Количествена сметка“ in the breakdown `by`, on A4. */
 export function bomSheets(S: Project, by: BomBy): Sheet[] {
-  const note = `Разбивка ${BY_WORDS[by]}. Само количества, без цени.${by === 'room' ? ' Кабелът се брои към Стаята, в която свършва. По Стаи метрите са до 0,1 м, а в „Общо“ сборът е нагоре до цял метър.' : ''} Жълтите редове са за уточняване.`;
+  const note = `Разбивка ${BOM_BYS.find((b) => b.id === by)!.label}. Само количества, без цени.${by === 'room' ? ' Кабелът се брои към Стаята, в която свършва. По Стаи метрите са до 0,1 м, а в „Общо“ сборът е нагоре до цял метър.' : ''} Жълтите редове са за уточняване.`;
   return a4Sheets(BOM_TITLE, [...(by === 'room' ? matrix(S) : groups(S, by)), consumers(S)], `<p class="note">${esc(note)}</p>`, 12);
 }

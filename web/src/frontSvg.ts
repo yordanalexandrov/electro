@@ -18,6 +18,8 @@ export interface FrontSvgScene {
   sel: Selection | null;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
+  /** the number of a mark in the Пакет by object id („Г1“, „О1“, §13 т. 2), written by the Апарат or the Табло */
+  markLabels?: Map<string, string>;
   /** the objects with a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;
 }
@@ -55,7 +57,8 @@ function boardSvg(S: Project, b: FrontBoard, sc: FrontSvgScene, lit: string | nu
   const c = sc.colors, L = b.layout, panelSel = sc.sel?.kind === 'device' && sc.sel.id === b.panel.id;
   const mark = sc.marks?.get(b.panel.id);
   const out: string[] = [];
-  out.push(`<text x="${b.x}" y="${b.y + 1.6}" font-size="1.2" font-weight="600" fill="${c.fg}">Табло ${esc(b.panel.name)}</text>`);
+  const panelNo = mark && sc.markLabels?.get(b.panel.id);
+  out.push(`<text x="${b.x}" y="${b.y + 1.6}" font-size="1.2" font-weight="600" fill="${c.fg}">Табло ${esc(b.panel.name)}${panelNo ? `<tspan fill="${markColour(mark, c)}" data-mark-no=""> ${esc(panelNo)}</tspan>` : ''}</text>`);
   out.push(`<text x="${b.x}" y="${b.y + 2.6}" font-size="0.7" fill="${c.muted}">${esc(enclosureText(L.enclosure))}${L.auto ? ' (автоматично)' : ''} · ${L.used} от ${placesIn(L.enclosure)} модула${L.manual ? ' · ръчна подредба' : ''}</text>`);
   for (const e of b.enclosures) {
     const stroke = panelSel ? c.acc : mark ? markColour(mark, c) : c.wall;
@@ -92,6 +95,7 @@ function apSvg(S: Project, a: FrontApBox, sc: FrontSvgScene, sel: boolean, thin:
     ${colour ? `<rect x="${a.x + 0.05}" y="${a.y}" width="${a.w - 0.1}" height="${a.h}" rx="0.15" fill="${colour}" fill-opacity="0.35"/><rect x="${a.x + 0.05}" y="${a.y}" width="${a.w - 0.1}" height="0.5" fill="${colour}"/>` : ''}
     <rect x="${cx - 0.2}" y="${a.y + a.h - 1.1}" width="0.4" height="0.8" fill="${c.fg}" opacity="0.7"/>
     ${lines.map((t, i) => `<text x="${cx}" y="${a.y + 1.2 + i * 0.65}" font-size="${fs}" text-anchor="middle" fill="${c.fg}">${esc(t)}</text>`).join('')}
+    ${mark && sc.markLabels?.has(br.id) ? `<text x="${cx}" y="${a.y - 0.25}" font-size="0.55" font-weight="700" text-anchor="middle" fill="${markColour(mark, c)}" data-mark-no="">${esc(sc.markLabels.get(br.id)!)}</text>` : ''}
     ${sc.dots?.has(br.id) ? `<circle cx="${a.x + a.w - 0.25}" cy="${a.y + 0.25}" r="0.22" fill="${UNRESOLVED_YELLOW}"/>` : ''}
   </g>`;
 }

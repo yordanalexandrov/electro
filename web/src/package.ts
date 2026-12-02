@@ -10,7 +10,7 @@
 // (`notesSheets.ts`), with the title block on every sheet and the draft.
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
-import { boardSheets, type SldLayout } from './boardSheets.ts';
+import { boardSheets, type NumberedMarks, type SldLayout } from './boardSheets.ts';
 import type { BomBy } from './bom.ts';
 import { bomSheets } from './bomSheets.ts';
 import { hasNotes, notesSheets, packageMarks, packageNotes, type PackageNotes } from './notesSheets.ts';
@@ -115,7 +115,7 @@ export function printCircuits(S: Project, checks: CheckReport): PrintCircuit[] {
 }
 
 /** The marks of the Проверки on the drawings of the Пакет, with the number of each in its badge (`packageMarks`). */
-type Marks = ReturnType<typeof packageMarks>;
+type Marks = NumberedMarks;
 /** The input with the Вериги of its Project, its section „Отклонения…“ and the marks on its drawings read out, as the sheets use it. */
 type Prepared = PackageInput & { circuits: readonly PrintCircuit[]; notes: PackageNotes; marks: Marks };
 
@@ -249,8 +249,16 @@ function legend(S: Project, marks: Marks, circuits: readonly PrintCircuit[]): st
     <div class="cap">Линии</div>${row(line(''), 'Кабел по стена')}${row(line('7 5'), 'Кабел по таван')}${inFloor(S) ? row(line('2 4'), 'Кабел в пода') : ''}
     ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', byCircuit ? INK.fg : c.color || INK.fg), cableTypeLabel(c))).join('')}` : ''}
     ${byCircuit ? `<div class="cap">Вериги</div>${circuits.map((v) => row(line('', v.colour), v.name)).join('')}` : ''}
-    ${marks.marks.size ? `<div class="cap">Маркери</div>` : ''}${[...marks.marks.values()].includes('error') ? row('<span class="mark-g">Г1</span>', 'Нерешена Грешка') : ''}${[...marks.marks.values()].includes('accepted') ? row('<span class="mark-o">О1</span>', 'Прието отклонение или разрешен Отвор') : ''}
+    ${markLegend(marks, row)}
   </div>`;
+}
+
+/** The rows of the legend for the numbered marks: Г1 when some object has a нерешена Грешка, О1 when one has an отклонение. */
+function markLegend({ marks, labels }: Marks, row: (sym: string, label: string) => string): string {
+  const nos = [...labels.values()].join(', ');
+  const g = nos.includes('Г'), o = nos.includes('О');
+  if (!marks.size) return '';
+  return `<div class="cap">Маркери</div>${g ? row('<span class="mark-g">Г1</span>', 'Нерешена Грешка') : ''}${o ? row('<span class="mark-o">О1</span>', 'Прието отклонение или разрешен Отвор') : ''}`;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -445,14 +453,14 @@ function cover(inp: Prepared, toc: Sheet[]): Sheet {
   };
 }
 
-/** The sheets of the package, in order. With unresolved Грешки „Нерешени грешки“ is always there (§13 т. 5). */
+/** The sheets of the package, in order. With unresolved Грешки they are listed even when the last section is not picked (§13 т. 5). */
 export function packageSheets(given: PackageInput): Sheet[] {
   const on = (id: SectionId) => given.sections.has(id);
   const notes = packageNotes(given.S, given.checks);
   const inp = inCircuitColours({ ...given, circuits: printCircuits(given.S, given.checks), notes, marks: packageMarks(notes, on('notes')) });
   const body: Sheet[] = [];
   if (on('plans')) body.push(...plans(inp));
-  if (on('board')) body.push(...boardSheets(inp.S, inp.checks, inp.sld ?? 'E'));
+  if (on('board')) body.push(...boardSheets(inp.S, inp.checks, inp.sld ?? 'E', inp.marks));
   if (on('rooms')) body.push(...roomSheets(inp));
   if (on('circuits')) body.push(...circuitSheets(inp));
   if (on('bom')) body.push(...bomSheets(inp.S, inp.bom ?? 'room'));
