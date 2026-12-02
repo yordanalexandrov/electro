@@ -87,6 +87,9 @@ export const MIGRATIONS: Migrations = {
   // diameter set by hand. All are optional: every Табло stays a Входно Табло, every ДТЗ обикновена, and
   // every Кабел takes its diameter from the table. Nothing to move.
   15: (d) => d,
+  // v16 → v17 (spec #27, §5.2, §9 т. 4–6): a point of a Трасе may be in an Отвор, a Участък may carry a
+  // Пробив, and the settings get Запълване на Отвор (К7), 40 % from the schema. Nothing to move.
+  16: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

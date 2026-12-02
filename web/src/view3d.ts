@@ -1,7 +1,7 @@
 // 3D view (three.js 0.128): scene, raycasting, pointer input.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { CablePoint, Device } from '@electro/shared';
+import type { CablePoint, CableSegment, Device } from '@electro/shared';
 import { cableType, CEIL_EPS, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
   bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH } from './geometry.ts';
@@ -13,7 +13,7 @@ import { BOARD, type LiningAt, type ZoneAt } from './cavity.ts';
 import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectableIn } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
-import { beltPoint, ceilingPoint, cleanPt, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { app, beltsShown, penMode, snapOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
@@ -113,17 +113,19 @@ function pt3(p: CablePoint): THREE.Vector3 {
   if (p.kind === 'device') { const d = devById(S, p.deviceId); if (!d) return V3(0, 0, 0); const f = devFrame3(d); return f.wall ? f.pos.clone().addScaledVector(f.n, 0.012) : f.pos.clone().setY(ceilH(S) - 0.012); }
   if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, clamp(p.z, 0.012, ceilH(S) - 0.012), o.y); }
   if (p.kind === 'floor') return V3(p.x, 0.012, p.y);
+  if (p.kind === 'hole') { const q = ptPos(S, p); return V3(q.x, q.z, q.y); }
   return V3(p.x, ceilH(S) - 0.012, p.y);
 }
 // cables run vertically first when climbing, horizontally first when descending (the length model is horizontal + vertical)
-// on the ceiling a cable follows every Греда it crosses: down its side, along its bottom, up the other side (§8 т. 6)
-function path3(pts: CablePoint[]): THREE.Vector3[] {
+// on the ceiling a cable follows every Греда it crosses: down its side, along its bottom, up the other side (§8 т. 6),
+// except one its Участък has a Пробив through (`segs[i].drill`)
+function path3(pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] {
   const S = app.S; const out: THREE.Vector3[] = []; let prev: THREE.Vector3 | null = null, prevZ = 0;
-  for (const p of pts) {
+  for (const [i, p] of pts.entries()) {
     const q = pt3(p), z = ptPos(S, p).z;
     if (prev && isCeil(S, z) && isCeil(S, prevZ)) {
       const a = { x: prev.x, y: prev.z }, b = { x: q.x, y: q.z }, L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      for (const d of beamDetours(S, a, b)) {
+      for (const d of beamDetours(S, a, b).filter((x) => !segs[i - 1]?.drill?.[x.beam.id])) {
         const h = d.beam.w / 2 / L, y = ceilH(S) - d.beam.depth - 0.012;
         const at = (s: number, yy: number) => V3(a.x + (b.x - a.x) * s, yy, a.y + (b.y - a.y) * s);
         out.push(at(d.s - h, prev.y), at(d.s - h, y), at(d.s + h, y), at(d.s + h, prev.y));
@@ -308,7 +310,7 @@ export function rebuild3D(): void {
     const isSel = sel && sel.kind === 'cable' && sel.id === c.id;
     fadeIf(!lightingCable(S, c));
     const m = fadeL(c.color, isSel ? { emissive: C.acc, emissiveIntensity: 0.45 } : {});
-    const P = path3(c.points); const r = isSel ? 0.016 : 0.011;
+    const P = path3(c.points, c.segments); const r = isSel ? 0.016 : 0.011;
     for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }
     for (const p of P) ball3(T3.gCab, p, r, m);
     if (dots.has(c.id) && P.length > 1) ball3(T3.gCab, P[0]!.clone().lerp(P[1]!, 1 / 3), 0.035, dotMat);
@@ -404,7 +406,7 @@ export function overlay3D(): void {
     const ct = cableType(app.cableType);
     const colour = sectionColour(ct.section);
     const m = mat3('draftCab' + colour, () => new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.85 }));
-    const P = path3(pts); for (let i = 1; i < P.length; i++) seg3(g, P[i - 1]!, P[i]!, 0.014, m); P.forEach((p) => ball3(g, p, 0.02, m));
+    const P = path3(pts, draft.segs); for (let i = 1; i < P.length; i++) seg3(g, P[i - 1]!, P[i]!, 0.014, m); P.forEach((p) => ball3(g, p, 0.02, m));
   }
   if (snap) {
     let pos: THREE.Vector3 | null = null;
@@ -449,6 +451,9 @@ function snapCable3(): Snap | null {
   const S = app.S;
   const dh = hits3([T3.gDev])[0];
   if (dh) { const d = devById(S, dh.object.userData.id); if (d) return { kind: 'device', deviceId: d.id, label: TYPES[d.type].label + ' ' + d.name }; }
+  // a point on an Отвор goes into it (§9 т. 5)
+  const hh = hits3([T3.gStruct])[0], hole = hh?.object.userData.kind === 'hole' ? S.holes.find((o) => o.id === hh.object.userData.id) : undefined;
+  if (hole) return holeSnap(hole);
   const wi = firstWallHit(), tol = zone().snap / dist3PxScale();
   if (wi) {
     const raw = snapOn() ? snapZ(wi.hz) : Math.round(wi.hz * 100) / 100;
@@ -596,7 +601,7 @@ function applyDrag3(d: Drag): void {
       p.wallId = wi.wall.id; p.t = b.t; p.side = wi.side;
       if (!ceil) p.z = b.z !== wi.hz ? b.z : snapOn() ? clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) : Math.round(wi.hz * 100) / 100;
     } else if (p.kind === 'floor') { const f = floorPt(); if (f) { const q = floorPoint(f.x, f.y, tol); p.x = q.x; p.y = q.y; } }
-    else { const cp = ceilPt(); if (cp) { p.x = snapGrid(cp.x); p.y = snapGrid(cp.y); } }
+    else if (p.kind === 'ceiling') { const cp = ceilPt(); if (cp) { p.x = snapGrid(cp.x); p.y = snapGrid(cp.y); } }
   }
 }
 function tap3(): void {
@@ -752,4 +757,11 @@ export function dolly3(f: number): void { const c = T3.controls, cam = T3.camera
 /** Tool switch: the left mouse button and one finger pan with the „Ръка“ tool, rotate otherwise. */
 export function setTool3(pan: boolean): void { if (!T3.ok) return; T3.controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; T3.controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; }
 /** PNG snapshot of the 3D view. */
+/** Where a point (x, y, z) of the Project is in the window in 3D; null behind the camera. */
+export function screen3(x: number, y: number, z: number): { x: number; y: number } | null {
+  if (!T3.ok) return null;
+  const v = V3(x, z, y).project(T3.camera), r = T3.el.getBoundingClientRect();
+  if (v.z > 1) return null;
+  return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+}
 export function snapshot3(): string { T3.renderer.render(T3.scene, T3.camera); return T3.el.toDataURL('image/png'); }

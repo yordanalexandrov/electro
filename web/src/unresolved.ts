@@ -50,10 +50,10 @@ export const UNRESOLVED_FIELDS: Record<UnresolvedField, FieldDef> = {
   curve: { owner: 'breaker', label: 'характеристика', checks: [], text: (v) => String(v), parse: (s) => { const v = s.trim().toUpperCase(); return v === 'B' || v === 'C' ? v : null; } },
   idn: { owner: 'breaker', label: 'I_Δn', checks: ['В4', 'В5', 'В7', 'В10б'], text: (v) => `${v} mA`, parse: positive },
   section: {
-    owner: 'cable', label: 'сечение', checks: ['В1', 'В2', 'В8', 'В10а'], text: (v) => mm2(Number(v)),
+    owner: 'cable', label: 'сечение', checks: ['В1', 'В2', 'В8', 'В10а', 'К7'], text: (v) => mm2(Number(v)),
     parse: (s) => { const v = number(s); return isSection(v) ? v : null; },
   },
-  cores: { owner: 'cable', label: 'брой Жила', checks: ['В10а'], text: (v) => `${v} Жила`, parse: (s) => { const v = number(s); return Number.isInteger(v) && v >= 2 && v <= 5 ? v : null; } },
+  cores: { owner: 'cable', label: 'брой Жила', checks: ['В10а', 'К7'], text: (v) => `${v} Жила`, parse: (s) => { const v = number(s); return Number.isInteger(v) && v >= 2 && v <= 5 ? v : null; } },
   power: {
     owner: 'appliance', label: 'мощност', checks: ['В1', 'В2', 'В3', 'В5', 'В7', 'В9', 'Л6', 'Л19'], text: (v) => `${num(Number(v), 0)} W`,
     parse: (s) => { const v = number(s); return v >= 0 ? v : null; },

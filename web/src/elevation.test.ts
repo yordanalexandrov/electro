@@ -66,7 +66,7 @@ describe('Разгъвката като SVG', () => {
 
   it('draws the Cable being drawn up to the pointer and marks the snapped point', () => {
     const snap = { kind: 'wall' as const, wallId: 'w1', t: 0.75, z: 0.3, side: 1, label: 'стена С1 · h 30 см' };
-    const svg = renderElevation(scene(room(), { draft: { type: 'cable', pts: [{ kind: 'device', deviceId: 'd1' }] }, snap }));
+    const svg = renderElevation(scene(room(), { draft: { type: 'cable', pts: [{ kind: 'device', deviceId: 'd1' }], segs: [] }, snap }));
     expect(tags(svg, 'polyline').find((l) => l.stroke === '#draft')).toMatchObject({ points: '110,240 310,240' });
     expect(tags(svg, 'circle').find((c) => c.r === '8')).toMatchObject({ cx: '310', cy: '240' });
     expect(texts(svg)).toContain('стена С1 · h 30 см');
@@ -76,6 +76,13 @@ describe('Разгъвката като SVG', () => {
 describe('чертане в Разгъвката', () => {
   it('ends a Cable on a device of the wall near the pointer', () => {
     expect(snapFaceCable(room(), face(room()), 1.05, 0.35, opts())).toMatchObject({ kind: 'device', deviceId: 'd1' });
+  });
+
+  it('puts a Cable point in an Отвор of the wall clicked on (§9 т. 5)', () => {
+    const S = room(); S.layout.walls[0]!.material = 'concrete';
+    S.holes.push({ id: 'o1', name: 'О1', host: 'wall', hostId: 'w1', t: 0.5, z: 2.2, dia: 0.05, status: 'existing', reason: '' });
+    expect(snapFaceCable(S, face(S), 2.02, 2.21, opts())).toEqual({ kind: 'hole', holeId: 'o1', label: 'в Отвор О1' });
+    expect(snapFaceCable(S, face(S), 2.5, 2.2, opts())).toMatchObject({ kind: 'wall' });
   });
 
   it('puts a Cable point on the wall at the pointer, on the 10 cm and 5 cm steps, on the face it is seen from', () => {

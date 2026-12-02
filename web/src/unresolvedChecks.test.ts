@@ -56,6 +56,10 @@ function flat(): Project {
   });
   cable('c1', 't', 'l1', 'V1'); cable('c2', 'l1', 'i1', 'V1'); cable('c3', 't', 'k1', 'V2'); cable('c4', 't', 'i3', 'V3'); cable('c5', 'i3', 'l3', 'V3');
   cable('c6', 'k1', 'k2', 'V2'); cable('c7', 'k1', 'k3', 'V2'); cable('c8', 't', 't2', 'V1');
+  // a Кабел through an Отвор of Ø 18 mm in a стоманобетонна стена far off: its outer diameter fills it (К7)
+  P.layout.walls.push({ id: 'w', name: 'С1', x1: 6, y1: -1, x2: 6, y2: 1, th: 0.2, material: 'concrete' });
+  P.holes.push({ id: 'o', name: 'О1', host: 'wall', hostId: 'w', t: 0.5, z: 2.4, dia: 0.018, status: 'existing', reason: '' });
+  P.cables.push({ id: 'c9', name: 'c9', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [{ kind: 'ceiling', x: 5, y: 0 }, { kind: 'hole', holeId: 'o' }, { kind: 'ceiling', x: 7, y: 0 }] });
   return P;
 }
 

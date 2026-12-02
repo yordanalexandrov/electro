@@ -10,6 +10,7 @@ import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
 import { attrs, badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
+import { partitionCrossings } from './obstacles.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
 import { circuitById, circuitColour } from './circuits.ts';
@@ -34,6 +35,8 @@ export interface PlanScene {
   byFinger: boolean;
   /** colour of the Cable being drafted */
   draftColor: string;
+  /** the draft is a way at an obstacle, pointed at on its card (§9 т. 4): drawn dashed */
+  draftDashed?: boolean;
   /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said */
   handle?: number;
   /** the marks of the Проверки by object id (§10 т. 6) */
@@ -245,7 +248,7 @@ export function renderPlan(sc: PlanScene): string {
       for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
     } else if (dr.type === 'cable') {
       const pts = dr.pts.slice(); if (snap) pts.push(snap.kind ? cleanPt(snap) : snap as CablePoint);
-      cable(sc.draftColor, pts, true);
+      cable(sc.draftColor, pts, true, undefined, sc.draftDashed);
     }
   }
   /** A crosshair on the snapped point, with what it snapped to. */
@@ -319,7 +322,7 @@ export function renderPlan(sc: PlanScene): string {
   }
 
   /** A Cable, dashed where it runs on the ceiling and dotted in the floor, with its points; risers are ringed. */
-  function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: Mark, dot = false): void {
+  function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: Mark, dot = false, dashed = false): void {
     const P = pts.map((p) => ptRP(S, p)); const Z = pts.map((p) => ptPos(S, p).z);
     let badgeAt: XY | null = null, dotAt: XY | null = null;
     for (let i = 1; i < P.length; i++) {
@@ -328,8 +331,10 @@ export function renderPlan(sc: PlanScene): string {
       const ceil = isCeil(S, Z[i - 1]!) && isCeil(S, Z[i]!), floor = pts[i - 1]!.kind === 'floor' || pts[i]!.kind === 'floor'; const seg = { x1: sa.x, y1: sa.y, x2: sb.x, y2: sb.y };
       if (mark) { out.push(el('line', { ...seg, stroke: mark.colour, 'stroke-width': 10, 'stroke-opacity': 0.4 })); badgeAt ??= { x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2 }; }
       if (isSel) out.push(el('line', { ...seg, stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
-      out.push(el('line', { ...seg, stroke: color, 'stroke-width': isSel ? 3 : 2.2, 'stroke-dasharray': ceil ? '7 5' : floor ? '2 4' : undefined }));
+      out.push(el('line', { ...seg, stroke: color, 'stroke-width': isSel ? 3 : 2.2, 'stroke-dasharray': dashed ? '5 4' : ceil ? '7 5' : floor ? '2 4' : undefined }));
       dotAt ??= { x: (sa.x * 2 + sb.x) / 3, y: (sa.y * 2 + sb.y) / 3 };
+      // where it passes through a wall of тухла or гипсокартон, there is nothing to choose: the point is marked (§9 т. 4)
+      for (const x of partitionCrossings(S, pts[i - 1]!, pts[i]!)) { const q = toScreen(x.x, x.y); out.push(el('rect', { x: q.x - 3.5, y: q.y - 3.5, width: 7, height: 7, fill: C.dev, stroke: color, 'stroke-width': 1.5, 'data-cross': 'wall' })); }
     }
     for (let i = 0; i < P.length; i++) {
       if (pts[i]!.kind === 'device') continue; const s = toScreen(P[i]!.x, P[i]!.y);

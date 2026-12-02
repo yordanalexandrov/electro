@@ -113,6 +113,16 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 .corner button{height:32px;min-width:32px;padding:0 8px;font-size:12px}
 .toast{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 12px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
 .toast.show{opacity:.92}
+.toast.act{pointer-events:auto}
+.toast button{margin-left:8px;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;padding:0 2px;min-height:0;cursor:pointer}
+/* Избор при препятствие (§9 т. 4) */
+.choice{position:fixed;z-index:60;width:min(340px,calc(100vw - 16px));background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 6px 24px rgba(0,0,0,.18);padding:8px 10px}
+.choice h4{margin:0 0 6px;font-size:13px}
+.choice .opt{display:flex;width:100%;gap:8px;align-items:baseline;text-align:left;margin-top:4px;min-height:36px}
+.choice .opt kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.choice .opt .m{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+.choice .opt.bad{color:var(--bad)}
+.choice .opt.on{border-color:var(--accent)}
 
 aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0;position:relative}
 .tabs{display:flex;border-bottom:1px solid var(--line)}
@@ -292,4 +302,5 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 @media (prefers-reduced-motion: reduce){ aside.side,.toast{transition:none} }
 .seglist{display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 8px;align-items:center;font-size:12px}
 .seglist select{min-width:0;font-size:12px}
+.seglist .full{grid-column:1/-1;padding-left:1.5em}
 .seglist input[type=number]{width:4em;padding:2px 5px}
