@@ -52,6 +52,15 @@ describe('Полетата в „Свойства“ на телефона (§16
     for (const f of ['t1', 't2', 'z1', 'z2', 'x1', 'y1', 'x2', 'y2']) expect(fieldOnPhone('zone', f)).toBe(false);
   });
 
+  it('only shows where an element is and the thickness of a wall', () => {
+    for (const f of ['z', 't', 'side']) expect(fieldOnPhone('device', f)).toBe(false);
+    expect(fieldOnPhone('wall', 'th')).toBe(false);
+  });
+
+  it('changes what an element is: its power, IP and Верига', () => {
+    for (const f of ['name', 'power', 'ip', 'circuitId']) expect(fieldOnPhone('device', f)).toBe(true);
+  });
+
   it('only shows the heights of the points of a Кабел', () => {
     expect(fieldOnPhone('cable', 'pointZ')).toBe(false);
   });

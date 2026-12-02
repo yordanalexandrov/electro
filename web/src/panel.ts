@@ -99,7 +99,7 @@ function renderProps(): void {
     el.innerHTML = `<h3>Стена</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(w.name)}">
       <label>Дължина</label><div class="num">${fmt(wallLen(w))} м</div>
-      <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}"> см</div>
+      <label for="pTh">Дебелина</label><div><input type="number" id="pTh" step="1" min="5" max="60" value="${cm(w.th || WALL_T)}" ${placeOff('wall', 'th')}> см</div>
       <label for="pMat">Материал</label><div class="row"><select id="pMat" ${structureEditableIn(app.mode) ? '' : 'disabled'}>${WallMaterialSchema.options.map((m) => `<option value="${m}" ${m === w.material ? 'selected' : ''}>${WALL_MATERIALS[m]}</option>`).join('')}</select>${structureEditableIn(app.mode) ? '' : toConstruction}</div>
       ${structureEditableIn(app.mode) ? `<label class="geom">Конструкция</label><div class="row geom"><button id="pMarkBeam" title="Греда по оста на стената, колкото нея">Отбележи греда</button><button id="pMarkColumn" title="Колона колкото стената в плана">Отбележи колона</button></div>` : ''}
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
@@ -108,7 +108,7 @@ function renderProps(): void {
       <h4>Разгъвка</h4><button id="elevMini" class="elevmini" title="Отвори голямата Разгъвка" aria-label="Отвори голямата Разгъвка на стената"></button>
       <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
-    $('pTh').onchange = (e) => { pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
+    $('pTh').onchange = (e) => { if (!placeEditable('wall', 'th')) return; pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
     $('pMat').onchange = (e) => setMaterial(w, WallMaterialSchema.parse(val(e)));
     bindToConstruction(el);
     document.getElementById('pMarkBeam')?.addEventListener('click', () => markOnWall(w, 'beam'));
@@ -123,9 +123,9 @@ function renderProps(): void {
     el.innerHTML = `<h3>${esc(deviceLabel(d))}</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(d.name)}">
       <label>Място</label><div>${w ? 'стена ' + esc(w.name) : 'таван'}</div>
-      ${w ? `<label for="pZ">Височина</label><div><input type="number" id="pZ" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(p.z)}"> см от пода</div>
-      <label for="pT">По стената</label><div><input type="number" id="pT" step="0.05" min="0" max="${fmt(wallLen(w))}" value="${(d.t! * wallLen(w)).toFixed(2)}"> м от началото</div>
-      <label>Лице</label><div><button id="pFlip">Обърни към другата страна</button></div>`
+      ${w ? `<label for="pZ">Височина</label><div><input type="number" id="pZ" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(p.z)}" ${placeOff('device', 'z')}> см от пода</div>
+      <label for="pT">По стената</label><div><input type="number" id="pT" step="0.05" min="0" max="${fmt(wallLen(w))}" value="${(d.t! * wallLen(w)).toFixed(2)}" ${placeOff('device', 't')}> м от началото</div>
+      <label>Лице</label><div><button id="pFlip" ${placeOff('device', 'side')}>Обърни към другата страна</button></div>`
       : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
       ${(d.type === 'box' || d.type === 'outlet') && w ? `<label class="geom">Монтаж</label><div class="geom"><button id="pToCeil">Премести на тавана</button></div>` : ''}
       ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}${lampGroupRow(d)}` : ''}
@@ -140,9 +140,9 @@ function renderProps(): void {
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
     $('pName').onchange = (e) => { pushHistory(); d.name = val(e); commit(); };
     if (w) {
-      $('pZ').onchange = (e) => { pushHistory(); d.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit(); };
-      $('pT').onchange = (e) => { pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
-      $('pFlip').onclick = () => { pushHistory(); d.side = -(d.side || 1); commit(); };
+      $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); d.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit(); };
+      $('pT').onchange = (e) => { if (!placeEditable('device', 't')) return; pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
+      $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); d.side = -(d.side || 1); commit(); };
     }
     if (d.type === 'light') {
       $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
@@ -165,7 +165,7 @@ function renderProps(): void {
     const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
     // a Нерешена стойност shows each of its possibilities (§11): the сечение in I_Z, the мощност in the Вид of the Верига
     // the heights of the points are where the Трасе goes: on a phone they are only shown (§16 т. 9)
-    const ptzOff = geometryOff() && !fieldOnPhone('cable', 'pointZ') ? 'disabled' : '';
+    const ptzOff = placeOff('cable', 'pointZ');
     const iz = derivedOver(S, c.id, ['section'], () => cableIZ(c, laid), amps), min = derivedOver(S, c.id, ['power'], () => minSection(S, c), mm2);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
@@ -206,7 +206,7 @@ function renderProps(): void {
     $('pOuter').onchange = (e) => { pushHistory(); const v = numIn(val(e)); if (v > 0) c.outerDia = v; else delete c.outerDia; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
     $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
-    $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v) || (ptzOff && !geometryEditable())) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
+    $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v) || !placeEditable('cable', 'pointZ')) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); reversePoints(c); commit(); };
     const bindSegmentField = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });
     bindSegmentField('segPlace', (i, x) => setSegment(c, i, { place: LayingPlaceSchema.parse(x.value) }));
@@ -222,12 +222,19 @@ function renderProps(): void {
     bindSegmentField('segDrillDia', (i, x) => { const v = numIn(x.value); if (v > 0) setDrill(i, x.dataset.obstacle!, v); });
     $('pDel').onclick = deleteSelected;
     el.querySelectorAll<HTMLInputElement>('.ptz').forEach((inp) => inp.onchange = (e) => {
-      if (ptzOff && !geometryEditable()) { renderSide(); return; }
+      if (!placeEditable('cable', 'pointZ')) return;
       pushHistory(); const p = c.points[+(e.target as HTMLInputElement).dataset.i!]!; if (p.kind === 'wall') p.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit();
     });
   }
 }
 
+/** ` disabled` for a field that says where something is or how big, on a phone (§16 т. 9). */
+const placeOff = (kind: SelKind, field: string): string => (geometryOff() && !fieldOnPhone(kind, field) ? 'disabled' : '');
+/** A change of such a field goes ahead, or it is refused with the toast of the phone and the panel drawn again. */
+function placeEditable(kind: SelKind, field: string): boolean {
+  if (!placeOff(kind, field) || geometryEditable()) return true;
+  renderSide(); return false;
+}
 /** What the properties say on a phone, where the place and the size are only shown (§16 т. 9). */
 const PLACE_READ_ONLY = 'На телефона мястото и размерите само се гледат. Променят се на таблет или компютър.';
 /** „Към Конструкция“: beside what of the Конструкция is only read outside its mode (§8 т. 2). */
@@ -244,12 +251,12 @@ function bindToConstruction(el: HTMLElement): void {
 function structureKit(kind: 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 'zone') {
   const edit = structureEditableIn(app.mode) && !app.readOnly, dis = edit ? '' : 'disabled';
   /** `field` says where the object is or how big: on a phone it is only shown (§16 т. 9). */
-  const placeOff = (field: string) => geometryOff() && !fieldOnPhone(kind, field);
+  const fixed = (field: string) => !!placeOff(kind, field);
   /** the field an input sets, by its id: `pX1` sets `x1` */
   const fieldOf = (fid: string) => fid.slice(1, 2).toLowerCase() + fid.slice(2);
   /** A number field in cm (`k` 100) or as it is (`k` 1). */
-  const numF = (fid: string, label: string, v: number, unit: string, k = 100, step = 1) => `<label for="${fid}">${label}</label><div><input type="number" id="${fid}" step="${step}" value="${Math.round(v * k * 100) / 100}" ${placeOff(fieldOf(fid)) ? 'disabled' : dis}> ${unit}</div>`;
-  const onNum = (fid: string, set: (v: number) => void, k = 100) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { const v = numIn(i.value); if (isNaN(v) || !structureEditable() || (placeOff(fieldOf(fid)) && !geometryEditable())) { renderSide(); return; } pushHistory(); set(v / k); commit(); }; };
+  const numF = (fid: string, label: string, v: number, unit: string, k = 100, step = 1) => `<label for="${fid}">${label}</label><div><input type="number" id="${fid}" step="${step}" value="${Math.round(v * k * 100) / 100}" ${fixed(fieldOf(fid)) ? 'disabled' : dis}> ${unit}</div>`;
+  const onNum = (fid: string, set: (v: number) => void, k = 100) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { const v = numIn(i.value); if (isNaN(v) || !structureEditable() || (fixed(fieldOf(fid)) && !geometryEditable())) { renderSide(); return; } pushHistory(); set(v / k); commit(); }; };
   const onCheck = (fid: string, set: (v: boolean) => void) => { const i = document.getElementById(fid) as HTMLInputElement | null; if (i) i.onchange = () => { if (!structureEditable()) { renderSide(); return; } pushHistory(); set(i.checked); commit(); }; };
   /** `title`, the name of `o` and `fields`; `note` under them while it is edited, `after` below everything. */
   const show = (title: string, o: { name: string }, fields: string, note: string, bind: () => void, after = '') => {
@@ -263,7 +270,7 @@ function structureKit(kind: 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 
     document.getElementById('pDel')?.addEventListener('click', deleteSelected);
     bindToConstruction(el);
   };
-  return { edit, dis, numF, onNum, onCheck, show, placeOff };
+  return { edit, dis, numF, onNum, onCheck, show, fixed };
 }
 
 const HOST_LABEL = { beam: 'Греда', column: 'Колона', wall: 'стена' } as const;
@@ -363,7 +370,7 @@ function segmentPlace(cv: Cavity | null, place: LayingPlace, i: number): string 
  * in „Конструкция“, only read elsewhere, with „Към Конструкция“.
  */
 function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
-  const S = app.S, H = ceilH(S), { edit, dis, numF, onNum, onCheck, show, placeOff } = structureKit(kind);
+  const S = app.S, H = ceilH(S), { edit, dis, numF, onNum, onCheck, show, fixed } = structureKit(kind);
   const insulation = (v: boolean) => `<label for="pIns">Топлоизолация</label><label class="small"><input type="checkbox" id="pIns" ${v ? 'checked' : ''} ${dis}> с вата в кухината</label>`;
   const iz = `<p class="small muted">${esc(IZ_242)}</p>`;
   if (kind === 'ceiling') {
@@ -375,14 +382,14 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
     () => { onNum('pH', (v) => { c.h = clamp(v, 0.5, H); }); onCheck('pIns', (v) => { c.insulation = v; }); }, iz);
   } else if (kind === 'lining') {
     const l = S.linings.find((o) => o.id === id)!, w = wallById(S, l.wallId), L = w ? wallLen(w) : 1;
-    show('Предстенна обшивка', l, `<label>Стена</label><div>${esc(w?.name ?? '?')} · ${l.side > 0 ? 'лице 1' : 'лице 2'}${edit && !placeOff('side') ? ' <button id="pFlipL">Другото лице</button>' : ''}</div>
+    show('Предстенна обшивка', l, `<label>Стена</label><div>${esc(w?.name ?? '?')} · ${l.side > 0 ? 'лице 1' : 'лице 2'}${edit && !fixed('side') ? ' <button id="pFlipL">Другото лице</button>' : ''}</div>
       ${numF('pT1', 'От', l.t1 * L, 'м от началото', 1, 0.05)}${numF('pT2', 'До', l.t2 * L, 'м от началото', 1, 0.05)}
       ${numF('pDepth', 'Кухина', l.depth, 'см', 100, 1)}<label>Височина</label><div class="muted">от пода до тавана</div>
       ${insulation(l.insulation)}`,
     'Кабел в кухината на Обшивката е извън мазилката: излизането от поясите дава само Предупреждение К6. Краищата се влачат в Разгъвката.', () => {
       onNum('pT1', (v) => dragLiningEnd(S, l, 1, v / L), 1); onNum('pT2', (v) => dragLiningEnd(S, l, 2, v / L), 1);
       onNum('pDepth', (v) => { l.depth = Math.max(0.01, v); }); onCheck('pIns', (v) => { l.insulation = v; });
-      document.getElementById('pFlipL')?.addEventListener('click', () => { if (!structureEditable() || (placeOff('side') && !geometryEditable())) return; pushHistory(); l.side = l.side > 0 ? -1 : 1; commit(); });
+      document.getElementById('pFlipL')?.addEventListener('click', () => { if (!structureEditable() || (fixed('side') && !geometryEditable())) return; pushHistory(); l.side = l.side > 0 ? -1 : 1; commit(); });
     }, iz);
   } else {
     const z = S.zones.find((o) => o.id === id)!;
