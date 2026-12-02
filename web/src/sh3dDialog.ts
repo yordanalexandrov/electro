@@ -94,9 +94,11 @@ export function askReimport(): void {
       $('mPreview').innerHTML = '';
       fail(err instanceof Sh3dError ? err.message : 'Файлът не се чете.');
     }
-    $<HTMLButtonElement>('mOk').disabled = !shown;
+    // the level of the first import is not in the file: the app asks, and „Приложи“ waits for the answer (§14 т. 9)
+    const ask = !!shown?.levelMissing && level === undefined;
+    $<HTMLButtonElement>('mOk').disabled = !shown || ask;
     if (!shown) return;
-    $('mPreview').innerHTML = reimportPreviewHtml(shown, linked?.file ?? '');
+    $('mPreview').innerHTML = reimportPreviewHtml(shown, linked?.file ?? '', ask);
     const sel = document.getElementById('mLevel') as HTMLSelectElement | null;
     if (sel) sel.onchange = () => show(sel.value);
   };
@@ -126,14 +128,14 @@ export function askReimport(): void {
 }
 
 /** The preview of a Повторен внос (§14 т. 8–9): the warnings, the level, what the file brings and what it changes. */
-function reimportPreviewHtml(r: Reimport, was: string): string {
+function reimportPreviewHtml(r: Reimport, was: string, ask: boolean): string {
   const c = r.counts;
   const warn = [
     r.otherFile ? `Файлът се казва „${esc(r.project.sh3d!.file)}“, а Проектът е внесен от „${esc(was)}“. Проверете, че е същото жилище.` : '',
     r.levelMissing ? 'Нивото, от което е внесен Проектът, го няма във файла. Изберете ниво.' : '',
   ].filter(Boolean).map((t) => `<p class="small" role="alert"><b>${t}</b></p>`).join('');
   const level = r.levels.length > 1 || r.levelMissing
-    ? `<label for="mLevel">Ниво</label><select id="mLevel">${r.levels.map((l) => `<option value="${esc(l.id)}"${l.id === r.level ? ' selected' : ''}>${esc(l.name || l.id)}</option>`).join('')}</select>`
+    ? `<label for="mLevel">Ниво</label><select id="mLevel">${ask ? '<option value="" selected disabled>изберете…</option>' : ''}${r.levels.map((l) => `<option value="${esc(l.id)}"${!ask && l.id === r.level ? ' selected' : ''}>${esc(l.name || l.id)}</option>`).join('')}</select>`
     : '';
   const rows = r.project.report!.rows;
   return `${warn}<h3 class="sec">Какво се променя</h3><div class="props">${level}

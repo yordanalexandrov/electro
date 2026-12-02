@@ -10,7 +10,7 @@ function objectName(P: Project | null, o: ReportObject, name: string): string {
   const word = d ? TYPES[d.type].label : OBJECT_WORDS[o.kind];
   return `${word} ${esc(name)}`;
 }
-const OBJECT_WORDS: Record<ReportObject['kind'], string> = { device: 'Елемент', cable: 'Кабел', hole: 'Отвор', lining: 'Обшивка', zone: 'Забранена зона' };
+const OBJECT_WORDS: Record<ReportObject['kind'], string> = { device: 'Елемент', cable: 'Кабел', hole: 'Отвор', lining: 'Предстенна обшивка', zone: 'Забранена зона' };
 
 /** What one line of the Доклад от вноса says. */
 export function reportRowText(row: ReportRow, P: Project | null = null): string {
@@ -20,7 +20,7 @@ export function reportRowText(row: ReportRow, P: Project | null = null): string 
   }
   const what = objectName(P, row.object, row.name);
   if (row.kind === 'detached') return `${what}: Откачен, стената му я няма (Л11)`;
-  return `${what}: преместен с ${Math.round(row.by * 100)} см${row.end ? ', в края на по-късата стена' : ''}`;
+  return `${what}: преместен с ${Math.round(row.by * 100)} см${row.end ? ', в края на стената' : ''}`;
 }
 
 /** One line of the Доклад as in the preview: text only. */
@@ -29,12 +29,12 @@ export function reportRowHtml(row: ReportRow, P: Project | null = null): string 
 }
 
 /**
- * One line of the Доклад in the properties of the Project (§14 т. 18): the object it is about leads to it
- * (`data-report-go`), and the box marks the line as reviewed (`data-report-seen`), both by the index `i`.
+ * One line of the Доклад in the properties of the Project (§14 т. 18): it leads to its object, or for a door
+ * no wall took to its place in the Plan (`data-report-go`), and the box marks the line as reviewed (`data-report-seen`), both by the index `i`.
  */
 export function reportRowLive(P: Project, row: ReportRow, i: number): string {
   const text = reportRowText(row, P);
-  const body = row.kind === 'unattached' ? text : `<button class="link" data-report-go="${i}" title="Покажи обекта">${text}</button>`;
+  const body = `<button class="link" data-report-go="${i}" title="${row.kind === 'unattached' ? 'Покажи мястото в Плана' : 'Покажи обекта'}">${text}</button>`;
   return `<li class="${row.reviewed ? 'muted' : ''}"><input type="checkbox" data-report-seen="${i}"${row.reviewed ? ' checked' : ''} title="Прегледан" aria-label="Прегледан ред">${body}</li>`;
 }
 

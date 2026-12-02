@@ -63,10 +63,12 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
   const byFresh = new Map(pairs.map(([o, n]) => [n, o]));
   const finalId = new Map<string, string>();
   let wallSeq = Math.max(N.seq.wall ?? 0, P.layout.walls.length);
+  const names = new Set(olds.map((w) => w.name));
+  const newName = () => { let n: string; do n = `С${++wallSeq}`; while (names.has(n)); names.add(n); return n; };
   const walls: Wall[] = fresh.layout.walls.map((w) => {
     const o = byFresh.get(w);
     const { id: _, name: __, material: ___, ...geo } = w;
-    const out: Wall = o ? { ...geo, id: o.id, name: o.name, material: o.material } : { ...geo, id: freshId('w', taken), name: `С${++wallSeq}`, material: w.material };
+    const out: Wall = o ? { ...geo, id: o.id, name: o.name, material: o.material } : { ...geo, id: freshId('w', taken), name: newName(), material: w.material };
     finalId.set(w.id, out.id);
     return out;
   });
@@ -135,7 +137,7 @@ function relink(P: Project, fresh: Project): { project: Project; changes: NonNul
 
   N.sh3d = { ...fresh.sh3d!, origin: P.sh3d?.origin ?? fresh.sh3d!.origin };
   const changes = {
-    added: walls.length - matches.size, moved: moved.size, removed: [...removed].filter((id) => P.layout.walls.some((w) => w.id === id)).length,
+    added: walls.length - matches.size, moved: [...moved].filter((id) => P.layout.walls.some((w) => w.id === id)).length, removed: [...removed].filter((id) => P.layout.walls.some((w) => w.id === id)).length,
     devices: devices.size, cables, detached: detached.length,
   };
   N.report = { ...fresh.report!, counts: { ...fresh.report!.counts, changes }, rows: [...fresh.report!.rows, ...rows] };

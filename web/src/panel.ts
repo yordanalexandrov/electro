@@ -17,7 +17,8 @@ import { app, geometryOff } from './state.ts';
 import { noteSelection, setSheet } from './layout.ts';
 import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
-import { focusSel, openElevation, rebuild, render, setMode, toast, updateUI } from './ui.ts';
+import { focusSel, openElevation, rebuild, render, setMode, setView, toast, updateUI } from './ui.ts';
+import { center2D } from './view2d.ts';
 import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
 import { cableShown, projectShown } from './shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
@@ -550,7 +551,9 @@ function bindSh3d(el: HTMLElement): void {
   const rows = app.S.report?.rows ?? [];
   el.querySelectorAll<HTMLButtonElement>('[data-report-go]').forEach((b) => b.onclick = () => {
     const row = rows[+b.dataset.reportGo!];
-    if (!row || row.kind === 'unattached') return;
+    if (!row) return;
+    // a door no wall took has no object: its place in the Plan
+    if (row.kind === 'unattached') { setView('2d'); center2D(row.x, row.y); return; }
     app.sel = { kind: row.object.kind, id: row.object.id }; commit();
     // a selection of an object that is gone is dropped by the panel
     if (!app.sel) { toast('Обектът вече го няма.'); return; }
