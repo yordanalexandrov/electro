@@ -22,6 +22,7 @@ import { $, clamp, cm, fmt } from './util.ts';
 import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
 import { unresolvedDots } from './unresolved.ts';
 import { lightingCable, lightingDevice } from './lighting.ts';
+import { cableCircuitColour } from './circuits.ts';
 
 /** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
 interface Label3 { el: HTMLDivElement; pos: THREE.Vector3; badge?: boolean }
@@ -310,7 +311,7 @@ export function rebuild3D(): void {
   for (const c of S.cables) {
     const isSel = sel && sel.kind === 'cable' && sel.id === c.id;
     fadeIf(!lightingCable(S, c), c.id);
-    const m = fadeL(c.color, isSel ? { emissive: C.acc, emissiveIntensity: 0.45 } : {});
+    const m = fadeL(app.planColor === 'circuit' ? cableCircuitColour(S, c, C.muted) : c.color, isSel ? { emissive: C.acc, emissiveIntensity: 0.45 } : {});
     const P = path3(c.points, c.segments); const r = isSel ? 0.016 : 0.011;
     for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }
     for (const p of P) ball3(T3.gCab, p, r, m);

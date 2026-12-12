@@ -47,6 +47,18 @@ describe('Разгъвката като SVG', () => {
     expect(texts(svg)).toEqual(expect.arrayContaining(['К1', '30 см']));
   });
 
+  it('draws a Cable „по Верига“ in the colour of its Верига, and one without a Верига muted', () => {
+    const p = room();
+    p.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null, color: '#e6194b' });
+    const at = (t: number) => ({ kind: 'wall' as const, wallId: 'w1', t, side: 1 as const, z: 1 });
+    const cable = (id: string, circuitId: string | null) => ({ id, name: id, kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId, points: [at(0.2), at(0.8)] });
+    p.cables.push(cable('Каб1', 'V1'), cable('Каб2', null));
+    const strokes = (over: Partial<ElevScene>) => tags(renderElevation(scene(p, over)), 'polyline').map((l) => l.stroke);
+    expect(strokes({ byCircuit: true })).toEqual(expect.arrayContaining(['#e6194b', '#muted']));
+    expect(strokes({ byCircuit: true })).not.toContain('#cab');
+    expect(strokes({})).toContain('#cab');
+  });
+
   it('seen from the other face, the wall runs from right to left', () => {
     const svg = renderElevation(scene(room(), { side: -1 }));
     expect(tags(svg, 'circle').find((c) => c.r === '6')).toMatchObject({ cx: '310', cy: '240' });

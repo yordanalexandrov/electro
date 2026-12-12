@@ -15,7 +15,8 @@ import { circuitProtection, protectionVerdict } from './validate.ts';
 import { devById } from './geometry.ts';
 import { commit, editable, pushHistory, savePref } from './model.ts';
 import { app } from './state.ts';
-import { closeModal, openModal, render, setView } from './ui.ts';
+import { closeModal, openModal, rebuild, setView } from './ui.ts';
+import { renderSide } from './panel.ts';
 import { $, esc, numIn } from './util.ts';
 import { unresolvedControl } from './unresolvedPanel.ts';
 
@@ -23,10 +24,10 @@ export function renderBoards(): void {
   const S = app.S, el = $('tab-boards');
   const panels = S.devices.filter((d) => d.type === 'panel');
   const by = (v: 'section' | 'circuit', label: string) => `<button data-color="${v}" class="${app.planColor === v ? 'on' : ''}" aria-pressed="${app.planColor === v}">${label}</button>`;
-  el.innerHTML = `<div class="row seg"><span class="small muted">Цвят на плана</span>${by('section', 'по сечение')}${by('circuit', 'по Верига')}</div>
+  el.innerHTML = `<div class="row seg"><span class="small muted">Кабели</span>${by('section', 'по сечение')}${by('circuit', 'по Верига')}</div>
     ${panels.map(panelTree).join('') || '<p class="small muted">Няма Табло. Сложете го с инструмента „Табло“ върху стена.</p>'}
     <p class="small muted">„+“ добавя Апарат под реда (под автомат или RCBO: Верига), „↳“ го мести под друг, а „✕“ го изтрива с всичко под него. Кабелите на изтрита Верига остават без Верига. Избраната Верига се оцветява на плана.</p>`;
-  el.querySelectorAll<HTMLElement>('[data-color]').forEach((b) => b.onclick = () => { app.planColor = b.dataset.color === 'circuit' ? 'circuit' : 'section'; savePref(); renderBoards(); render(); });
+  el.querySelectorAll<HTMLElement>('[data-color]').forEach((b) => b.onclick = () => { app.planColor = b.dataset.color === 'circuit' ? 'circuit' : 'section'; savePref(); rebuild(); renderSide(); });
   el.querySelectorAll<HTMLElement>('[data-node]').forEach((row) => {
     const node = parseNode(row.dataset.node!);
     row.onclick = () => { if (node.kind !== 'panel') { app.sel = { kind: node.kind, id: node.id }; commit(); } };

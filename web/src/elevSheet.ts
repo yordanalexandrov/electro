@@ -106,6 +106,6 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
       if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
     },
-    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown() }) : ''),
+    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown(), byCircuit: app.planColor === 'circuit' }) : ''),
   };
 }

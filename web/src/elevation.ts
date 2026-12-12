@@ -17,6 +17,7 @@ import { badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
 import { markColour, type C } from './theme.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
+import { cableCircuitColour } from './circuits.ts';
 import { lightingCable, lightingDevice } from './lighting.ts';
 import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from './structure.ts';
 
@@ -388,6 +389,8 @@ export interface ElevScene {
   draftDashed?: boolean;
   /** the size of a handle as it is seen, px: by the last pointer (§16 т. 3); 8 unless said, 0 for none (a phone, §16 т. 9) */
   handle?: number;
+  /** „Цвят на Кабелите“ is „по Верига“ (§6 т. 6); else each Cable is in its own colour */
+  byCircuit?: boolean;
   /** the marks of the Проверки by object id (§10 т. 6) */
   marks?: Map<string, CheckMark>;
   /** the text in the badge of a mark by object id, instead of its sign: the number of the mark in the Пакет („Е1“, „Н1“, §13 т. 2) */
@@ -465,7 +468,7 @@ export function renderElevation(sc: ElevScene): string {
   if (fade) out.push('<g opacity="0.3">');
   // in „Осветление“ what is not lighting fades (§7 т. 4)
   const faded = (dim: boolean, draw: () => void) => { const on = sc.mode === 'lighting' && dim; if (on) out.push('<g opacity="0.3">'); draw(); if (on) out.push('</g>'); };
-  for (const c of S.cables) faded(!lightingCable(S, c), () => cable(c.id, c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
+  for (const c of S.cables) faded(!lightingCable(S, c), () => cable(c.id, sc.byCircuit ? cableCircuitColour(S, c, C.muted) : c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   // what is on the other face shows faintly, as seen through the wall
   for (const o of faceDevices(S, f)) faded(!lightingDevice(o.d), () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
   if (fade) out.push('</g>');
