@@ -13,7 +13,7 @@ import { attrs, badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts
 import { partitionCrossings } from './obstacles.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark } from './validate.ts';
-import { circuitById, circuitColour } from './circuits.ts';
+import { cableCircuitColour } from './circuits.ts';
 import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from './lighting.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
@@ -45,7 +45,7 @@ export interface PlanScene {
   markLabels?: Map<string, string>;
   /** the objects with a yellow dot: a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;
-  /** „Цвят на плана“ (§6 т. 6): by the сечение of the Cable or by its Верига; absent, each Cable in its own colour */
+  /** „Цвят на Кабелите“ (§6 т. 6): by the сечение of the Cable or by its Верига; absent, each Cable in its own colour */
   colorBy?: 'section' | 'circuit';
   /** the layer of the zones 0/1/2 in the баня (§10 т. 7) */
   bathZones?: boolean;
@@ -134,8 +134,7 @@ export function renderPlan(sc: PlanScene): string {
   // in „Осветление“ what is not a lamp or a ключ fades (§7 т. 4)
   const lighting = sc.mode === 'lighting';
   for (const c of S.cables) {
-    const circuit = circuitById(S, c.circuitId);
-    const color = byCircuit ? (circuit ? circuitColour(S, circuit) : C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
+    const color = byCircuit ? cableCircuitColour(S, c, C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
     faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
   }
   for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));

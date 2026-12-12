@@ -79,7 +79,7 @@ export const app = {
   ortho: true,
   xray: false,
   showLabels: true,
-  /** „Цвят на плана“ (§6 т. 6): по сечение (the type of the Cable) or по Верига */
+  /** „Цвят на Кабелите“ (§6 т. 6): по сечение (the type of the Cable) or по Верига */
   planColor: 'section' as 'section' | 'circuit',
   /** the row of the tree of a Табло whose „↳“ is open, picking where it goes */
   moving: null as { kind: 'breaker' | 'circuit'; id: string } | null,

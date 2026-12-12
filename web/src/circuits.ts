@@ -358,6 +358,11 @@ export function circuitColour(_P: Project, c: Circuit): string {
   let h = 0; for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return CIRCUIT_PALETTE[h % CIRCUIT_PALETTE.length]!;
 }
+/** The colour of a Cable „по Верига“, the same in the Plan, the Разгъвка and 3D; `none` is for one without a Верига. */
+export function cableCircuitColour(P: Project, c: { circuitId: string | null }, none: string): string {
+  const circuit = circuitById(P, c.circuitId);
+  return circuit ? circuitColour(P, circuit) : none;
+}
 /** The colour a new Верига gets: the first of the palette no Верига has, else the next round. */
 export function freeCircuitColour(P: Project): string {
   const used = P.circuits.map((c) => circuitColour(P, c));
