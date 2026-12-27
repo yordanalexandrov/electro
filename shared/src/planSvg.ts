@@ -8,6 +8,7 @@ import { devRP, isCeil, polyCentroid, ptPos, ptRP, roomArea, roomName, wallById,
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
+import { planPath } from './planPath.ts';
 import { attrs, badge as badgeSvg, el, num, text, unresolvedDot, type TextStyle } from './svg.ts';
 import { boxAt, patched, Tags, textBox } from './tags.ts';
 import { partitionCrossings } from './obstacles.ts';
@@ -153,7 +154,7 @@ export function renderPlan(sc: PlanScene): string {
   for (const c of S.cables) {
     const color = byCircuit ? cableCircuitColour(S, c, C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
     faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
-    tags?.lines.push({ name: c.name || c.id, colour: color, lines: [c.points.map((p) => { const q = ptRP(S, p); return toScreen(q.x, q.y); })] });
+    tags?.lines.push({ name: c.name || c.id, colour: color, lines: [planPath(S, c.points).map((q) => toScreen(q.x, q.y))] });
   }
   for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   groups();
@@ -355,7 +356,7 @@ export function renderPlan(sc: PlanScene): string {
 
   /** A Cable, dashed where it runs on the ceiling and dotted in the floor, with its points; risers are ringed. */
   function cable(color: string, pts: CablePoint[], isSel: boolean, mark?: Mark, dot = false, dashed = false): void {
-    const P = pts.map((p) => ptRP(S, p)); const Z = pts.map((p) => ptPos(S, p).z);
+    const P = planPath(S, pts); const Z = pts.map((p) => ptPos(S, p).z);
     let badgeAt: XY | null = null, dotAt: XY | null = null;
     for (let i = 1; i < P.length; i++) {
       const sa = toScreen(P[i - 1]!.x, P[i - 1]!.y), sb = toScreen(P[i]!.x, P[i]!.y);
@@ -368,13 +369,19 @@ export function renderPlan(sc: PlanScene): string {
       // where it passes through a wall of тухла or гипсокартон, there is nothing to choose: the point is marked (§9 т. 4)
       for (const x of partitionCrossings(S, pts[i - 1]!, pts[i]!)) { const q = toScreen(x.x, x.y); out.push(el('rect', { x: q.x - 3.5, y: q.y - 3.5, width: 7, height: 7, fill: C.dev, stroke: color, 'stroke-width': 1.5, 'data-cross': 'wall' })); }
     }
+    // at a corner of two walls several points are in one place: a riser is seen before the others, and a height is written once
+    const at = P.map((p) => toScreen(p.x, p.y)), place = at.map((s) => num(s.x) + ',' + num(s.y)), written = new Set<string>();
+    const riser = pts.map((p, i) => p.kind !== 'device' && ((i > 0 && Math.abs(Z[i - 1]! - Z[i]!) > CEIL_EPS) || (i < P.length - 1 && Math.abs(Z[i + 1]! - Z[i]!) > CEIL_EPS)));
+    const risers = new Set(place.filter((_, i) => riser[i]));
     for (let i = 0; i < P.length; i++) {
-      if (pts[i]!.kind === 'device') continue; const s = toScreen(P[i]!.x, P[i]!.y);
-      const riser = (i > 0 && Math.abs(Z[i - 1]! - Z[i]!) > CEIL_EPS) || (i < P.length - 1 && Math.abs(Z[i + 1]! - Z[i]!) > CEIL_EPS);
-      // the points of the selected Cable are its handles
-      out.push(el('circle', { cx: s.x, cy: s.y, r: isSel ? Math.max(hs / 2, riser ? 5 : 3) : riser ? 5 : 3, fill: C.dev, stroke: color, 'stroke-width': riser ? 2 : 1.5 }));
-      if (riser) out.push(el('circle', { cx: s.x, cy: s.y, r: 1.5, fill: color }));
-      if (isSel && view.s >= 45 && !isCeil(S, Z[i]!)) out.push(text(s.x + 6, s.y - 4, String(cm(Z[i]!)), { fill: C.muted, size: 10, family: C.mono, align: 'left', base: 'bottom' }));
+      if (pts[i]!.kind === 'device') continue; const s = at[i]!, up = riser[i]!;
+      if (up || !risers.has(place[i]!)) {
+        // the points of the selected Cable are its handles
+        out.push(el('circle', { cx: s.x, cy: s.y, r: isSel ? Math.max(hs / 2, up ? 5 : 3) : up ? 5 : 3, fill: C.dev, stroke: color, 'stroke-width': up ? 2 : 1.5 }));
+        if (up) out.push(el('circle', { cx: s.x, cy: s.y, r: 1.5, fill: color }));
+      }
+      const height = String(cm(Z[i]!)), key = place[i] + ' ' + height;
+      if (isSel && view.s >= 45 && !isCeil(S, Z[i]!) && !written.has(key)) { written.add(key); out.push(text(s.x + 6, s.y - 4, height, { fill: C.muted, size: 10, family: C.mono, align: 'left', base: 'bottom' })); }
     }
     if (mark && badgeAt) badge(badgeAt.x, badgeAt.y, mark);
     if (dot && dotAt) out.push(unresolvedDot(dotAt.x, dotAt.y, C.fg));

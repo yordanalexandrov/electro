@@ -18,8 +18,9 @@ import { cableTypeLabel } from '@electro/shared/constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
 import { renderElevation, roomWalls, type RoomWall } from '@electro/shared/elevation.ts';
 import { deviceLabel, symbolKey } from '@electro/shared/frames.ts';
-import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, isCeil, ptRP, roomName, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
+import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, isCeil, roomName, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
+import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan, type PlanScene } from '@electro/shared/planSvg.ts';
 import { el, num, text } from '@electro/shared/svg.ts';
 import { PRINT_INK as INK } from './theme.ts';
@@ -159,7 +160,7 @@ function extent(S: Project): Extent {
   for (const w of S.layout.walls) { add(w.x1, w.y1); add(w.x2, w.y2); }
   for (const r of S.layout.rooms) for (const [x, y] of r.pts) add(x, y);
   for (const d of S.devices) { const p = devRP(S, d); add(p.x, p.y); }
-  for (const c of S.cables) for (const pt of c.points) { const p = ptRP(S, pt); add(p.x, p.y); }
+  for (const c of S.cables) for (const p of planPath(S, c.points)) add(p.x, p.y);
   if (!xs.length) return { x0: 0, y0: 0, x1: 4, y1: 3 };
   return { x0: Math.min(...xs) - PAD, y0: Math.min(...ys) - PAD, x1: Math.max(...xs) + PAD, y1: Math.max(...ys) + PAD };
 }
