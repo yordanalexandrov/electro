@@ -99,6 +99,18 @@ export function linkMember(P: Project, ref: KeyRef, memberId: string): LinkResul
   return out;
 }
 
+/** Puts the Клавиш `ref` in a група, out of the one it was in, or in none. The групи left empty are for `pruneGroups`. */
+export function setKeyGroup(P: Project, ref: KeyRef, groupId: string | null): void {
+  const k = keyAt(P, ref); if (k) k.key.group = groupId;
+}
+/** Puts a lamp or a Извод in a група, out of the one it was in, or in none. The групи left empty are for `pruneGroups`. */
+export function setMemberGroup(P: Project, memberId: string, groupId: string | null): void {
+  const d = P.devices.find((x) => x.id === memberId); if (d && isMember(d)) d.group = groupId;
+}
+export function renameGroup(P: Project, groupId: string, name: string): void {
+  const g = groupById(P, groupId); if (g) g.name = name.trim();
+}
+
 /** Drops the групи with neither a lamp nor a Клавиш: nothing points at them any more. */
 export function pruneGroups(P: Project): void {
   const used = new Set<string>();
