@@ -37,7 +37,7 @@ export const MARGIN = 0.05;
 /** How much of a участък has to be inside a Колона or a зона to cross it, m. */
 export const INSIDE = 0.01;
 
-export const lerp = (a: XYZ, b: XYZ, s: number): XYZ => ({ x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, z: a.z + (b.z - a.z) * s });
+const lerp = (a: XYZ, b: XYZ, s: number): XYZ => ({ x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, z: a.z + (b.z - a.z) * s });
 
 /** A point of a Трасе on the face of a wall: its own, or its device's. */
 export interface OnFace { wall: Wall; t: number; side: 1 | -1 }
@@ -52,7 +52,7 @@ export function facePos(P: Project, p: CablePoint): XYZ {
   return f ? { ...wallOff(f.wall, f.t, f.side, 0), z: q.z } : q;
 }
 /** The host of an Отвор a point is in. */
-export const holeHost = (P: Project, p: CablePoint): string | undefined => (p.kind === 'hole' ? holeById(P, p.holeId)?.hostId : undefined);
+const holeHost = (P: Project, p: CablePoint): string | undefined => (p.kind === 'hole' ? holeById(P, p.holeId)?.hostId : undefined);
 
 /** Which surface a участък runs on: the ceiling, the floor, one face of one wall, or none of them. */
 type Level = { on: 'ceiling' } | { on: 'floor' } | { on: 'face'; wall: Wall; side: 1 | -1 } | { on: 'other' };
