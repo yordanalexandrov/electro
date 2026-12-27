@@ -3,9 +3,9 @@
 // that Excel and LibreOffice open it with the Cyrillic right. The rows are not rounded: only the sum of a Позиция is.
 import type { Project } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
-import { bomItems, byPosition, panelTitle, unresolvedWordsIn, type BomItem } from './bom.ts';
-import { circuitById, circuitLabel } from './circuits.ts';
-import { roomName } from './geometry.ts';
+import { bomItems, byPosition, panelTitle, unresolvedWordsIn, type BomItem } from '@electro/shared/bom.ts';
+import { circuitById, circuitLabel } from '@electro/shared/circuits.ts';
+import { roomName } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
 
 export const CSV_COLUMNS = ['ключ', 'позиция', 'мярка', 'количество', 'стая', 'верига', 'нерешено', 'откъде'] as const;

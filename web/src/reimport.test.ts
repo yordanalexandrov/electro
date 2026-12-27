@@ -3,10 +3,11 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { Device, Project } from '@electro/shared';
 import { importSh3d } from './sh3d.ts';
-import { mostWallsUnmatched, pruneGoneWalls, reimportSh3d } from './reimport.ts';
-import { validate } from './validate.ts';
+import { pruneGoneWalls } from '@electro/shared/detached.ts';
+import { mostWallsUnmatched, reimportSh3d } from './reimport.ts';
+import { validate } from '@electro/shared/validate.ts';
 import { acceptSuggestion, applianceOf, declineSuggestion } from './suggest.ts';
-import { devPos } from './geometry.ts';
+import { devPos } from '@electro/shared/geometry.ts';
 
 /** A .sh3d as Sweet Home 3D writes it: a ZIP with `Home.xml` in it. */
 function sh3d(body: string, version = 7400, H = 250): Uint8Array {
@@ -298,8 +299,6 @@ describe('предложения за Уред (§14 т. 16)', () => {
   const piece = (name: string, x: number, y: number, id: string, depth = 60) =>
     `<pieceOfFurniture id="${id}" name="${name}" x="${x}" y="${y}" elevation="0" angle="0" width="60" depth="${depth}" height="85"/>`;
   const WASHER = piece('Пералня', 200, 230, 'pf-washer');
-  let n = 0;
-  const uid = (p: string) => `${p}-new${++n}`;
 
   it('comes with the first import for a мебел with a known name, and nothing is made by itself', () => {
     const P = first(A + B + C + D + WASHER + piece('Легло', 300, 400, 'pf-bed', 200));
@@ -311,7 +310,7 @@ describe('предложения за Уред (§14 т. 16)', () => {
   it('„на собствен контакт“ makes a Рамка with a гнездо on the wall behind the мебел, with the Уред, which remembers its мебел', () => {
     const P = first(A + B + C + D + WASHER);
     const row = P.report!.rows[0]!;
-    expect(acceptSuggestion(P, row, uid)).toBe(true);
+    expect(acceptSuggestion(P, row)).toBe(true);
     const [d] = P.devices;
     expect(d).toMatchObject({ type: 'frame', wallId: 'w1', t: 0.25, side: 1, z: 1.1, ip: 'IP44' });
     const a = P.appliances[0]!;
@@ -324,7 +323,7 @@ describe('предложения за Уред (§14 т. 16)', () => {
 
   it('„директно“ makes a Извод за кабел at the height of the template', () => {
     const P = first(A + B + C + D + piece('Бойлер', 450, 230, 'pf-boiler', 40));
-    acceptSuggestion(P, P.report!.rows[0]!, uid);
+    acceptSuggestion(P, P.report!.rows[0]!);
     expect(P.devices[0]).toMatchObject({ type: 'outlet', wallId: 'w1', t: 0.875, z: 1.8, ip: 'IP44', appliance: P.appliances[0]!.id });
     expect(P.appliances[0]).toMatchObject({ template: 'boiler' });
   });
@@ -332,7 +331,7 @@ describe('предложения за Уред (§14 т. 16)', () => {
   it('a хладилник gets a Рамка with a гнездо, without a Уред', () => {
     const P = first(A + B + C + D + piece('Хладилник', 200, 230, 'pf-fridge'));
     expect(P.report!.rows[0]).toMatchObject({ template: null });
-    acceptSuggestion(P, P.report!.rows[0]!, uid);
+    acceptSuggestion(P, P.report!.rows[0]!);
     expect(P.devices[0]).toMatchObject({ type: 'frame', z: 0.3, modules: [{ kind: 'socket' }] });
     expect(P.appliances).toEqual([]);
   });
@@ -347,7 +346,7 @@ describe('предложения за Уред (§14 т. 16)', () => {
 
   it('has a row when the мебел of a Уред moved or is gone; the Уред stays', () => {
     const P = first(A + B + C + D + WASHER);
-    acceptSuggestion(P, P.report!.rows[0]!, uid);
+    acceptSuggestion(P, P.report!.rows[0]!);
     const d = P.devices[0]!;
     const movedOn = reimport(P, A + B + C + D + piece('Пералня', 300, 230, 'pf-washer')).project;
     expect(movedOn.report!.rows).toEqual([{ kind: 'furniture', object: { kind: 'device', id: d.id }, name: 'Пералня', by: 1, reviewed: false }]);
@@ -373,7 +372,7 @@ describe('предложения за Уред (§14 т. 16)', () => {
     const P = first(A + B + C + D + room('Стая 3', [[100, 200], [500, 200], [500, 500], [100, 500]]) + piece('Душ кабина', 300, 300, 'pf-shower'));
     const row = P.report!.rows.find((r) => r.kind === 'roomKind')!;
     expect(row).toMatchObject({ suggest: 'bathroom', object: { kind: 'room', id: 'r1' } });
-    acceptSuggestion(P, row, uid);
+    acceptSuggestion(P, row);
     expect(P.layout.rooms[0]!.kind).toBe('bathroom');
   });
 });

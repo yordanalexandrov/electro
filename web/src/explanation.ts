@@ -1,15 +1,14 @@
 // Обяснение next to a computed value (spec #27, §15 т. 1–3): ⓘ by the value,
 // a click or tap unfolds the derivation under it in the current panel, and
 // „Повече…“ leads to the place in the Ръководство. Hovering shows only `title`.
-import { num, type Derivation, type Derived, type Source } from '@electro/shared';
+import { num, SOURCE_KINDS, type Derivation, type Derived } from '@electro/shared';
+import type { Explained } from '@electro/shared/explained.ts';
 import { esc } from './util.ts';
-
-const SOURCE_KIND: Record<Source['kind'], string> = { field: 'поле', setting: 'настройка', standard: 'стандарт', calc: 'изчислено' };
 
 /** The unfolded Обяснение: the formula, the current numbers, the source of each input and „Повече…“. */
 export function explanationHtml(d: Derivation): string {
   return `<div class="formula">${esc(d.formula)}</div><div class="calc num">${esc(d.calc)}</div>
-    <dl>${d.inputs.map((i) => `<dt>${esc(i.name)} <span class="num">${esc(i.value)}</span></dt><dd>${esc(SOURCE_KIND[i.source.kind])}: ${esc(i.source.label)}</dd>`).join('')}</dl>
+    <dl>${d.inputs.map((i) => `<dt>${esc(i.name)} <span class="num">${esc(i.value)}</span></dt><dd>${esc(SOURCE_KINDS[i.source.kind])}: ${esc(i.source.label)}</dd>`).join('')}</dl>
     <a href="#" data-guide="${esc(d.guide)}">Повече…</a>`;
 }
 
@@ -30,9 +29,9 @@ export function calcRow(key: string, label: string, v: Derived<number>, unit = '
     <div class="explain full" ${body(key)}>${explanationHtml(v.derivation)}</div>`;
 }
 
-/** A row of a `.props` grid for a value that is not a number (a Вид, a Верига): `text` is the value as shown. */
-export function textRow(key: string, label: string, text: string, d: Derivation): string {
-  return `<div>${info(key, d, label)}</div><div>${esc(text)}</div>
+/** A row of a `.props` grid for a computed value of an object. */
+export function explainedRow(key: string, { label, text, numeric, derivation: d }: Explained): string {
+  return `<div>${info(key, d, label)}</div><div${numeric ? ' class="num"' : ''}>${esc(text)}</div>
     <div class="explain full" ${body(key)}>${explanationHtml(d)}</div>`;
 }
 

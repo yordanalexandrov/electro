@@ -1,12 +1,13 @@
 // The stage of the 2D sheets, the План (planSheet.ts) and the Разгъвка (elevSheet.ts):
 // pan, zoom and pinch, press, drag and hover, in screen px. What a world point means,
 // and what snaps, taps, drags and draws there, is the sheet's.
-import { cableType, sectionColour } from './constants.ts';
-import { frameOf, type Frame } from './elevation.ts';
+import { sectionColour } from '@electro/shared/constants.ts';
+import { cableType } from './constants.ts';
+import { frameOf, type Frame } from '@electro/shared/elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
-import type { XY } from './geometry.ts';
+import type { XY } from '@electro/shared/geometry.ts';
 import { activateKey, addColumn, addDevice, addHole, addRoomCeiling, commit, linkActiveKey, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
-import { roomById, wallById } from './geometry.ts';
+import { roomById, wallById } from '@electro/shared/geometry.ts';
 import { planSheet } from './planSheet.ts';
 import { frontSheet } from './frontSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
@@ -19,7 +20,8 @@ import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './to
 import { rebuild, renderPointer, toast } from './ui.ts';
 import { cableSnap3 } from './view3d.ts';
 import { closeWhich, offerWhich } from './which.ts';
-import { $, clamp } from './util.ts';
+import { clamp } from '@electro/shared/util.ts';
+import { $ } from './util.ts';
 
 /** The Plan's box on the stage: it takes the pointer, and its size is the drawing's. */
 export let planEl: HTMLElement;

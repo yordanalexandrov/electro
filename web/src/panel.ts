@@ -1,16 +1,18 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type Hole, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
-import { cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
-import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
-import { frameOf, renderElevation } from './elevation.ts';
-import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
-import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
+import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
+import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { changeDevice, moveDevice } from '@electro/shared/devices.ts';
+import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
+import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
+import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
+import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable, uid } from './model.ts';
-import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from './cavityChecks.ts';
-import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from './cavity.ts';
-import { isStructureKind, structureEditableIn } from './structure.ts';
+import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
+import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from '@electro/shared/cavityChecks.ts';
+import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from '@electro/shared/cavity.ts';
+import { isStructureKind, structureEditableIn } from '@electro/shared/structure.ts';
 import { fmtDate, originText } from './origin.ts';
+import { bindReview, reviewHtml } from './proposal.ts';
 import { changesHtml, oldFileNoteHtml, originWarningHtml, reportRowHtml, reportRowLive, rowTarget } from './report.ts';
 import { acceptSuggestion, declineSuggestion } from './suggest.ts';
 import { askReimport, detachSh3d, undoImport } from './sh3dDialog.ts';
@@ -20,21 +22,25 @@ import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
 import { focusSel, openElevation, rebuild, render, setMode, setView, toast, updateUI } from './ui.ts';
 import { center2D } from './view2d.ts';
-import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
-import { cableShown, projectShown } from './shown.ts';
+import { clamp, cm, fmt } from '@electro/shared/util.ts';
+import { $, esc, numIn } from './util.ts';
+import { cableExplained, holeExplained } from '@electro/shared/explained.ts';
+import { projectShown } from '@electro/shared/shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
-import { derivedOver } from './unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
 import { renderBom } from './bomPanel.ts';
-import type { SelKind } from './validate.ts';
+import type { SelKind } from '@electro/shared/validate.ts';
 import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, panelPropsHtml, renderBoards } from './boardsPanel.ts';
-import { breakerById, circuitById } from './circuits.ts';
-import { cableIZ, minSection, wrappedHint } from './rating.ts';
-import { cableSegments, reversePoints, setSegment } from './segments.ts';
-import { DRILL_DIA, holeCables, holeFill, obstacleName, pct, segmentCrossings, type Crossing } from './obstacles.ts';
+import { breakerById, circuitById } from '@electro/shared/circuits.ts';
+import { wrappedHint } from '@electro/shared/rating.ts';
+import { changeCable } from '@electro/shared/cables.ts';
+import { cableSegments, reversePoints, setSegment } from '@electro/shared/segments.ts';
+import { permitHole } from '@electro/shared/holes.ts';
+import { DRILL_DIA, holeCables, obstacleName, segmentCrossings, type Crossing } from '@electro/shared/obstacles.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
 import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
-import { groupById, hasKeys, pruneGroups } from './lighting.ts';
+import { groupById, hasKeys, pruneGroups } from '@electro/shared/lighting.ts';
+import { bindWorking, workingHtml } from './working.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {
@@ -55,10 +61,10 @@ export function renderSide(): void {
   for (const tab of ['props', 'list', 'groups']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
   noteSelection();
 }
-/** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
+/** An Изтрит Проект or a Предложена промяна is only read: its properties are shown, and nothing in them takes a change. */
 function lockProps(): void {
-  // ⓘ only unfolds an Обяснение, so it stays on
-  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button:not([data-explain])').forEach((el) => { el.disabled = true; });
+  // ⓘ only unfolds an Обяснение and an object of a Предложена промяна is only shown, so they stay on
+  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button:not([data-explain]):not([data-look])').forEach((el) => { el.disabled = true; });
 }
 function renderProps(): void {
   const S = app.S;
@@ -77,12 +83,14 @@ function renderProps(): void {
   if (sel && sel.kind === 'ceiling' && !S.ceilings.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (sel && sel.kind === 'lining' && !S.linings.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (sel && sel.kind === 'zone' && !S.zones.some((o) => o.id === sel!.id)) sel = app.sel = null;
+  if (!sel && app.review) { el.innerHTML = reviewHtml(app.review); bindReview(el); return; }
   if (!sel) {
     const tot = projectShown(S).total;
     el.innerHTML = `<h3>Проект</h3>
       <div class="props"><label>Стени</label><div class="num">${S.layout.walls.length}</div><label>Елементи</label><div class="num">${S.devices.length}</div><label>Кабели</label><div class="num">${S.cables.length}</div>
       ${calcRow('total', 'Общо кабел', tot.length)}<label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
       ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}
+      ${workingHtml(S)}
       ${S.layout.rooms.length ? `<label>Стаи</label><div>${S.layout.rooms.map((r) => `<button class="pill${r.kind ? '' : ' warn'}" data-room="${esc(r.id)}" title="${r.kind ? esc(ROOM_KINDS[r.kind]) : 'без вид'}">${esc(roomName(S, r))}</button>`).join(' ')}</div>` : ''}
       ${appliancesOverview()}</div>
       ${sh3dHtml(S)}
@@ -92,6 +100,7 @@ function renderProps(): void {
     el.querySelectorAll<HTMLElement>('[data-room]').forEach((b) => b.onclick = () => { app.sel = { kind: 'room', id: b.dataset.room! }; commit(); });
     bindAppliancesOverview(el);
     bindSh3d(el);
+    bindWorking(el, renderSide);
     return;
   }
   if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
@@ -143,23 +152,23 @@ function renderProps(): void {
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
       <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
-    $('pName').onchange = (e) => { pushHistory(); d.name = val(e); commit(); };
+    $('pName').onchange = (e) => { pushHistory(); changeDevice(d, { name: val(e) }); commit(); };
     if (w) {
-      $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); d.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit(); };
-      $('pT').onchange = (e) => { if (!placeEditable('device', 't')) return; pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
-      $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); d.side = -(d.side || 1); commit(); };
+      $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); changeDevice(d, { z: clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)) }); commit(); };
+      $('pT').onchange = (e) => { if (!placeEditable('device', 't')) return; pushHistory(); changeDevice(d, { t: clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1) }); commit(); };
+      $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); changeDevice(d, { side: -(d.side || 1) }); commit(); };
     }
     if (d.type === 'light') {
-      $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
-      $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); };
+      $('pPow').onchange = (e) => { pushHistory(); changeDevice(d, { power: Math.max(0, numIn(val(e)) || 0) }); commit(); };
+      $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); };
       bindLampGroup(el, d);
     }
     if (d.type === 'frame') { bindFrameProps(el, d); bindKeyGroups(el, d); }
-    if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); }; bindLampGroup(el, d); }
+    if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); }; bindLampGroup(el, d); }
     bindApplianceRows(el, d);
-    if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
+    if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); moveDevice(d, { wallId: null, x: p.x, y: p.y, z: null }); commit(); }; }
     if (d.type === 'panel') bindPanelProps(el, d);
-    if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); d.access = (e.target as HTMLInputElement).checked; commit(); };
+    if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); changeDevice(d, { access: (e.target as HTMLInputElement).checked }); commit(); };
     $('pCable').onclick = () => { if (!geometryEditable()) return; app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
     $('pDel').onclick = deleteSelected;
     return;
@@ -167,11 +176,11 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
+    const P = c.points.map((p) => ptPos(S, p)); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
     // a Нерешена стойност shows each of its possibilities (§11): the сечение in I_Z, the мощност in the Вид of the Верига
     // the heights of the points are where the Трасе goes: on a phone they are only shown (§16 т. 9)
     const ptzOff = placeOff('cable', 'pointZ');
-    const iz = derivedOver(S, c.id, ['section'], () => cableIZ(c, laid), amps), min = derivedOver(S, c.id, ['power'], () => minSection(S, c), mm2);
+    const x = cableExplained(S, c);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
@@ -180,11 +189,11 @@ function renderProps(): void {
       <label for="pOuter">Външен диаметър</label><div><input type="number" id="pOuter" min="0" step="0.5" value="${c.outerDia ?? ''}" placeholder="${esc(fmtMm(outerDia(c.cores, c.section)))}"> мм <span class="small muted">${c.outerDia === undefined ? 'по таблицата' : 'зададен'}</span></div>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
-      ${textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation)}
-      ${textRow('minsec:' + c.id, 'Мин. сечение', min.text, min.derivation)}
+      ${explainedRow('iz:' + c.id, x.iz)}
+      ${explainedRow('minsec:' + c.id, x.minSection)}
       ${hint ? `<p class="full small muted">${esc(hint)}</p>` : ''}
-      ${calcRow('cable:' + c.id, 'Дължина', L.length)}
-      ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
+      ${explainedRow('cable:' + c.id, x.length)}
+      ${explainedRow('cable+:' + c.id, x.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
       <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см" ${ptzOff}><button id="pAllHBtn" ${ptzOff}>Приложи</button></div>
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
@@ -204,13 +213,13 @@ function renderProps(): void {
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
     $('pKind').onchange = (e) => { pushHistory(); c.kind = val(e).trim() || c.kind; commit(); };
-    $('pCores')?.addEventListener('change', (e) => { pushHistory(); c.cores = Number(val(e)); commit(); });
+    $('pCores')?.addEventListener('change', (e) => { pushHistory(); changeCable(S, c, { cores: Number(val(e)) }); commit(); });
     // the colour goes with the сечение, unless it was set by hand
-    $('pSection')?.addEventListener('change', (e) => { pushHistory(); setSection(c, Number(val(e))); commit(); });
+    $('pSection')?.addEventListener('change', (e) => { pushHistory(); changeCable(S, c, { section: Number(val(e)) }); commit(); });
     // the outer diameter for В10а: set by hand, or empty for the one of the table by Жила and сечение
     $('pOuter').onchange = (e) => { pushHistory(); const v = numIn(val(e)); if (v > 0) c.outerDia = v; else delete c.outerDia; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
-    $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
+    $('pCirc').onchange = (e) => { pushHistory(); changeCable(S, c, { circuitId: val(e) || null }); commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v) || !placeEditable('cable', 'pointZ')) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); reversePoints(c); commit(); };
     const bindSegmentField = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });
@@ -279,11 +288,6 @@ function structureKit(kind: 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 
 }
 
 const HOST_LABEL = { beam: 'Греда', column: 'Колона', wall: 'стена' } as const;
-/** Запълване на Отвор against its limit (К7): „45 % (> 40 %, К7)“. */
-function fillText(S: Project, o: Hole): string {
-  const v = holeFill(S, o).value;
-  return pct(v) + (v > S.settings.holeFill + 1e-9 ? ` (> ${pct(S.settings.holeFill)}, К7)` : ` (до ${pct(S.settings.holeFill)})`);
-}
 /**
  * The properties of a Греда, a Колона or an Отвор (§8 т. 4): changed with numbers in „Конструкция“,
  * only read elsewhere, with „Към Конструкция“.
@@ -313,7 +317,7 @@ function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
     const host = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId)?.name : o.host === 'column' ? S.columns.find((x) => x.id === o.hostId)?.name : wallById(S, o.hostId)?.name;
     show('Отвор', o, `<label>В</label><div>${HOST_LABEL[o.host]} ${esc(host ?? '?')}</div>
       ${numF('pDia', 'Диаметър', o.dia, 'мм', 1000, 5)}${numF('pZ', 'Височина', o.z, 'см от пода', 100, 5)}${numF('pT', 'Място', o.t, '% по дължината', 100, 1)}
-      ${textRow('fill:' + o.id, 'Запълване', fillText(S, o), holeFill(S, o).derivation)}
+      ${explainedRow('fill:' + o.id, holeExplained(S, o))}
       <label>Кабели</label><div>${esc(holeCables(S, o).map((x) => x.name).join(', ') || 'няма')}</div>
       <label for="pStatus">Състояние</label><select id="pStatus" ${dis}><option value="existing" ${o.status === 'existing' ? 'selected' : ''}>съществуващ</option><option value="permitted" ${o.status === 'permitted' ? 'selected' : ''}>разрешен</option></select>
       ${o.status === 'permitted' ? `<label for="pReason">Причина</label><textarea id="pReason" rows="2" placeholder="Задължителна: кой и как е съгласувал Отвора" ${dis}>${esc(o.reason)}</textarea>` : ''}`,
@@ -323,11 +327,11 @@ function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
       st.onchange = () => {
         if (!structureEditable()) { renderSide(); return; }
         // a разрешен Отвор has a reason (§8, §9 т. 6): it is asked for before the change is kept
-        if (st.value === 'permitted' && !o.reason.trim()) { const r = window.prompt('Причина за разрешения Отвор (задължителна):', ''); if (!r?.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = r.trim(); o.status = 'permitted'; commit(); return; }
-        pushHistory(); o.status = st.value === 'permitted' ? 'permitted' : 'existing'; commit();
+        if (st.value === 'permitted' && !o.reason.trim()) { const r = window.prompt('Причина за разрешения Отвор (задължителна):', ''); if (!r?.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); permitHole(o, r); commit(); return; }
+        pushHistory(); if (st.value !== 'permitted' || !permitHole(o, o.reason)) o.status = 'existing'; commit();
       };
       const rs = document.getElementById('pReason') as HTMLTextAreaElement | null;
-      if (rs) rs.onchange = () => { if (!structureEditable()) { renderSide(); return; } if (!rs.value.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = rs.value.trim(); commit(); };
+      if (rs) rs.onchange = () => { if (!structureEditable()) { renderSide(); return; } if (!rs.value.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); permitHole(o, rs.value); commit(); };
     });
   }
 }
@@ -424,9 +428,8 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
 }
 
 /** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */
-const IP_CHOICES = ['IP20', 'IP44'];
 function ipSelect(ip: string): string {
-  const ips = IP_CHOICES.includes(ip) ? IP_CHOICES : [...IP_CHOICES, ip];
+  const ips = (IP_CHOICES as readonly string[]).includes(ip) ? IP_CHOICES : [...IP_CHOICES, ip];
   return `<label for="pIp">IP</label><select id="pIp">${ips.map((v) => `<option ${v === ip ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 }
 const SOCKET_KINDS: Record<string, string> = { schuko: 'шуко с капачета', 'schuko-ip44': 'шуко IP44', usb: 'USB' };
@@ -466,8 +469,8 @@ function bindFrameProps(el: HTMLElement, d: Frame): void {
     if (app.litKey?.frameId === d.id) app.litKey = null;
     commit();
   };
-  $('pIp').onchange = (e) => change(() => { d.ip = val(e); });
-  $('pOrient').onchange = (e) => change(() => { d.orient = val(e) === 'v' ? 'v' : 'h'; });
+  $('pIp').onchange = (e) => change(() => changeDevice(d, { ip: val(e) }));
+  $('pOrient').onchange = (e) => change(() => changeDevice(d, { orient: val(e) === 'v' ? 'v' : 'h' }));
   $('pSlots').onchange = (e) => change(() => setSlots(d, Number(val(e))));
   $('pAddSock').onclick = () => change(() => addModule(d, 'socket'));
   $('pAddSw').onclick = () => change(() => addModule(d, 'switch'));
@@ -566,7 +569,7 @@ function bindSh3d(el: HTMLElement): void {
     const i = +b.dataset.reportAccept!;
     if (!rows[i] || !editable()) return;
     const before = JSON.stringify(app.S), row = app.S.report!.rows[i]!;
-    if (!acceptSuggestion(app.S, row, uid)) { toast(row.kind === 'roomKind' ? 'Стаята вече я няма.' : 'Няма стена, на която да се сложи.'); return; }
+    if (!acceptSuggestion(app.S, row)) { toast(row.kind === 'roomKind' ? 'Стаята вече я няма.' : 'Няма стена, на която да се сложи.'); return; }
     pushHistory(before);
     if (row.kind === 'appliance' && row.object) app.sel = { kind: 'device', id: row.object.id };
     commit();

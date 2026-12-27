@@ -2,7 +2,7 @@
 // looked at, and the panel is a bottom sheet in three heights. Pure: layout.ts applies it to the page.
 import type { ToolId } from './constants.ts';
 import { ZONES } from './input.ts';
-import type { SelKind } from './validate.ts';
+import type { SelKind } from '@electro/shared/validate.ts';
 
 /** Телефонна подредба as the user left it on the device: ticked, taken off, or never touched. */
 export type PhonePref = 'on' | 'off' | null;

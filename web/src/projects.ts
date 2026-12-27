@@ -4,22 +4,24 @@
 // saved to the server by `sync.ts`; what is not on the server yet waits in
 // localStorage (`buffer.ts`) and goes up from there after a reload.
 import { sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
-import { api, ApiError, errText, type NewProject, type ProjectMeta } from './api.ts';
+import { api, ApiError, errText, type NewProject, type ProjectMeta, type Proposal, type ProposalMeta } from './api.ts';
 import { dropUnsaved, loadUnsaved, saveUnsaved, toSend } from './buffer.ts';
 import { deviceName } from './device.ts';
 import { initHistory } from './history.ts';
 import { initPackage } from './packageDialog.ts';
 import { initBom } from './bomPanel.ts';
 import { runChecks } from './checksPanel.ts';
-import { READ_ONLY_TEXT, redoStack, setOnCommit, undoStack } from './model.ts';
+import { readOnlyText, redoStack, setOnCommit, undoStack } from './model.ts';
 import { fmtDate } from './origin.ts';
 import { renderSide } from './panel.ts';
 import { showPocOffer } from './pocOffer.ts';
+import { initProposal, leave, noteProposal, proposalMark, renderProposalBar, reviewMoved } from './proposal.ts';
 import { askSh3d, initSh3d } from './sh3dDialog.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitAll, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
+import { initWorking, workingMark } from './working.ts';
 
 /** How often the open Project asks the server for its rev while the tab is visible (§4.3 т. 3). */
 const CHECK_MS = 30_000;
@@ -119,7 +121,7 @@ function noteChange(): void {
   if (app.readOnly) {
     // the tools take no change in an Изтрит Проект; one that came some other way (a field, „Отвори“) is undone, not sent
     app.S = JSON.parse(lastJson) as Project;
-    toast(READ_ONLY_TEXT);
+    toast(readOnlyText());
     return;
   }
   lastJson = json;
@@ -182,12 +184,14 @@ async function openProject(id: string): Promise<void> {
  * Makes `p` the open Project at its rev: a fresh start for undo and for
  * saving, nothing unsaved and no Конфликт waiting. Opening, a restored Версия,
  * a quiet reload and „Зареди тяхното“ all come through here. A deleted one
- * is only read.
+ * is only read, and so is its Предложена промяна `review`, shown in its place.
  */
-function load(p: { id: string; data: Project; rev: number; deletedAt?: string | null }): void {
+function load(p: { id: string; data: Project; rev: number; deletedAt?: string | null; proposal?: ProposalMeta | null }, review: Proposal | null = null): void {
   app.projectId = p.id;
   mineShown = false;
-  app.S = p.data;
+  app.review = review;
+  app.proposal = p.proposal ?? null;
+  app.S = review?.data ?? p.data;
   app.sel = null; app.draft = null; app.lit = null;
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
@@ -195,7 +199,13 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
   sync.open(p.rev);
   setConflict(null);
   keepLabel = null;
-  rebuild(); setReadOnly(!!p.deletedAt); runChecks();
+  rebuild(); setReadOnly(!!p.deletedAt || !!review); runChecks();
+}
+
+/** The bars on the stage of what is only read. */
+function showBars(): void {
+  $('deletedBar').hidden = !app.readOnly || !!app.review || !$('projects').hidden;
+  renderProposalBar();
 }
 
 /**
@@ -205,7 +215,7 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
  */
 function setReadOnly(on: boolean): void {
   app.readOnly = on;
-  $('deletedBar').hidden = !on || !$('projects').hidden;
+  showBars();
   if (on) {
     undoStack.length = 0; redoStack.length = 0;
     // a wall or a Кабел half drawn is not in the document: it goes with the tool
@@ -245,6 +255,12 @@ async function checkRemote(): Promise<void> {
   let remote;
   try { remote = await api.rev(id); } catch { return; /* no connection: the status says so; gone for good: nothing to load */ }
   if (app.projectId !== id) return;
+  if (app.review) {
+    if (!remote.deletedAt) { await reviewMoved(remote); return; }
+    await leave().catch(() => { /* asked again at the next poll */ });
+    return;
+  }
+  noteProposal(remote.proposal);
   if (app.readOnly) {
     // brought back from another device: editable again with what the server has, unless what is shown is the user's from a 410
     // nor while what was unsaved here is still going up: its 410 decides what is shown
@@ -326,7 +342,7 @@ async function checkSchema(): Promise<void> {
 
 function showList(on: boolean): void {
   $('projects').hidden = !on;
-  $('deletedBar').hidden = on || !app.readOnly;
+  showBars();
   $('pBack').hidden = !app.projectId;
 }
 
@@ -350,7 +366,7 @@ function renderItems(): void {
   const ul = $('pItems');
   ul.innerHTML = live.length
     ? live.map((p) => `<li data-id="${esc(p.id)}"${p.id === app.projectId ? ' class="cur"' : ''}>
-        <button class="pOpen" data-act="open"><b>${esc(p.name)}</b><span class="muted small">променен ${fmtDate(p.updatedAt)} ${fmtTime(p.updatedAt)}</span></button>
+        <button class="pOpen" data-act="open"><b>${esc(p.name)}</b><span class="muted small">променен ${fmtDate(p.updatedAt)} ${fmtTime(p.updatedAt)}</span>${workingMark(p)}${proposalMark(p)}</button>
         <button data-act="rename">Преименувай</button><button data-act="duplicate" title="Нов Вариант от текущото състояние">Дублирай</button><button data-act="delete" class="danger">Изтрий</button></li>`).join('')
     : `<li class="muted">Няма Проекти. Създайте първия отгоре.</li>`;
 }
@@ -373,6 +389,8 @@ async function onItem(e: MouseEvent): Promise<void> {
   if (btn.dataset.act === 'open') { go(id); return; }
   if (btn.dataset.act === 'rename') {
     askName('Преименувай проекта', p.name, 'Преименувай', async (name) => {
+      // what is shown is not the Project while its Предложена промяна is open over it
+      if (id === app.projectId && app.review) await leave();
       // the open Project is renamed in its document, so the next save does not undo it
       if (id === app.projectId && !(await savedNow())) return;
       const m = await api.rename(id, name);
@@ -440,6 +458,7 @@ function closeProject(): void {
   // nothing unsaved of it may come back on the next open: it is on the server or in an Автоматична Версия
   if (app.projectId) dropUnsaved(store(), app.projectId);
   app.projectId = null;
+  app.review = null; app.proposal = null;
   sync.open(0);
   setConflict(null);
   mineShown = false;
@@ -502,6 +521,8 @@ export function initProjects(): void {
   $('btnProjects').onclick = () => go(null);
   initHistory({ savedNow, load });
   initPackage({ savedNow });
+  initWorking({ savedNow });
+  initProposal({ savedNow, load });
   initBom({ savedNow });
   initSh3d({ savedNow, load });
   $('btnRestoreDeleted').onclick = () => void restoreDeleted();

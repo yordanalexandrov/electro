@@ -5,7 +5,7 @@
 // „Изтегли CSV“ downloads the сметка (§12 т. 10) and „Печат“ prints only this section.
 import { num } from '@electro/shared';
 import { api, errText } from './api.ts';
-import { bom, BOM_BYS, bomConsumers, quantitySource, type BomBy, type BomGroup, type BomLine } from './bom.ts';
+import { bom, BOM_BYS, bomConsumers, quantitySource, type BomBy, type BomGroup, type BomLine } from '@electro/shared/bom.ts';
 import { bomCsv, bomFileName } from './bomCsv.ts';
 import { bindExplanations, explainAttrs, explanationHtml, infoButton } from './explanation.ts';
 import { openGuide } from './guide/view.ts';
@@ -82,6 +82,8 @@ export function renderBom(): void {
  * changed, as the print of the Пакет does, and saves the сметка of that state under the name of the Версия.
  */
 async function downloadCsv(btn: HTMLButtonElement): Promise<void> {
+  // the Версия in the name of the file is of the Project, which has not got it yet
+  if (app.review) { toast('Сметката на Предложената промяна се изтегля, след като я приложите.'); return; }
   btn.disabled = true;
   try {
     if (!app.projectId || !(await hooks.savedNow())) return;

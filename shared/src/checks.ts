@@ -1,7 +1,7 @@
 // Каталог на Проверките (spec #27, §10 т. 8). The one source of a Проверка's
 // title, level, „защо“, поправка and source: the panel „Проверки“, the
 // Обяснение of a row and the page „Проверки“ in the Ръководство are all made
-// from it. The rules that find the findings are in web/src/validate.ts.
+// from it. The rules that find the findings are in shared/src/validate.ts.
 //
 // The level follows the rule of §10: a наредба requires it → Грешка; only a
 // standard or good practice → Предупреждение; a logical impossibility → Грешка.
@@ -408,3 +408,8 @@ export function checkById(id: string): CheckDef | undefined {
 
 /** The level in words, as the panel and the Ръководство write it. */
 export const LEVEL_BG: Record<CheckLevel, string> = { error: 'Грешка', warning: 'Предупреждение' };
+
+/** A source as one line: „Наредба № 3/2004, чл. 1: „цитат““. */
+export function sourceText(s: CheckSource): string {
+  return s.doc + (s.clause ? ', ' + s.clause : '') + (s.quote ? `: „${s.quote}“` : '');
+}

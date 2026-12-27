@@ -5,14 +5,14 @@
 // PDF“ makes one vector PDF of it, A3 and A4 mixed, with Noto Sans embedded.
 import { api, errText } from './api.ts';
 import { fmtDate, originText } from './origin.ts';
-import { unresolvedValues } from './unresolved.ts';
+import { unresolvedValues } from '@electro/shared/unresolved.ts';
 import { SLD_LAYOUTS, type SldLayout } from './boardSheets.ts';
-import { BOM_BYS, type BomBy } from './bom.ts';
+import { BOM_BYS, type BomBy } from '@electro/shared/bom.ts';
 import { defaultSections, errorsText, PACKAGE_SECTIONS, renderPackage, unresolvedText, versionText, type SectionId } from './package.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, toast } from './ui.ts';
 import { $, esc } from './util.ts';
-import { checkReport } from './validate.ts';
+import { checkReport } from '@electro/shared/validate.ts';
 
 export interface PackageHooks {
   /** writes what is unsaved in the open Project; false when it could not */
@@ -45,7 +45,7 @@ function bomPicker(on: boolean): string {
 
 function openPackage(): void {
   if (!app.projectId) return;
-  if (app.readOnly) { toast('Изтрит Проект не се печата. Първо го възстановете.'); return; }
+  if (app.readOnly) { toast(app.review ? 'Предложената промяна не се печата. Първо я приложете.' : 'Изтрит Проект не се печата. Първо го възстановете.'); return; }
   const checks = checkReport(app.S), errors = checks.errors.length, unresolved = unresolvedCount();
   const picked = defaultSections(app.S, checks), notes = picked.has('notes');
   const row = (s: (typeof PACKAGE_SECTIONS)[number], i: number) => {

@@ -1,13 +1,13 @@
 // The Изглед отпред as a sheet on the stage (spec #27, §6 т. 7): every Табло from the front, world point in
 // DIN модули. A tap selects an Апарат or the Табло; with „Избор“ an Апарат is dragged to another place,
 // which it keeps when the tree changes.
-import { frontDrop, frontHit, frontScene, HEAD, moveInFront } from './front.ts';
+import { frontDrop, frontHit, frontScene, HEAD, moveInFront } from '@electro/shared/front.ts';
 import { renderFront } from './frontSvg.ts';
-import type { PlanView } from './planSvg.ts';
+import type { PlanView } from '@electro/shared/drawing.ts';
 import type { Sheet } from './sheet.ts';
 import { app } from './state.ts';
-import { unresolvedDots } from './unresolved.ts';
-import { checkMarks, type Selection } from './validate.ts';
+import { unresolvedDots } from '@electro/shared/unresolved.ts';
+import { checkMarks, type Selection } from '@electro/shared/validate.ts';
 
 /** px per DIN модул and offsets of the Изглед отпред */
 const view: PlanView = { s: 30, ox: 40, oy: 40 };

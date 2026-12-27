@@ -1,16 +1,15 @@
 // Snapping shared by 2D and 3D, plus 2D dragging of walls, devices and cable points.
 import type { CablePoint, Device, DeviceType, Hole, Wall } from '@electro/shared';
-import { holeNear } from './obstacles.ts';
-import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from './belts.ts';
-import { TOP_BAND, TYPES, ZSTEP } from './constants.ts';
-import { frameTemplate } from './frames.ts';
-import { applianceTemplate } from './appliances.ts';
-import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from './geometry.ts';
-import type { Placement } from './model.ts';
+import { holeNear } from '@electro/shared/obstacles.ts';
+import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from '@electro/shared/belts.ts';
+import { TYPES, ZSTEP } from '@electro/shared/constants.ts';
+import { defaultHeight, moveDevice, type NewDevice } from '@electro/shared/devices.ts';
+import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
+import type { PlaceSnap } from '@electro/shared/drawing.ts';
 import { app, snapOn, zone, type Snap } from './state.ts';
-import { dragBeamEnd, dragColumnCorner } from './structure.ts';
-import { dragCeilingCorner } from './cavity.ts';
-import { clamp, cm } from './util.ts';
+import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
+import { dragCeilingCorner } from '@electro/shared/cavity.ts';
+import { clamp, cm } from '@electro/shared/util.ts';
 
 export function lastDraftPt(): CablePoint | null { const d = app.draft; return d && d.type === 'cable' && d.pts.length ? d.pts[d.pts.length - 1]! : null; }
 /** The height of the last point of the Cable being drawn, or null before its first point. */
@@ -42,13 +41,6 @@ export function snapZ(z: number): number {
   if (lp) { const pz = ptPos(S, lp).z; if (Math.abs(z - pz) < 0.1) z = pz; }
   if (z > ceilH(S) - 0.1) z = ceilH(S); return clamp(z, 0, ceilH(S));
 }
-export function cleanPt(p: Snap): CablePoint {
-  if (p.kind === 'device') return { kind: 'device', deviceId: p.deviceId! };
-  if (p.kind === 'wall') return { kind: 'wall', wallId: p.wallId!, t: p.t!, z: p.z!, side: p.side || 1 };
-  if (p.kind === 'floor') return { kind: 'floor', x: p.x!, y: p.y! };
-  if (p.kind === 'hole') return { kind: 'hole', holeId: p.holeId! };
-  return { kind: 'ceiling', x: p.x!, y: p.y! };
-}
 export function samePt(a: CablePoint, b: CablePoint): boolean { const p = ptPos(app.S, a), q = ptPos(app.S, b); return Math.hypot(p.x - q.x, p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6; }
 
 // 2D snapping
@@ -71,16 +63,16 @@ export function snapWallPoint(wx: number, wy: number): Snap {
   if (app.ortho && draft && draft.type === 'wall' && draft.pts.length) { const p = draft.pts[draft.pts.length - 1]!; if (Math.abs(wx - p.x) > Math.abs(wy - p.y)) y = p.y; else x = p.x; }
   return { x: snapGrid(x), y: snapGrid(y), label: '' };
 }
-export interface PlaceSnap extends Placement { ok: boolean; label: string }
-/**
- * The height of a new device on a wall: the one set in the HUD, else the default
- * of §7 т. 2: a Рамка from its template, a кутия in the пояс under the ceiling.
- */
+/** What the tool of `kind` places: a Рамка and a Извод за кабел from the template chosen in the HUD. */
+export function toolDevice(kind: DeviceType): NewDevice {
+  if (kind === 'frame') return { type: kind, template: app.frameTpl };
+  if (kind === 'outlet') return { type: kind, template: app.outletTpl === 'none' ? null : app.outletTpl };
+  return { type: kind };
+}
+/** The height of a new device on a wall: the one set in the HUD, else its default (§7 т. 2). */
 export function placeZ(kind: DeviceType): number {
-  const S = app.S, T = TYPES[kind];
-  const z = app.placeH[kind] ?? (kind === 'frame' ? frameTemplate(app.frameTpl).z
-    : kind === 'outlet' && app.outletTpl !== 'none' ? applianceTemplate(app.outletTpl).z : T.z ?? ceilH(S) - TOP_BAND);
-  return clamp(z, 0, ceilH(S));
+  const S = app.S;
+  return clamp(app.placeH[kind] ?? defaultHeight(S, toolDevice(kind)), 0, ceilH(S));
 }
 /** Whether a new device of `kind` goes on a wall: always, never, or as the HUD of a кутия or a Извод за кабел says. */
 export function placesOnWall(kind: DeviceType): boolean {
@@ -124,8 +116,8 @@ export const holeSnap = (o: Hole): Snap => ({ kind: 'hole', holeId: o.id, label:
 export function moveDevice2(d: Device, wx: number, wy: number): void {
   if (d.wallId || TYPES[d.type].place === 'wall') { // wall-mounted items slide along walls and keep their height
     const nw = nearestWall(app.S, wx, wy, snapThr()); if (!nw) return;
-    d.wallId = nw.wall.id; d.t = nw.t; d.side = sideOf(nw.wall, wx, wy); d.x = nw.x; d.y = nw.y;
-  } else { d.x = snapGrid(wx); d.y = snapGrid(wy); }
+    moveDevice(d, { wallId: nw.wall.id, t: nw.t, side: sideOf(nw.wall, wx, wy), x: nw.x, y: nw.y, z: d.z });
+  } else moveDevice(d, { wallId: null, x: snapGrid(wx), y: snapGrid(wy), z: d.z });
 }
 
 export type Drag =

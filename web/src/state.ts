@@ -1,19 +1,18 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
-import { emptyProject, type ApplianceTemplate, type CablePoint, type CableSegment, type DeviceType, type WallMaterial } from '@electro/shared';
-import type { FrameTemplateId } from './frames.ts';
-import type { ProjectMeta } from './api.ts';
+import { emptyProject, type ApplianceTemplate, type DeviceType, type WallMaterial } from '@electro/shared';
+import type { FrameTemplateId } from '@electro/shared/frames.ts';
+import type { ProjectMeta, Proposal, ProposalMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
-import type { XY } from './geometry.ts';
-import type { CheckReport, Selection } from './validate.ts';
-import type { Face } from './elevation.ts';
-import type { CableLevel } from './belts.ts';
-import type { Mode } from './structure.ts';
-import type { KeyRef } from './lighting.ts';
+import type { CheckReport, Selection } from '@electro/shared/validate.ts';
+import type { Draft, Snap as DrawnSnap } from '@electro/shared/drawing.ts';
+import type { Face } from '@electro/shared/elevation.ts';
+import type { CableLevel } from '@electro/shared/belts.ts';
+import type { Mode } from '@electro/shared/structure.ts';
+import type { KeyRef } from '@electro/shared/lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
-import type { LiningAt, ZoneAt } from './cavity.ts';
-import type { BomBy } from './bom.ts';
+import type { BomBy } from '@electro/shared/bom.ts';
 import type { SheetHeight } from './phone.ts';
 
 export type { Selection };
@@ -23,38 +22,21 @@ export type ViewMode = '3d' | '2d' | 'elev' | 'front';
 /** the views drawn as a 2D sheet: all but 3D */
 export type SheetMode = Exclude<ViewMode, '3d'>;
 
-/**
- * What is being drawn point by point: walls, a Cable (with its Участъци, `segs[i]` between points i
- * and i + 1, as a choice at an obstacle sets them), a Греда, an Обшивка or a Забранена зона (two
- * points each), or an Окачен таван (a polygon, §8 т. 3).
- */
-export type Draft = { type: 'wall'; pts: XY[] } | { type: 'cable'; pts: CablePoint[]; segs: CableSegment[] } | { type: 'beam'; pts: XY[] }
-  | { type: 'ceiling'; pts: XY[] } | { type: 'lining'; pts: LiningAt[] } | { type: 'zone'; pts: ZoneAt[] };
+export type { Draft };
 
-/** A snapped pointer position: a plan point, or a Cable point in the making. */
-export interface Snap {
-  x?: number;
-  y?: number;
-  d?: number;
-  label?: string;
-  close?: boolean;
-  kind?: CablePoint['kind'];
-  deviceId?: string;
-  /** a point in an Отвор (§9 т. 5) */
-  holeId?: string;
-  wallId?: string;
-  t?: number;
-  z?: number;
-  side?: number;
-  pos3?: Vector3;
-}
+/** The pointer snapped, on screen: in 3D also where it is in the scene. */
+export interface Snap extends DrawnSnap { pos3?: Vector3 }
 
 export const app = {
   S: emptyProject(),
   /** the open Project on the server; null until one is opened */
   projectId: null as string | null,
-  /** the open Project is deleted: it is shown, not edited, until „Възстанови“ (§4.4 т. 3–4) */
+  /** what is open is shown, not edited: an Изтрит Проект until „Възстанови“ (§4.4 т. 3–4), or `review` */
   readOnly: false,
+  /** the Предложена промяна of the open Project, as last heard from the server */
+  proposal: null as ProposalMeta | null,
+  /** the Предложена промяна shown in place of the open Project: `S` is its document */
+  review: null as Proposal | null,
   /** the list from the server, as last read; null until it is */
   projects: null as ProjectMeta[] | null,
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets

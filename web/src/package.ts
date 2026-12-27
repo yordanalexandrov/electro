@@ -8,23 +8,24 @@
 // (`boardSheets.ts`), the sheets per Стая and per Верига, the Количествена сметка
 // (`bomSheets.ts`) and „Отклонения, нерешени грешки и стойности за уточняване“
 // (`notesSheets.ts`), with the title block on every sheet and the draft.
-import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
+import { emptyProject, type Device, type Project } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { boardSheets, type NumberedMarks, type SldLayout } from './boardSheets.ts';
-import type { BomBy } from './bom.ts';
+import type { BomBy } from '@electro/shared/bom.ts';
 import { bomSheets } from './bomSheets.ts';
 import { hasNotes, notesSheets, packageMarks, packageNotes, type PackageNotes } from './notesSheets.ts';
-import { cableTypeLabel, WALL_T } from './constants.ts';
-import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from './circuits.ts';
-import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
-import { deviceLabel, symbolKey } from './frames.ts';
-import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from './geometry.ts';
+import { cableTypeLabel } from '@electro/shared/constants.ts';
+import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
+import { renderElevation, roomWalls, type RoomWall } from '@electro/shared/elevation.ts';
+import { deviceLabel, symbolKey } from '@electro/shared/frames.ts';
+import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, isCeil, ptRP, roomName, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
-import { renderPlan, type PlanScene } from './planSvg.ts';
-import { el, num, text } from './svg.ts';
+import { renderPlan, type PlanScene } from '@electro/shared/planSvg.ts';
+import { el, num, text } from '@electro/shared/svg.ts';
 import { PRINT_INK as INK } from './theme.ts';
-import { clamp, cm, esc, fmt, swatch } from './util.ts';
-import { circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
+import { cm, fmt } from '@electro/shared/util.ts';
+import { esc, swatch } from './util.ts';
+import { circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from '@electro/shared/validate.ts';
 
 export type SectionId = 'cover' | 'plans' | 'board' | 'rooms' | 'circuits' | 'bom' | 'notes';
 
@@ -278,40 +279,6 @@ function plans(inp: Prepared): Sheet[] {
     sheet('План с трасетата', false, `Кабелите по стена са с плътна линия, а по таван с пунктир${inFloor(S) ? ', в пода с точки' : ''}. Цветът е на ${circuits.length ? 'Веригата' : 'Кабела'}.`),
     sheet('План с размери и височини', true, 'Размерите са в m по стената, от началото ѝ до оста на устройството. Височините са от готов под.'),
   ];
-}
-
-/** A wall of a Стая as its sheet unfolds it: the face that looks into the Стая and the stretch of it along the Стая, u0..u1 on that face, m. */
-export interface RoomWall { f: Frame; u0: number; u1: number }
-
-/** How far a side of a Стая may lie from the face of its wall, m: Sweet Home 3D draws a Стая on the faces, by hand it is often on the axes. */
-const ROOM_WALL_TOL = 0.06;
-/** The shortest stretch of a wall along a Стая that is unfolded, m. */
-const ROOM_WALL_MIN = 0.1;
-
-/**
- * The walls of Стая `r`, in the order of its sides: each wall a side of the Стая lies
- * along, on the face towards the Стая, and only the stretch of it along that side.
- */
-export function roomWalls(S: Project, r: Room): RoomWall[] {
-  const out: RoomWall[] = [];
-  r.pts.forEach(([ax, ay], i) => {
-    const [bx, by] = r.pts[(i + 1) % r.pts.length]!;
-    for (const w of S.layout.walls) {
-      const L = wallLen(w), near = (w.th || WALL_T) / 2 + ROOM_WALL_TOL;
-      if (L < ROOM_WALL_MIN || Math.abs(sideRaw(w, ax, ay)) > near || Math.abs(sideRaw(w, bx, by)) > near) continue;
-      const along = (x: number, y: number) => ((x - w.x1) * (w.x2 - w.x1) + (y - w.y1) * (w.y2 - w.y1)) / (L * L);
-      const ta = along(ax, ay), tb = along(bx, by);
-      const t0 = clamp(Math.min(ta, tb), 0, 1), t1 = clamp(Math.max(ta, tb), 0, 1);
-      if ((t1 - t0) * L < ROOM_WALL_MIN) continue;
-      const probe = wallOff(w, (t0 + t1) / 2, 1, ROOM_WALL_TOL);
-      const f = frameOf(S, w.id, inPoly(r.pts, probe.x, probe.y) ? 1 : -1)!;
-      const [u0, u1] = [uOf(f, t0), uOf(f, t1)].sort((a, b) => a - b) as [number, number];
-      // a side split in two by a point on it is still one stretch of the wall; stretches apart (a U around a wall) stay two
-      const same = out.find((o) => o.f.wall.id === w.id && o.f.side === f.side && u0 <= o.u1 + ROOM_WALL_TOL && u1 >= o.u0 - ROOM_WALL_TOL);
-      if (same) { same.u0 = Math.min(same.u0, u0); same.u1 = Math.max(same.u1, u1); } else out.push({ f, u0, u1 });
-    }
-  });
-  return out;
 }
 
 /** The room under the floor line of an unfolded wall for the names and heights of the devices by it, mm on paper. */

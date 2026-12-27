@@ -7,7 +7,7 @@
 // The Markdown is the small part the articles need: headings, paragraphs,
 // lists, tables, **bold**, _italic_, `code` and links. A link to `other.md#x`
 // becomes a link inside the Ръководство.
-import { CHECK_DELAY_MS, LEVEL_BG, type CheckDef, type CheckSource } from '@electro/shared';
+import { CHECK_DELAY_MS, LEVEL_BG, sourceText, type CheckDef } from '@electro/shared';
 import { esc } from '../util.ts';
 
 export interface GuideSection {
@@ -118,11 +118,6 @@ export function glossaryTerms(md: string): { term: string; definition: string }[
 /** The place of a Проверка on the page „Проверки“: its id is the anchor, `proverki#Л1` (§15 т. 5). */
 export function checkPlace(c: Pick<CheckDef, 'id'>): string {
   return 'proverki#' + c.id;
-}
-
-/** A source as one line: „Наредба № 3/2004, чл. 1: „цитат““. */
-export function sourceText(s: CheckSource): string {
-  return s.doc + (s.clause ? ', ' + s.clause : '') + (s.quote ? `: „${s.quote}“` : '');
 }
 
 /** The place of the Нерешени стойности on the page „Проверки“ (§11). */

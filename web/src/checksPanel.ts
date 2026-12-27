@@ -4,9 +4,9 @@
 // where a Предупреждение is turned off for the whole Project, the Профил на поясите is chosen,
 // and the profile „Достъпна среда“ (Р6), the Праг Р5, the Запълване на Отвор (К7), the Свободни места в Корпуса (Л9),
 // the Резерв на край and the Запас за кабел и гофре of the Количествена сметка are set.
-import { CABLE_MARGIN, CHECK_DELAY_MS, CHECKS, END_RESERVE, HOLE_FILL, PANEL_RESERVE, LEVEL_BG, mm2, NFC_SOCKETS, NFC_THICK_MM2, SPARE_SHARE, WET_DISTANCE, type BeltProfile } from '@electro/shared';
+import { CABLE_MARGIN, CHECK_DELAY_MS, CHECKS, END_RESERVE, HOLE_FILL, PANEL_RESERVE, LEVEL_BG, mm2, sourceText, NFC_SOCKETS, NFC_THICK_MM2, SPARE_SHARE, WET_DISTANCE, type BeltProfile } from '@electro/shared';
 import { explainAttrs, bindExplanations, infoButton } from './explanation.ts';
-import { checkPlace, sourceText, UNRESOLVED_PLACE } from './guide/build.ts';
+import { checkPlace, UNRESOLVED_PLACE } from './guide/build.ts';
 import { openGuide } from './guide/view.ts';
 import { commit, editable, pushHistory, saveChange, savePref } from './model.ts';
 import { currentTab, openSide, showTab } from './panel.ts';
@@ -15,9 +15,11 @@ import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
 import { fixCable } from './tools.ts';
 import { bindEnclosureOffers, enclosureOffersHtml } from './boardsPanel.ts';
-import { $, cm, debounce, esc } from './util.ts';
-import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, setWarningOff, type CheckReport, type CheckRow, type UnresolvedRow } from './validate.ts';
-import { UNRESOLVED_FIELDS } from './unresolved.ts';
+import { cm } from '@electro/shared/util.ts';
+import { $, debounce, esc } from './util.ts';
+import { acceptDeviation, canAccept, checkReport, MARK_SIGN, setWarningOff, type CheckReport, type CheckRow, type UnresolvedRow } from '@electro/shared/validate.ts';
+import { unresolvedExplained } from '@electro/shared/explained.ts';
+import { UNRESOLVED_FIELDS } from '@electro/shared/unresolved.ts';
 
 /** Runs the Проверки ~300 ms after the last call (§10 т. 4). */
 export const scheduleChecks: () => void = debounce(runChecks, CHECK_DELAY_MS);
@@ -135,11 +137,7 @@ export function renderChecks(): void {
  */
 function unresolvedHtml(u: UnresolvedRow, i: number): string {
   const key = 'ures:' + i, f = UNRESOLVED_FIELDS[u.value.field];
-  const head = u.unchecked ? `не може да се провери: нерешено ${u.field}` : `нерешено ${u.field}: ${u.options.join(' | ')}`;
-  const why = u.unchecked === 'empty' ? 'Стойността няма възможности, затова Проверките, които четат полето, не се пускат за обектите, до които тя стига.'
-    : u.unchecked === 'many' ? `Комбинациите на възможностите в Проекта са повече от ${MAX_COMBINATIONS}, затова тази стойност не се проверява с всичките си възможности: Проверките, които четат полето, не се пускат за обектите, до които тя стига.`
-      : f.checks.length ? 'Проверките минават през всички възможности: ако никоя не минава, излиза обичайната Грешка или Предупреждение; ако минават само някои, е Предупреждение с имената на неминаващите.'
-        : 'Засега никоя Проверка не чете това поле, затова възможностите му не се обхождат.';
+  const { head, why } = unresolvedExplained(u);
   return `<li class="crow ures-row" data-ures="${i}">
     <div class="chead"><span class="cdot" aria-hidden="true">?</span><span class="ctext"><b>${esc(u.name)}</b> · ${esc(head)}</span>${infoButton(key, `нерешено ${u.field}`)}</div>
     <div class="explain" ${explainAttrs(key)}>

@@ -2,28 +2,32 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CablePoint, CableSegment, Device } from '@electro/shared';
-import { cableType, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
+import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
+import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH, type XYZ } from './geometry.ts';
+  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
 import { closeWhich, offerWhich } from './which.ts';
-import { cablePath, cablePt } from './cablePath.ts';
-import { BOARD, type LiningAt, type ZoneAt } from './cavity.ts';
-import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThrough, outsideSolids, selectableIn, type Solid } from './structure.ts';
-import { levelSurface, wallZones } from './belts.ts';
-import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
-import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { cablePath, cablePt } from '@electro/shared/cablePath.ts';
+import { BOARD, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
+import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThrough, outsideSolids, selectableIn, type Solid } from '@electro/shared/structure.ts';
+import { levelSurface, wallZones } from '@electro/shared/belts.ts';
+import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
+import { moveDevice } from '@electro/shared/devices.ts';
+import { beltPoint, ceilingPoint, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { cleanPt } from '@electro/shared/drawing.ts';
 import { app, beltsShown, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { rebuild, renderPointer, toast } from './ui.ts';
-import { $, clamp, cm, fmt } from './util.ts';
-import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
-import { unresolvedDots } from './unresolved.ts';
-import { lightingCable, lightingDevice } from './lighting.ts';
-import { cableCircuitColour } from './circuits.ts';
+import { clamp, cm, fmt } from '@electro/shared/util.ts';
+import { $ } from './util.ts';
+import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from '@electro/shared/validate.ts';
+import { unresolvedDots } from '@electro/shared/unresolved.ts';
+import { lightingCable, lightingDevice } from '@electro/shared/lighting.ts';
+import { cableCircuitColour } from '@electro/shared/circuits.ts';
 
 /** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
 interface Label3 { el: HTMLDivElement; pos: THREE.Vector3; badge?: boolean }
@@ -595,8 +599,8 @@ function applyDrag3(d: Drag): void {
   if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
-    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dev.wallId = wi.wall.id; dev.t = wi.t; dev.side = wi.side; if (!app.fixDevH) dev.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
-    else { const c = ceilPt(); if (c) { dev.x = snapGrid(c.x); dev.y = snapGrid(c.y); } }
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) }); }
+    else { const c = ceilPt(); if (c) moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
     return;
   }
   if (d.kind === 'cablePt') {

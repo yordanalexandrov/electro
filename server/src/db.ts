@@ -19,7 +19,9 @@ export function openDb(path: string): Db {
       updated_at     TEXT NOT NULL,
       deleted_at     TEXT,
       last_opened_at TEXT,
-      write_id       TEXT
+      write_id       TEXT,
+      working        INTEGER NOT NULL DEFAULT 0,
+      by_claude      INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS versions (
       id         TEXT PRIMARY KEY,
@@ -31,9 +33,21 @@ export function openDb(path: string): Db {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS versions_project ON versions (project_id, created_at);
+    CREATE TABLE IF NOT EXISTS proposals (
+      project_id TEXT PRIMARY KEY,
+      base_rev   INTEGER NOT NULL,
+      base       TEXT NOT NULL,
+      data       TEXT NOT NULL,
+      state      TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
   // write_id (#82): the writeId of the last PUT the server took, null when the last write was not one
   addColumn(db, 'projects', 'write_id', 'TEXT');
+  // working (#145): 1 in a Работен Вариант, where the user lets Claude write; no Project from before it is one
+  addColumn(db, 'projects', 'working', 'INTEGER NOT NULL DEFAULT 0');
+  // by_claude (#146): 1 when Claude made the last write of the document; its next one then goes on with the same series
+  addColumn(db, 'projects', 'by_claude', 'INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 

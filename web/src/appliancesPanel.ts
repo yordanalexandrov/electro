@@ -3,10 +3,11 @@
 // overview of the Project, where an unconnected one can be deleted.
 import { ApplianceTemplateSchema, num, type Appliance, type Device } from '@electro/shared';
 import {
-  applianceById, applianceEndpoint, applianceTemplate, connectAppliance, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
-  templatesOf, unconnectedAppliances, type Connection, type Endpoint,
-} from './appliances.ts';
-import { powerText } from './circuits.ts';
+  applianceById, applianceEndpoint, applianceTemplate, connectAppliance, connectionOf, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
+  templatesOf, unconnectedAppliances, type Endpoint,
+} from '@electro/shared/appliances.ts';
+import { changeAppliance } from '@electro/shared/devices.ts';
+import { powerText } from '@electro/shared/circuits.ts';
 import { addAppliance, commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { esc, numIn } from './util.ts';
@@ -23,7 +24,7 @@ const endpointOf = (d: Device, k: string): Endpoint => (k === 'o' ? { deviceId: 
 export function applianceRows(d: Device): string {
   const S = app.S, eps = deviceEndpoints(d);
   return eps.map((ep) => {
-    const k = key(ep), a = endpointAppliance(S, ep), conn: Connection = d.type === 'outlet' ? 'direct' : 'socket';
+    const k = key(ep), a = endpointAppliance(S, ep), conn = connectionOf(ep);
     const label = ep.module === undefined ? 'Уред' : `Уред на гнездо ${ep.module + 1}`;
     const opt = (v: string, text: string, sel = false) => `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc(text)}</option>`;
     const options = [
@@ -56,8 +57,8 @@ export function bindApplianceRows(el: HTMLElement, d: Device): void {
       pushHistory(); change(a, e); commit();
     });
   onAppliance<HTMLButtonElement>('data-app-del', 'onclick', (a) => removeAppliance(S, a.id));
-  onAppliance<HTMLInputElement>('data-app-name', 'onchange', (a, i) => { a.name = i.value.trim() || applianceTemplate(a.template).label; });
-  onAppliance<HTMLInputElement>('data-app-pow', 'onchange', (a, i) => { a.power = Math.max(0, numIn(i.value) || 0); });
+  onAppliance<HTMLInputElement>('data-app-name', 'onchange', (a, i) => changeAppliance(S, a, { name: i.value }));
+  onAppliance<HTMLInputElement>('data-app-pow', 'onchange', (a, i) => changeAppliance(S, a, { power: Math.max(0, numIn(i.value) || 0) }));
 }
 
 /** Every Уред in the overview of the Project, with its power and its Крайна точка; an unconnected one is marked and can be deleted. */

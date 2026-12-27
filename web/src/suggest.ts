@@ -2,13 +2,12 @@
 // Nothing is made by itself: a row of the Доклад от вноса waits for „Приеми“ or „Откажи“, and a refusal is
 // remembered so the мебел is not offered again. Pure functions of the Project.
 import {
-  APPLIANCE_CONNECTION, type ApplianceTemplate, type Device, type Furniture, type FurnitureRef, type Project, type ReportRow, type Room, type RoomKind,
+  APPLIANCE_CONNECTION, type ApplianceTemplate, type Furniture, type FurnitureRef, type Project, type ReportRow, type Room, type RoomKind,
 } from '@electro/shared';
-import { TYPES } from './constants.ts';
-import { deviceRoom, projWall, sideOf, type Place } from './geometry.ts';
-import { makeAppliance, outletDefaults } from './appliances.ts';
-import { frameFromTemplate, frameTemplate } from './frames.ts';
-import { inPoly } from './util.ts';
+import { projWall, sideOf, type Place } from '@electro/shared/geometry.ts';
+import { deviceEndpoints, endpointAppliance } from '@electro/shared/appliances.ts';
+import { defaultHeight, placeDevice, type NewDevice } from '@electro/shared/devices.ts';
+import { inPoly } from '@electro/shared/util.ts';
 
 /** How far a мебел may be from where a Уред or a refusal remembers it, and still be the same one, m. */
 export const SAME_FURNITURE = 0.05;
@@ -117,19 +116,13 @@ export function wallBehind(P: Project, f: Pick<Furniture, 'x' | 'y' | 'd' | 'a'>
   return best && { wallId: best.wallId, t: best.t, side: best.side };
 }
 
-/** The next name of `seq`, as the tools give it: „К3“. */
-function nextName(P: Project, seq: string, short: string): string {
-  P.seq[seq] = (P.seq[seq] ?? 0) + 1;
-  return short + P.seq[seq];
-}
-
 /**
  * „Приеми“ on a row of a предложение (§14 т. 16–17). A Вид goes on its Стая. A Уред „на собствен контакт“ gets
  * a Рамка with its гнездо, and a Уред „директно“ a Извод за кабел, on the wall behind its мебел and connected
- * with it; the Уред remembers the мебел. A хладилник gets a Рамка with a гнездо only. `uid` makes the new ids.
+ * with it; the Уред remembers the мебел. A хладилник gets a Рамка with a гнездо only.
  * False when nothing could be made: the Стая is gone, or there is no wall.
  */
-export function acceptSuggestion(P: Project, row: ReportRow, uid: (prefix: string) => string): boolean {
+export function acceptSuggestion(P: Project, row: ReportRow): boolean {
   if (row.kind === 'roomKind') {
     const r = P.layout.rooms.find((x) => x.id === row.object.id);
     if (!r) return false;
@@ -138,20 +131,11 @@ export function acceptSuggestion(P: Project, row: ReportRow, uid: (prefix: strin
     const f = findFurniture(P, row.furniture) ?? { ...row.furniture, d: 0 };
     const at = wallBehind(P, f);
     if (!at) return false;
-    const tpl = row.template, a = tpl ? makeAppliance(tpl, uid('u')) : null;
-    if (a) { a.furniture = row.furniture; P.appliances.push(a); }
-    let d: Device;
-    if (tpl && APPLIANCE_CONNECTION[tpl] === 'direct') {
-      const { z, ip } = outletDefaults(P, at, tpl);
-      d = { id: uid('d'), type: 'outlet', name: nextName(P, 'outlet', TYPES.outlet.short), ...at, z, ip, appliance: a!.id, group: null };
-    } else {
-      const ft = frameTemplate(tpl === 'washer' || tpl === 'dishwasher' ? tpl : 'socket1');
-      const fields = frameFromTemplate(ft.id, deviceRoom(P, at)?.kind ?? null);
-      const m = fields.modules[0];
-      if (a && m?.kind === 'socket') m.appliance = a.id;
-      d = { id: uid('d'), type: 'frame', name: nextName(P, ft.seq, ft.short), ...at, z: ft.z, ...fields };
-    }
-    P.devices.push(d);
+    const tpl = row.template;
+    const what: NewDevice = tpl && APPLIANCE_CONNECTION[tpl] === 'direct' ? { type: 'outlet', template: tpl } : { type: 'frame', template: tpl === 'washer' || tpl === 'dishwasher' ? tpl : 'socket1' };
+    const d = placeDevice(P, what, { ...at, z: defaultHeight(P, what) });
+    const a = endpointAppliance(P, deviceEndpoints(d)[0]!);
+    if (a) a.furniture = row.furniture;
     row.object = { kind: 'device', id: d.id };
   } else return false;
   row.answer = 'accepted'; row.reviewed = true;

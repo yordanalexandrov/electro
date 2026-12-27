@@ -3,11 +3,11 @@ import { amps, mm2, num, sampleProject, type Derived } from '@electro/shared';
 import { describe, expect, it } from 'vitest';
 import { explanationHtml } from './explanation.ts';
 import { buildGuide } from './guide/build.ts';
-import { cableShown, projectShown } from './shown.ts';
-import { circuitIB, circuitKind, circuitName, deviceCircuits, panelIB } from './circuits.ts';
-import { cableIZ, circuitIZ, minSection, protection } from './rating.ts';
-import { controlOf } from './lighting.ts';
-import { bom } from './bom.ts';
+import { cableShown, projectShown } from '@electro/shared/shown.ts';
+import { circuitIB, circuitKind, circuitName, deviceCircuits, panelIB } from '@electro/shared/circuits.ts';
+import { cableIZ, circuitIZ, minSection, protection } from '@electro/shared/rating.ts';
+import { controlOf } from '@electro/shared/lighting.ts';
+import { bom } from '@electro/shared/bom.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
