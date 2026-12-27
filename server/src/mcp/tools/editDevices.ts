@@ -5,14 +5,17 @@ import {
 } from '@electro/shared/appliances.ts';
 import { circuitName, powerText } from '@electro/shared/circuits.ts';
 import { IP_CHOICES, TYPES } from '@electro/shared/constants.ts';
+import { cableObstacles } from '@electro/shared/detour.ts';
 import { addAppliance, canPlace, defaultHeight, moveDevice, placeDevice, removeDevices, type NewDevice } from '@electro/shared/devices.ts';
 import { addModule, FRAME_TEMPLATES, freeSlots, removeModule, setKeys, setSlots, usedSlots, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { ceilH, deviceCables } from '@electro/shared/geometry.ts';
 import { groupLabel, pruneGroups } from '@electro/shared/lighting.ts';
-import { surfaceProblem } from '@electro/shared/route.ts';
+import { outlineOf, type Outline } from '@electro/shared/outline.ts';
+import { runProblem } from '@electro/shared/route.ts';
 import { resolveValue, setUnresolved } from '@electro/shared/unresolved.ts';
 import { z } from 'zod';
 import { changeInput, changeProject } from '../change.ts';
+import { throughText } from '../detours.ts';
 import { findObject, objectsOf } from '../objects.ts';
 import { devicePlaceInput, devicePlacement, problemText, type DevicePlace } from '../places.ts';
 import { resolve } from '../resolve.ts';
@@ -100,7 +103,7 @@ export const editDevices = defineTool({
   description: 'Добавя, променя и маха Табла, Разклонителни кутии, Рамки с Модули, Лампи и Изводи за кабел и Уредите, свързани с тях. '
     + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана; за осветление на стена сложи Извод. '
     + 'Изпълнява се в реда remove_appliances, remove, add, change, add_appliances, change_appliances и се записва всичко или нищо. '
-    + 'При местене Кабелите остават закачени, но другите точки на Трасетата им не се местят: виж „Кабели на преместените“. '
+    + 'При местене Кабелите остават закачени, но другите точки на Трасетата им не се местят. Кабел, чието Трасе вече не е наред, е отбелязан в „Кабели на преместените“: прекарай го веднага с edit_cables. '
     + 'Триене маха и Кабелите без втори край, а на Табло и неговите Апарати и Вериги: виж „последици“. Апаратите, Корпусът и захранването на Табло не се правят тук.',
   input,
   readOnly: false,
@@ -108,7 +111,7 @@ export const editDevices = defineTool({
     const total = Object.values(x).reduce((n, list) => n + list.length, 0);
     if (!total) throw new ToolRefusal('Няма какво да се промени: дай поне едно от add, change, remove, add_appliances, change_appliances, remove_appliances.');
     const before = structuredClone(P), refused: string[] = [];
-    const made: string[] = [], changed = new Set<string>(), moved = new Set<string>(), assumed = new Map<string, string>(), newOnes = new Set<string>();
+    const made: string[] = [], changed = new Set<string>(), assumed = new Map<string, string>(), newOnes = new Set<string>();
     /** Does each of the `items` and collects why one cannot be. */
     const each = <T>(what: string, items: readonly T[], label: (x: T) => string, fn: (x: T) => void) => items.forEach((item, i) => {
       try { fn(item); } catch (e) {
@@ -139,7 +142,6 @@ export const editDevices = defineTool({
       changeDevice(P, d, c);
       changed.add(d.id);
       if (c.power !== undefined) assumed.delete(d.id);
-      if (c.place || c.height !== undefined) moved.add(d.id);
     });
     each('add_appliances', x.add_appliances, (a) => a.name ?? applianceTemplate(a.template).label, (a) => settle(connectNew(P, findEndpoint(P, a.to), a.template), a));
     each('change_appliances', x.change_appliances, (a) => a.appliance, (c) => {
@@ -152,6 +154,7 @@ export const editDevices = defineTool({
     });
     if (refused.length) throw new ToolRefusal(`Нищо не е записано. Отказани са ${refused.length} от ${total}:\n${refused.join('\n')}`);
 
+    const outline = outlineOf(P);
     const devices = (ids: Iterable<string>) => [...ids].flatMap((id) => { const d = P.devices.find((o) => o.id === id); return d ? [deviceDetails(P, d)] : []; });
     const gone = (list: 'devices' | 'appliances') => before[list].filter((o) => !P[list].some((n) => n.id === o.id)).map((o) => o.name);
     return {
@@ -169,7 +172,7 @@ export const editDevices = defineTool({
           const a = applianceById(P, id), d = P.devices.find((o) => o.id === id);
           return a ? [{ id, Уред: a.name, 'мощност, W': a.power, от: from }] : d?.type === 'light' ? [{ id, Лампа: d.name, 'мощност, W': d.power, от: from }] : [];
         }),
-        'Кабели на преместените': [...moved].flatMap((id) => followers(P, id)),
+        'Кабели на преместените': P.devices.filter((d) => { const was = before.devices.find((o) => o.id === d.id); return was && placeOf(was) !== placeOf(d); }).flatMap((d) => followers(P, d, outline)),
         последици: aftermath(before, P),
       }),
     };
@@ -287,17 +290,24 @@ function setModule(m: Module, v: { socket?: z.output<typeof SocketKindSchema>; k
   if (v.keys) { if (m.kind !== 'switch') throw new ToolRefusal(`${label} е гнездо, а не ключ.`); setKeys(m, v.keys); }
 }
 
-/** The Кабели of a moved device: they follow it with one point, so what is beside that point may no longer lie on a surface. */
-function followers(P: Project, id: string): object[] {
-  const d = P.devices.find((o) => o.id === id);
-  return d ? deviceCables(P, d).map((c) => {
+const placeOf = (d: Device): string => JSON.stringify([d.wallId, d.wallId ? [d.t, d.side ?? 1] : [d.x, d.y], d.z]);
+
+/**
+ * The Кабели of a moved device. They follow it with one point only, so the участъци on both sides of that point may
+ * break the rules of edit_cables. The move is not refused, as a Кабел can be rerouted only after it.
+ */
+function followers(P: Project, d: Device, outline: Outline): object[] {
+  return deviceCables(P, d).map((c) => {
     const problems = c.points.slice(1).flatMap((b, i) => {
-      const a = c.points[i]!, ours = [a, b].some((p) => p.kind === 'device' && p.deviceId === id);
-      const problem = ours ? surfaceProblem(P, a, b) : null;
-      return problem ? [problemText(P, problem)] : [];
+      if (![c.points[i]!, b].some((p) => p.kind === 'device' && p.deviceId === d.id)) return [];
+      const problem = runProblem(P, c.points, i, outline);
+      return [...(problem ? [problemText(P, problem)] : []), ...cableObstacles(P, c, i).map((o) => `${throughText(P, c.points, o)}.`)];
     });
-    return { id: c.id, Кабел: c.name, устройство: d.name, ...(problems.length ? { 'Трасето вече не е наред': problems } : {}) };
-  }) : [];
+    return {
+      id: c.id, Кабел: c.name, устройство: d.name,
+      ...(problems.length ? { 'Трасето вече не е наред': problems, 'какво да се направи': 'Прекарай Кабела наново сега с edit_cables: change с ново via.' } : {}),
+    };
+  });
 }
 
 /** What went or was let go with the change besides what was asked for. */

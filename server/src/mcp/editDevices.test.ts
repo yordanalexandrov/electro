@@ -1,5 +1,6 @@
 // Claude places devices and Уреди: the same defaults as the app, and what a change or a deletion does to the rest.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { flats } from '../../trial/flats.ts';
 import { startMcp, type McpTest } from './testClient.ts';
 
 let t: McpTest, home: string, work: string;
@@ -171,6 +172,50 @@ describe('changing', () => {
     const data = await done({ change: [{ device: 'Кл спалня', remove_modules: [1] }], remove: ['Л спалня'] });
     expect(data.последици).toMatchObject({ 'изтрити Осветителни групи': ['Група Спалня'], 'изтрити Кабели': ['Каб 19'] });
     expect((await doc()).groups.map((g: any) => g.name)).not.toContain('Спалня');
+  });
+});
+
+describe('moving a device with a Кабел past what is in the way', () => {
+  /** in the flat of the trial with врати, a Греда and a Забранена зона: two кутии on a wall and a Кабел between them */
+  async function boxes(wall: string, room: string, height: number, at: [number, number]): Promise<{ id: string; move: (place: object, more?: object) => Promise<any> }> {
+    const source = (await t.api('POST', '/api/projects', { from: 'json', data: flats().find((f) => f.id === 's-vrati')!.project })).id;
+    const { id } = (await t.call('create_variant', { project: source })).data;
+    const now = async () => (await t.api('GET', `/api/projects/${id}`)).rev;
+    const place = (along: number, z = height) => ({ wall, along, room, height: z });
+    const placed = await run({ add: [{ type: 'panel', name: 'Табло', place: { wall: 'С2', along: 4.6, room: 'Коридор' } }, { type: 'box', name: 'А', place: place(at[0]) }, { type: 'box', name: 'Б', place: place(at[1]) }] }, id);
+    expect(placed.refused).toBe(false);
+    const made = await t.call('edit_circuits', { project: id, rev: await now(), operations: [{ op: 'add_breaker', as: 'q', under: 'Табло', kind: 'mcb', In: 16 }, { op: 'add_circuit', breaker: '$q', name: 'Първа' }] });
+    expect(made.refused, made.text).toBe(false);
+    expect((await t.call('edit_cables', { project: id, rev: await now(), add: [{ from: 'А', to: 'Б', circuit: 'Първа', section: 2.5, name: 'Връзка' }] })).refused).toBe(false);
+    return { id, move: async (to, more = {}) => { const res = await run({ change: [{ device: 'Б', place: { ...place(0), ...to } }], ...more }, id); expect(res.refused).toBe(false); return res.data; } };
+  }
+  const flagged = (data: any) => data['Кабели на преместените'][0];
+
+  it.each([
+    { what: 'a Греда', wall: 'С7', room: 'Коридор', height: 2.4, at: [1.5, 1.9], along: 3, says: /Греда Г1/ },
+    { what: 'a врата', wall: 'С5', room: 'Хол', height: 0.3, at: [2.3, 2.6], along: 3.75, says: /врата в стена С5/ },
+    { what: 'a Забранена зона', wall: 'С6', room: 'Хол', height: 2.4, at: [2, 2.3], along: 3.5, says: /Забранена зона З1/ },
+  ])('is done, and tells that the Кабел goes through $what and has to be rerouted now', async ({ wall, room, height, at, along, says }) => {
+    const { id, move } = await boxes(wall, room, height, at as [number, number]);
+    const row = flagged(await move({ along }));
+    expect(row).toMatchObject({ Кабел: 'Връзка', устройство: 'Б', 'Трасето вече не е наред': [expect.stringMatching(says)], 'какво да се направи': expect.stringMatching(/edit_cables/) });
+    // it was moved all the same
+    const { data } = await t.api('GET', `/api/projects/${id}`), w = data.layout.walls.find((x: any) => x.name === wall);
+    expect(byName(data, 'Б').t * Math.hypot(w.x2 - w.x1, w.y2 - w.y1)).toBeCloseTo(along);
+  });
+
+  it('says nothing of a Кабел that is still in order, and tells it in a dry run too', async () => {
+    const { move } = await boxes('С7', 'Коридор', 2.4, [1.5, 1.9]);
+    expect(flagged(await move({ along: 2 }))).toEqual({ id: expect.any(String), Кабел: 'Връзка', устройство: 'Б' });
+    expect(flagged(await move({ along: 3 }, { dry_run: true }))).toHaveProperty('Трасето вече не е наред');
+  });
+
+  it('knows also a Извод whose height followed its new Уред', async () => {
+    const kitchenPlace = { wall: 'С1', along: 6, room: 'Кухня' };
+    await done({ add: [{ type: 'outlet', name: 'А', place: kitchenPlace, appliance: { template: 'hob' } }, { type: 'outlet', name: 'Б', place: { ...kitchenPlace, along: 7 } }] });
+    await t.call('edit_cables', { project: work, rev: (await get()).rev, add: [{ from: 'К печка', to: 'Б', circuit: 'Печка', section: 6, name: 'Към Б' }] });
+    const data = await done({ change_appliances: [{ appliance: 'Котлон', to: { device: 'Б' } }] });
+    expect(data['Кабели на преместените']).toMatchObject([{ Кабел: 'Към Б', устройство: 'Б' }]);
   });
 });
 

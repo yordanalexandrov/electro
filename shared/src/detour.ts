@@ -2,13 +2,15 @@
 // a стоманобетонна стена or a Забранена зона it takes the shortest of the ways of „Избор при препятствие“ that
 // makes no new Грешка of any Проверка; it never takes a Пробив, a way through the зона or one through a door.
 // Drawing by hand asks the user instead (`walkCrossings`). Pure functions of the Project.
-import type { CablePoint, CableSegment, Project, Wall } from './index.ts';
+import type { Cable, CablePoint, CableSegment, Project, Wall } from './index.ts';
 import { onWall } from './belts.ts';
 import { CEIL_EPS } from './constants.ts';
 import { clipBlock, faceBlocks, throughBlocks, type FaceBlock } from './faceBlocks.ts';
 import { cableLength, ceilH, wallLen } from './geometry.ts';
 import { crossingCheck, crossingVariants, MARGIN, obstacleName, onFace, segmentCrossings, type Crossing } from './obstacles.ts';
+import { outlineOf, type Outline } from './outline.ts';
 import { layRoute } from './route.ts';
+import { cableSegments } from './segments.ts';
 import { unresolvedValues, withValues } from './unresolved.ts';
 import { checkReport, validate, type CheckRow } from './validate.ts';
 
@@ -80,14 +82,19 @@ function obstaclesOf(P: Project, points: CablePoint[], segments: CableSegment[],
   return out;
 }
 
+/** What участък `i` of a Кабел as it is stored goes through and may not. A Греда on the ceiling is not in the way: it follows its surface. */
+export const cableObstacles = (P: Project, c: Cable, i: number): Obstacle[] =>
+  obstaclesOf(P, c.points, cableSegments(c), i, new Set()).filter((o) => !(o.kind === 'beam' && o.crossing));
+
 /** The ways past the obstacle: the points put in the участък, or `over` its surface. */
-function waysPast(P: Project, points: CablePoint[], o: Obstacle): { label: string; insert: CablePoint[]; over?: boolean; under?: boolean }[] {
+function waysPast(P: Project, points: CablePoint[], o: Obstacle, outline: Outline): { label: string; insert: CablePoint[]; over?: boolean; under?: boolean }[] {
   const a = points[o.i]!, b = points[o.i + 1]!, out: ReturnType<typeof waysPast> = [];
   if (o.kind === 'opening') return out;
   if (o.crossing) {
     for (const v of crossingVariants(P, { name: '', points, segments: [] }, o.i, o.crossing)) {
       // the Отвори are below, with the points on both sides of each
-      if (!v.drill && !v.check && !v.insert.some((p) => p.kind === 'hole')) out.push({ label: v.label, insert: v.insert, ...(o.kind === 'beam' ? { over: true } : {}) });
+      const inside = v.insert.every((p) => (p.kind !== 'ceiling' && p.kind !== 'floor') || outline.has(p));
+      if (inside && !v.drill && !v.check && !v.insert.some((p) => p.kind === 'hole')) out.push({ label: v.label, insert: v.insert, ...(o.kind === 'beam' ? { over: true } : {}) });
     }
   }
   const block = o.block, on = block && !o.through ? { A: uz(P, a), B: uz(P, b) } : null;
@@ -96,7 +103,7 @@ function waysPast(P: Project, points: CablePoint[], o: Obstacle): { label: strin
   if (!block || o.through || past) {
     for (const h of P.holes) {
       if (h.hostId !== o.id) continue;
-      const route = layRoute(P, [a, { kind: 'hole', holeId: h.id }, b]);
+      const route = layRoute(P, [a, { kind: 'hole', holeId: h.id }, b], outline);
       if (route.ok) out.push({ label: `през ${h.status === 'permitted' ? 'разрешения ' : ''}Отвор ${h.name} (Ø ${Math.round(h.dia * 1000)} mm)`, insert: route.points.slice(1, -1) });
     }
   }
@@ -115,7 +122,7 @@ function waysPast(P: Project, points: CablePoint[], o: Obstacle): { label: strin
 }
 
 export function clearRoute(P: Project, points: CablePoint[], draft: Draft): Cleared {
-  const drillAll = Object.fromEntries(P.beams.map((b) => [b.id, 1]));
+  const outline = outlineOf(P), drillAll = Object.fromEntries(P.beams.map((b) => [b.id, 1]));
   /** the length with the Греди gone straight through, so that no way past them makes it shorter */
   const straightOf = (pts: CablePoint[]) => cableLength(P, { name: '', points: pts, segments: pts.slice(1).map(() => ({ drill: drillAll })) }).value;
   const next = (s: State) => { const segs = draft.segments(s.points); for (let i = 0; i < s.points.length - 1; i++) { const o = obstaclesOf(P, s.points, segs, i, s.over); if (o.length) return o.find((x) => x.kind === 'opening') ?? o[0]!; } return null; };
@@ -138,7 +145,7 @@ export function clearRoute(P: Project, points: CablePoint[], draft: Draft): Clea
     queue.sort((a, b) => ranks.get(a)! - ranks.get(b)!);
     const s = queue.shift()!, length = straightOf(s.points) + s.extra, o = next(s);
     if (o) {
-      const ways = waysPast(P, s.points, o);
+      const ways = waysPast(P, s.points, o, outline);
       if (!ways.length) tried.push({ ways: s.passed, length, why: { obstacle: o, points: s.points } });
       for (const w of ways) {
         const beam = w.over ? P.beams.find((x) => x.id === o.id)! : null;

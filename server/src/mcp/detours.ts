@@ -20,6 +20,9 @@ function place(P: Project, o: Obstacle): string {
   return b && !(o.through && o.kind === 'beam') ? `${name} (по стената ${m(b.u0)}–${m(b.u1)} m, височина ${m(b.z0)}–${m(Math.min(b.z1, P.layout.H))} m)` : name;
 }
 
+/** What участък `o.i` of a Трасе goes through: „участъкът от … до … минава през Греда Г1“. */
+export const throughText = (P: Project, points: readonly CablePoint[], o: Obstacle): string => `${runText(P, points, o.i)} минава през ${o.kind === 'opening' ? 'отвора на ' : ''}${place(P, o)}`;
+
 function triedText(P: Project, { ways, length, why }: Tried): string {
   const how = ways.length ? passedText(P, ways).join('; ') : 'направо';
   const reason = 'findings' in why
@@ -33,10 +36,10 @@ export function blockedText(P: Project, x: Extract<Cleared, { ok: false }>): str
   const { obstacle: o, points, hosts, straight, inside } = x, out: string[] = [];
   if (o.kind === 'opening') {
     const door = P.layout.doors.find((d) => d.id === o.id)!, top = door.z + door.h, w = wallById(P, door.wallId)!;
-    return `${runText(P, points, o.i)} минава през отвора на ${place(P, o)}. Мини над него (над ${m(top)} m, например с belt: "ceiling"), ${door.z > 0 ? `под него (под ${m(door.z)} m), ` : ''}`
+    return `${throughText(P, points, o)}. Мини над него (над ${m(top)} m, например с belt: "ceiling"), ${door.z > 0 ? `под него (под ${m(door.z)} m), ` : ''}`
       + `в пода или по друга стена. Стена ${w.name} е дълга ${m(wallLen(w))} m.`;
   }
-  out.push(`${runText(P, points, o.i)} минава през ${place(P, o)} и няма допустим обход.`);
+  out.push(`${throughText(P, points, o)} и няма допустим обход.`);
   const others = x.all.filter((y) => y.id !== o.id);
   if (others.length) out.push(`По Трасето са още: ${others.map((y) => place(P, y)).join('; ')}.`);
   // the ones that only stop at the obstacle itself say nothing new

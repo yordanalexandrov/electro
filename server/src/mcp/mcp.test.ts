@@ -74,6 +74,24 @@ describe('get_project', () => {
   });
 });
 
+describe('the input of every tool', () => {
+  it('is refused when it has a key the tool does not know, at any depth', async () => {
+    const { tools } = await t.client.listTools();
+    const loose = (at: string, x: any): string[] => {
+      if (!x || typeof x !== 'object') return [];
+      const own = x.type === 'object' && x.additionalProperties !== false ? [at] : [];
+      return [...own, ...Object.entries(x).flatMap(([k, v]) => loose(`${at}.${k}`, v))];
+    };
+    expect(tools.flatMap((x) => loose(x.name, x.inputSchema))).toEqual([]);
+    const { id } = await create('Дом', 'sample');
+    for (const [tool, args] of [['list_projects', {}], ['get_project', { project: id }], ['versions', { project: id }]] as const) {
+      expect((await t.call(tool, args)).refused, tool).toBe(false);
+      const res = await t.call(tool, { ...args, dryrun: true });
+      expect([tool, res.refused, res.text]).toEqual([tool, true, expect.stringContaining('dryrun')]);
+    }
+  });
+});
+
 describe('/mcp', () => {
   // how a client of the 2025 revisions of MCP opens, as Claude Code may; it sends no Origin
   const open = (headers: Record<string, string> = {}) => t.app.inject({

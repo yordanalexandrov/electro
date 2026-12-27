@@ -6,8 +6,9 @@ import { cornerPoints, meeting, onBeltLine, onWall, TOL, wallPoint, type OnWall 
 import { CEIL_EPS } from './constants.ts';
 import { roomWalls, tOf } from './elevation.ts';
 import { alongWall, faceBlocks, JOIN_GAP } from './faceBlocks.ts';
-import { bounds, ceilH, devById, devPos, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
+import { ceilH, devById, devPos, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
 import { facePos } from './obstacles.ts';
+import { outlineOf, type Outline } from './outline.ts';
 import { columnCorners, holeDir, holePos, holeThrough } from './structure.ts';
 
 /**
@@ -86,16 +87,17 @@ function corners(P: Project, a: CablePoint, b: CablePoint): CablePoint[] {
  * - `air`: they are not on one wall, on two that meet there, on the ceiling or in the floor;
  * - `faces`: they are on the two faces of one wall, not opposite each other;
  * - `corner`: they are at a corner of two walls, on faces that do not touch;
- * - `outside`: the point (`a` and `b` are the same) is outside the walls of the apartment;
+ * - `outside`: it leaves the walls of the apartment over the ceiling or in the floor, or, when `a` and `b` are the
+ *   same, that point is outside them;
  * - `hole`: `a` and `b` are next to the Отвор `holeId` and not one on each side of its host.
  */
 export interface RouteProblem { a: CablePoint; b: CablePoint; why: 'air' | 'faces' | 'corner' | 'outside' | 'hole'; holeId?: string }
 
 /** Why the участък from `a` to `b` does not lie on a surface; null when it does. */
-export function surfaceProblem(P: Project, a: CablePoint, b: CablePoint): RouteProblem | null {
+function surfaceProblem(P: Project, a: CablePoint, b: CablePoint, outline: Outline): RouteProblem | null {
   // `holeSide` has put the point next to an Отвор at the face of its host
   if (a.kind === 'hole' || b.kind === 'hole') return null;
-  if (sameFlat(P, a, b)) return null;
+  if (sameFlat(P, a, b)) return leaves(P, a, b, outline) ? { a, b, why: 'outside' } : null;
   const A = onWall(P, a), B = onWall(P, b);
   if (!A || !B) return { a, b, why: 'air' };
   const level = Math.abs(A.z - B.z) <= TOL, near = (o: OnWall, t: number, reach: number) => Math.abs(o.t - t) * wallLen(o.wall) <= reach;
@@ -106,12 +108,13 @@ export function surfaceProblem(P: Project, a: CablePoint, b: CablePoint): RouteP
   return c.touch ? null : { a, b, why: 'corner' };
 }
 
-/** A point of the ceiling or the floor outside the walls of the apartment. */
-export function outside(P: Project, p: CablePoint): boolean {
-  if (p.kind !== 'ceiling' && p.kind !== 'floor') return false;
-  const b = bounds(P);
-  return p.x < b.minx || p.x > b.maxx || p.y < b.miny || p.y > b.maxy;
+/** Whether a run over the ceiling or in the floor leaves the flat; not one to a device the user has put outside it. */
+function leaves(P: Project, a: CablePoint, b: CablePoint, outline: Outline): boolean {
+  const p = ptPos(P, a), q = ptPos(P, b);
+  return !outline.covers(p, q) && !([[a, p], [b, q]] as const).some(([x, at]) => x.kind === 'device' && !outline.has(at));
 }
+/** A point of the ceiling or the floor outside the walls of the apartment. */
+const outside = (p: CablePoint, outline: Outline): boolean => (p.kind === 'ceiling' || p.kind === 'floor') && !outline.has(p);
 /** Whether both are one point of the Кабел: of one kind, on the same face, at the same place. */
 export function samePoint(P: Project, a: CablePoint, b: CablePoint): boolean {
   if (a.kind !== b.kind) return false;
@@ -187,6 +190,19 @@ export function passHole(P: Project, hole: CablePoint & { kind: 'hole' }, from: 
   return [...of(a), hole, ...of(b).reverse()];
 }
 
+/**
+ * Why участък `i` of a Трасе that was not laid by `layRoute` does not lie on a surface, or does not come to its Отвор
+ * as one laid would; null when it is in order.
+ */
+export function runProblem(P: Project, points: readonly CablePoint[], i: number, outline: Outline): RouteProblem | null {
+  const a = points[i]!, b = points[i + 1]!, hole = a.kind === 'hole' ? a : b.kind === 'hole' ? b : null, place = hole === a ? b : a;
+  if (!hole) return surfaceProblem(P, a, b, outline);
+  if (place.kind === 'hole') return null;
+  const other = hole === a ? points[i - 1] : points[i + 2], past = other?.kind === 'hole' ? undefined : other;
+  const pass = passHole(P, hole, place, past);
+  return pass ? surfaceProblem(P, place, pass[0]!, outline) : { a: place, b: past ?? hole, why: 'hole', holeId: hole.holeId };
+}
+
 /** `passHole` on one wall when only one of the places is on it: the other side is then the corner the Кабел goes round after it. */
 function passOnWall(P: Project, hole: CablePoint & { kind: 'hole' }, from: CablePoint | undefined, to: CablePoint | undefined): CablePoint[] | null {
   const A = from && onWall(P, from), B = to && onWall(P, to);
@@ -201,10 +217,11 @@ function passOnWall(P: Project, hole: CablePoint & { kind: 'hole' }, from: Cable
 
 /**
  * The Трасе through `places`, the first and the last of them its ends, with the corners between them and the points on
- * both sides of an Отвор; or the first участък that cannot be.
+ * both sides of an Отвор; or the first участък that cannot be. `outline` is that of the Project: give it when there are
+ * many to lay.
  */
-export function layRoute(P: Project, places: readonly CablePoint[]): { ok: true; points: CablePoint[] } | ({ ok: false } & RouteProblem) {
-  const out = places.find((p) => outside(P, p));
+export function layRoute(P: Project, places: readonly CablePoint[], outline = outlineOf(P)): { ok: true; points: CablePoint[] } | ({ ok: false } & RouteProblem) {
+  const out = places.find((p) => outside(p, outline));
   if (out) return { ok: false, a: out, b: out, why: 'outside' };
   const stops: CablePoint[] = [];
   for (const [i, p] of places.entries()) {
@@ -221,7 +238,7 @@ export function layRoute(P: Project, places: readonly CablePoint[]): { ok: true;
     for (const q of [...(last ? corners(P, last, p) : []), p]) if (!points.length || !samePoint(P, points.at(-1)!, q)) points.push(q);
   }
   for (let i = 1; i < points.length; i++) {
-    const problem = surfaceProblem(P, points[i - 1]!, points[i]!);
+    const problem = surfaceProblem(P, points[i - 1]!, points[i]!, outline);
     if (problem) return { ok: false, ...problem };
   }
   return { ok: true, points };
