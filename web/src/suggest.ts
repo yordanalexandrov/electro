@@ -4,11 +4,11 @@
 import {
   APPLIANCE_CONNECTION, type ApplianceTemplate, type Device, type Furniture, type FurnitureRef, type Project, type ReportRow, type Room, type RoomKind,
 } from '@electro/shared';
-import { TYPES } from './constants.ts';
-import { deviceRoom, projWall, sideOf, type Place } from './geometry.ts';
-import { makeAppliance, outletDefaults } from './appliances.ts';
-import { frameFromTemplate, frameTemplate } from './frames.ts';
-import { inPoly } from './util.ts';
+import { TYPES } from '@electro/shared/constants.ts';
+import { deviceRoom, projWall, sideOf, type Place } from '@electro/shared/geometry.ts';
+import { makeAppliance, outletDefaults } from '@electro/shared/appliances.ts';
+import { frameFromTemplate, frameTemplate } from '@electro/shared/frames.ts';
+import { inPoly } from '@electro/shared/util.ts';
 
 /** How far a мебел may be from where a Уред or a refusal remembers it, and still be the same one, m. */
 export const SAME_FURNITURE = 0.05;

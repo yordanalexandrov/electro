@@ -178,7 +178,7 @@ export const DeviceSchema = z.discriminatedUnion('type', [
    * Табло (§5, §6 т. 2): a подтабло has the Верига of another Табло that feeds it (`feed`); a Входно Табло
    * has none, and its захранващ кабел is a field, without a Трасе: its length, m, and its сечение, mm²,
    * absent until entered. Its Корпус (§6 т. 7), absent until one is chosen, is then the
-   * smallest usual one its Апарати fit in (web/src/front.ts). `front` are the
+   * smallest usual one its Апарати fit in (shared/src/front.ts). `front` are the
    * ръчни места на Апаратите в Изгледа отпред: the DIN редове, from the top and from the first Корпус,
    * each with its Апарати from left to right; absent, the подредба comes from the tree.
    */

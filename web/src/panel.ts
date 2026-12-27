@@ -1,15 +1,15 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
 import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type Hole, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
-import { cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from './constants.ts';
-import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from './frames.ts';
+import { cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
-import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from './geometry.ts';
+import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable, uid } from './model.ts';
-import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from './cavityChecks.ts';
-import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from './cavity.ts';
-import { isStructureKind, structureEditableIn } from './structure.ts';
+import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from '@electro/shared/cavityChecks.ts';
+import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from '@electro/shared/cavity.ts';
+import { isStructureKind, structureEditableIn } from '@electro/shared/structure.ts';
 import { fmtDate, originText } from './origin.ts';
 import { changesHtml, oldFileNoteHtml, originWarningHtml, reportRowHtml, reportRowLive, rowTarget } from './report.ts';
 import { acceptSuggestion, declineSuggestion } from './suggest.ts';
@@ -20,21 +20,22 @@ import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
 import { focusSel, openElevation, rebuild, render, setMode, setView, toast, updateUI } from './ui.ts';
 import { center2D } from './view2d.ts';
-import { $, clamp, cm, esc, fmt, numIn } from './util.ts';
-import { cableShown, projectShown } from './shown.ts';
+import { clamp, cm, fmt } from '@electro/shared/util.ts';
+import { $, esc, numIn } from './util.ts';
+import { cableShown, projectShown } from '@electro/shared/shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
-import { derivedOver } from './unresolved.ts';
+import { derivedOver } from '@electro/shared/unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
 import { renderBom } from './bomPanel.ts';
-import type { SelKind } from './validate.ts';
+import type { SelKind } from '@electro/shared/validate.ts';
 import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, panelPropsHtml, renderBoards } from './boardsPanel.ts';
-import { breakerById, circuitById } from './circuits.ts';
-import { cableIZ, minSection, wrappedHint } from './rating.ts';
-import { cableSegments, reversePoints, setSegment } from './segments.ts';
-import { DRILL_DIA, holeCables, holeFill, obstacleName, pct, segmentCrossings, type Crossing } from './obstacles.ts';
+import { breakerById, circuitById } from '@electro/shared/circuits.ts';
+import { cableIZ, minSection, wrappedHint } from '@electro/shared/rating.ts';
+import { cableSegments, reversePoints, setSegment } from '@electro/shared/segments.ts';
+import { DRILL_DIA, holeCables, holeFill, obstacleName, pct, segmentCrossings, type Crossing } from '@electro/shared/obstacles.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
 import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
-import { groupById, hasKeys, pruneGroups } from './lighting.ts';
+import { groupById, hasKeys, pruneGroups } from '@electro/shared/lighting.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {

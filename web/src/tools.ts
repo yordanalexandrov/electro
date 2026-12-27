@@ -1,15 +1,15 @@
 // Drawing actions shared by 2D and 3D: walls and cables are drafted point by point.
 import type { CablePoint, CableSegment } from '@electro/shared';
-import type { LiningAt, ZoneAt } from './cavity.ts';
-import type { XY } from './geometry.ts';
-import { cornerPoints } from './belts.ts';
+import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
+import type { XY } from '@electro/shared/geometry.ts';
+import { cornerPoints } from '@electro/shared/belts.ts';
 import { askCableCircuit } from './boardsPanel.ts';
-import { newCableCircuit } from './circuits.ts';
+import { newCableCircuit } from '@electro/shared/circuits.ts';
 import { addBeam, addCable, addCeiling, addLining, addWalls, addZone, commit, editable, layoutEditable, pushHistory, undo } from './model.ts';
 import { cancelChoice, chooseCrossings, choiceOpen, type ChoiceHost } from './choice.ts';
-import { cableById } from './geometry.ts';
-import { routeProblems, segmentCrossings, type Route } from './obstacles.ts';
-import { cableSegments, DEFAULT_SEGMENT } from './segments.ts';
+import { cableById } from '@electro/shared/geometry.ts';
+import { routeProblems, segmentCrossings, type Route } from '@electro/shared/obstacles.ts';
+import { cableSegments, DEFAULT_SEGMENT } from '@electro/shared/segments.ts';
 import { cleanPt, samePt } from './snap.ts';
 import { app, snapOn, type Snap } from './state.ts';
 import { clearPointer, render, toast, updateUI } from './ui.ts';

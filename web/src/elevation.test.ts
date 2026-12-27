@@ -3,7 +3,7 @@ import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import {
   dragOnFace, faceCavities, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
-import { frameFromTemplate } from './frames.ts';
+import { frameFromTemplate } from '@electro/shared/frames.ts';
 
 const colors = {
   paper: '#paper', gm: '#gm', gM: '#gM', fg: '#fg', muted: '#muted', wall: '#wall', wall3: '#wall3',

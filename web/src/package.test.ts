@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Circuit, type Project } from '@electro/shared';
-import { circuitColour } from './circuits.ts';
+import { circuitColour } from '@electro/shared/circuits.ts';
 import { renderPlan } from './planSvg.ts';
 import { C } from './theme.ts';
-import { frameFromTemplate } from './frames.ts';
-import { acceptDeviation, checkReport } from './validate.ts';
+import { frameFromTemplate } from '@electro/shared/frames.ts';
+import { acceptDeviation, checkReport } from '@electro/shared/validate.ts';
 import { defaultSections, packageSheets, PACKAGE_SECTIONS, renderPackage, versionText, printCircuits, type PackageInput, type SectionId } from './package.ts';
 
 /**

@@ -1,8 +1,8 @@
 // The Доклад от вноса (spec #27, §14 т. 8, 18) as HTML, for the preview of the import and the properties of the Project.
 import type { ImportCounts, Project, ReportObject, ReportRow } from '@electro/shared';
-import { ROOM_KINDS, TYPES, WALL_MATERIALS } from './constants.ts';
-import { devById } from './geometry.ts';
-import { applianceTemplate } from './appliances.ts';
+import { ROOM_KINDS, TYPES, WALL_MATERIALS } from '@electro/shared/constants.ts';
+import { devById } from '@electro/shared/geometry.ts';
+import { applianceTemplate } from '@electro/shared/appliances.ts';
 import { mostWallsUnmatched } from './reimport.ts';
 import { esc } from './util.ts';
 

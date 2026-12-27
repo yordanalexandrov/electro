@@ -1,4 +1,4 @@
-import type { CheckMark } from './validate.ts';
+import type { CheckMark } from '@electro/shared/validate.ts';
 // Theme colours, read from the CSS custom properties.
 function css(name: string): string { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 export const C = { paper: '', gm: '', gM: '', fg: '', muted: '', wall: '', wall3: '', acc: '', dev: '', floor: '', bad: '', warn: '', font: '', mono: '' };

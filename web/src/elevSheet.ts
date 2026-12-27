@@ -3,14 +3,14 @@
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
 import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, isStructureDrag, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapHeight, snapU, tOf, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
-import type { LiningAt, ZoneAt } from './cavity.ts';
-import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from './structure.ts';
+import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
+import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from '@electro/shared/structure.ts';
 import type { Sheet } from './sheet.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
 import { app, beltsShown, snapOn, zone, type Selection, type Snap } from './state.ts';
-import { cm, fmt } from './util.ts';
-import { checkMarks } from './validate.ts';
-import { unresolvedDots } from './unresolved.ts';
+import { cm, fmt } from '@electro/shared/util.ts';
+import { checkMarks } from '@electro/shared/validate.ts';
+import { unresolvedDots } from '@electro/shared/unresolved.ts';
 
 /** Which wall and face the Разгъвка shows, and what the user is told about it. */
 export interface ElevWall { wallId: string | null; side: Face; /** said once, when the wall shown is not the one chosen; else null */ notice: string | null }

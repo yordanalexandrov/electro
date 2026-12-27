@@ -3,13 +3,13 @@
 // A sheet's world point is in metres, at screen (ox + x·s, oy + y·s) of its view.
 // Sheets need no DOM: what a tap does comes back as a `TapAction` for the stage to carry out.
 import type { DeviceType } from '@electro/shared';
-import type { XY } from './geometry.ts';
+import type { XY } from '@electro/shared/geometry.ts';
 import type { Placement } from './model.ts';
 import type { PlanScene, PlanView } from './planSvg.ts';
 import type { Selection, Snap } from './state.ts';
-import type { HoleAt } from './structure.ts';
-import type { KeyRef } from './lighting.ts';
-import type { LiningAt, ZoneAt } from './cavity.ts';
+import type { HoleAt } from '@electro/shared/structure.ts';
+import type { KeyRef } from '@electro/shared/lighting.ts';
+import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
 
 /** What a tap on a sheet does. */
 export type TapAction =

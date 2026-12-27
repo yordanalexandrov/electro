@@ -1,16 +1,17 @@
 // The План as a sheet on the stage: the floor seen from above, world point (x, y) in metres.
-import { isDeviceTool, isStructureTool, WALL_MATERIALS, type StructureTool } from './constants.ts';
-import { bounds, cableById, devRP, distSeg, nearestWall, projWall, ptRP, roomAt, roomName, sideOf, snapGrid, wallById } from './geometry.ts';
-import { hitCavityAll, type LiningAt, type ZoneAt } from './cavity.ts';
+import { WALL_MATERIALS } from '@electro/shared/constants.ts';
+import { isDeviceTool, isStructureTool, type StructureTool } from './constants.ts';
+import { bounds, cableById, devRP, distSeg, nearestWall, projWall, ptRP, roomAt, roomName, sideOf, snapGrid, wallById } from '@electro/shared/geometry.ts';
+import { hitCavityAll, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
 import { renderPlan } from './planSvg.ts';
 import type { Sheet } from './sheet.ts';
 import { applyDrag2, snapCable, snapDevicePlace, snapThr, snapWallPoint, thr, type Drag } from './snap.ts';
 import { app, snapOn, type Selection, type Snap } from './state.ts';
-import { beamEnd, columnCorners, columnPlace, hitStructure, hitStructureAll, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from './structure.ts';
-import { clamp, fmt } from './util.ts';
-import { checkMarks } from './validate.ts';
-import { unresolvedDots } from './unresolved.ts';
-import { isMember, keyUnder } from './lighting.ts';
+import { beamEnd, columnCorners, columnPlace, hitStructure, hitStructureAll, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
+import { clamp, fmt } from '@electro/shared/util.ts';
+import { checkMarks } from '@electro/shared/validate.ts';
+import { unresolvedDots } from '@electro/shared/unresolved.ts';
+import { isMember, keyUnder } from '@electro/shared/lighting.ts';
 
 /**
  * Every object under (wx, wy), the one a click selects first: the devices, then the Cables, then the

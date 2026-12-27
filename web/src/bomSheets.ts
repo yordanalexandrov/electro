@@ -5,8 +5,8 @@
 // „Консуматори“ ends it. A pure function of the Project; `package.ts` puts the sheets in the package.
 import { num, type Project } from '@electro/shared';
 import { a4Sheets, A4_WIDTH, type A4Col, type A4Row, type A4Table } from './a4Tables.ts';
-import { bom, BOM_BYS, bomConsumers, bomItems, quantitySource, type BomBy, type BomLine } from './bom.ts';
-import { roomName } from './geometry.ts';
+import { bom, BOM_BYS, bomConsumers, bomItems, quantitySource, type BomBy, type BomLine } from '@electro/shared/bom.ts';
+import { roomName } from '@electro/shared/geometry.ts';
 import type { Sheet } from './package.ts';
 import { esc } from './util.ts';
 

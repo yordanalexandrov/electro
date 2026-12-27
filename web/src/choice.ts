@@ -5,7 +5,7 @@
 // When there is only one way, it is taken at once, with „Отмени“ in the message; of two or more, a
 // Пробив among them, the user always chooses.
 import { num } from '@electro/shared';
-import { applyVariant, crossingTitle, walkCrossings, type Crossing, type Route, type Variant } from './obstacles.ts';
+import { applyVariant, crossingTitle, walkCrossings, type Crossing, type Route, type Variant } from '@electro/shared/obstacles.ts';
 import { app } from './state.ts';
 import { toast } from './ui.ts';
 import { esc } from './util.ts';

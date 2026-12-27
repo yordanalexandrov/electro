@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Breaker, type Project } from '@electro/shared';
-import { checkReport } from './validate.ts';
+import { checkReport } from '@electro/shared/validate.ts';
 import { packageSheets, renderPackage, type PackageInput, type SectionId, type Sheet } from './package.ts';
 
 type Kind = Breaker['kind'];
