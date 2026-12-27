@@ -150,6 +150,14 @@ export interface ClaudeProjects extends Pick<Projects, 'live' | 'read' | 'versio
   createWorking(id: string, from?: { name?: string | null; versionId?: string | null }): Result<ProjectMeta, 'not-found' | 'no-version' | 'deleted' | 'stored-invalid'>;
   /** like `Projects.restoreVersion`, only over the state Claude has read (`baseRev`) */
   restoreVersion(id: string, versionId: string, baseRev: number): Result<OpenedProject, ClaudeRefusal | 'no-version' | 'stored-invalid'>;
+  /** the Project to work out a change of, when Claude may write in it and it is still at `baseRev`; `save` asks both again */
+  openForChange(id: string, baseRev: number): Result<OpenedProject, ClaudeRefusal | 'stored-invalid'>;
+  /**
+   * Writes the changed document as the next rev. The state before a series of changes of Claude is kept as an
+   * Автоматична Версия: before the first one after a write of anybody else, and then at most every 10 minutes.
+   * What is refused is not kept: Claude reads again and repeats it.
+   */
+  save(id: string, data: Project, baseRev: number): Result<OpenedProject, ClaudeRefusal | 'invalid'>;
 }
 
 /** Why a write of Claude does not reach the Project. */
@@ -167,6 +175,8 @@ interface Row {
   write_id: string | null;
   /** 0 or 1 */
   working: number;
+  /** 0 or 1: the last write of the document was one of Claude */
+  by_claude: number;
 }
 
 const ok = <T>(value: T): { ok: true; value: T } => ({ ok: true, value });
@@ -187,7 +197,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     live: db.prepare(`SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at, working, json_extract(data, '$.origin') AS origin
       FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC`),
     insert: db.prepare('INSERT INTO projects (id, name, data, rev, created_at, updated_at, working) VALUES (?, ?, ?, 1, ?, ?, ?)'),
-    write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ?, write_id = ?, working = working AND ? WHERE id = ? AND rev = ?'),
+    write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ?, write_id = ?, by_claude = ?, working = working AND ? WHERE id = ? AND rev = ?'),
     working: db.prepare('UPDATE projects SET working = ? WHERE id = ?'),
     opened: db.prepare('UPDATE projects SET last_opened_at = ? WHERE id = ?'),
     softDelete: db.prepare('UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL'),
@@ -211,8 +221,8 @@ export function createProjects(db: Db, clock: () => Date): Projects {
   };
 
   /** Writes the document as the next rev, only if the Project is still at `row.rev`; else another write got there first. */
-  const write = (row: Row, data: Project, writeId: string | null = null): Result<Row, 'conflict'> => {
-    const { changes } = sql.write.run(data.name, JSON.stringify(data), now(), writeId, Number(!!data.origin), row.id, row.rev);
+  const write = (row: Row, data: Project, { writeId = null, byClaude = false }: { writeId?: string | null; byClaude?: boolean } = {}): Result<Row, 'conflict'> => {
+    const { changes } = sql.write.run(data.name, JSON.stringify(data), now(), writeId, Number(byClaude), Number(!!data.origin), row.id, row.rev);
     const after = find(row.id)!;
     return changes ? ok(after) : conflict(after);
   };
@@ -247,7 +257,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     return ok(insert({ ...read.value, name: name ?? variantName(src), origin }, at, working));
   };
 
-  const restore = (row: Row, versionId: string): Result<OpenedProject, 'no-version' | 'stored-invalid' | 'conflict'> => {
+  const restore = (row: Row, versionId: string, byClaude: boolean): Result<OpenedProject, 'no-version' | 'stored-invalid' | 'conflict'> => {
     const v = versions.get(row.id, versionId);
     if (!v) return NO_VERSION;
     const read = readStored(v);
@@ -255,7 +265,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     versions.auto(row.id, row.rev, row.data, `преди възстановяване на „${versionName(v)}“`);
     // a rename is not undone by a restore
     const data = { ...read.value, name: row.name };
-    const written = write(row, data);
+    const written = write(row, data, { byClaude });
     return written.ok ? ok({ ...meta(written.value), writeId: written.value.write_id, data }) : written;
   };
 
@@ -283,7 +293,16 @@ export function createProjects(db: Db, clock: () => Date): Projects {
       if (!versionId) return duplicate(id, name, true);
       return versions.get(id, versionId) ? createFromVersion(versionId, name, true) : NO_VERSION;
     },
-    restoreVersion: (id, versionId, baseRev) => asClaude(id, baseRev, (row) => restore(row, versionId)),
+    restoreVersion: (id, versionId, baseRev) => asClaude(id, baseRev, (row) => restore(row, versionId, true)),
+    openForChange: (id, baseRev) => asClaude(id, baseRev, () => readById(id) as Result<OpenedProject, 'stored-invalid'>),
+    save: (id, data, baseRev) => asClaude(id, baseRev, (row): Result<OpenedProject, 'invalid' | 'conflict'> => {
+      const read = readProject(data);
+      if (!read.ok) return { ok: false, refused: 'invalid', errors: read.errors };
+      if (row.by_claude) versions.autoIfDue(id, row.rev, row.data);
+      else versions.auto(id, row.rev, row.data, 'преди промени на Claude');
+      const written = write(row, read.project, { byClaude: true });
+      return written.ok ? ok({ ...meta(written.value), writeId: null, data: read.project }) : written;
+    }),
   };
 
   return {
@@ -331,7 +350,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
       }
       if (keep) versions.auto(id, row.rev, row.data, keep);
       else versions.autoIfDue(id, row.rev, row.data);
-      const written = write(row, read.project, writeId);
+      const written = write(row, read.project, { writeId });
       return written.ok ? ok({ rev: written.value.rev }) : written;
     },
 
@@ -403,7 +422,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
 
     restoreVersion(id, versionId) {
       const found = live(id);
-      return found.ok ? restore(found.value, versionId) : found;
+      return found.ok ? restore(found.value, versionId, false) : found;
     },
 
     print(id, reason) {

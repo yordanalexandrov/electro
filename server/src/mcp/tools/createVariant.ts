@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { describeProject, done, findProject, projectRef } from '../projects.ts';
+import { describeProject, done, findProject, projectRef, stateOf } from '../projects.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
 import { findVersion } from '../versions.ts';
 
@@ -20,6 +20,6 @@ export const createVariant = defineTool({
     const made = done(projects.createWorking(source.id, { name, versionId }), source);
     const variant = projects.live().find((p) => p.id === made.id);
     if (!variant) throw new ToolRefusal('Направеният Вариант вече го няма.');
-    return { ...describeProject(variant), rev: variant.rev };
+    return { ...describeProject(variant), ...stateOf(variant) };
   },
 });

@@ -1,6 +1,7 @@
 // The border of ADR 0005 through MCP: Claude writes only in a Работен Вариант, and only the user, in the app,
 // allows it in a Project that is already there.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { STATE } from './projects.ts';
 import { startMcp, type McpTest } from './testClient.ts';
 
 let t: McpTest;
@@ -36,7 +37,7 @@ describe('create_variant', () => {
   it('makes a Работен Вариант of the Project and leaves the Project as it was', async () => {
     const before = [await listed(home.id), await history(home.id)];
     const { data } = await t.call('create_variant', { project: 'Дом', name: 'Дом, идея 1' });
-    expect(data).toMatchObject({ име: 'Дом, идея 1', 'Вариант на': 'Дом', 'Работен Вариант': true, rev: 1 });
+    expect(data).toMatchObject({ име: 'Дом, идея 1', 'Вариант на': 'Дом', 'Работен Вариант': true, [STATE]: 1 });
     expect(await listed(data.id)).toMatchObject({ name: 'Дом, идея 1', working: true });
     expect([await listed(home.id), await history(home.id)]).toEqual(before);
     expect((await get(data.id)).data.cables).toEqual((await get(home.id)).data.cables);
@@ -135,7 +136,7 @@ describe('versions', () => {
     const { version, rev } = await withVersion(home.id);
     const before = await listed(home.id);
     const { data } = await t.call('versions', { project: home.id });
-    expect(data).toMatchObject({ id: home.id, rev });
+    expect(data).toMatchObject({ Проект: { id: home.id }, [STATE]: rev });
     expect(data.Версии).toHaveLength((await history(home.id)).length);
     expect(data.Версии[0]).toMatchObject({ id: version, име: 'чисто', вид: 'Именувана' });
     expect(data.Версии.at(-1)).toMatchObject({ вид: 'Автоматична' });
@@ -157,7 +158,7 @@ describe('versions', () => {
     const { rev } = await withVersion(work.id);
     await t.api('PATCH', `/api/projects/${work.id}`, { name: 'Опит 2' });
     const { data } = await t.call('versions', { project: work.id, restore: 'чисто', rev: rev + 1 });
-    expect(data).toMatchObject({ id: work.id, име: 'Опит 2', rev: rev + 2, 'върната Версия': 'чисто' });
+    expect(data).toMatchObject({ Проект: { id: work.id, име: 'Опит 2' }, [STATE]: rev + 2, 'върната Версия': 'чисто' });
     expect(await get(work.id)).toMatchObject({ name: 'Опит 2', rev: rev + 2, working: true, data: { layout: { H: 2.5 } } });
     const kept = (await history(work.id))[0];
     expect((await t.api('GET', `/api/projects/${work.id}/versions/${kept.id}`)).data.layout.H).toBe(3);

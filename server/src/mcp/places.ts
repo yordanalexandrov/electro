@@ -1,0 +1,79 @@
+// The places a Кабел goes through as Claude gives them, and as it reads them back (spec #140, „Трасе“).
+import type { CablePoint, Project, Wall } from '@electro/shared';
+import { levelHeight } from '@electro/shared/belts.ts';
+import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import { z } from 'zod';
+import { findObject, objectsOf } from './objects.ts';
+import { resolve } from './resolve.ts';
+import { ToolRefusal } from './tool.ts';
+
+const onWall = {
+  wall: z.string().describe('стена: id или единствено име'),
+  along: z.number().min(0).describe('метри по стената от началото ѝ'),
+  room: z.string().optional().describe('Стая: от нейната страна на стената. Задължително, когато стената има лица към повече от една Стая'),
+  side: z.union([z.literal(1), z.literal(-1)]).optional().describe('вместо room, само за лице без Стая: „лице“ от get_routing_context'),
+};
+const xy = z.tuple([z.number(), z.number()]);
+export const placeInput = z.union([
+  z.strictObject({ ...onWall, belt: z.enum(['ceiling', 'floor']).describe('точно на линията на пояса под тавана или над пода') }),
+  z.strictObject({ ...onWall, height: z.number().min(0).describe('метри от готовия под, приема се буквално') }),
+  z.strictObject({ ceiling: xy.describe('[x, y] по тавана, в метри по Плана') }),
+  z.strictObject({ floor: xy.describe('[x, y] в пода, в метри по Плана') }),
+]);
+export type Place = z.output<typeof placeInput>;
+
+/** A number as the answers write it: „2,40“. */
+const m = (v: number) => v.toFixed(2).replace('.', ',');
+/** How far past the drawn edge of a Стая a point is still on its face, m. */
+const FACE_TOL = 0.3;
+
+/** The point of the Трасе at the place; refuses one that is not there. */
+export function placePoint(P: Project, x: Place): CablePoint {
+  if ('ceiling' in x) return { kind: 'ceiling', x: x.ceiling[0], y: x.ceiling[1] };
+  if ('floor' in x) return { kind: 'floor', x: x.floor[0], y: x.floor[1] };
+  const w = resolve(P.layout.walls, x.wall, { one: 'стена', hint: 'get_routing_context показва стените.' }), L = wallLen(w);
+  if (x.along > L + 1e-6) throw new ToolRefusal(`Стена ${w.name} е дълга ${m(L)} m, а along е ${m(x.along)}.`);
+  const z = 'belt' in x ? levelHeight(P, x.belt, null) : x.height;
+  if (z > ceilH(P) + 1e-6) throw new ToolRefusal(`Височина ${m(z)} m на стена ${w.name} е над тавана (${m(ceilH(P))} m).`);
+  return { kind: 'wall', wallId: w.id, t: Math.min(1, x.along / L), z, side: faceAt(P, w, x) };
+}
+
+/** Which face of the wall is meant at `along`. */
+function faceAt(P: Project, w: Wall, { along, room, side }: { along: number; room?: string; side?: 1 | -1 }): 1 | -1 {
+  const all = wallFaces(P, w), here = all.filter((f) => along >= f.from - FACE_TOL && along <= f.to + FACE_TOL);
+  const label = (f: { roomId: string; from: number; to: number }) => `${roomName(P, P.layout.rooms.find((r) => r.id === f.roomId)!)} (${m(f.from)}–${m(f.to)} m)`;
+  const faces = all.length ? `Лицата ѝ са към: ${all.map(label).join(', ')}.` : 'Тя няма лице към Стая: посочи side.';
+  if (room !== undefined) {
+    const r = findObject(objectsOf(P), room, 'Стая'), found = new Set(here.filter((f) => f.roomId === r.id).map((f) => f.side));
+    if (side !== undefined && found.has(side)) return side;
+    if (found.size === 1) return [...found][0]!;
+    if (found.size) throw new ToolRefusal(`И двете лица на стена ${w.name} са към Стая „${r.name}“: посочи и side.`);
+    throw new ToolRefusal(`Стена ${w.name} при ${m(along)} m няма лице към Стая „${r.name}“. ${faces}`);
+  }
+  if (side !== undefined) return side;
+  const found = new Set(here.map((f) => f.side));
+  if (found.size === 1 && new Set(all.map((f) => f.side)).size === 1) return [...found][0]!;
+  throw new ToolRefusal(`Не е ясно от коя страна на стена ${w.name} е точката при ${m(along)} m: посочи room. ${faces}`);
+}
+
+/** How a point of a Трасе reads: „стена С2 при 4,30 m, височина 2,40 m, към Кухня“. */
+export function pointText(P: Project, p: CablePoint): string {
+  if (p.kind === 'device') return devById(P, p.deviceId)?.name ?? '?';
+  if (p.kind === 'hole') return `Отвор ${holeById(P, p.holeId)?.name ?? '?'}`;
+  if (p.kind !== 'wall') return `${p.kind === 'floor' ? 'под' : 'таван'} [${p.x.toFixed(2)}, ${p.y.toFixed(2)}]`;
+  const w = wallById(P, p.wallId); if (!w) return 'стена ?';
+  const r = deviceRoom(P, p);
+  return `стена ${w.name} при ${m(p.t * wallLen(w))} m, височина ${m(ptPos(P, p).z)} m, ${r ? `към ${roomName(P, r)}` : `лице ${p.side ?? 1}`}`;
+}
+
+/** Where a Трасе cannot go, why, and what to do about it. */
+export function problemText(P: Project, { a, b, why }: RouteProblem): string {
+  if (why === 'outside') return `точката ${pointText(P, a)} е извън стените на апартамента.`;
+  const run = `участъкът от „${pointText(P, a)}“ до „${pointText(P, b)}“`;
+  switch (why) {
+    case 'faces': return `${run} минава през стената: точките са от двете ѝ страни. За преминаване дай две точки една срещу друга, на същото място и височина, по една на всяко лице.`;
+    case 'corner': return `${run} минава през стена: в ъгъла тези две лица не се допират. Провери от коя Стая е всяка точка.`;
+    case 'air': return `${run} не лежи на стена, таван или под. Добави точка между тях: на стена, която се допира до двете, или по тавана.`;
+  }
+}

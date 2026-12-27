@@ -8,7 +8,7 @@ import { unresolvedDots } from '@electro/shared/unresolved.ts';
 import { checkMarks, checkReport } from '@electro/shared/validate.ts';
 import { z } from 'zod';
 import { toPng } from '../picture.ts';
-import { describeProject, openProject, projectRef } from '../projects.ts';
+import { answerHeader, openProject, projectRef } from '../projects.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, Picture, ToolRefusal } from '../tool.ts';
 
@@ -39,8 +39,7 @@ export const renderView = defineTool({
     const { markup, W, H, about } = wall === undefined
       ? plan(P, r)
       : face(P, resolve(P.layout.walls, wall, { one: 'стена', hint: `Стените са: ${P.layout.walls.map((w) => w.name).join(', ')}.` }), r);
-    const { id, име } = describeProject(opened);
-    return new Picture(await toPng(markup, W, H), { Проект: { id, име }, ...about });
+    return new Picture(await toPng(markup, W, H), { ...answerHeader(opened), ...about });
   },
 });
 

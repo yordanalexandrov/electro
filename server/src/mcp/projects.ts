@@ -6,6 +6,8 @@ import type { ClaudeProjects, LiveProject, Refusal, Result } from '../projects.t
 import { resolve } from './resolve.ts';
 import { ToolRefusal } from './tool.ts';
 
+/** The state a tool that writes was asked from: `STATE` of the last answer about the Project. */
+export const revInput = z.int().describe('„знак за състоянието (rev)“ от последния отговор за този Проект');
 /** The input every tool about one Project takes, for `openProject`. */
 export const projectRef = z.string().describe('Проект или Вариант: id или единствено име от list_projects');
 
@@ -46,6 +48,7 @@ function refusalText(r: Refusal, p: LiveProject): string {
     case 'deleted': return `Проект „${p.name}“ е изтрит. Възстановява се в приложението.`;
     case 'no-version': return `В „${p.name}“ няма такава Версия.`;
     case 'stored-invalid': return `Записът на „${p.name}“ или на Версията му не може да се прочете.`;
+    case 'invalid': return `Нищо не е записано: промяната би развалила „${p.name}“: ${r.errors.map((e) => e.message).join(' ')}`;
     default: return `Промяната на „${p.name}“ е отказана.`;
   }
 }
@@ -55,7 +58,7 @@ function refusalText(r: Refusal, p: LiveProject): string {
  * when the Project has changed since, so every answer about what is in a Project carries it.
  */
 export const STATE = 'знак за състоянието (rev)';
-export const stateOf = (p: LiveProject) => ({ [STATE]: p.rev });
+export const stateOf = (p: Pick<LiveProject, 'rev'>) => ({ [STATE]: p.rev });
 
 /** The start of an answer about a part of a Project: which one and in which state. */
-export const answerHeader = (p: LiveProject) => ({ Проект: { id: p.id, име: p.name }, ...stateOf(p) });
+export const answerHeader = (p: Pick<LiveProject, 'id' | 'name' | 'rev'>) => ({ Проект: { id: p.id, име: p.name }, ...stateOf(p) });
