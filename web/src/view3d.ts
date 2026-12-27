@@ -15,10 +15,10 @@ import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThr
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
-import { app, beltsShown, geometryOff, penMode, snapOn, zone, type Snap } from './state.ts';
+import { app, beltsShown, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
-import { toast } from './ui.ts';
+import { rebuild, renderPointer, toast } from './ui.ts';
 import { $, clamp, cm, fmt } from './util.ts';
 import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
 import { unresolvedDots } from './unresolved.ts';
@@ -80,15 +80,15 @@ export function init3D(): boolean {
   T3.UP = new THREE.Vector3(0, 1, 0);
   T3.ok = true;
   applyTheme3();
-  new ResizeObserver(resize3D).observe($('stage'));
+  new ResizeObserver(resize3D).observe(el);
   resize3D();
-  (function loop() { requestAnimationFrame(loop); if (app.viewMode !== '3d') return; controls.update(); if (dirty3) { dirty3 = false; renderer.render(scene, camera); updateLabels3(); } })();
+  (function loop() { requestAnimationFrame(loop); if (!shows3()) return; controls.update(); if (dirty3) { dirty3 = false; renderer.render(scene, camera); updateLabels3(); } })();
   return true;
 }
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The colours of стоманобетон (walls, Греди, Колони) and гипсокартон in 3D. */
 const CONCRETE = '#9aa1aa', DRYWALL = '#ece8df';
-export function resize3D(): void { if (!T3.ok) return; const r = $('stage').getBoundingClientRect(); if (!r.width || !r.height) return; T3.renderer.setSize(r.width, r.height, false); T3.camera.aspect = r.width / r.height; T3.camera.updateProjectionMatrix(); dirty3 = true; }
+export function resize3D(): void { if (!T3.ok) return; const r = T3.el.getBoundingClientRect(); if (!r.width || !r.height) return; T3.renderer.setSize(r.width, r.height, false); T3.camera.aspect = r.width / r.height; T3.camera.updateProjectionMatrix(); dirty3 = true; }
 function mat3<M extends THREE.Material>(key: string, make: () => M): M { if (!T3.mats[key]) T3.mats[key] = make(); return T3.mats[key] as M; }
 function lambert(color: string, extra?: THREE.MeshLambertMaterialParameters) { return mat3('l' + color + JSON.stringify(extra || {}), () => new THREE.MeshLambertMaterial(Object.assign({ color }, extra || {}))); }
 export function applyTheme3(): void {
@@ -342,11 +342,11 @@ function addLabel3(text: string, pos: THREE.Vector3, isSel: boolean, cls?: strin
   T3.labels.push({ el, pos });
 }
 function updateLabels3(): void {
-  const r = $('stage').getBoundingClientRect(); const cam = T3.camera; const v = new THREE.Vector3();
+  const r = T3.el.getBoundingClientRect(); const cam = T3.camera; const v = new THREE.Vector3();
   const occRay = T3.occ || (T3.occ = new THREE.Raycaster()); const wallMeshes = T3.gWalls.children.filter((o) => (o as THREE.Mesh).isMesh);
   const dist = cam.position.distanceTo(T3.controls.target);
   for (const l of T3.labels) {
-    if ((!app.showLabels && !l.badge) || app.viewMode !== '3d') { l.el.style.display = 'none'; continue; }
+    if ((!app.showLabels && !l.badge) || !shows3()) { l.el.style.display = 'none'; continue; }
     v.copy(l.pos).project(cam);
     const dl = cam.position.distanceTo(l.pos); const far = dl > Math.max(14, dist * 1.6);
     if (v.z > 1 || v.z < -1 || far) { l.el.style.display = 'none'; continue; }
@@ -357,7 +357,7 @@ function updateLabels3(): void {
     l.el.style.display = ''; l.el.style.transform = `translate(${((v.x + 1) / 2 * r.width).toFixed(1)}px,${((1 - v.y) / 2 * r.height).toFixed(1)}px) translate(-50%,-150%)`;
   }
   const tip = $('tip3');
-  if (T3.tip && app.viewMode === '3d') {
+  if (T3.tip && shows3()) {
     v.copy(T3.tip.pos).project(cam);
     if (v.z < 1) { tip.hidden = false; tip.textContent = T3.tip.text; tip.style.transform = `translate(${((v.x + 1) / 2 * r.width).toFixed(1)}px,${((1 - v.y) / 2 * r.height).toFixed(1)}px) translate(14px,-130%)`; } else tip.hidden = true;
   } else tip.hidden = true;
@@ -366,6 +366,8 @@ function updateLabels3(): void {
 let hover3: { snap: Snap | null } | null = null;
 /** Where the pointer last was over the drawing with the tool „Кабел“, as a point of a Трасе: kept when it leaves for „Към Разгъвката“. */
 let under3: CablePoint | null = null;
+/** The point of a Кабел under the pointer in 3D, for the sheet beside it; null when there is none. */
+export const cableSnap3 = (): Snap | null => (hover3?.snap?.kind ? hover3.snap : null);
 export function clearHover3(): void { hover3 = null; under3 = null; }
 /** The point of a Трасе under the pointer with the tool „Кабел“ (on a wall or the ceiling), or null. */
 export const pointUnder3 = (): CablePoint | null => under3;
@@ -379,7 +381,8 @@ export function overlay3D(): void {
   T3.tip = null;
   const acc = mat3('accT', () => new THREE.MeshLambertMaterial({ color: C.acc, transparent: true, opacity: 0.45, depthWrite: false }));
   const mk = mat3('mk', () => new THREE.MeshBasicMaterial({ color: C.acc, depthTest: false }));
-  const snap = hover3 && hover3.snap;
+  // the point of a Кабел under the pointer in the sheet beside 3D shows here too
+  const snap = hover3?.snap ?? (splitOn() && app.hover?.snap?.kind ? app.hover.snap : null);
   if (draft && draft.type === 'wall') {
     const pts = draft.pts.slice(); if (snap) pts.push(snap as { x: number; y: number });
     for (let i = 1; i < pts.length; i++) {
@@ -658,8 +661,8 @@ function fingerTap3(cx: number, cy: number): void {
   const at = { clientX: cx, clientY: cy };
   const t = taps3.tap({ x: cx, y: cy, t: performance.now() }, { tool: app.tool, role: 'tool', here: at, list: () => (cast3(at), pickAll3()) });
   if (t.do === 'select') { app.sel = t.sel; commit(); offer3(cx, cy, t.i, t.list); }
-  else if (t.do === 'confirm') { cast3(t.at); tap3(); hover3 = null; overlay3D(); }
-  else if (t.do === 'preview') { cast3(t.at); hover3 = { snap: computeSnap3() }; overlay3D(); }
+  else if (t.do === 'confirm') { cast3(t.at); tap3(); hover3 = null; renderPointer('3d'); }
+  else if (t.do === 'preview') { cast3(t.at); hover3 = { snap: computeSnap3() }; renderPointer('3d'); }
 }
 
 /** Where the camera is, to put it back when the system takes a press away (§16 т. 2). */
@@ -709,12 +712,12 @@ function bindPointer3(el: HTMLCanvasElement): void {
     if (right && Math.hypot(e.clientX - right.x, e.clientY - right.y) > ZONES.mouse.move) right = null;
     if (p3 && p3.id === e.pointerId) {
       if (p3.track.move(e.clientX - p3.x, e.clientY - p3.y)) { clearTimeout(p3.long); closeWhich(); }
-      if (p3.drag && p3.track.hasMoved) { cast3(e); p3.mark ??= pushHistoryMark(); applyDrag3(p3.drag); rebuild3D(); }
+      if (p3.drag && p3.track.hasMoved) { cast3(e); p3.mark ??= pushHistoryMark(); applyDrag3(p3.drag); rebuild(); }
       return;
     }
     if (e.pointerType === 'touch') return;
     cast3(e); const f = floorPt(); if (f) $('coords').textContent = `x ${fmt(f.x)}  y ${fmt(f.y)} м`;
-    hover3 = { snap: computeSnap3() }; overlay3D();
+    hover3 = { snap: computeSnap3() }; renderPointer('3d');
     if (app.tool === 'cable') under3 = hover3.snap?.kind ? cleanPt(hover3.snap) : null;
     let over = false; if (app.tool === 'select') { over = !!(T3.ray.intersectObjects(T3.gHandles.children, false)[0] || pickHit3()); }
     el.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? (over ? 'pointer' : 'default') : 'crosshair';
@@ -742,7 +745,7 @@ function bindPointer3(el: HTMLCanvasElement): void {
     closeWhich(); cast3(e); tap3();
   };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-  el.addEventListener('pointerleave', () => { if (!p3 && !taps3.previewing) { hover3 = null; overlay3D(); } });
+  el.addEventListener('pointerleave', () => { if (!p3 && !taps3.previewing) { hover3 = null; renderPointer('3d'); } });
 }
 export function fit3D(top: boolean): void {
   if (!T3.ok) return; resize3D(); const S = app.S; const b = bounds(S); const cx = (b.minx + b.maxx) / 2, cy = (b.miny + b.maxy) / 2; const size = Math.max(3, b.maxx - b.minx, b.maxy - b.miny);

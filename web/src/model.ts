@@ -9,7 +9,7 @@ import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from './boards.ts';
 import { dropPoints, newSegments } from './segments.ts';
 import { releaseGoneHoles } from './obstacles.ts';
-import { app, geometryOff } from './state.ts';
+import { app, geometryOff, sheetMode, showsSheet } from './state.ts';
 import { onDrawing } from './phone.ts';
 import { pruneGoneWalls } from './reimport.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
@@ -81,9 +81,9 @@ export function commit(): void {
 }
 /** Saves a change the app made itself, with nothing else to redraw: an Прието отклонение whose Проверка now passes. */
 export function saveChange(): void { onCommit(); }
-export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ mode: app.mode, viewMode: app.viewMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, planColor: app.planColor })); } catch { /* ignore */ } }
+export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ mode: app.mode, viewMode: app.viewMode, split: app.split, sheetMode: app.sheetMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, planColor: app.planColor })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'section'; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.split = !!p.split; app.sheetMode = p.sheetMode || app.sheetMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'section'; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {
@@ -289,7 +289,7 @@ export function deleteSelected(): void {
   app.sel = null;
   // the wall on the Разгъвка deleted from it: the Разгъвка moves on and says so with the „Изтрито“
   let said = 'Изтрито';
-  if (app.viewMode === 'elev' && sel.kind === 'wall' && sel.id === app.elev.wallId) {
+  if (showsSheet() && sheetMode() === 'elev' && sel.kind === 'wall' && sel.id === app.elev.wallId) {
     const w = elevWall(S, app.elev, null, true); app.elev.wallId = w.wallId; app.elev.side = w.side; said = w.notice ?? said;
   }
   commit(); toast(said);

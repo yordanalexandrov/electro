@@ -12,11 +12,12 @@ import { frontSheet } from './frontSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, type Role } from './input.ts';
 import { role } from './pointer.ts';
-import { app, penMode, geometryOff, zone } from './state.ts';
+import { app, penMode, geometryOff, sheetMode, showsSheet, splitOn, zone } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { choiceOpen } from './choice.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
-import { toast } from './ui.ts';
+import { rebuild, renderPointer, toast } from './ui.ts';
+import { cableSnap3 } from './view3d.ts';
 import { closeWhich, offerWhich } from './which.ts';
 import { $, clamp } from './util.ts';
 
@@ -35,7 +36,7 @@ export function elevFrame(): Frame | null {
   return frameOf(app.S, e.wallId, e.side);
 }
 /** The sheet on the stage. */
-const sheet = (): Sheet => (app.viewMode === 'elev' ? elevSheet(elevFrame()) : app.viewMode === 'front' ? frontSheet : planSheet);
+const sheet = (): Sheet => { const m = sheetMode(); return m === 'elev' ? elevSheet(elevFrame()) : m === 'front' ? frontSheet : planSheet; };
 /** The view of the sheet on the stage. */
 export const sheetView = () => sheet().view;
 function toWorld(sx: number, sy: number): XY { const v = sheetView(); return { x: (sx - v.ox) / v.s, y: (sy - v.oy) / v.s }; }
@@ -57,12 +58,12 @@ export function center2D(x: number, y: number): void {
   const view = sheetView(); view.ox = planEl.clientWidth / 2 - x * view.s; view.oy = planEl.clientHeight / 2 - y * view.s; draw2D();
 }
 export function draw2D(): void {
-  if (app.viewMode === '3d') return;
+  if (!showsSheet()) return;
   readColors();
   const ct = cableType(app.cableType);
   svg.innerHTML = sheet().render({
     W: planEl.clientWidth, H: planEl.clientHeight, colors: C,
-    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? null, showGrid: app.showGrid, showLabels: app.showLabels, byFinger: app.pointer === 'touch' && !taps.previewing, handle: geometryOff() ? 0 : zone().handle, draftColor: sectionColour(ct.section), draftDashed: choiceOpen(), mode: app.mode,
+    sel: app.sel, draft: app.draft, snap: app.hover?.snap ?? (splitOn() ? cableSnap3() : null), showGrid: app.showGrid, showLabels: app.showLabels, byFinger: app.pointer === 'touch' && !taps.previewing, handle: geometryOff() ? 0 : zone().handle, draftColor: sectionColour(ct.section), draftDashed: choiceOpen(), mode: app.mode,
   });
 }
 /** PNG of the Plan as it is on screen, at the screen's pixel density. */
@@ -219,12 +220,12 @@ export function init2D(): void {
     if (p) {
       if (!p.track.move(e.clientX - p.sx, e.clientY - p.sy) && p.mode === 'tool') return;
       clearTimeout(p.long); closeWhich();
-      if (p.drag) { p.mark ??= pushHistoryMark(); p.drag(w, { x: p.wx, y: p.wy }); draw2D(); return; }
+      if (p.drag) { p.mark ??= pushHistoryMark(); p.drag(w, { x: p.wx, y: p.wy }); rebuild(); return; }
       view.ox = p.ox0 + (e.clientX - p.sx); view.oy = p.oy0 + (e.clientY - p.sy); draw2D(); return;
     }
     // the hover preview is for a mouse and a pen; a finger has none (§16 т. 5)
     if (pointerKind(e.pointerType) === 'touch' || press) return;
-    app.hover = { wx: w.x, wy: w.y, snap: sh.snap(w) }; draw2D();
+    app.hover = { wx: w.x, wy: w.y, snap: sh.snap(w) }; renderPointer('sheet');
   });
   const end = (e: PointerEvent) => {
     if (ignored.delete(e.pointerId)) return;
@@ -244,9 +245,9 @@ export function init2D(): void {
     if (p.track.kind === 'touch') fingerTap(p.role, w, sx, sy, e.clientX, e.clientY);
     else if (p.mode === 'pan') { if (p.right && app.tool === 'select') offer(toWorld(sx, sy), e.clientX, e.clientY); }
     else { closeWhich(); act(sheet().tap(w)); }
-    draw2D();
+    renderPointer('sheet');
   };
   planEl.addEventListener('pointerup', end); planEl.addEventListener('pointercancel', end);
   planEl.addEventListener('wheel', (e) => { e.preventDefault(); const { sx, sy } = evPos(e); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), sx, sy); }, { passive: false });
-  planEl.addEventListener('pointerleave', () => { if (!press && !taps.previewing) { app.hover = null; draw2D(); } });
+  planEl.addEventListener('pointerleave', () => { if (!press && !taps.previewing) { app.hover = null; renderPointer('sheet'); } });
 }

@@ -18,7 +18,7 @@ import { showPocOffer } from './pocOffer.ts';
 import { askSh3d, initSh3d } from './sh3dDialog.ts';
 import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
-import { askJson, closeModal, fitBtn, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
+import { askJson, closeModal, fitAll, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
 
 /** How often the open Project asks the server for its rev while the tab is visible (§4.3 т. 3). */
@@ -172,7 +172,7 @@ async function openProject(id: string): Promise<void> {
     load(p);
   }
   showList(false);
-  fitBtn(false);
+  fitAll();
   // the list is for the origin of a Вариант in the properties; until it comes, the stored name stands in
   app.projects = null;
   api.list().then((l) => { app.projects = l; renderSide(); }, () => { /* keeps the stored name */ });

@@ -12,21 +12,26 @@ import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, pol
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, geometryOff, penMode, snapOn, type ViewMode } from './state.ts';
+import { app, geometryOff, penMode, sheetMode, shows3, showsSheet, snapOn, splitOn, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { cancelChoice } from './choice.ts';
 import { $, clamp, cm, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
 import { center2D, clearPreview2, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
 import { commandBarShown, commandsFor, type Command } from './input.ts';
 import { frontCentre } from './front.ts';
-import { setPenMode } from './pointer.ts';
+import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
 // drawing dispatch: rebuild() after the model changes, render() for transient things (hover, draft)
-export function rebuild(): void { if (app.viewMode === '3d' && T3.ok) rebuild3D(); render(); }
-export function render(): void { if (app.viewMode === '3d' && T3.ok) overlay3D(); else draw2D(); }
+export function rebuild(): void { if (shows3() && T3.ok) rebuild3D(); render(); }
+export function render(): void { if (shows3() && T3.ok) overlay3D(); draw2D(); }
+/** Draws after the pointer moved in a pane: the pane, and with the tool „Кабел“ the other too, where the point shows as well. */
+export function renderPointer(from: '3d' | 'sheet'): void {
+  if (splitOn() && app.tool === 'cable') render();
+  else if (from === '3d') overlay3D(); else draw2D();
+}
 
 /** The tools on the rail in a mode: those of the Конструкция in „Конструкция“, the others elsewhere. */
 export const toolsOf = (mode: Mode): Tool[] => (mode === 'construction' ? STRUCTURE_TOOLS : TOOLS);
@@ -68,9 +73,11 @@ export function setTool(id: ToolId): void {
 export function updateUI(): void {
   document.querySelectorAll<HTMLElement>('#rail button').forEach((b) => b.classList.toggle('on', b.dataset.tool === app.tool));
   document.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => { b.classList.toggle('on', b.dataset.mode === app.mode); b.setAttribute('aria-pressed', String(b.dataset.mode === app.mode)); });
-  $('vm3').classList.toggle('on', app.viewMode === '3d'); $('vm2').classList.toggle('on', app.viewMode === '2d'); $('vmE').classList.toggle('on', app.viewMode === 'elev'); $('vmF').classList.toggle('on', app.viewMode === 'front'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
+  const onSheet = showsSheet() ? sheetMode() : null, split = $<HTMLButtonElement>('vmS');
+  $('vm3').classList.toggle('on', shows3()); $('vm2').classList.toggle('on', onSheet === '2d'); $('vmE').classList.toggle('on', onSheet === 'elev'); $('vmF').classList.toggle('on', onSheet === 'front'); $<HTMLButtonElement>('vm3').disabled = !T3.ok;
+  split.classList.toggle('on', splitOn()); split.setAttribute('aria-pressed', String(splitOn())); split.disabled = !T3.ok; split.hidden = app.phone;
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
-  $('btnTop').hidden = app.viewMode !== '3d'; $('btnXray').hidden = app.viewMode !== '3d';
+  $('btnTop').hidden = !shows3(); $('btnXray').hidden = !shows3();
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
   const ro = app.readOnly;
@@ -140,14 +147,16 @@ function nextLevel(): void {
 function renderHud(): void {
   const S = app.S, tool = app.tool;
   // on a wall's face (3D, Разгъвка) a click has a height of its own; on the Plan it has not
-  const h = $('hud'); const is3 = app.viewMode !== '2d'; let html = '';
+  const h = $('hud'); const is3 = app.viewMode !== '2d' || splitOn(); let html = '';
+  // with „3D + 2D“ the options are those of both panes: they do not change under the pointer on its way to them
+  const elevOnly = app.viewMode === 'elev' && !splitOn();
   const hIn = (id: string, val: number, dis?: boolean) => `<input type="number" id="${id}" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(val)}" ${dis ? 'disabled' : ''} aria-label="Височина в см"> см`;
   if (tool === 'cable') {
     // the level is for the Plan and for a click off the walls in 3D; on the Разгъвка the pointer has a height of its own (§9 т. 3)
-    const level = app.viewMode !== 'elev' ? `<div class="seg" title="Ниво (Tab)">${LEVELS.map((l) => `<button data-level="${l.id}" class="${app.cableLevel === l.id ? 'on' : ''}">${l.label}</button>`).join('')}</div>` : '';
+    const level = !elevOnly ? `<div class="seg" title="Ниво (Tab)">${LEVELS.map((l) => `<button data-level="${l.id}" class="${app.cableLevel === l.id ? 'on' : ''}">${l.label}</button>`).join('')}</div>` : '';
     html = `<div class="opt">${level}<button id="snapTgl" class="${app.snapOff ? '' : 'on'}" title="Прилепване към поясите. Shift го изключва временно.">Прилепване</button>
       <select id="cabType" aria-label="Тип кабел">${CABLE_TYPES.map((t) => `<option value="${t.id}" ${t.id === app.cableType ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
-      ${app.viewMode === '3d' ? '<button id="toElev" title="Разгъвката на стената на последната точка или под показалеца">Към Разгъвката</button>' : ''}</div>`;
+      ${shows3() ? '<button id="toElev" title="Разгъвката на стената на последната точка или под показалеца">Към Разгъвката</button>' : ''}</div>`;
   } else if (tool === 'panel' || tool === 'frame') {
     const tpl = tool === 'frame' ? `<select id="frameTpl" aria-label="Шаблон на Рамката">${FRAME_TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === app.frameTpl ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>` : '';
     html = `<div class="opt">${tpl}<span>Височина ${hIn('plH', placeZ(tool), is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}</div>`;
@@ -157,8 +166,8 @@ function renderHud(): void {
   } else if (tool === 'outlet') {
     // the Уред of the template comes with the Извод, which takes its height and IP (§7 т. 5)
     const tpl = `<select id="outletTpl" aria-label="Уред на Извода">${templatesOf('direct').map((t) => `<option value="${t.id}" ${t.id === app.outletTpl ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="none" ${app.outletTpl === 'none' ? 'selected' : ''}>Без Уред</option></select>`;
-    const onWall = app.outletPlace === 'wall' || app.viewMode === 'elev';
-    html = `<div class="opt">${tpl}${app.viewMode === 'elev' ? '' : `<div class="seg"><button id="opWall" class="${app.outletPlace === 'wall' ? 'on' : ''}">На стена</button><button id="opCeil" class="${app.outletPlace === 'ceiling' ? 'on' : ''}">На тавана</button></div>`}
+    const onWall = app.outletPlace === 'wall' || elevOnly;
+    html = `<div class="opt">${tpl}${elevOnly ? '' : `<div class="seg"><button id="opWall" class="${app.outletPlace === 'wall' ? 'on' : ''}">На стена</button><button id="opCeil" class="${app.outletPlace === 'ceiling' ? 'on' : ''}">На тавана</button></div>`}
       ${onWall ? `<span>Височина ${hIn('plH', placeZ('outlet'), is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
   } else if (tool === 'material') {
     html = `<div class="opt"><div class="seg" role="group" aria-label="Материал">${WallMaterialSchema.options.map((m) => `<button data-mat="${m}" class="${app.material === m ? 'on' : ''}">${WALL_MATERIALS[m]}</button>`).join('')}</div></div>`;
@@ -166,14 +175,14 @@ function renderHud(): void {
     html = `<div class="opt">Два клика: начало и край на Гредата, на 0 или 90° към стените. Shift изключва прилепването.</div>`;
   } else if (tool === 'ceiling') {
     html = `<div class="opt"><div class="seg" role="group" aria-label="Окачен таван"><button id="ceilPoly" class="${app.ceilingWhole ? '' : 'on'}">По ъгли</button><button id="ceilRoom" class="${app.ceilingWhole ? 'on' : ''}">Цялата Стая</button></div>${app.ceilingWhole ? '' : '<span>Enter или клик на първия ъгъл затваря</span>'}</div>`;
-  } else if (tool === 'zone' && app.viewMode !== 'elev') {
+  } else if (tool === 'zone' && !elevOnly) {
     // in the Plan, and off the walls in 3D, the zone is on the ceiling or on the floor (§8 т. 3)
     html = `<div class="opt"><div class="seg" title="Таван или под (Tab)"><button data-zone-on="ceiling" class="${app.zoneOn === 'ceiling' ? 'on' : ''}">На тавана</button><button data-zone-on="floor" class="${app.zoneOn === 'floor' ? 'on' : ''}">На пода</button></div></div>`;
   } else if (tool === 'wall') {
     html = `<div class="opt">Стъпка ${cm(GRID)} см · ${app.ortho ? 'орто' : 'свободно'} · кликнете ъглите по пода, Enter завършва</div>`;
   }
-  if (app.viewMode === 'front') html = '';
-  if (app.viewMode === 'elev') {
+  if (app.viewMode === 'front' && !splitOn()) html = '';
+  if (showsSheet() && sheetMode() === 'elev') {
     const f = elevFrame();
     html = `<div class="opt">${f ? `<label>Стена <select id="elevWall" aria-label="Стена на Разгъвката">${S.layout.walls.map((w) => `<option value="${esc(w.id)}" ${w.id === f.wall.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
       <button id="elevFlip" title="Покажи другото лице на стената">Другото лице</button>` : 'Няма стени. Начертайте ги в Плана или в 3D.'}</div>` + html;
@@ -245,22 +254,58 @@ export function toast(msg: string, undo?: () => void): void {
 
 // view switching
 let fitted2 = false;
-export function markFitted2(): void { fitted2 = true; }
 let fittedE: string | null = null;
 let fittedF = false;
+/** Puts the panes on the stage: 3D, the sheet, or both side by side, with the one last worked in outlined. */
+function layoutPanes(): void {
+  const stage = $('stage');
+  stage.classList.toggle('split', splitOn()); stage.dataset.pane = app.viewMode === '3d' ? '3d' : 'sheet';
+  planEl.hidden = !showsSheet(); if (T3.el) T3.el.hidden = !shows3(); $('labels').hidden = !shows3();
+}
 export function setView(mode: ViewMode): void {
   if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
-  const first2D = app.viewMode !== '2d' && mode === '2d' && !fitted2;
-  app.viewMode = mode; planEl.hidden = mode === '3d'; if (T3.el) T3.el.hidden = mode !== '3d'; $('labels').hidden = mode !== '3d';
+  app.viewMode = mode; if (mode !== '3d') app.sheetMode = mode;
+  layoutPanes();
   app.hover = null; clearHover3(); clearPointer(); savePref();
-  if (mode === '2d') { draw2D(); if (first2D) { fit2D(); fitted2 = true; } }
-  else if (mode === 'elev') { const f = elevFrame(); if (f && fittedE !== f.wall.id + f.side) { fit2D(); fittedE = f.wall.id + f.side; } else draw2D(); }
-  else if (mode === 'front') { if (!fittedF) { fit2D(); fittedF = true; } else draw2D(); }
-  else { resize3D(); }
+  if (showsSheet()) fitSheetOnce();
+  if (shows3()) resize3D();
   rebuild(); updateUI();
 }
+/** Fits the sheet on the stage the first time it shows, and the Разгъвка for every other face; else its view stays. */
+function fitSheetOnce(): void {
+  const m = sheetMode();
+  if (m === '2d') { if (!fitted2) { fit2D(); fitted2 = true; } }
+  else if (m === 'elev') { const f = elevFrame(); if (f && fittedE !== f.wall.id + f.side) { fit2D(); fittedE = f.wall.id + f.side; } }
+  else if (!fittedF) { fit2D(); fittedF = true; }
+}
+/** 3D alone, from its button and key: they close „3D + 2D“. */
+function only3D(): void { if (T3.ok) app.split = false; setView('3d'); }
+/**
+ * „3D + 2D“ on or off. Off leaves the view last worked in. The sheet that was on the stage keeps its
+ * zoom and what is in its middle; the others, and one that comes beside 3D, are fitted to their new size.
+ */
+export function toggleSplit(): void {
+  if (!T3.ok) { toast('3D не е наличен в този браузър'); return; }
+  if (app.phone) return;
+  const m = sheetMode(), was = showsSheet() ? { W: planEl.clientWidth, H: planEl.clientHeight } : null;
+  app.split = !app.split;
+  if (!was || m !== '2d') fitted2 = false;
+  if (!was || m !== 'elev') fittedE = null;
+  if (!was || m !== 'front') fittedF = false;
+  setView(app.viewMode);
+  if (was && showsSheet()) { const v = sheetView(); v.ox += (planEl.clientWidth - was.W) / 2; v.oy += (planEl.clientHeight - was.H) / 2; draw2D(); }
+}
+/** A press in one of the two panes makes it the one worked in. What is drawn and selected stays. */
+function enterPane(e: PointerEvent): void {
+  if (!splitOn() || role(e) === 'ignore') return;
+  const to: ViewMode | null = e.target === T3.el ? '3d' : planEl.contains(e.target as Node) ? sheetMode() : null;
+  if (!to || to === app.viewMode) return;
+  // a finger's preview and „Кое?“ in the other pane go; „Избор при препятствие“ stays, so that 3D can be turned to look at the ways
+  clearPreview2(); clearPreview3(); closeWhich();
+  app.viewMode = to; layoutPanes(); savePref(); render(); updateUI();
+}
 
-/** The big Разгъвка of a wall, on the whole stage (§9 т. 2), on `side` or else the face shown. A Cable being drawn goes on in it. */
+/** The big Разгъвка of a wall, on the whole stage (§9 т. 2) or beside 3D, on `side` or else the face shown. A Cable being drawn goes on in it. */
 export function openElevation(wallId: string, side?: Face): void {
   if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = 1; }
   if (side) app.elev.side = side;
@@ -279,11 +324,11 @@ function toElevation(): void {
 /** Brings the selected object to the middle of the view: the camera in 3D, the Plan in 2D, the Разгъвка or the face it is on. */
 export function focusSel(): void {
   const S = app.S, sel = app.sel; if (!sel) return;
-  if (app.viewMode === 'front') {
+  let sheetDone = false;
+  if (showsSheet() && sheetMode() === 'front') {
     // an Апарат, a Верига or a Табло is centred in the Изглед отпред; anything else opens the Plan
     const at = frontCentre(S, sel);
-    if (at) { center2D(at.x, at.y); return; }
-    setView('2d');
+    if (at) { center2D(at.x, at.y); sheetDone = true; } else setView('2d');
   }
   let p: { x: number; y: number; z: number } | null = null;
   if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = devPos(S, d); }
@@ -300,22 +345,30 @@ export function focusSel(): void {
   }
   else { const w = wallById(S, sel.id); if (w) p = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2, z: ceilH(S) / 2 }; }
   if (!p) return;
-  if (app.viewMode === 'elev') {
+  if (shows3() && T3.ok) focus3(p.x, p.y, p.z);
+  if (!showsSheet() || sheetDone) return;
+  if (sheetMode() === 'elev') {
     // on the face shown it is centred, else its own face opens, else the Plan, for what is on no wall
     const f = elevFrame(), g = goToOnFace(S, f, sel);
     if (g.go === 'center') { center2D(g.u, f!.H - g.z); return; }
     if (g.go === 'face') { openElevation(g.wallId, g.side); return; }
     setView('2d');
   }
-  if (app.viewMode === '3d' && T3.ok) focus3(p.x, p.y, p.z); else center2D(p.x, p.y);
+  center2D(p.x, p.y);
 }
 
 export function zoomBtn(f: number): void { if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
 export function fitBtn(top: boolean): void {
-  if (app.viewMode === '3d' && T3.ok) { fit3D(top); return; }
-  fit2D();
+  if (T3.ok && (app.viewMode === '3d' || (top && shows3()))) { fit3D(top); return; }
+  fitSheet();
+}
+/** Fits every pane on the stage: another Project is shown. */
+export function fitAll(): void { if (shows3() && T3.ok) fit3D(false); if (showsSheet()) fitSheet(); }
+function fitSheet(): void {
+  fit2D(); const m = sheetMode();
+  if (m === '2d') fitted2 = true; else if (m === 'front') fittedF = true;
   // a Project that came after a reload in the Разгъвка is fitted here: the view remembers it
-  if (app.viewMode === 'elev') { const f = elevFrame(); fittedE = f ? f.wall.id + f.side : null; }
+  else { const f = elevFrame(); fittedE = f ? f.wall.id + f.side : null; }
 }
 function toggleXray(): void { app.xray = !app.xray; savePref(); rebuild(); updateUI(); }
 function toggleLabels(): void { app.showLabels = !app.showLabels; savePref(); markDirty3(); draw2D(); updateUI(); }
@@ -342,7 +395,7 @@ function bindKeyboard(): void {
     if (e.key === ' ') { app.spaceDown = true; e.preventDefault(); return; }
     if (e.key === '+' || e.key === '=') { zoomBtn(1.2); return; }
     if (e.key === '-' || e.key === '_') { zoomBtn(1 / 1.2); return; }
-    if (e.key === '3') { setView('3d'); return; } if (e.key === '2') { setView('2d'); return; }
+    if (e.key === '3') { only3D(); return; } if (e.key === '5') { toggleSplit(); return; } if (e.key === '2') { setView('2d'); return; }
     if (e.key.toUpperCase() === 'E' && !e.shiftKey) { setView('elev'); return; }
     if (e.key === '4') { setView('front'); return; }
     if (e.key.startsWith('Arrow')) {
@@ -396,7 +449,9 @@ export function schemaErrorsHtml(title: string, errors: ProjectError[]): string 
 
 function bindButtons(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.onclick = () => setMode(b.dataset.mode as Mode));
-  $('vm3').onclick = () => setView('3d'); $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev'); $('vmF').onclick = () => setView('front');
+  $('vm3').onclick = only3D; $('vmS').onclick = toggleSplit; $('vm2').onclick = () => setView('2d'); $('vmE').onclick = () => setView('elev'); $('vmF').onclick = () => setView('front');
+  // before the pane's own handler, which then draws as the view worked in
+  $('stage').addEventListener('pointerdown', enterPane, true);
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
   $('btnPen').onclick = () => { setPenMode(!penMode()); toast(penMode() ? 'Режим писалка: чертае само писалката' : 'Режим писалка е изключен: чертаят и пръстите'); updateUI(); };
@@ -419,7 +474,7 @@ function bindButtons(): void {
   };
   $('btnImport').onclick = () => editable() && askJson('Отвори проект', 'Зареди', (p) => {
     if (!editable()) return;
-    pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitBtn(false); toast('Проектът е зареден');
+    pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitAll(); toast('Проектът е зареден');
   });
   $('btnPng').onclick = async () => {
     let url: string; try { url = app.viewMode === '3d' && T3.ok ? snapshot3() : await planPng(); } catch { toast('Снимката не се получи'); return; }
