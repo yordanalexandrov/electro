@@ -344,6 +344,15 @@ describe('GET /api/projects/:id', () => {
     expect(await get(p.id)).toMatchObject({ rev: 1, data: { v: 21, name: 'Рила', layout: { H: 2.7, walls: [wall] } } });
     expect((db.prepare('SELECT data FROM projects WHERE id = ?').get(p.id) as { data: string }).data).toBe(v3);
   });
+
+  it('answers 500 with the list of errors when the stored document is not valid', async () => {
+    const { body: p } = await create({ name: 'Рила', from: 'empty' });
+    db.prepare('UPDATE projects SET data = ? WHERE id = ?').run('{"v":21}', p.id);
+    const res = await app.inject({ method: 'GET', url: `/api/projects/${p.id}` });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toMatchObject({ error: 'stored-invalid', errors: expect.any(Array) });
+    expect(res.json().errors).not.toEqual([]);
+  });
 });
 
 describe('GET /api/projects/:id/rev', () => {
