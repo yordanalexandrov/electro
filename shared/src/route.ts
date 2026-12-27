@@ -1,14 +1,14 @@
 // A Трасе laid from the places it goes through (spec #140, „Трасе“): the corners are added, and every участък
 // has to lie on a wall, on the ceiling or in the floor. Stricter than drawing by hand, which refuses nothing.
 // Pure functions of the Project.
-import type { CablePoint, Project, Wall } from './index.ts';
+import type { CablePoint, Hole, Project, Wall } from './index.ts';
 import { cornerPoints, meeting, onBeltLine, onWall, TOL, wallPoint, type OnWall } from './belts.ts';
 import { CEIL_EPS } from './constants.ts';
 import { roomWalls, tOf } from './elevation.ts';
-import { bounds, ceilH, devById, devPos, projWall, ptPos, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
-
-/** How far the end of a wall may be from the face of the one it stands against, m. */
-const JOIN_GAP = 0.05;
+import { alongWall, faceBlocks, JOIN_GAP } from './faceBlocks.ts';
+import { bounds, ceilH, devById, devPos, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
+import { facePos } from './obstacles.ts';
+import { holeDir, holePos, holeThrough } from './structure.ts';
 
 /**
  * Where two walls meet, as t on each. At a corner the end of one is at the end of the other. In a „T“ the end of
@@ -73,6 +73,7 @@ function sameFlat(P: Project, a: CablePoint, b: CablePoint): boolean {
 
 /** The points that go between `a` and `b`; round a corner of two walls the run is on the line of a belt when either is. */
 function corners(P: Project, a: CablePoint, b: CablePoint): CablePoint[] {
+  if (a.kind === 'hole' || b.kind === 'hole') return [];
   const A = onWall(P, a), B = onWall(P, b);
   if (!A || !B || A.wall.id === B.wall.id) return cornerPoints(P, flat(P, a), flat(P, b), true);
   const c = sameFlat(P, a, b) ? null : corner(A, B); if (!c) return [];
@@ -85,12 +86,15 @@ function corners(P: Project, a: CablePoint, b: CablePoint): CablePoint[] {
  * - `air`: they are not on one wall, on two that meet there, on the ceiling or in the floor;
  * - `faces`: they are on the two faces of one wall, not opposite each other;
  * - `corner`: they are at a corner of two walls, on faces that do not touch;
- * - `outside`: the point (`a` and `b` are the same) is outside the walls of the apartment.
+ * - `outside`: the point (`a` and `b` are the same) is outside the walls of the apartment;
+ * - `hole`: `a` and `b` are next to an Отвор and not one on each side of its host.
  */
-export interface RouteProblem { a: CablePoint; b: CablePoint; why: 'air' | 'faces' | 'corner' | 'outside' }
+export interface RouteProblem { a: CablePoint; b: CablePoint; why: 'air' | 'faces' | 'corner' | 'outside' | 'hole' }
 
 /** Why the участък from `a` to `b` does not lie on a surface; null when it does. */
 export function surfaceProblem(P: Project, a: CablePoint, b: CablePoint): RouteProblem | null {
+  // `holeSide` has put the point next to an Отвор at the face of its host
+  if (a.kind === 'hole' || b.kind === 'hole') return null;
   if (sameFlat(P, a, b)) return null;
   const A = onWall(P, a), B = onWall(P, b);
   if (!A || !B) return { a, b, why: 'air' };
@@ -116,12 +120,74 @@ export function samePoint(P: Project, a: CablePoint, b: CablePoint): boolean {
   return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 1e-6;
 }
 
-/** The Трасе through `places`, the first and the last of them its ends, with the corners between them; or the first участък that cannot be. */
+/** How far from the face of its host the Кабел turns to an Отвор, m. */
+const BESIDE = 0.012;
+/**
+ * How the Кабел comes to an Отвор from the place `p`: the points at the face of its host, the last of them right
+ * at the Отвор, and on which side of the host that is, across it (`deep`) or along the width of a Колона (`wide`).
+ * On a wall the Кабел goes on at its height up to the host and only there down to the Отвор.
+ */
+function holeSide(P: Project, o: Hole, p: CablePoint): { deep: number; wide: number; points: CablePoint[]; wideAt?: CablePoint } {
+  const at = holePos(P, o), n = holeDir(P, o), q = facePos(P, p), F = onWall(P, p);
+  const sign = (v: number) => (Math.abs(v) < 1e-6 ? 0 : Math.sign(v)), deep = sign((q.x - at.x) * n.x + (q.y - at.y) * n.y);
+  const onFace = (w: Wall, side: number, u: number, z: number): CablePoint => ({ kind: 'wall', wallId: w.id, t: u / wallLen(w), z, side: side < 0 ? -1 : 1 });
+  /** along the wall at the height of `p`, then to the Отвор */
+  const turn = (w: Wall, side: number, u: number): CablePoint[] => [
+    ...(p.kind === 'wall' && p.wallId === w.id && (p.side ?? 1) * side > 0 ? [onFace(w, side, u, Math.min(p.z, ceilH(P)))] : []), onFace(w, side, u, o.z),
+  ];
+  if (o.host === 'wall') {
+    const w = wallById(P, o.hostId)!, side = sideRaw(w, q.x, q.y);
+    return { deep, wide: 0, points: turn(w, side, o.t * wallLen(w)) };
+  }
+  const beam = o.host === 'beam' ? P.beams.find((b) => b.id === o.hostId) : undefined;
+  if (beam && F && F.z < ceilH(P) - CEIL_EPS) {
+    const side = F.side < 0 ? -1 : 1, L = wallLen(F.wall), foot = projWall(F.wall, at.x, at.y);
+    if (alongWall(beam, F.wall)) {
+      // over the wall itself: the Отвор comes out on both of its faces
+      if (foot.d <= F.wall.th / 2) return { deep, wide: 0, points: turn(F.wall, side, foot.t * L) };
+    } else {
+      const b = faceBlocks(P, F.wall, side).find((x) => x.id === beam.id), u = b && (F.t * L < (b.u0 + b.u1) / 2 ? b.u0 - BESIDE : b.u1 + BESIDE);
+      if (u !== undefined && u >= 0 && u <= L) return { deep, wide: 0, points: turn(F.wall, side, u) };
+    }
+  }
+  const kind = ptPos(P, p).z <= CEIL_EPS ? 'floor' as const : 'ceiling' as const;
+  const face = (d: XY, k: number): CablePoint => ({ kind, x: Math.round((at.x + d.x * k) * 1000) / 1000, y: Math.round((at.y + d.y * k) * 1000) / 1000 });
+  const points = [face(n, deep * (holeThrough(P, o) / 2 + BESIDE))];
+  const c = o.host === 'column' ? P.columns.find((x) => x.id === o.hostId) : undefined;
+  if (!c) return { deep, wide: 0, points };
+  const across = { x: n.y, y: -n.x }, mid = (0.5 - o.t) * c.w, wide = sign((q.x - at.x) * across.x + (q.y - at.y) * across.y - mid);
+  return { deep, wide, points, wideAt: face(across, mid + wide * (c.w / 2 + BESIDE)) };
+}
+/**
+ * The Трасе through an Отвор between the places `from` and `to`, one of them undefined at an end of the Кабел: the
+ * points on both sides of its host and the Отвор between them. Null when the places are not on opposite sides.
+ */
+export function passHole(P: Project, hole: CablePoint & { kind: 'hole' }, from: CablePoint | undefined, to: CablePoint | undefined): CablePoint[] | null {
+  const o = holeById(P, hole.holeId); if (!o) return null;
+  const a = from && holeSide(P, o, from), b = to && holeSide(P, o, to);
+  const wide = !!a?.wideAt && !!b?.wideAt && a.deep * b.deep >= 0;
+  if (a && b && (wide ? a.wide * b.wide : a.deep * b.deep) >= 0) return null;
+  if ((a ?? b) && (a ?? b)!.deep === 0 && !wide) return null;
+  const of = (s: typeof a) => (!s ? [] : wide ? [s.wideAt!] : s.points);
+  return [...of(a), hole, ...of(b).reverse()];
+}
+
+/**
+ * The Трасе through `places`, the first and the last of them its ends, with the corners between them and the points on
+ * both sides of an Отвор; or the first участък that cannot be.
+ */
 export function layRoute(P: Project, places: readonly CablePoint[]): { ok: true; points: CablePoint[] } | ({ ok: false } & RouteProblem) {
   const out = places.find((p) => outside(P, p));
   if (out) return { ok: false, a: out, b: out, why: 'outside' };
+  const stops: CablePoint[] = [];
+  for (const [i, p] of places.entries()) {
+    if (p.kind !== 'hole') { stops.push(p); continue; }
+    const from = places[i - 1], to = places[i + 1], pass = passHole(P, p, from, to);
+    if (!pass) return { ok: false, a: from ?? p, b: to ?? p, why: 'hole' };
+    stops.push(...pass);
+  }
   const points: CablePoint[] = [];
-  for (const p of places) {
+  for (const p of stops) {
     const last = points.at(-1);
     for (const q of [...(last ? corners(P, last, p) : []), p]) if (!points.length || !samePoint(P, points.at(-1)!, q)) points.push(q);
   }
