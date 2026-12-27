@@ -3,7 +3,7 @@
 // fields „Група“ of a lamp and of the Клавиши of a ключ, which link them without the Plan.
 import type { Frame } from '@electro/shared';
 import { explainAttrs, explanationHtml, infoButton, textRow } from './explanation.ts';
-import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, type Member } from './lighting.ts';
+import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, type Member } from '@electro/shared/lighting.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { $, esc, swatch } from './util.ts';

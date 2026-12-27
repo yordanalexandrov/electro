@@ -33,13 +33,15 @@ describe('get_project', () => {
     expect(data).toMatchObject({ id, име: 'Пример' });
     expect(data.Стаи).toEqual([{ id: 'r1', име: 'Кухня', вид: 'кухня', 'площ, m²': 12.25 }]);
     expect(data.устройства).toHaveLength(22); // 23 with the Табло
-    expect(data.устройства).toContainEqual({ id: 'd2', име: 'РК1', вид: 'разклонителна кутия', място: 'таван' });
-    expect(data.устройства).toContainEqual(expect.objectContaining({ id: 'd15', име: 'К1', вид: 'Рамка', място: 'стена С1', 'височина, m': 0.3, Модули: ['гнездо'] }));
+    expect(data.устройства).toContainEqual({ id: 'd2', име: 'РК1', вид: 'Разклонителна кутия', Стая: null, място: 'таван' });
+    expect(data.устройства).toContainEqual(expect.objectContaining({ id: 'd20', име: 'К кухня 1', Стая: 'Кухня', място: 'стена С1', 'височина, m': 1.1, Модули: ['гнездо'] }));
     expect(data.Табла).toEqual([expect.objectContaining({ id: 'd1', име: 'Табло', Апарати: 6 })]);
     expect(data.Вериги).toHaveLength(4);
     expect(data.Вериги).toContainEqual({ id: 'V3', име: 'Печка', Табло: 'Табло', Апарат: 'Q3 автомат B32', Кабели: 1 });
     expect(data.Кабели).toHaveLength(26);
-    expect(data.Кабели).toContainEqual({ id: 'c3', име: 'Каб печка', вид: 'СВТ 3×6', Верига: 'Печка', от: 'Табло', до: 'К печка' });
+    expect(data.Кабели).toContainEqual(expect.objectContaining({ id: 'c3', име: 'Каб печка', вид: 'СВТ 3×6 mm²', Верига: 'Печка', от: 'Табло', до: 'К печка' }));
+    // straight along the ceiling, from (2.2, 1.4) to (2.2, 1.9)
+    expect(data.Кабели).toContainEqual(expect.objectContaining({ id: 'c13', 'дължина, m': 0.5 }));
   });
 
   it('opens a Project by its only name, whatever the case', async () => {

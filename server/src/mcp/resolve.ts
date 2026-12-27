@@ -1,5 +1,5 @@
 // Objects are named to the tools by id or by a name only one of them has (spec #140).
-import { Refusal } from './tool.ts';
+import { ToolRefusal } from './tool.ts';
 
 export interface Kind<T> {
   /** what is looked for, as in „Няма <one> „X“.“: „Проект“, „Верига“ */
@@ -23,7 +23,7 @@ export function resolve<T extends { id: string; name: string }>(items: readonly 
   const exact = loose.filter((x) => x.name.trim() === ref.trim());
   const found = exact.length ? exact : loose;
   if (found.length === 1) return found[0]!;
-  if (!found.length) throw new Refusal(`Няма ${kind.one} с id или име „${ref}“.${kind.hint ? ' ' + kind.hint : ''}`);
+  if (!found.length) throw new ToolRefusal(`Няма ${kind.one} с id или име „${ref}“.${kind.hint ? ' ' + kind.hint : ''}`);
   const list = found.map((x) => `- ${JSON.stringify({ id: x.id, име: x.name, ...kind.describe?.(x) })}`).join('\n');
-  throw new Refusal(`Името „${ref}“ не е единствено, отговарят му ${found.length}. Посочи id на един от тях:\n${list}`);
+  throw new ToolRefusal(`Името „${ref}“ не е единствено, отговарят му ${found.length}. Посочи id на един от тях:\n${list}`);
 }

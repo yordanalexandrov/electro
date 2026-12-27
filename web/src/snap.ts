@@ -1,16 +1,16 @@
 // Snapping shared by 2D and 3D, plus 2D dragging of walls, devices and cable points.
 import type { CablePoint, Device, DeviceType, Hole, Wall } from '@electro/shared';
-import { holeNear } from './obstacles.ts';
-import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from './belts.ts';
-import { TOP_BAND, TYPES, ZSTEP } from './constants.ts';
-import { frameTemplate } from './frames.ts';
-import { applianceTemplate } from './appliances.ts';
-import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from './geometry.ts';
+import { holeNear } from '@electro/shared/obstacles.ts';
+import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from '@electro/shared/belts.ts';
+import { TOP_BAND, TYPES, ZSTEP } from '@electro/shared/constants.ts';
+import { frameTemplate } from '@electro/shared/frames.ts';
+import { applianceTemplate } from '@electro/shared/appliances.ts';
+import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
 import type { Placement } from './model.ts';
 import { app, snapOn, zone, type Snap } from './state.ts';
-import { dragBeamEnd, dragColumnCorner } from './structure.ts';
-import { dragCeilingCorner } from './cavity.ts';
-import { clamp, cm } from './util.ts';
+import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
+import { dragCeilingCorner } from '@electro/shared/cavity.ts';
+import { clamp, cm } from '@electro/shared/util.ts';
 
 export function lastDraftPt(): CablePoint | null { const d = app.draft; return d && d.type === 'cable' && d.pts.length ? d.pts[d.pts.length - 1]! : null; }
 /** The height of the last point of the Cable being drawn, or null before its first point. */

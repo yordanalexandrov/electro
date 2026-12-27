@@ -8,5 +8,5 @@ export const listProjects = defineTool({
   description: 'Изброява Проектите и Вариантите: id, име и кога са променени, първо последно променените. За Вариант казва и от кой Проект е направен. Изтритите Проекти не влизат.',
   input: z.object({}),
   readOnly: true,
-  run: (_args, { projects }) => ({ Проекти: projects.list().map(describeProject) }),
+  run: (_args, { projects }) => ({ Проекти: projects.live().map(describeProject) }),
 });

@@ -4,16 +4,15 @@
 import type { FastifyInstance } from 'fastify';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import type { Db } from '../db.ts';
+import type { Projects } from '../projects.ts';
 import { guardOrigin } from './guard.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import { createProjectReader } from './projects.ts';
 import type { ToolContext } from './tool.ts';
 import { TOOLS } from './tools/index.ts';
 
 /** Serves MCP at `/mcp` of the app. */
-export function registerMcp(app: FastifyInstance, { db }: { db: Db }): void {
-  const ctx: ToolContext = { projects: createProjectReader(db) };
+export function registerMcp(app: FastifyInstance, projects: Projects): void {
+  const ctx: ToolContext = { projects };
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: 'electro', title: 'Ремонт', version: '1.0.0' }, { instructions: INSTRUCTIONS });
     for (const tool of TOOLS) tool.register(server, ctx);

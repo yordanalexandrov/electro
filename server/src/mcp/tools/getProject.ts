@@ -1,22 +1,26 @@
 // The summary of a Project: every Стая, device, Табло, Верига and Кабел in a line of its own, with its id.
-import { BREAKER_KINDS_BG, enclosureText, num, type Breaker, type Cable, type Device, type Module, type Project, type Room, type RoomKind } from '@electro/shared';
+import { BREAKER_KINDS_BG, enclosureText, type Breaker, type Cable, type Device, type Project, type Room } from '@electro/shared';
+import { cableTypeLabel, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
+import { moduleLabel } from '@electro/shared/frames.ts';
+import { enclosureOf, type Panel } from '@electro/shared/front.ts';
+import { cableLength, deviceRoom, roomArea, roomName } from '@electro/shared/geometry.ts';
 import { z } from 'zod';
-import { describeProject, projectRef } from '../projects.ts';
+import { describeProject, openProject, projectRef } from '../projects.ts';
 import { defineTool } from '../tool.ts';
 
 export const getProject = defineTool({
   name: 'get_project',
   title: 'Какво има в Проекта',
-  description: 'Обобщение на един Проект или Вариант: всичките му Стаи, устройства (Рамки, лампи, разклонителни кутии, Изводи за кабел), Табла, Вериги и Кабели, с id на всяко. '
+  description: 'Обобщение на един Проект или Вариант: всичките му Стаи, устройства (Рамки, Лампи, Разклонителни кутии, Изводи за кабел), Табла, Вериги и Кабели, с id на всяко. '
     + 'Без Трасетата на Кабелите, Конструкцията, Уредите, Осветителните групи и Проверките. Височините са в метри от готовия под.',
   input: z.object({ project: projectRef }),
   readOnly: true,
-  run({ project: ref }, { projects }) {
-    const opened = projects.open(ref), P = opened.project;
+  run({ project }, { projects }) {
+    const opened = openProject(projects, project), P = opened.data;
     return {
       ...describeProject(opened),
       'височина на тавана, m': P.layout.H,
-      Стаи: P.layout.rooms.map(room),
+      Стаи: P.layout.rooms.map((r) => room(P, r)),
       устройства: P.devices.filter((d) => d.type !== 'panel').map((d) => device(P, d)),
       Табла: P.devices.filter((d) => d.type === 'panel').map((d) => panel(P, d)),
       Вериги: P.circuits.map((c) => {
@@ -33,54 +37,48 @@ export const getProject = defineTool({
   },
 });
 
-const ROOM_KINDS: Record<RoomKind, string> = { bathroom: 'баня', kitchen: 'кухня', corridor: 'коридор', living: 'жилищна', other: 'друга' };
-const DEVICE_KINDS: Record<Device['type'], string> = { panel: 'Табло', box: 'разклонителна кутия', frame: 'Рамка', light: 'лампа', outlet: 'Извод за кабел' };
-const SOCKETS = { schuko: 'гнездо', 'schuko-ip44': 'гнездо IP44', usb: 'гнездо USB' };
 /** after a value that is a Нерешена стойност: it is not decided yet */
 const UNRESOLVED = ' (Нерешена стойност)';
 
-const nameOf = (items: readonly { id: string; name: string }[], id: string | null | undefined) => items.find((x) => x.id === id)?.name;
-const round = (m: number) => Math.round(m * 1000) / 1000;
+const nameOf = (items: readonly { id: string; name: string }[], id: string | null | undefined) => items.find((x) => x.id === id)?.name ?? null;
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
 
-const room = (r: Room) => ({
-  id: r.id, име: r.name, вид: r.kind ? ROOM_KINDS[r.kind] : 'без вид (смята се за жилищна)',
-  ...(r.area === undefined ? {} : { 'площ, m²': Math.round(r.area * 100) / 100 }),
+const room = (P: Project, r: Room) => ({
+  id: r.id, име: roomName(P, r), вид: r.kind ? ROOM_KINDS[r.kind] : 'без вид (жилищна)', 'площ, m²': round(roomArea(r), 2),
 });
 
-/** Where a device is: its wall, or the ceiling. */
-const place = (P: Project, d: Device) => ({
-  място: d.wallId ? `стена ${nameOf([...P.layout.walls, ...P.goneWalls], d.wallId) ?? ''}`.trim() : 'таван',
-  ...(d.z === null ? {} : { 'височина, m': round(d.z) }),
-});
+/** Where a device is: its Стая, and its wall or the ceiling. */
+function place(P: Project, d: Device) {
+  const r = deviceRoom(P, d);
+  return {
+    Стая: r ? roomName(P, r) : null,
+    // the wall of an Откачен обект is among the gone ones
+    място: d.wallId ? `стена ${nameOf([...P.layout.walls, ...P.goneWalls], d.wallId)}` : 'таван',
+    ...(d.z === null ? {} : { 'височина, m': round(d.z, 3) }),
+  };
+}
 
 const device = (P: Project, d: Device) => ({
-  id: d.id, име: d.name, вид: DEVICE_KINDS[d.type], ...place(P, d),
-  ...(d.type === 'frame' ? { Модули: d.modules.map(module) } : {}),
+  id: d.id, име: d.name, вид: TYPES[d.type].label, ...place(P, d),
+  ...(d.type === 'frame' ? { Модули: d.modules.map(moduleLabel) } : {}),
   ...(d.type === 'light' ? { 'мощност, W': d.power } : {}),
   ...(d.type === 'outlet' && d.appliance ? { Уред: nameOf(P.appliances, d.appliance) } : {}),
 });
 
-const module = (m: Module) => (m.kind === 'socket' ? SOCKETS[m.socket] : `ключ с ${m.keys.length} ${m.keys.length === 1 ? 'Клавиш' : 'Клавиша'}`);
-
-const panel = (P: Project, d: Extract<Device, { type: 'panel' }>) => ({
+const panel = (P: Project, d: Panel) => ({
   id: d.id, име: d.name, ...place(P, d),
   Апарати: P.breakers.filter((b) => b.panelId === d.id).length,
-  ...(d.enclosure ? { Корпус: enclosureText(d.enclosure) } : {}),
+  Корпус: enclosureText(enclosureOf(P, d)),
   ...(d.feed ? { 'захранва се от Верига': nameOf(P.circuits, d.feed) } : {}),
 });
 
-/** „Q3 автомат B32“, „F1 ДТЗ 40 A, 30 mA“ */
-function breaker(b: Breaker): string {
-  const rating = b.kind === 'mcb' ? `${b.curve}${b.In}` : b.kind === 'rcbo' ? `${b.curve}${b.In}, ${b.idn} mA` : `${b.In} A`;
-  return `${b.name} ${BREAKER_KINDS_BG[b.kind]} ${rating}`.trim() + (b.unresolved ? UNRESOLVED : '');
-}
+/** The Апарат of a Верига, an автомат or RCBO: „Q3 автомат B32“. */
+const breaker = (b: Breaker) => `${b.name} ${BREAKER_KINDS_BG[b.kind]} ${b.curve}${b.In}`.trim() + (b.unresolved ? UNRESOLVED : '');
 
 function cable(P: Project, c: Cable) {
-  const end = (p: Cable['points'][number] | undefined) => (p?.kind === 'device' ? nameOf(P.devices, p.deviceId) : undefined);
+  const end = (p: Cable['points'][number] | undefined) => (p?.kind === 'device' ? nameOf(P.devices, p.deviceId) : null);
   return {
-    id: c.id, име: c.name,
-    вид: `${c.kind} ${c.cores}×${num(c.section).replace(/,?0+$/, '')}` + (c.unresolved ? UNRESOLVED : ''),
-    Верига: nameOf(P.circuits, c.circuitId) ?? null,
-    от: end(c.points[0]) ?? null, до: end(c.points.at(-1)) ?? null,
+    id: c.id, име: c.name, вид: cableTypeLabel(c) + (c.unresolved ? UNRESOLVED : ''), Верига: nameOf(P.circuits, c.circuitId),
+    от: end(c.points[0]), до: end(c.points.at(-1)), 'дължина, m': round(cableLength(P, c).value, 2),
   };
 }

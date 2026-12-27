@@ -5,8 +5,8 @@ import { ApplianceTemplateSchema, num, type Appliance, type Device } from '@elec
 import {
   applianceById, applianceEndpoint, applianceTemplate, connectAppliance, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
   templatesOf, unconnectedAppliances, type Connection, type Endpoint,
-} from './appliances.ts';
-import { powerText } from './circuits.ts';
+} from '@electro/shared/appliances.ts';
+import { powerText } from '@electro/shared/circuits.ts';
 import { addAppliance, commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { esc, numIn } from './util.ts';

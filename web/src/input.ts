@@ -3,9 +3,9 @@
 // go by it, and so does what a press on the drawing does in Режим писалка, the Лента с команди
 // and „Кое?“. Pure: the stages (view2d.ts, view3d.ts) and the bar (pointer.ts) use it.
 import type { ToolId } from './constants.ts';
-import type { XY } from './geometry.ts';
+import type { XY } from '@electro/shared/geometry.ts';
 import type { ViewMode } from './state.ts';
-import type { Selection } from './validate.ts';
+import type { Selection } from '@electro/shared/validate.ts';
 
 export type PointerKind = 'mouse' | 'pen' | 'touch';
 

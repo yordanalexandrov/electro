@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Breaker, type Cable, type CablePoint, type Project } from '@electro/shared';
-import { bom } from './bom.ts';
+import { bom } from '@electro/shared/bom.ts';
 import { bomCsv, bomFileName, CSV_COLUMNS } from './bomCsv.ts';
 
 /**

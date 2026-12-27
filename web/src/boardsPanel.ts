@@ -2,17 +2,17 @@
 // „+“, „↳“ and „✕“ on each row, the colour of the Plan, the properties of an Апарат
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
 import { amps, BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, enclosureText, mm2, num, SECTIONS, SUPPLY_MIN_MM2, type Breaker, type Circuit, type Device, type Enclosure } from '@electro/shared';
-import { autoArrange, enclosureOf, enclosureOffers, frontLayout, overflows, placesIn, type Panel } from './front.ts';
-import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, setFeed, type BoardNode } from './boards.ts';
+import { autoArrange, enclosureOf, enclosureOffers, frontLayout, overflows, placesIn, type Panel } from '@electro/shared/front.ts';
+import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, setFeed, type BoardNode } from '@electro/shared/boards.ts';
 import {
   breakerById, breakerLabel, CIRCUIT_KINDS, circuitById, circuitColour, circuitName, circuitDevices, circuitIB, circuitInBathroom,
   circuitKc, circuitKind, circuitLabel, circuitPanelId, deviceCircuits, fedPanels, feedOf, isFedFrom, panelIB, rcdLabel, rcdOf,
-} from './circuits.ts';
+} from '@electro/shared/circuits.ts';
 import { calcRow, textRow } from './explanation.ts';
-import { circuitIZ } from './rating.ts';
-import { derivedOver } from './unresolved.ts';
-import { circuitProtection, protectionVerdict } from './validate.ts';
-import { devById } from './geometry.ts';
+import { circuitIZ } from '@electro/shared/rating.ts';
+import { derivedOver } from '@electro/shared/unresolved.ts';
+import { circuitProtection, protectionVerdict } from '@electro/shared/validate.ts';
+import { devById } from '@electro/shared/geometry.ts';
 import { commit, editable, pushHistory, savePref } from './model.ts';
 import { app } from './state.ts';
 import { closeModal, openModal, rebuild, setView } from './ui.ts';

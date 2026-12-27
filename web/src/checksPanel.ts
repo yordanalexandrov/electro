@@ -15,9 +15,10 @@ import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
 import { fixCable } from './tools.ts';
 import { bindEnclosureOffers, enclosureOffersHtml } from './boardsPanel.ts';
-import { $, cm, debounce, esc } from './util.ts';
-import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, setWarningOff, type CheckReport, type CheckRow, type UnresolvedRow } from './validate.ts';
-import { UNRESOLVED_FIELDS } from './unresolved.ts';
+import { cm } from '@electro/shared/util.ts';
+import { $, debounce, esc } from './util.ts';
+import { acceptDeviation, canAccept, checkReport, MARK_SIGN, MAX_COMBINATIONS, setWarningOff, type CheckReport, type CheckRow, type UnresolvedRow } from '@electro/shared/validate.ts';
+import { UNRESOLVED_FIELDS } from '@electro/shared/unresolved.ts';
 
 /** Runs the Проверки ~300 ms after the last call (§10 т. 4). */
 export const scheduleChecks: () => void = debounce(runChecks, CHECK_DELAY_MS);

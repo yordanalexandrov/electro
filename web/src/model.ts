@@ -1,21 +1,22 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
 import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
-import { cableType, LS_PREF, sectionColour, TYPES, WALL_MATERIALS, WALL_T } from './constants.ts';
-import { lampIp } from './bathZones.ts';
-import { frameFromTemplate, frameTemplate } from './frames.ts';
-import { devById, deviceRoom, type XY } from './geometry.ts';
-import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
+import { sectionColour, TYPES, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { cableType, LS_PREF } from './constants.ts';
+import { lampIp } from '@electro/shared/bathZones.ts';
+import { frameFromTemplate, frameTemplate } from '@electro/shared/frames.ts';
+import { devById, deviceRoom, type XY } from '@electro/shared/geometry.ts';
+import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from '@electro/shared/appliances.ts';
 import { elevWall } from './elevSheet.ts';
-import { remove, removePanel } from './boards.ts';
-import { dropPoints, newSegments } from './segments.ts';
-import { releaseGoneHoles } from './obstacles.ts';
+import { remove, removePanel } from '@electro/shared/boards.ts';
+import { dropPoints, newSegments } from '@electro/shared/segments.ts';
+import { releaseGoneHoles } from '@electro/shared/obstacles.ts';
 import { app, geometryOff, sheetMode, showsSheet } from './state.ts';
 import { onDrawing } from './phone.ts';
-import { pruneGoneWalls } from './reimport.ts';
-import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from './cavity.ts';
-import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from './structure.ts';
+import { pruneGoneWalls } from '@electro/shared/detached.ts';
+import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
+import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
 import { renderSide } from './panel.ts';
-import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from './lighting.ts';
+import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from '@electro/shared/lighting.ts';
 import { scheduleChecks } from './checksPanel.ts';
 import { clearPointer, rebuild, toast, updateUI } from './ui.ts';
 

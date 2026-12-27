@@ -1,16 +1,17 @@
-// What every MCP tool is made with: `defineTool`, one in each file of `tools/`, and `Refusal`, thrown from
+// What every MCP tool is made with: `defineTool`, one in each file of `tools/`, and `ToolRefusal`, thrown from
 // anywhere below it when the tool cannot do what was asked.
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
-import type { ProjectReader } from './projects.ts';
+import type { Projects } from '../projects.ts';
 
 /** What the tools work with. */
 export interface ToolContext {
-  projects: ProjectReader;
+  /** the store of Projects; `openProject` in `projects.ts` finds one by id or name */
+  projects: Projects;
 }
 
 /** A tool says no: the message, in Bulgarian, is what Claude reads and tells the user. */
-export class Refusal extends Error {}
+export class ToolRefusal extends Error {}
 
 export interface Tool {
   name: string;
@@ -39,8 +40,8 @@ export function defineTool<I extends z.ZodObject>({ name, title, description, in
         try {
           return { content: [{ type: 'text', text: JSON.stringify(run(args as z.output<I>, ctx)) }] };
         } catch (e) {
-          if (!(e instanceof Refusal)) console.error(`MCP ${name}:`, e);
-          const text = e instanceof Refusal ? e.message : 'Вътрешна грешка в сървъра. Нищо не е върнато.';
+          if (!(e instanceof ToolRefusal)) console.error(`MCP ${name}:`, e);
+          const text = e instanceof ToolRefusal ? e.message : 'Вътрешна грешка в сървъра. Нищо не е върнато.';
           return { isError: true, content: [{ type: 'text', text }] };
         }
       });

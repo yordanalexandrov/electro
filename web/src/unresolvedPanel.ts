@@ -8,7 +8,7 @@ import { $, esc } from './util.ts';
 import {
   optionText, ownerLabel, parseOptions, resolveValue, setUnresolved, UNRESOLVED_FIELDS, unresolvedOf,
   type UnresolvedField, type UnresolvedOwner, type UnresolvedRef,
-} from './unresolved.ts';
+} from '@electro/shared/unresolved.ts';
 
 /** A field as a data attribute: `owner|field|id` (the id last, as it may have „|“ in it). */
 const refKey = (r: UnresolvedRef) => `${r.owner}|${r.field}|${r.id}`;
