@@ -1,19 +1,15 @@
 // All that is needed to choose the places of a Кабел, in the units and names edit_cables takes.
-import type { Device, Project, Wall } from '@electro/shared';
+import type { Device, Project, Wall, WallSide } from '@electro/shared';
 import { levelHeight } from '@electro/shared/belts.ts';
 import { TYPES, WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { circuitLabel, circuitName } from '@electro/shared/circuits.ts';
 import { ceilH, devPos, deviceRoom, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
-import { holeCables } from '@electro/shared/obstacles.ts';
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
-import { holePos } from '@electro/shared/structure.ts';
 import { z } from 'zod';
-import { nameOf, round } from '../describe.ts';
+import { faceSpan, holeValues, metres as m, round } from '../describe.ts';
 import { fromInput, page } from '../page.ts';
 import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
-
-const m = (v: number) => round(v, 3);
 
 export const getRoutingContext = defineTool({
   name: 'get_routing_context',
@@ -42,9 +38,9 @@ export const getRoutingContext = defineTool({
 
 function rowsOf(P: Project): { group: string; row: object }[] {
   const of = (group: string, rows: object[]) => rows.map((row) => ({ group, row }));
-  const span = (wallId: string, side: 1 | -1, t1: number, t2: number) => {
-    const w = wallById(P, wallId), L = w ? wallLen(w) : 0, r = deviceRoom(P, { wallId, side, t: (t1 + t2) / 2 });
-    return { стена: w?.name ?? null, лице: side, 'към Стая': r ? roomName(P, r) : null, 'по стената': [m(t1 * L), m(t2 * L)] };
+  const span = (wallId: string, side: WallSide, t1: number, t2: number) => {
+    const { wall, room, from, to } = faceSpan(P, wallId, side, t1, t2);
+    return { стена: wall?.name ?? null, лице: side, 'към Стая': room, 'по стената': [from, to] };
   };
   return [
     ...of('стени', P.layout.walls.map((w) => wall(P, w))),
@@ -58,8 +54,8 @@ function rowsOf(P: Project): { group: string; row: object }[] {
     ...of('Греди', P.beams.map((b) => ({ id: b.id, име: b.name, от: [m(b.x1), m(b.y1)], до: [m(b.x2), m(b.y2)], ширина: m(b.w), 'изместване от оста': m(b.off), 'под тавана': m(b.depth) }))),
     ...of('Колони', P.columns.map((c) => ({ id: c.id, име: c.name, център: [m(c.x), m(c.y)], ширина: m(c.w), дълбочина: m(c.d), 'завъртане, °': round(c.a * 180 / Math.PI, 1) }))),
     ...of('Отвори', P.holes.map((o) => {
-      const p = holePos(P, o), host = o.host === 'beam' ? nameOf(P.beams, o.hostId) : o.host === 'column' ? nameOf(P.columns, o.hostId) : wallById(P, o.hostId)?.name;
-      return { id: o.id, име: o.name, в: host ?? null, на: [m(p.x), m(p.y)], височина: m(o.z), 'диаметър, mm': round(o.dia * 1000, 1), състояние: o.status === 'permitted' ? 'разрешен' : 'съществуващ', Кабели: holeCables(P, o).map((c) => c.name) };
+      const v = holeValues(P, o);
+      return { id: o.id, име: o.name, в: v.host, на: [v.x, v.y], височина: v.z, 'диаметър, mm': v.dia, състояние: v.status, Кабели: v.cables.map((c) => c.name) };
     })),
     ...of('Окачени тавани', P.ceilings.map((c) => ({ id: c.id, име: c.name, височина: m(c.h), ъгли: c.pts.map(([x, y]) => [m(x), m(y)]) }))),
     ...of('Предстенни обшивки', P.linings.map((l) => ({ id: l.id, име: l.name, ...span(l.wallId, l.side, l.t1, l.t2), кухина: m(l.depth) }))),

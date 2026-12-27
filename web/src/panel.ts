@@ -1,7 +1,7 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
 import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
-import { moveDevice } from '@electro/shared/devices.ts';
+import { changeDevice, moveDevice } from '@electro/shared/devices.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
@@ -152,23 +152,23 @@ function renderProps(): void {
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
       <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
-    $('pName').onchange = (e) => { pushHistory(); d.name = val(e); commit(); };
+    $('pName').onchange = (e) => { pushHistory(); changeDevice(d, { name: val(e) }); commit(); };
     if (w) {
-      $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); d.z = clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)); commit(); };
-      $('pT').onchange = (e) => { if (!placeEditable('device', 't')) return; pushHistory(); d.t = clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1); commit(); };
-      $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); d.side = -(d.side || 1); commit(); };
+      $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); changeDevice(d, { z: clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)) }); commit(); };
+      $('pT').onchange = (e) => { if (!placeEditable('device', 't')) return; pushHistory(); changeDevice(d, { t: clamp((numIn(val(e)) || 0) / wallLen(w), 0, 1) }); commit(); };
+      $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); changeDevice(d, { side: -(d.side || 1) }); commit(); };
     }
     if (d.type === 'light') {
-      $('pPow').onchange = (e) => { pushHistory(); d.power = Math.max(0, numIn(val(e)) || 0); commit(); };
-      $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); };
+      $('pPow').onchange = (e) => { pushHistory(); changeDevice(d, { power: Math.max(0, numIn(val(e)) || 0) }); commit(); };
+      $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); };
       bindLampGroup(el, d);
     }
     if (d.type === 'frame') { bindFrameProps(el, d); bindKeyGroups(el, d); }
-    if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); }; bindLampGroup(el, d); }
+    if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); }; bindLampGroup(el, d); }
     bindApplianceRows(el, d);
     if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); moveDevice(d, { wallId: null, x: p.x, y: p.y, z: null }); commit(); }; }
     if (d.type === 'panel') bindPanelProps(el, d);
-    if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); d.access = (e.target as HTMLInputElement).checked; commit(); };
+    if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); changeDevice(d, { access: (e.target as HTMLInputElement).checked }); commit(); };
     $('pCable').onclick = () => { if (!geometryEditable()) return; app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
     $('pDel').onclick = deleteSelected;
     return;
@@ -469,8 +469,8 @@ function bindFrameProps(el: HTMLElement, d: Frame): void {
     if (app.litKey?.frameId === d.id) app.litKey = null;
     commit();
   };
-  $('pIp').onchange = (e) => change(() => { d.ip = val(e); });
-  $('pOrient').onchange = (e) => change(() => { d.orient = val(e) === 'v' ? 'v' : 'h'; });
+  $('pIp').onchange = (e) => change(() => changeDevice(d, { ip: val(e) }));
+  $('pOrient').onchange = (e) => change(() => changeDevice(d, { orient: val(e) === 'v' ? 'v' : 'h' }));
   $('pSlots').onchange = (e) => change(() => setSlots(d, Number(val(e))));
   $('pAddSock').onclick = () => change(() => addModule(d, 'socket'));
   $('pAddSw').onclick = () => change(() => addModule(d, 'switch'));

@@ -2,7 +2,8 @@
 import type { CablePoint, Project } from '@electro/shared';
 import { obstacleText, type Cleared, type Obstacle, type Passed, type Tried } from '@electro/shared/detour.ts';
 import { wallById, wallLen } from '@electro/shared/geometry.ts';
-import { m, pointText } from './places.ts';
+import { fmt as m } from '@electro/shared/util.ts';
+import { pointText } from './places.ts';
 
 /** The most ways a refusal names. */
 const MAX_TRIED = 8;
@@ -20,6 +21,9 @@ function place(P: Project, o: Obstacle): string {
   return b && !(o.through && o.kind === 'beam') ? `${name} (по стената ${m(b.u0)}–${m(b.u1)} m, височина ${m(b.z0)}–${m(Math.min(b.z1, P.layout.H))} m)` : name;
 }
 
+/** What участък `o.i` of a Трасе goes through: „участъкът от … до … минава през Греда Г1“. */
+export const throughText = (P: Project, points: readonly CablePoint[], o: Obstacle): string => `${runText(P, points, o.i)} минава през ${o.kind === 'opening' ? 'отвора на ' : ''}${place(P, o)}`;
+
 function triedText(P: Project, { ways, length, why }: Tried): string {
   const how = ways.length ? passedText(P, ways).join('; ') : 'направо';
   const reason = 'findings' in why
@@ -33,10 +37,10 @@ export function blockedText(P: Project, x: Extract<Cleared, { ok: false }>): str
   const { obstacle: o, points, hosts, straight, inside } = x, out: string[] = [];
   if (o.kind === 'opening') {
     const door = P.layout.doors.find((d) => d.id === o.id)!, top = door.z + door.h, w = wallById(P, door.wallId)!;
-    return `${runText(P, points, o.i)} минава през отвора на ${place(P, o)}. Мини над него (над ${m(top)} m, например с belt: "ceiling"), ${door.z > 0 ? `под него (под ${m(door.z)} m), ` : ''}`
+    return `${throughText(P, points, o)}. Мини над него (над ${m(top)} m, например с belt: "ceiling"), ${door.z > 0 ? `под него (под ${m(door.z)} m), ` : ''}`
       + `в пода или по друга стена. Стена ${w.name} е дълга ${m(wallLen(w))} m.`;
   }
-  out.push(`${runText(P, points, o.i)} минава през ${place(P, o)} и няма допустим обход.`);
+  out.push(`${throughText(P, points, o)} и няма допустим обход.`);
   const others = x.all.filter((y) => y.id !== o.id);
   if (others.length) out.push(`По Трасето са още: ${others.map((y) => place(P, y)).join('; ')}.`);
   // the ones that only stop at the obstacle itself say nothing new
@@ -47,6 +51,6 @@ export function blockedText(P: Project, x: Extract<Cleared, { ok: false }>): str
     out.push(`- през нов Отвор в ${obstacleText(P, h)}: направо Кабелът е ${m(straight)} m; ${has ? 'сегашните Отвори в нея не вършат работа тук' : 'сега там няма Отвор'}. Може да се направи Отвор, но само ако потребителят каже: попитай го.`);
   }
   if (inside) out.push(`${obstacleText(P, inside)} е по дължината на стената: води Кабела по тавана пред нея или по-ниско по стената и слизай право при устройството.`);
-  out.push('Може да избереш и друг път с други места във via.');
+  out.push('Може да избереш и друго Трасе с други места във via.');
   return out.join('\n');
 }

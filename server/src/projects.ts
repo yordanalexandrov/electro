@@ -189,7 +189,7 @@ type ProposalRefusal = 'not-found' | 'deleted' | 'no-proposal' | 'proposal-chang
  * tool need not know which. A new write for Claude is added here through `asClaude` and `writeAsClaude`; nothing here
  * applies or rejects a Предложена промяна or allows writing in a Project already there.
  */
-export interface ClaudeProjects extends Pick<Projects, 'live' | 'versions'> {
+export interface ClaudeProjects extends Pick<Projects, 'live' | 'versions' | 'version'> {
   /**
    * The Project with its document, not an opening. Without `shown` it is what the next change of Claude starts from:
    * the Предложена промяна when one waits and is not stale, else the Project; in a Работен Вариант always the Project.
@@ -197,17 +197,16 @@ export interface ClaudeProjects extends Pick<Projects, 'live' | 'versions'> {
   read(id: string, shown?: Shown): Result<ReadByClaude, 'not-found' | 'no-proposal' | 'stored-invalid'>;
   /** a new Работен Вариант of the current state of `id`, or of its Версия `versionId` */
   createWorking(id: string, from?: { name?: string | null; versionId?: string | null }): Result<ProjectMeta, 'not-found' | 'no-version' | 'deleted' | 'stored-invalid'>;
-  /** like `Projects.restoreVersion`, only over the state Claude has read (`from`) */
-  restoreVersion(id: string, versionId: string, from: State): Result<ReadByClaude, ClaudeRefusal | 'no-version' | 'stored-invalid'>;
   /** what to work out a change of, when it is still at `from`; `save` asks again */
   openForChange(id: string, from: State): Result<ReadByClaude, ClaudeRefusal | 'stored-invalid'>;
   /**
    * Writes the changed document. In a Работен Вариант it is the next rev. The state before a series of changes of Claude is kept as an
-   * Автоматична Версия: before the first one after a write of anybody else, and then at most every 10 minutes.
+   * Автоматична Версия: before the first one after a write of anybody else, and then at most every 10 minutes; with
+   * `keep` always, under that label.
    * Elsewhere it is the Предложена промяна, in place of the one before it: the changes gather in one that waits, and
    * one that is stale is left behind. What is refused is not kept: Claude reads again and repeats it.
    */
-  save(id: string, data: Project, from: State): Result<ReadByClaude, ClaudeRefusal | 'invalid'>;
+  save(id: string, data: Project, from: State, keep?: string): Result<ReadByClaude, ClaudeRefusal | 'invalid'>;
 }
 
 /** Why a write of Claude is not taken. */
@@ -320,10 +319,17 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     if (!v) return NO_VERSION;
     const read = readStored(v);
     // a rename is not undone by a restore
-    return read.ok ? ok({ data: { ...read.value, name: row.name }, keep: `преди възстановяване на „${versionName(v)}“` }) : read;
+    return read.ok ? ok({ data: { ...read.value, name: row.name }, keep: beforeRestore(v) }) : read;
   };
 
   const versionsOf: Projects['versions'] = (id) => (find(id) ? ok(versions.list(id)) : NOT_FOUND);
+  const versionOf: Projects['version'] = (id, versionId) => {
+    if (!find(id)) return NOT_FOUND;
+    const v = versions.get(id, versionId);
+    if (!v) return NO_VERSION;
+    const read = readStored(v);
+    return read.ok ? ok({ ...v, data: read.value }) : read;
+  };
 
   const listLive = () => (sql.live.all() as unknown as (Row & { origin: string | null })[])
     .map((r) => ({ ...meta(r), state: stateForClaude(r), origin: r.origin === null ? null : JSON.parse(r.origin) as Origin }));
@@ -374,20 +380,18 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     live: listLive,
     read: readAsClaude,
     versions: versionsOf,
+    version: versionOf,
     createWorking(id, { name, versionId } = {}) {
       if (!versionId) return duplicate(id, name, true);
       return versions.get(id, versionId) ? createFromVersion(versionId, name, true) : NO_VERSION;
     },
-    restoreVersion: (id, versionId, from) => asClaude(id, from, (row): Result<ReadByClaude, 'no-version' | 'stored-invalid' | 'conflict'> => {
-      const v = toRestore(row, versionId);
-      return v.ok ? writeAsClaude(row, v.value.data, () => versions.auto(id, row.rev, row.data, v.value.keep)) : v;
-    }),
     openForChange: (id, from) => asClaude(id, from, () => readAsClaude(id) as Result<ReadByClaude, 'stored-invalid'>),
-    save: (id, data, from) => asClaude(id, from, (row): Result<ReadByClaude, 'invalid' | 'conflict'> => {
+    save: (id, data, from, keep) => asClaude(id, from, (row): Result<ReadByClaude, 'invalid' | 'conflict'> => {
       const read = readProject(data);
       if (!read.ok) return { ok: false, refused: 'invalid', errors: read.errors };
       return writeAsClaude(row, read.project, () => {
-        if (row.by_claude) versions.autoIfDue(id, row.rev, row.data);
+        if (keep) versions.auto(id, row.rev, row.data, keep);
+        else if (row.by_claude) versions.autoIfDue(id, row.rev, row.data);
         else versions.auto(id, row.rev, row.data, 'преди промени на Claude');
       });
     }),
@@ -481,13 +485,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
 
     versions: versionsOf,
 
-    version(id, versionId) {
-      if (!find(id)) return NOT_FOUND;
-      const v = versions.get(id, versionId);
-      if (!v) return NO_VERSION;
-      const read = readStored(v);
-      return read.ok ? ok({ ...v, data: read.value }) : read;
-    },
+    version: versionOf,
 
     saveVersion(id, label) {
       const found = live(id);
@@ -597,6 +595,9 @@ export function versionName(v: Pick<VersionMeta, 'label' | 'createdAt'>): string
   });
   return `Версия от ${at.replace(/\s*г\.,?/, '')}`;
 }
+
+/** The label of the state a restore of `v` replaces. */
+export const beforeRestore = (v: Pick<VersionMeta, 'label' | 'createdAt'>): string => `преди възстановяване на „${versionName(v)}“`;
 
 /**
  * A document written by a client from before a deploy: `v` below the current

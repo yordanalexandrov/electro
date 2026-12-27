@@ -5,7 +5,7 @@
 import { SMALL_APPLIANCE_W, type Cable, type Derived, type DerivationInput, type Device, type Frame, type Key, type LightingGroup, type Project } from './index.ts';
 import { circuitById, circuitKind, circuitLabel, CIRCUIT_PALETTE, deviceCircuits } from './circuits.ts';
 import { devRP, wallById, wallN } from './geometry.ts';
-import { freshId } from './boards.ts';
+import { freshId } from './ids.ts';
 import { applianceById } from './appliances.ts';
 import type { Selection } from './validate.ts';
 

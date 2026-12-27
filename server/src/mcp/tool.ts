@@ -42,7 +42,8 @@ export function defineTool<I extends z.ZodObject>({ name, title, description, in
   return {
     name,
     register(server, ctx) {
-      const config = { title, description, inputSchema: input as z.ZodObject, annotations: { readOnlyHint: readOnly, openWorldHint: false } };
+      // a key the tool does not know is refused: dropped, it would be a wish Claude thinks was heard
+      const config = { title, description, inputSchema: input.strict() as z.ZodObject, annotations: { readOnlyHint: readOnly, openWorldHint: false } };
       server.registerTool(name, config, async (args) => {
         try {
           const answer = await run(args as z.output<I>, ctx), pic = answer instanceof Picture ? answer : null;

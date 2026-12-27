@@ -6,6 +6,7 @@ import {
   applianceById, applianceEndpoint, applianceTemplate, connectAppliance, connectionOf, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
   templatesOf, unconnectedAppliances, type Endpoint,
 } from '@electro/shared/appliances.ts';
+import { changeAppliance } from '@electro/shared/devices.ts';
 import { powerText } from '@electro/shared/circuits.ts';
 import { addAppliance, commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
@@ -56,8 +57,8 @@ export function bindApplianceRows(el: HTMLElement, d: Device): void {
       pushHistory(); change(a, e); commit();
     });
   onAppliance<HTMLButtonElement>('data-app-del', 'onclick', (a) => removeAppliance(S, a.id));
-  onAppliance<HTMLInputElement>('data-app-name', 'onchange', (a, i) => { a.name = i.value.trim() || applianceTemplate(a.template).label; });
-  onAppliance<HTMLInputElement>('data-app-pow', 'onchange', (a, i) => { a.power = Math.max(0, numIn(i.value) || 0); });
+  onAppliance<HTMLInputElement>('data-app-name', 'onchange', (a, i) => changeAppliance(S, a, { name: i.value }));
+  onAppliance<HTMLInputElement>('data-app-pow', 'onchange', (a, i) => changeAppliance(S, a, { power: Math.max(0, numIn(i.value) || 0) }));
 }
 
 /** Every Уред in the overview of the Project, with its power and its Крайна точка; an unconnected one is marked and can be deleted. */

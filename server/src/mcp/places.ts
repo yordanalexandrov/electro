@@ -3,7 +3,9 @@ import type { CablePoint, Project, Wall } from '@electro/shared';
 import { levelHeight } from '@electro/shared/belts.ts';
 import type { Placement } from '@electro/shared/drawing.ts';
 import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen, wallPt } from '@electro/shared/geometry.ts';
-import { outside, wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import { outlineOf } from '@electro/shared/outline.ts';
+import { wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import { fmt as m } from '@electro/shared/util.ts';
 import { z } from 'zod';
 import { describeHole } from './describe.ts';
 import { findObject, objectsOf } from './objects.ts';
@@ -26,8 +28,8 @@ export const placeInput = z.union([
 ]);
 export type Place = z.output<typeof placeInput>;
 
-/** A number as the answers write it: „2,40“. */
-export const m = (v: number) => v.toFixed(2).replace('.', ',');
+/** A place of the Plan as Claude gives it: „[2.40, 1.05]“. */
+export const xyText = (x: number, y: number) => `[${x.toFixed(2)}, ${y.toFixed(2)}]`;
 /** How far past the drawn edge of a Стая a point is still on its face, m. */
 const FACE_TOL = 0.3;
 
@@ -58,7 +60,7 @@ export type DevicePlace = z.output<typeof devicePlaceInput>;
 export function devicePlacement(P: Project, x: DevicePlace, height: number): Placement {
   const p = placePoint(P, 'ceiling' in x ? x : { ...x, height: x.height ?? height });
   if (p.kind === 'wall') return { wallId: p.wallId, t: p.t, side: p.side, ...wallPt(wallById(P, p.wallId)!, p.t), z: p.z };
-  if (p.kind !== 'ceiling' || outside(P, p)) throw new ToolRefusal(`точката ${pointText(P, p)} е извън стените на апартамента.`);
+  if (p.kind !== 'ceiling' || !outlineOf(P).has(p)) throw new ToolRefusal(`точката ${pointText(P, p)} е извън стените на апартамента.`);
   return { wallId: null, x: p.x, y: p.y, z: null };
 }
 
@@ -84,7 +86,7 @@ function faceAt(P: Project, w: Wall, { along, room, side }: { along: number; roo
 export function pointText(P: Project, p: CablePoint): string {
   if (p.kind === 'device') return devById(P, p.deviceId)?.name ?? '?';
   if (p.kind === 'hole') return `Отвор ${holeById(P, p.holeId)?.name ?? '?'}`;
-  if (p.kind !== 'wall') return `${p.kind === 'floor' ? 'под' : 'таван'} [${p.x.toFixed(2)}, ${p.y.toFixed(2)}]`;
+  if (p.kind !== 'wall') return `${p.kind === 'floor' ? 'под' : 'таван'} ${xyText(p.x, p.y)}`;
   const w = wallById(P, p.wallId); if (!w) return 'стена ?';
   const r = deviceRoom(P, p);
   return `стена ${w.name} при ${m(p.t * wallLen(w))} m, височина ${m(ptPos(P, p).z)} m, ${r ? `към ${roomName(P, r)}` : `лице ${p.side ?? 1}`}`;
@@ -92,10 +94,11 @@ export function pointText(P: Project, p: CablePoint): string {
 
 /** Where a Трасе cannot go, why, and what to do about it. */
 export function problemText(P: Project, { a, b, why, holeId }: RouteProblem): string {
-  if (why === 'outside') return `точката ${pointText(P, a)} е извън стените на апартамента.`;
+  if (why === 'outside' && a === b) return `точката ${pointText(P, a)} е извън стените на апартамента.`;
   if (why === 'hole') return `„${pointText(P, a)}“ и „${pointText(P, b)}“ не са от двете страни на Отвор ${holeById(P, holeId)?.name ?? '?'}. Дай преди и след него места от двете страни на това, в което е.`;
   const run = `участъкът от „${pointText(P, a)}“ до „${pointText(P, b)}“`;
   switch (why) {
+    case 'outside': return `${run} излиза извън стените на апартамента. Заобиколи с места вътре в него.`;
     case 'faces': return `${run} минава през стената: точките са от двете ѝ страни. За преминаване дай две точки една срещу друга, на същото място и височина, по една на всяко лице.`;
     case 'corner': return `${run} минава през стена: в ъгъла тези две лица не се допират. Провери от коя Стая е всяка точка.`;
     case 'air': return `${run} не лежи на стена, таван или под. Добави точка между тях: на стена, която се допира до двете, или по тавана.`;

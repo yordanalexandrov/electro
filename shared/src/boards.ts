@@ -3,6 +3,7 @@
 // functions of the Project, which they change in place; the panel and the MCP tool `edit_circuits`
 // both use them. A Cable of a deleted Верига is left without one.
 import { circuitPanelId, freeCircuitColour, isFedFrom } from './circuits.ts';
+import { freshId, nextName } from './ids.ts';
 import { breakerUnresolved, breakerWidth, isSection, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Device, type Enclosure, type Project } from './index.ts';
 import { resolveValue } from './unresolved.ts';
 
@@ -31,25 +32,6 @@ const breaker = (P: Project, id: string) => P.breakers.find((b) => b.id === id);
 const CHILD_KIND: Partial<Record<BreakerKind | 'panel', BreakerKind>> = { panel: 'main', main: 'rcd', rcd: 'mcb' };
 /** The letter of the name: Q for a прекъсвач or автомат, F for a ДТЗ or SPD. */
 const NAME_PREFIX: Record<BreakerKind, string> = { main: 'Q', mcb: 'Q', rcbo: 'Q', rcd: 'F', spd: 'F' };
-
-/** An id no object of the Project has, from the counter `seq[kind]`: `prefix` and the next number. */
-export function freshId(P: Project, kind: string, prefix: string): string {
-  const taken = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups, ...P.beams, ...P.columns, ...P.holes, ...P.appliances, ...P.ceilings, ...P.linings, ...P.zones].map((o) => o.id));
-  let id: string;
-  do { P.seq[kind] = (P.seq[kind] || 0) + 1; id = prefix + P.seq[kind]; } while (taken.has(id));
-  return id;
-}
-/** Keeps the id of a deleted object from `freshId`, or a Прието отклонение of it would pass on to a later one. */
-export function retireId(P: Project, kind: string, prefix: string, id: string): void {
-  const n = id.startsWith(prefix) ? Number(/^\d+$/.exec(id.slice(prefix.length))?.[0] ?? 0) : 0;
-  if (n > (P.seq[kind] ?? 0)) P.seq[kind] = n;
-}
-/** The next name of an Апарат of `kind`: Q1, Q2… or F1, F2… */
-function nextName(P: Project, kind: BreakerKind): string {
-  const prefix = NAME_PREFIX[kind], key = 'breaker' + prefix;
-  P.seq[key] = (P.seq[key] || 0) + 1;
-  return prefix + P.seq[key];
-}
 
 /** Whether „+“ on the row adds something under it: an Апарат under a Табло, главен прекъсвач or ДТЗ, a Верига on an автомат or RCBO without one. */
 export function canHaveChild(P: Project, node: BoardNode): boolean {
@@ -84,7 +66,7 @@ export function addBreaker(P: Project, under: BoardNode, kind: BreakerKind, name
   const small = kind === 'mcb';
   const b: Breaker = {
     id: freshId(P, 'breaker', 'A'), panelId: parent ? parent.panelId : under.id, parentId: parent?.id ?? null,
-    kind, name: name ?? nextName(P, kind), In: small ? 16 : 40, curve: 'B', idn: 30, rcdType: 'A', poles: small ? '1P+N' : '2P', width: breakerWidth(kind),
+    kind, name: name ?? nextName(P, 'breaker' + NAME_PREFIX[kind], NAME_PREFIX[kind]), In: small ? 16 : 40, curve: 'B', idn: 30, rcdType: 'A', poles: small ? '1P+N' : '2P', width: breakerWidth(kind),
   };
   P.breakers.push(b);
   return b;

@@ -170,6 +170,25 @@ describe('versions', () => {
     expect((await t.api('GET', `/api/projects/${work.id}/versions/${kept.id}`)).data.layout.H).toBe(3);
   });
 
+  it('answers a dry run of a restore the same, with what it does to the Проверки, and writes nothing', async () => {
+    const { data: work } = await t.call('create_variant', { project: home.id });
+    const { version, rev } = await withVersion(work.id);
+    // without a Верига it is a Грешка that is not in the Версия
+    const { data: doc } = await get(work.id);
+    doc.cables[0].circuitId = null;
+    await t.api('PUT', `/api/projects/${work.id}`, { data: doc, baseRev: rev });
+    const stored = async () => { const { rev: at, data } = await get(work.id); return [at, data, await history(work.id)]; };
+    const before = await stored(), input = { project: work.id, restore: version, rev: rev + 1 };
+    const dry = (await t.call('versions', { ...input, dry_run: true })).data;
+    expect(await stored()).toEqual(before);
+    expect(dry).toMatchObject({ записано: 'не, само проба', 'върната Версия': 'чисто' });
+    expect(JSON.stringify(dry['отпаднали от Проверките'])).toContain(':c1"');
+    const { [STATE]: _, записано, ...rest } = (await t.call('versions', input)).data, { [STATE]: _1, записано: _2, ...dryRest } = dry;
+    expect(записано).toBe('да');
+    expect(rest).toEqual(dryRest);
+    expect(await ceiling(work.id)).toBe(2.5);
+  });
+
   it('refuses to restore over a change it has not read, or without saying what it read', async () => {
     const { data: work } = await t.call('create_variant', { project: home.id });
     const { version, rev } = await withVersion(work.id);

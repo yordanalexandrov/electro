@@ -2,13 +2,14 @@
 // The one thing of the Конструкция that MCP can change.
 import type { Project } from '@electro/shared';
 import { WALL_MATERIALS } from '@electro/shared/constants.ts';
-import { addHole as addHoleTo, holeHostSpan, holeMisfit, permitHole } from '@electro/shared/holes.ts';
+import { addHole as addHoleTo, holeHost, holeHostSpan, holeMisfit, permitHole } from '@electro/shared/holes.ts';
 import { obstacleName } from '@electro/shared/obstacles.ts';
 import { beamAxis, HOLE_DIA, holePos, holeThrough, type HoleAt } from '@electro/shared/structure.ts';
+import { fmt as m } from '@electro/shared/util.ts';
 import { z } from 'zod';
 import { changeInput, changeProject } from '../change.ts';
 import { describeHole } from '../describe.ts';
-import { m } from '../places.ts';
+import { xyText } from '../places.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
 
@@ -41,7 +42,7 @@ export const addHole = defineTool({
     if (!o || !permitHole(o, reason)) throw new ToolRefusal(NO_REASON);
     o.dia = diameter / 1000;
     const p = holePos(P, o), off = Math.hypot(p.x - x, p.y - y);
-    if (off > holeThrough(P, o) / 2 + AT_TOL) throw new ToolRefusal(`Точката [${x.toFixed(2)}, ${y.toFixed(2)}] не е в ${name}, а на ${m(off)} m от оста.`);
+    if (off > holeThrough(P, o) / 2 + AT_TOL) throw new ToolRefusal(`Точката ${xyText(x, y)} не е в ${name}, а на ${m(off)} m от оста.`);
     const bad = holeMisfit(P, o);
     switch (bad?.why) {
       case 'length': throw new ToolRefusal(`Отвор Ø${diameter} mm там излиза от края на ${name}: дължината е ${m(span.length)} m.`);
@@ -59,10 +60,9 @@ export const addHole = defineTool({
   }),
 });
 
-/** To the millimetre: half a diameter is not a whole centimetre. */
-const mm = (v: number) => v.toFixed(3).replace('.', ',');
+/** The centre is told to the millimetre: half a diameter is not a whole centimetre. */
 const heightText = (name: string, s: { z0: number; z1: number }, diameter: number) =>
-  `Отвор Ø${diameter} mm не е целият в ${name} на тази височина: тя е от ${m(s.z0)} до ${m(s.z1)} m, а центърът може да е от ${mm(s.z0 + diameter / 2000)} до ${mm(s.z1 - diameter / 2000)} m.`;
+  `Отвор Ø${diameter} mm не е целият в ${name} на тази височина: тя е от ${m(s.z0)} до ${m(s.z1)} m, а центърът може да е от ${m(s.z0 + diameter / 2000, 3)} до ${m(s.z1 - diameter / 2000, 3)} m.`;
 
 /** What `ref` names of the things an Отвор can be in. */
 function hostOf(P: Project, ref: string): HoleAt {
@@ -70,23 +70,24 @@ function hostOf(P: Project, ref: string): HoleAt {
   const x = resolve([...of('beam', 'Греда', P.beams), ...of('column', 'Колона', P.columns), ...of('wall', 'стена', P.layout.walls)], ref, {
     one: 'Греда, Колона или стена', hint: 'get_routing_context ги показва.', describe: (o) => ({ вид: o.kind }),
   });
-  const w = x.host === 'wall' ? P.layout.walls.find((o) => o.id === x.id)! : undefined;
-  if (w && w.material !== 'concrete') throw new ToolRefusal(`Стена ${w.name} е от ${WALL_MATERIALS[w.material]}. Отвор има само в Греда, Колона или стоманобетонна стена; през тази стена Кабелът минава и без него.`);
-  return { host: x.host, hostId: x.id };
+  const at = { host: x.host, hostId: x.id }, w = holeHost(P, at)!;
+  if ('material' in w && w.material !== 'concrete') throw new ToolRefusal(`Стена ${w.name} е от ${WALL_MATERIALS[w.material]}. Отвор има само в Греда, Колона или стоманобетонна стена; през тази стена Кабелът минава и без него.`);
+  return at;
 }
 
 /** Where along the host, in the plan. */
-function pointOf(P: Project, { host, hostId }: HoleAt, name: string, along: number | undefined, at: [number, number] | undefined): [number, number] {
+function pointOf(P: Project, hostAt: HoleAt, name: string, along: number | undefined, at: [number, number] | undefined): [number, number] {
   if (along !== undefined && at) throw new ToolRefusal('Дай само едно от along и at.');
   if (at) return at;
-  if (host === 'column') {
+  const host = holeHost(P, hostAt)!;
+  // only a Колона has its own centre and no line
+  if (!('x1' in host)) {
     if (along !== undefined) throw new ToolRefusal(`За ${name} дай at: [x, y] по Плана, или нищо за средата ѝ.`);
-    const c = P.columns.find((x) => x.id === hostId)!;
-    return [c.x, c.y];
+    return [host.x, host.y];
   }
-  const L = holeHostSpan(P, { host, hostId })!.length;
+  const L = holeHostSpan(P, hostAt)!.length;
   if (along === undefined) throw new ToolRefusal(`Кажи къде в ${name} е Отворът: along или at.`);
   if (along > L + 1e-6) throw new ToolRefusal(`${name} е с дължина ${m(L)} m, а along е ${m(along)}.`);
-  const line = host === 'wall' ? P.layout.walls.find((w) => w.id === hostId)! : beamAxis(P.beams.find((b) => b.id === hostId)!), k = L ? along / L : 0;
+  const line = 'off' in host ? beamAxis(host) : host, k = L ? along / L : 0;
   return [line.x1 + (line.x2 - line.x1) * k, line.y1 + (line.y2 - line.y1) * k];
 }

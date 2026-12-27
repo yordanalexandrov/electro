@@ -12,11 +12,12 @@ import { answerHeader, done, findProject, projectRef, revInput, writtenText } fr
 import type { State } from '../projects.ts';
 import type { ToolContext } from './tool.ts';
 
+export const dryRunInput = z.boolean().default(false).describe('Само проба: същият отговор, но нищо не се записва');
 /** The input every tool that changes a Project takes, next to what to change. */
 export const changeInput = {
   project: projectRef.describe('Проект или Вариант: id или единствено име от list_projects. В Работен Вариант се записва веднага, в друг Проект се подготвя Предложена промяна'),
   rev: revInput,
-  dry_run: z.boolean().default(false).describe('Само проба: същият отговор, но нищо не се записва'),
+  dry_run: dryRunInput,
 };
 
 export interface Change {
@@ -24,6 +25,8 @@ export interface Change {
   project: Project;
   /** what was done, in Bulgarian keys; it goes into the answer as it is */
   summary: object;
+  /** keeps the state before it as an Автоматична Версия under this label, however recent the newest one is */
+  keep?: string;
 }
 
 /**
@@ -36,13 +39,13 @@ export async function changeProject(
 ): Promise<object> {
   const p = findProject(projects, input.project), opened = done(projects.openForChange(p.id, input.rev), p);
   const before = linesOf(opened.data);
-  const { project, summary } = await change(opened.data);
+  const { project, summary, keep } = await change(opened.data);
   // what the app does by itself after a change; left to the open browser it would be a write of its own
   pruneGoneWalls(project);
   const report = checkReport(project);
   project.accepted = report.keep;
   const after = checkLines(project, report);
-  const saved = input.dry_run ? opened : done(projects.save(p.id, project, input.rev), p);
+  const saved = input.dry_run ? opened : done(projects.save(p.id, project, input.rev, keep), p);
   return {
     ...answerHeader(saved),
     записано: input.dry_run ? 'не, само проба' : writtenText(opened, saved),

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { changeInput, changeProject } from '../change.ts';
 import { groupMakeup, groupRef } from '../describe.ts';
 import { explanationAnswer } from '../explain.ts';
+import { Refusals } from '../refusals.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
 
@@ -51,13 +52,8 @@ export const editLighting = defineTool({
   readOnly: false,
   run: ({ add, change, remove, ...input }, ctx) => changeProject(ctx, input, (P) => {
     if (!add.length && !change.length && !remove.length) throw new ToolRefusal('Не е казано какво да се направи: подай add, change или remove.');
-    const refused: string[] = [], attempt = <T>(what: string, fn: () => T): T[] => {
-      try { return [fn()]; } catch (e) {
-        if (!(e instanceof ToolRefusal)) throw e;
-        refused.push(`- ${what}: ${e.message}`); return [];
-      }
-    };
-    const check = () => { if (refused.length) throw new ToolRefusal(`Нищо не е записано. Отказани:\n${refused.join('\n')}`); };
+    const refusals = new Refusals();
+    const check = () => { if (refusals.lines.length) throw new ToolRefusal(`Нищо не е записано. Отказани:\n${refusals.lines.map((l) => `- ${l}`).join('\n')}`); };
 
     // everything is found in the Project as Claude read it, and only then changed
     const once = onlyOnce();
@@ -67,15 +63,15 @@ export const editLighting = defineTool({
     const inside = (id: string, at: string | null, what: string) => {
       if (at !== id) throw new ToolRefusal(`${what} не е в ${groupLabel(groupById(P, id)!)}, а ${labelOf(P, at) ? `в ${labelOf(P, at)}` : 'без група'}.`);
     };
-    const gone = remove.flatMap((ref) => attempt(`изтриване на „${ref}“`, () => touched(ref).id));
-    const edits = change.flatMap((x) => attempt(`промяна на „${x.group}“`, () => {
+    const gone = remove.flatMap((ref) => refusals.attempt(`изтриване на „${ref}“`, () => touched(ref).id));
+    const edits = change.flatMap((x) => refusals.attempt(`промяна на „${x.group}“`, () => {
       const { id } = touched(x.group), into = { keys: x.add_keys.map(key), members: x.add_members.map(member) }, out = { keys: x.remove_keys.map(key), members: x.remove_members.map(member) };
       if (!x.name && !into.keys.length && !into.members.length && !out.keys.length && !out.members.length) throw new ToolRefusal('не е казано какво да се промени.');
       for (const k of out.keys) inside(id, k.key.group, keyText(k));
       for (const d of out.members) inside(id, d.group, d.name);
       return { id, name: x.name, into, out };
     }));
-    const fresh = add.flatMap((x, i) => attempt(`нова група ${x.name ? `„${x.name}“` : i + 1}`, () => {
+    const fresh = add.flatMap((x, i) => refusals.attempt(`нова група ${x.name ? `„${x.name}“` : i + 1}`, () => {
       if (!x.keys.length && !x.members.length) throw new ToolRefusal('трябва поне един Клавиш, Лампа или Извод: празна група отпада сама.');
       return { name: x.name, keys: x.keys.map(key), members: x.members.map(member) };
     }));
@@ -97,7 +93,7 @@ export const editLighting = defineTool({
     pruneGroups(P);
     for (const { id, name } of [...edits, ...made]) {
       const g = name && groupById(P, id);
-      if (g) attempt(`име „${name}“`, () => { if (P.groups.some((o) => o !== g && fold(groupLabel(o)) === fold(groupLabel(g)))) throw new ToolRefusal(`вече има ${groupLabel(g)}.`); });
+      if (g) refusals.attempt(`име „${name}“`, () => { if (P.groups.some((o) => o !== g && fold(groupLabel(o)) === fold(groupLabel(g)))) throw new ToolRefusal(`вече има ${groupLabel(g)}.`); });
     }
     check();
     return { project: P, summary: difference(P, was, new Set(gone), new Set(edits.map((x) => x.id))) };

@@ -201,7 +201,7 @@ describe('Забранена зона and Колона', () => {
 
   it('is refused when every way round leaves the belt, with their lengths and the Проверка', async () => {
     await edit((d) => { d.zones = [zone(2.2, 2.6)]; });
-    await refused(await draw(), /Забранена зона З1 \(тръби\)/, /обход отдолу \(по контура\): \d+,\d\d m; .*Т2/, /друг път/);
+    await refused(await draw(), /Забранена зона З1 \(тръби\)/, /обход отдолу \(по контура\): \d+,\d\d m; .*Т2/, /друго Трасе/);
     expect((await draw()).text).not.toMatch(/Отвор/);
   });
 

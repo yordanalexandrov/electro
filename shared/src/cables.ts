@@ -1,6 +1,6 @@
-// Adding, changing and deleting a Кабел as functions of the Project, the same by hand and for Claude (spec #140).
+// Adding, changing and deleting a Кабел, the same by hand and for Claude (spec #140). They change the Project they are given.
 import { CABLE_KIND, type Cable, type CablePoint, type CableSegment, type LayingPlace, type Project } from './index.ts';
-import { freshId, retireId } from './boards.ts';
+import { freshId, nextName, retireId } from './ids.ts';
 import { sectionColour } from './constants.ts';
 import { ptPos, type XYZ } from './geometry.ts';
 import { samePoint } from './route.ts';
@@ -19,17 +19,15 @@ export interface NewCable {
   segments?: readonly CableSegment[];
 }
 
-/** `P` with a new Кабел at the end, and that Кабел. `P` itself is not changed. */
-export function addCable(P: Project, c: NewCable): { project: Project; cable: Cable } {
-  const project = { ...P, seq: { ...P.seq } };
-  const id = freshId(project, 'cableId', 'c');
-  const name = c.name ?? 'Каб' + (project.seq.cable = (project.seq.cable || 0) + 1);
+/** Adds a new Кабел at the end. */
+export function addCable(P: Project, c: NewCable): Cable {
+  const id = freshId(P, 'cableId', 'c'), name = c.name ?? nextName(P, 'cable', 'Каб');
   const cable: Cable = {
     id, name, kind: CABLE_KIND, cores: c.cores, section: c.section,
     segments: newSegments(c.points).map((d, i) => c.segments?.[i] ?? d), color: sectionColour(c.section), circuitId: c.circuitId, points: c.points,
   };
-  project.cables = [...P.cables, cable];
-  return { project, cable };
+  P.cables.push(cable);
+  return cable;
 }
 
 export interface CableChange {
@@ -46,7 +44,7 @@ export interface CableChange {
   conduit?: boolean;
 }
 
-/** Changes the Кабел in place. What is not named stays; a сечение or a брой Жила that is given is no longer a Нерешена стойност. */
+/** Changes the Кабел. What is not named stays; a сечение or a брой Жила that is given is no longer a Нерешена стойност. */
 export function changeCable(P: Project, c: Cable, x: CableChange): void {
   if (x.points) { c.segments = segmentsAlong(P, c, x.points); c.points = x.points; }
   if (x.circuitId !== undefined) c.circuitId = x.circuitId;
