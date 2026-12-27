@@ -2,6 +2,8 @@
 // HTTP. It alone decides when an Автоматична Версия is made, what an Изтрит
 // Проект refuses and what is a Конфликт (spec #27, §4.2–§4.4). An operation
 // answers with a result; the caller turns a refusal into its own terms.
+// It also keeps the border of ADR 0005: Claude gets only `claude`, whose writes
+// all pass through `asClaude`, and that refuses outside a Работен Вариант.
 // What is stored is always validated and in the current schema; a document
 // stored in an older one is migrated on read, never rewritten in place.
 import { randomUUID } from 'node:crypto';
@@ -19,6 +21,8 @@ export interface ProjectMeta {
   updatedAt: string;
   deletedAt: string | null;
   lastOpenedAt: string | null;
+  /** a Работен Вариант: the user lets Claude write in it. Kept next to the document, never in it, so no copy has it */
+  working: boolean;
 }
 
 export interface OpenedProject extends ProjectMeta {
@@ -46,7 +50,11 @@ export type Refusal =
   /** the document in the database does not pass validation */
   | { refused: 'stored-invalid'; errors: ProjectError[] }
   /** a Конфликт: the Project is at `rev` with `data` (null when that cannot be read) */
-  | { refused: 'conflict'; rev: number; data: Project | null };
+  | { refused: 'conflict'; rev: number; data: Project | null }
+  /** the Project is not a Вариант, so it cannot be a Работен Вариант */
+  | { refused: 'not-variant' }
+  /** Claude may not write here: the Project is not a Работен Вариант */
+  | { refused: 'not-working' };
 
 type Refused<K extends Refusal['refused']> = { ok: false } & Extract<Refusal, { refused: K }>;
 export type Result<T, K extends Refusal['refused']> = { ok: true; value: T } | Refused<K>;
@@ -97,6 +105,11 @@ export interface Projects {
    * Проект turns away is kept as an Автоматична Версия of `baseRev`.
    */
   save(id: string, write: Write): Result<{ rev: number }, 'not-found' | 'reload' | 'invalid' | 'deleted' | 'conflict'>;
+  /**
+   * The user allows or stops Claude in a Вариант that is there; not a write of the document. The permission goes
+   * by itself when a write leaves the document without an origin: what is not a Вариант is not a Работен one.
+   */
+  setWorking(id: string, working: boolean): Result<ProjectMeta, 'not-found' | 'deleted' | 'not-variant'>;
   rename(id: string, name: string): Result<ProjectMeta, 'not-found' | 'deleted' | 'stored-invalid' | 'conflict'>;
 
   /** makes the Project Изтрит; it keeps its Версии */
@@ -123,7 +136,24 @@ export interface Projects {
    * newest Версия, or else that newest Версия.
    */
   print(id: string, reason: PrintReason): Result<VersionMeta, 'not-found' | 'deleted'>;
+
+  /** the store as Claude has it */
+  readonly claude: ClaudeProjects;
 }
+
+/**
+ * All that the MCP tools get of the store (ADR 0005): reading, a new Работен Вариант, and writes only inside one.
+ * A new write for Claude is added here through `asClaude`; nothing here allows writing in a Project already there.
+ */
+export interface ClaudeProjects extends Pick<Projects, 'live' | 'read' | 'versions'> {
+  /** a new Работен Вариант of the current state of `id`, or of its Версия `versionId` */
+  createWorking(id: string, from?: { name?: string | null; versionId?: string | null }): Result<ProjectMeta, 'not-found' | 'no-version' | 'deleted' | 'stored-invalid'>;
+  /** like `Projects.restoreVersion`, only over the state Claude has read (`baseRev`) */
+  restoreVersion(id: string, versionId: string, baseRev: number): Result<OpenedProject, ClaudeRefusal | 'no-version' | 'stored-invalid'>;
+}
+
+/** Why a write of Claude does not reach the Project. */
+export type ClaudeRefusal = 'not-found' | 'deleted' | 'not-working' | 'conflict';
 
 interface Row {
   id: string;
@@ -135,12 +165,16 @@ interface Row {
   deleted_at: string | null;
   last_opened_at: string | null;
   write_id: string | null;
+  /** 0 or 1 */
+  working: number;
 }
 
 const ok = <T>(value: T): { ok: true; value: T } => ({ ok: true, value });
 const NOT_FOUND = { ok: false, refused: 'not-found' } as const;
 const NO_VERSION = { ok: false, refused: 'no-version' } as const;
 const DELETED = { ok: false, refused: 'deleted' } as const;
+const NOT_VARIANT = { ok: false, refused: 'not-variant' } as const;
+const NOT_WORKING = { ok: false, refused: 'not-working' } as const;
 
 export function createProjects(db: Db, clock: () => Date): Projects {
   const now = () => clock().toISOString();
@@ -149,11 +183,12 @@ export function createProjects(db: Db, clock: () => Date): Projects {
   const sql = {
     get: db.prepare('SELECT * FROM projects WHERE id = ?'),
     rev: db.prepare('SELECT rev, deleted_at FROM projects WHERE id = ?'),
-    list: db.prepare('SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at FROM projects ORDER BY updated_at DESC'),
-    live: db.prepare(`SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at, json_extract(data, '$.origin') AS origin
+    list: db.prepare('SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at, working FROM projects ORDER BY updated_at DESC'),
+    live: db.prepare(`SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at, working, json_extract(data, '$.origin') AS origin
       FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC`),
-    insert: db.prepare('INSERT INTO projects (id, name, data, rev, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)'),
-    write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ?, write_id = ? WHERE id = ? AND rev = ?'),
+    insert: db.prepare('INSERT INTO projects (id, name, data, rev, created_at, updated_at, working) VALUES (?, ?, ?, 1, ?, ?, ?)'),
+    write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ?, write_id = ?, working = working AND ? WHERE id = ? AND rev = ?'),
+    working: db.prepare('UPDATE projects SET working = ? WHERE id = ?'),
     opened: db.prepare('UPDATE projects SET last_opened_at = ? WHERE id = ?'),
     softDelete: db.prepare('UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL'),
     undelete: db.prepare('UPDATE projects SET deleted_at = NULL WHERE id = ?'),
@@ -169,15 +204,15 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     return row.deleted_at ? DELETED : ok(row);
   };
 
-  const insert = (data: Project, at: string): ProjectMeta => {
+  const insert = (data: Project, at: string, working = false): ProjectMeta => {
     const id = randomUUID();
-    sql.insert.run(id, data.name, JSON.stringify(data), at, at);
+    sql.insert.run(id, data.name, JSON.stringify(data), at, at, Number(working));
     return meta(find(id)!);
   };
 
   /** Writes the document as the next rev, only if the Project is still at `row.rev`; else another write got there first. */
   const write = (row: Row, data: Project, writeId: string | null = null): Result<Row, 'conflict'> => {
-    const { changes } = sql.write.run(data.name, JSON.stringify(data), now(), writeId, row.id, row.rev);
+    const { changes } = sql.write.run(data.name, JSON.stringify(data), now(), writeId, Number(!!data.origin), row.id, row.rev);
     const after = find(row.id)!;
     return changes ? ok(after) : conflict(after);
   };
@@ -189,11 +224,74 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     return read.ok ? ok({ ...meta(row), writeId: row.write_id, data: read.value }) : read;
   };
 
+  const duplicate = (id: string, name: string | null | undefined, working: boolean): ReturnType<Projects['duplicate']> => {
+    const found = live(id);
+    if (!found.ok) return found;
+    const row = found.value;
+    const read = readStored(row);
+    if (!read.ok) return read;
+    const at = now();
+    return ok(insert({ ...read.value, name: name ?? variantName(row), origin: { projectId: row.id, name: row.name, at } }, at, working));
+  };
+
+  const createFromVersion = (versionId: string, name: string | null | undefined, working: boolean): ReturnType<Projects['createFromVersion']> => {
+    const v = versions.byId(versionId);
+    if (!v) return NO_VERSION;
+    const found = live(v.projectId);
+    if (!found.ok) return found.refused === 'deleted' ? found : NO_VERSION;
+    const src = found.value;
+    const read = readStored(v);
+    if (!read.ok) return read;
+    const at = now();
+    const origin = { projectId: src.id, name: src.name, at, versionId: v.id, versionName: versionName(v) };
+    return ok(insert({ ...read.value, name: name ?? variantName(src), origin }, at, working));
+  };
+
+  const restore = (row: Row, versionId: string): Result<OpenedProject, 'no-version' | 'stored-invalid' | 'conflict'> => {
+    const v = versions.get(row.id, versionId);
+    if (!v) return NO_VERSION;
+    const read = readStored(v);
+    if (!read.ok) return read;
+    versions.auto(row.id, row.rev, row.data, `преди възстановяване на „${versionName(v)}“`);
+    // a rename is not undone by a restore
+    const data = { ...read.value, name: row.name };
+    const written = write(row, data);
+    return written.ok ? ok({ ...meta(written.value), writeId: written.value.write_id, data }) : written;
+  };
+
+  const versionsOf: Projects['versions'] = (id) => (find(id) ? ok(versions.list(id)) : NOT_FOUND);
+
+  const listLive = () => (sql.live.all() as unknown as (Row & { origin: string | null })[])
+    .map((r) => ({ ...meta(r), origin: r.origin === null ? null : JSON.parse(r.origin) as Origin }));
+
+  /**
+   * The one way for Claude to change a Project already there: `change` runs only in a Работен Вариант that is
+   * still at the rev Claude has read. The permission is read here, at the moment of the write.
+   */
+  const asClaude = <T, K extends Refusal['refused']>(id: string, baseRev: number, change: (row: Row) => Result<T, K>): Result<T, K> | Refused<ClaudeRefusal> => {
+    const found = live(id);
+    if (!found.ok) return found;
+    if (!found.value.working) return NOT_WORKING;
+    return found.value.rev === baseRev ? change(found.value) : conflict(found.value);
+  };
+
+  const claude: ClaudeProjects = {
+    live: listLive,
+    read: readById,
+    versions: versionsOf,
+    createWorking(id, { name, versionId } = {}) {
+      if (!versionId) return duplicate(id, name, true);
+      return versions.get(id, versionId) ? createFromVersion(versionId, name, true) : NO_VERSION;
+    },
+    restoreVersion: (id, versionId, baseRev) => asClaude(id, baseRev, (row) => restore(row, versionId)),
+  };
+
   return {
+    claude,
+
     list: () => (sql.list.all() as unknown as Row[]).map(meta),
 
-    live: () => (sql.live.all() as unknown as (Row & { origin: string | null })[])
-      .map((r) => ({ ...meta(r), origin: r.origin === null ? null : JSON.parse(r.origin) as Origin })),
+    live: listLive,
 
     read: readById,
 
@@ -210,28 +308,8 @@ export function createProjects(db: Db, clock: () => Date): Projects {
 
     create: (data) => insert(data, now()),
 
-    duplicate(id, name) {
-      const found = live(id);
-      if (!found.ok) return found;
-      const row = found.value;
-      const read = readStored(row);
-      if (!read.ok) return read;
-      const at = now();
-      return ok(insert({ ...read.value, name: name ?? variantName(row), origin: { projectId: row.id, name: row.name, at } }, at));
-    },
-
-    createFromVersion(versionId, name) {
-      const v = versions.byId(versionId);
-      if (!v) return NO_VERSION;
-      const found = live(v.projectId);
-      if (!found.ok) return found.refused === 'deleted' ? found : NO_VERSION;
-      const src = found.value;
-      const read = readStored(v);
-      if (!read.ok) return read;
-      const at = now();
-      const origin = { projectId: src.id, name: src.name, at, versionId: v.id, versionName: versionName(v) };
-      return ok(insert({ ...read.value, name: name ?? variantName(src), origin }, at));
-    },
+    duplicate: (id, name) => duplicate(id, name, false),
+    createFromVersion: (versionId, name) => createFromVersion(versionId, name, false),
 
     save(id, { data, baseRev, writeId = null, device, keep }) {
       const row = find(id);
@@ -255,6 +333,14 @@ export function createProjects(db: Db, clock: () => Date): Projects {
       else versions.autoIfDue(id, row.rev, row.data);
       const written = write(row, read.project, writeId);
       return written.ok ? ok({ rev: written.value.rev }) : written;
+    },
+
+    setWorking(id, working) {
+      const found = live(id);
+      if (!found.ok) return found;
+      if (!(JSON.parse(found.value.data) as Partial<Project>).origin) return NOT_VARIANT;
+      sql.working.run(Number(working), id);
+      return ok(meta(find(id)!));
     },
 
     rename(id, name) {
@@ -287,7 +373,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
       return row ? ok(meta(row)) : NOT_FOUND;
     },
 
-    versions: (id) => (find(id) ? ok(versions.list(id)) : NOT_FOUND),
+    versions: versionsOf,
 
     version(id, versionId) {
       if (!find(id)) return NOT_FOUND;
@@ -317,17 +403,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
 
     restoreVersion(id, versionId) {
       const found = live(id);
-      if (!found.ok) return found;
-      const row = found.value;
-      const v = versions.get(id, versionId);
-      if (!v) return NO_VERSION;
-      const read = readStored(v);
-      if (!read.ok) return read;
-      versions.auto(id, row.rev, row.data, `преди възстановяване на „${versionName(v)}“`);
-      // a rename is not undone by a restore
-      const data = { ...read.value, name: row.name };
-      const written = write(row, data);
-      return written.ok ? ok({ ...meta(written.value), writeId: written.value.write_id, data }) : written;
+      return found.ok ? restore(found.value, versionId) : found;
     },
 
     print(id, reason) {
@@ -342,7 +418,7 @@ export function createProjects(db: Db, clock: () => Date): Projects {
 function meta(r: Row): ProjectMeta {
   return {
     id: r.id, name: r.name, rev: r.rev,
-    createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at, lastOpenedAt: r.last_opened_at,
+    createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at, lastOpenedAt: r.last_opened_at, working: !!r.working,
   };
 }
 
@@ -360,7 +436,7 @@ function conflict(row: Row): Refused<'conflict'> {
 const variantName = (src: Row) => `${src.name} (вариант)`;
 
 /** How a Версия is named in a stored label: its own name, or the time it was made, as the user reads clocks (Sofia). */
-function versionName(v: VersionMeta): string {
+export function versionName(v: Pick<VersionMeta, 'label' | 'createdAt'>): string {
   if (v.label) return v.label;
   const at = new Date(v.createdAt).toLocaleString('bg-BG', {
     timeZone: 'Europe/Sofia', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',

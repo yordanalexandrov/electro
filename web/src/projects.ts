@@ -20,6 +20,7 @@ import { app } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitAll, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
+import { initWorking, workingMark } from './working.ts';
 
 /** How often the open Project asks the server for its rev while the tab is visible (§4.3 т. 3). */
 const CHECK_MS = 30_000;
@@ -350,7 +351,7 @@ function renderItems(): void {
   const ul = $('pItems');
   ul.innerHTML = live.length
     ? live.map((p) => `<li data-id="${esc(p.id)}"${p.id === app.projectId ? ' class="cur"' : ''}>
-        <button class="pOpen" data-act="open"><b>${esc(p.name)}</b><span class="muted small">променен ${fmtDate(p.updatedAt)} ${fmtTime(p.updatedAt)}</span></button>
+        <button class="pOpen" data-act="open"><b>${esc(p.name)}</b><span class="muted small">променен ${fmtDate(p.updatedAt)} ${fmtTime(p.updatedAt)}</span>${workingMark(p)}</button>
         <button data-act="rename">Преименувай</button><button data-act="duplicate" title="Нов Вариант от текущото състояние">Дублирай</button><button data-act="delete" class="danger">Изтрий</button></li>`).join('')
     : `<li class="muted">Няма Проекти. Създайте първия отгоре.</li>`;
 }
@@ -502,6 +503,7 @@ export function initProjects(): void {
   $('btnProjects').onclick = () => go(null);
   initHistory({ savedNow, load });
   initPackage({ savedNow });
+  initWorking({ savedNow });
   initBom({ savedNow });
   initSh3d({ savedNow, load });
   $('btnRestoreDeleted').onclick = () => void restoreDeleted();

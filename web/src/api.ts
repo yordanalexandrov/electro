@@ -12,6 +12,8 @@ export interface ProjectMeta {
   updatedAt: string;
   deletedAt: string | null;
   lastOpenedAt: string | null;
+  /** a Работен Вариант: Claude may write in it */
+  working: boolean;
 }
 
 export type ProjectWithData = ProjectMeta & {
@@ -73,6 +75,8 @@ export const api = {
   /** soft: the Project goes to Изтрити; `forever` deletes it with its Версии */
   remove: (id: string, forever = false) => call<void>('DELETE', `/api/projects/${id}${forever ? '?forever=1' : ''}`),
   restore: (id: string) => call<ProjectMeta>('POST', `/api/projects/${id}/restore`),
+  /** allows or stops Claude in a Вариант (ADR 0005) */
+  setWorking: (id: string, working: boolean) => call<ProjectMeta>('PUT', `/api/projects/${id}/working`, { working }),
   versions: (id: string) => call<VersionMeta[]>('GET', `/api/projects/${id}/versions`),
   /** „Запази версия“: an Именувана Версия of the state on the server */
   saveVersion: (id: string, label: string) => call<VersionMeta>('POST', `/api/projects/${id}/versions`, { label }),
