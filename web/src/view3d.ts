@@ -2,15 +2,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CablePoint, CableSegment, Device } from '@electro/shared';
-import { cableType, CEIL_EPS, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
+import { cableType, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
   bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH } from './geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
 import { closeWhich, offerWhich } from './which.ts';
+import { cablePath, cablePt } from './cablePath.ts';
 import { BOARD, type LiningAt, type ZoneAt } from './cavity.ts';
-import { beamDetours, beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, outsideSolids, selectableIn, type Solid } from './structure.ts';
+import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThrough, outsideSolids, selectableIn, type Solid } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
@@ -131,34 +132,8 @@ function devFrame3(d: Device) {
   if (d.wallId) { const w = wallById(S, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0); const n = wallN(w), s = d.side || 1; return { pos: V3(o.x, p.z, o.y), n: V3(n.x * s, 0, n.y * s), wall: true }; } }
   return { pos: V3(p.x, ceilH(S), p.y), n: V3(0, -1, 0), wall: false };
 }
-function pt3(p: CablePoint): THREE.Vector3 {
-  const S = app.S;
-  if (p.kind === 'device') { const d = devById(S, p.deviceId); if (!d) return V3(0, 0, 0); const f = devFrame3(d); return f.wall ? f.pos.clone().addScaledVector(f.n, 0.012) : f.pos.clone().setY(ceilH(S) - 0.012); }
-  if (p.kind === 'wall') { const w = wallById(S, p.wallId); if (!w) return V3(0, 0, 0); const o = wallOff(w, p.t, p.side, 0.012); return V3(o.x, clamp(p.z, 0.012, ceilH(S) - 0.012), o.y); }
-  if (p.kind === 'floor') return V3(p.x, 0.012, p.y);
-  if (p.kind === 'hole') { const q = ptPos(S, p); return V3(q.x, q.z, q.y); }
-  return V3(p.x, ceilH(S) - 0.012, p.y);
-}
-// cables run vertically first when climbing, horizontally first when descending (the length model is horizontal + vertical)
-// on the ceiling a cable follows every Греда it crosses: down its side, along its bottom, up the other side (§8 т. 6),
-// except one its Участък has a Пробив through (`segs[i].drill`)
-function path3(pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] {
-  const S = app.S; const out: THREE.Vector3[] = []; let prev: THREE.Vector3 | null = null, prevZ = 0;
-  for (const [i, p] of pts.entries()) {
-    const q = pt3(p), z = ptPos(S, p).z;
-    if (prev && isCeil(S, z) && isCeil(S, prevZ)) {
-      const a = { x: prev.x, y: prev.z }, b = { x: q.x, y: q.z }, L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      for (const d of beamDetours(S, a, b).filter((x) => !segs[i - 1]?.drill?.[x.beam.id])) {
-        const h = d.beam.w / 2 / L, y = ceilH(S) - d.beam.depth - 0.012;
-        const at = (s: number, yy: number) => V3(a.x + (b.x - a.x) * s, yy, a.y + (b.y - a.y) * s);
-        out.push(at(d.s - h, prev.y), at(d.s - h, y), at(d.s + h, y), at(d.s + h, prev.y));
-      }
-    }
-    if (prev && Math.abs(z - prevZ) > CEIL_EPS) { out.push(prevZ < z ? V3(prev.x, q.y, prev.z) : V3(q.x, prev.y, q.z)); }
-    out.push(q); prev = q; prevZ = z;
-  }
-  return out;
-}
+const pt3 = (p: CablePoint): THREE.Vector3 => { const q = cablePt(app.S, p); return V3(q.x, q.z, q.y); };
+const path3 = (pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] => cablePath(app.S, pts, segs).map((q) => V3(q.x, q.z, q.y));
 function seg3(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): void {
   const d = b.clone().sub(a); const len = d.length(); if (len < 1e-4) return;
   const m = new THREE.Mesh(T3.G.cyl, mat); m.scale.set(r, len, r); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(T3.UP, d.normalize());
@@ -235,7 +210,7 @@ export function rebuild3D(): void {
   });
   const holeMat = mat3('hole', () => new THREE.MeshBasicMaterial({ color: C.fg })), holePerm = mat3('holeP', () => new THREE.MeshBasicMaterial({ color: C.warn }));
   for (const o of S.holes) {
-    const p = holePos(S, o), d = holeDir(S, o), through = o.host === 'beam' ? (S.beams.find((x) => x.id === o.hostId)?.w ?? 0.25) : o.host === 'column' ? (S.columns.find((x) => x.id === o.hostId)?.d ?? 0.3) : (wallById(S, o.hostId)?.th ?? WALL_T);
+    const p = holePos(S, o), d = holeDir(S, o), through = holeThrough(S, o);
     const isSel = sel?.kind === 'hole' && sel.id === o.id;
     const m = new THREE.Mesh(T3.G.cyl, isSel ? structSel : o.status === 'permitted' ? holePerm : holeMat);
     m.scale.set(o.dia / 2, through + 0.02, o.dia / 2); m.position.set(p.x, p.z, p.y); m.quaternion.setFromUnitVectors(T3.UP, V3(d.x, 0, d.y));

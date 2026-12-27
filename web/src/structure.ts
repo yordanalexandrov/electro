@@ -3,7 +3,7 @@
 // detour of a ceiling Трасе under a Греда. Pure functions of the Project; it does not import
 // geometry.ts, which takes the detours from here.
 import type { Beam, Column, Hole, HoleHost, Project, Wall, WallMaterial } from '@electro/shared';
-import { GRID } from './constants.ts';
+import { GRID, WALL_T } from './constants.ts';
 import { clamp, inPoly as inPolygon } from './util.ts';
 import type { SelKind, Selection } from './validate.ts';
 
@@ -208,6 +208,12 @@ export function holeDir(S: Project, o: Hole): XY {
   if (o.host === 'column') { const c = S.columns.find((x) => x.id === o.hostId); return c ? { x: -Math.sin(c.a), y: Math.cos(c.a) } : { x: 0, y: 1 }; }
   const line = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId) : S.layout.walls.find((x) => x.id === o.hostId) ?? S.goneWalls.find((x) => x.id === o.hostId);
   return line ? normal(line) : { x: 0, y: 1 };
+}
+/** How long an Отвор is through its host, m: the width of the Греда, the depth of the Колона, the thickness of the wall. */
+export function holeThrough(S: Project, o: Hole): number {
+  if (o.host === 'beam') return S.beams.find((x) => x.id === o.hostId)?.w ?? BEAM_W;
+  if (o.host === 'column') return S.columns.find((x) => x.id === o.hostId)?.d ?? COLUMN_SIZE;
+  return (S.layout.walls.find((x) => x.id === o.hostId) ?? S.goneWalls.find((x) => x.id === o.hostId))?.th ?? WALL_T;
 }
 /** Moves an Отвор to (x, y) in the plan and height z, on its own host, as a new one there would go. */
 export function moveHole(S: Project, o: Hole, x: number, y: number, z: number): void {
