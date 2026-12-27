@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ToolRefusal } from './tool.ts';
 
 /** How long the rows of one answer may be, in characters of JSON. Claude Code takes up to 25 000 tokens of a tool. */
-const MAX_CHARS = 30_000;
+const MAX_CHARS = 24_000;
 
 export const fromInput = z.int().min(0).default(0).describe('От кой ред нататък, когато предишният отговор е бил съкратен; иначе не се подава');
 

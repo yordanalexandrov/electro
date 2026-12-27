@@ -124,7 +124,7 @@ describe('get_objects', () => {
   });
 
   it('names the state it read, the same as get_project, and another after a change', async () => {
-    const state = async () => [(await get(['c3'])).data['знак за състоянието'], (await t.call('get_project', { project: id })).data['знак за състоянието']];
+    const state = async () => [(await get(['c3'])).data['знак за състоянието (rev)'], (await t.call('get_project', { project: id })).data['знак за състоянието (rev)']];
     const [a, b] = await state();
     expect(a).toBe((await t.api('GET', `/api/projects/${id}`)).rev);
     expect(b).toBe(a);

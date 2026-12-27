@@ -1,10 +1,12 @@
 // The tools the MCP server offers, in the order Claude sees them. A new one is a file here and a line in the list.
 import type { Tool } from '../tool.ts';
+import { createVariant } from './createVariant.ts';
 import { getBom } from './getBom.ts';
 import { getObjects } from './getObjects.ts';
 import { getProject } from './getProject.ts';
 import { listProjects } from './listProjects.ts';
 import { runChecks } from './runChecks.ts';
+import { versions } from './versions.ts';
 
 export const TOOLS: readonly Tool[] = [
   listProjects,
@@ -12,4 +14,6 @@ export const TOOLS: readonly Tool[] = [
   getObjects,
   runChecks,
   getBom,
+  createVariant,
+  versions,
 ];

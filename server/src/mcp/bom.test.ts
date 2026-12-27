@@ -36,7 +36,7 @@ describe('get_bom', () => {
     expect(said(total)).toEqual(shown('total'));
     // 9 Рамки with one гнездо each and 4 with a ключ
     expect(total.групи[0].Позиции).toContainEqual({ позиция: 'Рамка 1 място', количество: 13, мярка: 'бр.' });
-    expect(total['знак за състоянието']).toBe((await t.api('GET', `/api/projects/${id}`)).rev);
+    expect(total['знак за състоянието (rev)']).toBe((await t.api('GET', `/api/projects/${id}`)).rev);
   });
 
   it('lists the Консуматори, which are not Позиции', async () => {

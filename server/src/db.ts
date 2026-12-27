@@ -19,7 +19,8 @@ export function openDb(path: string): Db {
       updated_at     TEXT NOT NULL,
       deleted_at     TEXT,
       last_opened_at TEXT,
-      write_id       TEXT
+      write_id       TEXT,
+      working        INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS versions (
       id         TEXT PRIMARY KEY,
@@ -34,6 +35,8 @@ export function openDb(path: string): Db {
   `);
   // write_id (#82): the writeId of the last PUT the server took, null when the last write was not one
   addColumn(db, 'projects', 'write_id', 'TEXT');
+  // working (#145): 1 in a Работен Вариант, where the user lets Claude write; no Project from before it is one
+  addColumn(db, 'projects', 'working', 'INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 

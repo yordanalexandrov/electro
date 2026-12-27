@@ -44,7 +44,7 @@ describe('run_checks', () => {
     expect(data.Предупреждения).toContainEqual(expect.objectContaining({ проверка: 'В2', 'не минава само с': ['B32'] }));
     expect(data['Нерешени стойности']).toEqual([expect.objectContaining({ обект: { id: 'Q4', вид: 'Апарат', име: 'Апарат Q4' }, стойност: 'нерешено I_n: B16 | B32', бележка: 'според бойлера' })]);
     expect(data.брой).toEqual({ Грешки: r.errors.length, Предупреждения: r.warnings.length, 'Приети отклонения': 1, 'Нерешени стойности': 1 });
-    expect(data['знак за състоянието']).toBe((await t.api('GET', `/api/projects/${id}`)).rev);
+    expect(data['знак за състоянието (rev)']).toBe((await t.api('GET', `/api/projects/${id}`)).rev);
   });
 
   it('explains each Проверка that has a row once: why, how to put it right and the source', async () => {
