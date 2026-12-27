@@ -147,8 +147,8 @@ export function levelSurface(P: Project, level: CableLevel, lastZ: number | null
 }
 
 /** A point of a Трасе that is on a wall: a point on it, or a device mounted on it. */
-interface OnWall { wall: Wall; t: number; z: number; side: number }
-function onWall(P: Project, p: CablePoint): OnWall | null {
+export interface OnWall { wall: Wall; t: number; z: number; side: number }
+export function onWall(P: Project, p: CablePoint): OnWall | null {
   if (p.kind === 'wall') { const wall = wallById(P, p.wallId); return wall ? { wall, t: p.t, z: Math.min(p.z, ceilH(P)), side: p.side || 1 } : null; }
   if (p.kind === 'device') {
     const d = devById(P, p.deviceId), wall = d?.wallId ? wallById(P, d.wallId) : undefined;
@@ -156,14 +156,14 @@ function onWall(P: Project, p: CablePoint): OnWall | null {
   }
   return null;
 }
-const wallPoint = (o: OnWall, t: number, z: number): CablePoint => ({ kind: 'wall', wallId: o.wall.id, t, z, side: o.side });
+export const wallPoint = (o: OnWall, t: number, z: number): CablePoint => ({ kind: 'wall', wallId: o.wall.id, t, z, side: o.side });
 /** On the line of a belt of its wall, by the Project's profile. */
-function onBeltLine(P: Project, o: OnWall): boolean {
+export function onBeltLine(P: Project, o: OnWall): boolean {
   const u = o.t * wallLen(o.wall);
   return wallZones(P, o.wall, P.settings.beltProfile).some((z) => z.dir === 'h' && Math.abs(o.z - z.at) <= TOL && u >= z.u0 - TOL && u <= z.u1 + TOL);
 }
 /** The ends of two walls that meet, as t on each; null when they do not meet. */
-function meeting(a: Wall, b: Wall): [number, number] | null {
+export function meeting(a: Wall, b: Wall): [number, number] | null {
   for (const [ta, pa] of [[0, { x: a.x1, y: a.y1 }], [1, { x: a.x2, y: a.y2 }]] as const)
     for (const [tb, pb] of [[0, { x: b.x1, y: b.y1 }], [1, { x: b.x2, y: b.y2 }]] as const)
       if (Math.hypot(pa.x - pb.x, pa.y - pb.y) < 0.05) return [ta, tb];

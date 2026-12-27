@@ -1,6 +1,6 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import { CABLE_KIND, type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
-import { sectionColour, TYPES, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
+import { TYPES, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { cableType, LS_PREF } from './constants.ts';
 import { lampIp } from '@electro/shared/bathZones.ts';
 import { frameFromTemplate, frameTemplate } from '@electro/shared/frames.ts';
@@ -9,7 +9,8 @@ import { devById, deviceRoom, type XY } from '@electro/shared/geometry.ts';
 import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from '@electro/shared/appliances.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from '@electro/shared/boards.ts';
-import { dropPoints, newSegments } from '@electro/shared/segments.ts';
+import { addCable as addCableTo } from '@electro/shared/cables.ts';
+import { dropPoints } from '@electro/shared/segments.ts';
 import { releaseGoneHoles } from '@electro/shared/obstacles.ts';
 import { app, geometryOff, sheetMode, showsSheet } from './state.ts';
 import { onDrawing } from './phone.ts';
@@ -144,12 +145,9 @@ export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
  */
 export function addCable(pts: CablePoint[], circuitId: string | null = null, segs: CableSegment[] = []) {
   if (!editable()) return null;
-  const S = app.S; pushHistory(); const ct = cableType(app.cableType);
-  const c = {
-    id: uid('c'), name: nextName(S, 'cable', 'Каб'), kind: CABLE_KIND, cores: ct.cores, section: ct.section,
-    segments: newSegments(pts).map((d, i) => segs[i] ?? d), color: sectionColour(ct.section), circuitId, points: pts,
-  };
-  S.cables.push(c); app.sel = { kind: 'cable', id: c.id }; commit(); return c;
+  pushHistory(); const { cores, section } = cableType(app.cableType);
+  const { project, cable } = addCableTo(app.S, { points: pts, circuitId, cores, section, segments: segs });
+  app.S = project; app.sel = { kind: 'cable', id: cable.id }; commit(); return cable;
 }
 // Конструкция (§8): changed only in the mode „Конструкция“; elsewhere it is only read
 /** What a change to the Конструкция outside „Конструкция“ is told. */

@@ -20,7 +20,8 @@ export function openDb(path: string): Db {
       deleted_at     TEXT,
       last_opened_at TEXT,
       write_id       TEXT,
-      working        INTEGER NOT NULL DEFAULT 0
+      working        INTEGER NOT NULL DEFAULT 0,
+      by_claude      INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS versions (
       id         TEXT PRIMARY KEY,
@@ -37,6 +38,8 @@ export function openDb(path: string): Db {
   addColumn(db, 'projects', 'write_id', 'TEXT');
   // working (#145): 1 in a Работен Вариант, where the user lets Claude write; no Project from before it is one
   addColumn(db, 'projects', 'working', 'INTEGER NOT NULL DEFAULT 0');
+  // by_claude (#146): 1 when Claude made the last write of the document; its next one then goes on with the same series
+  addColumn(db, 'projects', 'by_claude', 'INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 
