@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
 import {
   beamDetours, beamEnd, columnCorners, columnPlace, dragBeamEnd, dragColumnCorner, hitStructure, hitStructureAll, markBeam, markColumn,
-  dropHoles, newHole, holePos, removeStructure, selectableIn, setWallMaterial, structureEditableIn,
+  dropHoles, newHole, holePos, outsideSolids, removeStructure, selectableIn, setWallMaterial, structureEditableIn,
 } from './structure.ts';
 
 // A 4 m wall along the x axis and a 3 m one down the y axis, ceiling at 2.6 m.
@@ -174,5 +174,26 @@ describe('таванно трасе през Греда', () => {
     p.beams.push({ id: 'b1', name: 'Г1', x1: 2, y1: 0, x2: 2, y2: 3, w: 0.25, off: 0.5, depth: 0.35 });
     const [d] = beamDetours(p, { x: 0, y: 1 }, { x: 4, y: 1 });
     expect(d && Math.round(d.s * 4 * 100) / 100).toBe(1.5);
+  });
+});
+
+describe('контури в 3D', () => {
+  const column = { x: 2, y: 0, a: 0, w: 0.4, d: 0.2, z0: 0, z1: 2.6 };
+  const spans = (y: number, z: number, solids = [column]) => outsideSolids({ x: 0, y, z }, { x: 4, y, z }, solids)
+    .map(([a, b]) => [Math.round(a.x * 100) / 100, Math.round(b.x * 100) / 100]);
+
+  it('cuts the edge of a wall where a Колона stands in it, also along its surface', () => {
+    expect(spans(0, 1)).toEqual([[0, 1.8], [2.2, 4]]);
+    expect(spans(0.1, 2.6)).toEqual([[0, 1.8], [2.2, 4]]);
+  });
+
+  it('leaves an edge that passes beside, over or under it', () => {
+    expect(spans(0.2, 1)).toEqual([[0, 4]]);
+    expect(spans(0, 1, [{ ...column, z0: 2.25 }])).toEqual([[0, 4]]);
+  });
+
+  it('goes by the turn of the solid, and leaves nothing of an edge all inside', () => {
+    expect(spans(0, 1, [{ ...column, a: Math.PI / 2 }])).toEqual([[0, 1.9], [2.1, 4]]);
+    expect(spans(0, 1, [{ ...column, w: 5 }])).toEqual([]);
   });
 });

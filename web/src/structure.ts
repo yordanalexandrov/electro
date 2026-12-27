@@ -128,6 +128,42 @@ export function dragColumnCorner(c: Column, i: number, x: number, y: number): vo
   c.w = Math.abs(u1 - f.u); c.d = Math.abs(v1 - f.v); c.x = mid.x; c.y = mid.y;
 }
 
+// контури в 3D
+
+interface XYZ extends XY { z: number }
+/** A Греда or a Колона as a box in space: `w` along its turn `a`, `d` across, from z0 to z1. */
+export interface Solid { x: number; y: number; a: number; w: number; d: number; z0: number; z1: number }
+export function beamSolid(b: Beam, H: number): Solid {
+  const ax = beamAxis(b);
+  return { x: (ax.x1 + ax.x2) / 2, y: (ax.y1 + ax.y2) / 2, a: Math.atan2(ax.y2 - ax.y1, ax.x2 - ax.x1), w: len(ax), d: b.w, z0: H - b.depth, z1: H };
+}
+export const columnSolid = (c: Column, H: number): Solid => ({ x: c.x, y: c.y, a: c.a, w: c.w, d: c.d, z0: 0, z1: H });
+
+/**
+ * What of the line from p to q is left outside the solids: the edge of a wall does not show through a
+ * Греда or a Колона standing in it. What runs on the surface of a solid is taken away too.
+ */
+export function outsideSolids(p: XYZ, q: XYZ, solids: readonly Solid[]): [XYZ, XYZ][] {
+  const EPS = 0.001;
+  let left: [number, number][] = [[0, 1]];
+  for (const o of solids) {
+    const ca = Math.cos(o.a), sa = Math.sin(o.a);
+    const local = (v: XYZ) => [(v.x - o.x) * ca + (v.y - o.y) * sa, -(v.x - o.x) * sa + (v.y - o.y) * ca, v.z - (o.z0 + o.z1) / 2] as const;
+    const from = local(p), to = local(q), half = [o.w / 2 + EPS, o.d / 2 + EPS, (o.z1 - o.z0) / 2 + EPS];
+    let t0 = 0, t1 = 1;
+    for (let i = 0; i < 3; i++) {
+      const f = from[i]!, d = to[i]! - f, h = half[i]!;
+      if (Math.abs(d) < 1e-9) { if (Math.abs(f) > h) t1 = -1; continue; }
+      const u = (-h - f) / d, v = (h - f) / d;
+      t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+    }
+    if (t1 <= t0) continue;
+    left = left.flatMap(([a, b]) => (t1 <= a || t0 >= b ? [[a, b]] : [[a, t0], [t1, b]]) as [number, number][]).filter(([a, b]) => b - a > 1e-6);
+  }
+  const at = (t: number): XYZ => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t });
+  return left.map(([a, b]) => [at(a), at(b)]);
+}
+
 // Отвор
 
 /** What an Отвор is put into. */
