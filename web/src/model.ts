@@ -9,7 +9,7 @@ import { devById, deviceRoom, type XY } from '@electro/shared/geometry.ts';
 import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from '@electro/shared/appliances.ts';
 import { elevWall } from './elevSheet.ts';
 import { remove, removePanel } from '@electro/shared/boards.ts';
-import { addCable as addCableTo } from '@electro/shared/cables.ts';
+import { addCable as addCableTo, removeCable } from '@electro/shared/cables.ts';
 import { dropPoints } from '@electro/shared/segments.ts';
 import { releaseGoneHoles } from '@electro/shared/obstacles.ts';
 import { app, geometryOff, sheetMode, showsSheet } from './state.ts';
@@ -276,7 +276,7 @@ export function deleteSelected(): void {
     removePanel(S, sel.id);
     S.devices = S.devices.filter((d) => d.id !== sel.id);
     S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'device' && p.deviceId === sel.id)));
-  } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
+  } else if (sel.kind === 'cable') removeCable(S, sel.id);
   else if (sel.kind === 'breaker' || sel.kind === 'circuit') remove(S, { kind: sel.kind, id: sel.id });
   else if (sel.kind === 'group') removeGroup(S, sel.id);
   // a Кабел through an Отвор that is gone goes straight through with a Пробив (§9 т. 5)
