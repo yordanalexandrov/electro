@@ -1,0 +1,10 @@
+# Deploys a new master on homesrv once its CI has passed: scripts/auto-deploy.sh.
+# Started by electro-deploy.timer; the README says how to install.
+[Unit]
+Description=electro: автоматичен deploy на master
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/electro
+ExecStart=%h/electro/scripts/auto-deploy.sh
+TimeoutStartSec=15min

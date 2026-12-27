@@ -1,0 +1,10 @@
+# Runs electro-deploy.service 3 minutes after the last run ended.
+[Unit]
+Description=electro: проверка за нов master (на 3 минути)
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=3min
+
+[Install]
+WantedBy=timers.target

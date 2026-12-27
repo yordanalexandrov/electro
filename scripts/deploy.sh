@@ -26,6 +26,9 @@ set -euo pipefail
 branch=$1 repo=$2 port=$3 service=$4
 [ -d ~/electro/.git ] || git clone -q "$repo" ~/electro
 cd ~/electro
+# shared with scripts/auto-deploy.sh: never two deploys at once
+exec 9>.git/deploy.lock
+flock -w 600 9 || { echo "deploy: друг deploy още върви." >&2; exit 1; }
 git fetch -q origin
 git checkout -q "$branch"
 git pull -q --ff-only origin "$branch"
@@ -33,6 +36,9 @@ echo "deploy: $(git log -1 --oneline)"
 # the bind mount must exist and belong to the user, or Docker makes it as root
 mkdir -p data
 docker compose up -d --build
+# so that auto-deploy.sh does not deploy the same commit again
+git rev-parse HEAD > .git/deployed
+rm -f .git/deploy-failed
 # The Service must be defined in the admin console and homesrv approved as its
 # host; until then the command may wait on a prompt, so give up after 30 s and
 # show what it printed.

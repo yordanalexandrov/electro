@@ -45,6 +45,17 @@ tailscale serve --yes --service=svc:electro --https=443 http://127.0.0.1:18097
 
 Еднократно в admin конзолата на Tailscale: homesrv е с tag (Services изискват tagged хост), `svc:electro` е дефиниран с порт `tcp:443`, homesrv е одобрен за хост, а grant в ACL дава достъп до service-а. Командата на `tailscale serve` изисква `yordan` да е operator (`sudo tailscale set --operator=yordan`). SQLite базата е в `~/electro/data`.
 
+### Автоматичен deploy
+
+На homesrv systemd user timer пуска `scripts/auto-deploy.sh` на 3 минути. Ако в `master` има нов commit и проверката `ci` в GitHub е минала, скриптът го изтегля, прави `docker compose up -d --build` и проверява `/api/health`. Ако CI не е минала, нищо не се пуска. След 3 неуспешни опита commit-ът се пропуска до следващия или до ръчен `scripts/deploy.sh`. Еднократно на homesrv:
+
+```sh
+systemctl --user link ~/electro/scripts/systemd/electro-deploy.service ~/electro/scripts/systemd/electro-deploy.timer
+systemctl --user enable --now electro-deploy.timer
+journalctl --user -u electro-deploy    # какво е пускал
+systemctl --user stop electro-deploy.timer    # спира го до следващия рестарт
+```
+
 ### Backup и нощно чистене
 
 Всяка нощ в 03:30 UTC (извън 01:00–01:15 UTC, когато рутерът се рестартира) systemd user timer на homesrv пуска:
