@@ -1,14 +1,13 @@
 // Project state: history (undo/redo), mutations, and the hook that saves them.
-import { type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Frame, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
-import { TYPES, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
+import { WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { cableType, LS_PREF } from './constants.ts';
-import { lampIp } from '@electro/shared/bathZones.ts';
-import { frameFromTemplate, frameTemplate } from '@electro/shared/frames.ts';
+import { addAppliance as addApplianceTo, nextName, placeDevice, removeDevices } from '@electro/shared/devices.ts';
 import type { Placement } from '@electro/shared/drawing.ts';
-import { devById, deviceRoom, type XY } from '@electro/shared/geometry.ts';
-import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from '@electro/shared/appliances.ts';
+import { devById, type XY } from '@electro/shared/geometry.ts';
+import type { Endpoint } from '@electro/shared/appliances.ts';
 import { elevWall } from './elevSheet.ts';
-import { remove, removePanel } from '@electro/shared/boards.ts';
+import { remove } from '@electro/shared/boards.ts';
 import { addCable as addCableTo } from '@electro/shared/cables.ts';
 import { dropPoints } from '@electro/shared/segments.ts';
 import { releaseGoneHoles } from '@electro/shared/obstacles.ts';
@@ -18,13 +17,13 @@ import { pruneGoneWalls } from '@electro/shared/detached.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
 import { renderSide } from './panel.ts';
+import { toolDevice } from './snap.ts';
 import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from '@electro/shared/lighting.ts';
 import { scheduleChecks } from './checksPanel.ts';
 import { clearPointer, rebuild, toast, updateUI } from './ui.ts';
 
 let _uid = 0;
 export function uid(p: string): string { _uid++; return p + Date.now().toString(36).slice(-4) + _uid.toString(36); }
-export function nextName(P: Project, kind: string, short: string): string { P.seq[kind] = (P.seq[kind] || 0) + 1; return short + P.seq[kind]; }
 
 /** What a change to an Изтрит Проект is told. */
 export const READ_ONLY_TEXT = 'Проектът е изтрит и е само за четене. „Възстанови“ го връща за редакция.';
@@ -99,45 +98,15 @@ export function addWalls(pts: XY[]): void {
 export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   if (!editable()) return null;
   const S = app.S; pushHistory();
-  const d = newDevice(S, kind, snap);
-  S.devices.push(d); app.sel = { kind: 'device', id: d.id }; commit(); return d;
+  const d = placeDevice(S, toolDevice(kind), snap);
+  app.sel = { kind: 'device', id: d.id }; commit(); return d;
 }
-/**
- * A device of `kind` at `snap`, with the defaults of §7 т. 2: a Рамка from the template of the tool „Рамка“,
- * a lamp of the Мощност на лампа of the Project, IP44 in a баня. A Извод за кабел, and the гнездо of a
- * template for a Уред, come with their Уред from the template of the tool (§7 т. 5).
- */
-function newDevice(S: Project, kind: DeviceType, snap: Placement): Device {
-  const at = { id: uid('d'), wallId: snap.wallId, t: snap.t, side: snap.side || 1, x: snap.x, y: snap.y, z: snap.z };
-  const withAppliance = (tpl: ApplianceTemplate): string => { const a = makeAppliance(tpl, uid('u')); S.appliances.push(a); return a.id; };
-  if (kind === 'frame') {
-    const tpl = frameTemplate(app.frameTpl);
-    const room = deviceRoom(S, snap);
-    const f: Frame = { ...at, type: kind, name: nextName(S, tpl.seq, tpl.short), ...frameFromTemplate(tpl.id, room?.kind ?? null) };
-    const m = f.modules[0];
-    if (tpl.appliance && m?.kind === 'socket') m.appliance = withAppliance(tpl.appliance);
-    return f;
-  }
-  const name = nextName(S, kind, TYPES[kind].short);
-  if (kind === 'light') return { ...at, type: kind, name, power: S.settings.lampPower, ip: lampIp(deviceRoom(S, snap)?.kind ?? null), group: null };
-  if (kind === 'outlet') {
-    const tpl = app.outletTpl === 'none' ? null : app.outletTpl;
-    const ip = outletDefaults(S, snap, tpl).ip;
-    return tpl ? { ...at, type: kind, name, ip, appliance: withAppliance(tpl), group: null } : { ...at, type: kind, name, ip, group: null };
-  }
-  return { ...at, type: kind, name };
-}
-/**
- * A new Уред from a template, connected with the Крайна точка `ep` (§7 т. 5); the one there before is left
- * unconnected. A Извод за кабел follows the template as `connectAppliance` says; a Рамка keeps its height
- * and IP, as its other Модули may need them.
- */
+/** A new Уред from a template, connected with the Крайна точка `ep` (§7 т. 5). */
 export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
   if (!editable()) return;
   const S = app.S, d = devById(S, ep.deviceId); if (!d) return;
   pushHistory();
-  const a = makeAppliance(tpl, uid('u'));
-  S.appliances.push(a); connectAppliance(S, ep, a.id); commit();
+  addApplianceTo(S, ep, tpl); commit();
 }
 /**
  * A new Cable along `pts`, on the Верига `circuitId` (§6 т. 3: the one of the device it starts from),
@@ -268,15 +237,10 @@ export function deleteSelected(): void {
     dropOnWall(S, sel.id);
     S.layout.walls = S.layout.walls.filter((w) => w.id !== sel.id); S.layout.doors = S.layout.doors.filter((o) => o.wallId !== sel.id);
     const gone = new Set(S.devices.filter((d) => d.wallId === sel.id).map((d) => d.id));
-    for (const d of S.devices) if (gone.has(d.id) && d.type === 'panel') removePanel(S, d.id);
-    S.devices = S.devices.filter((d) => !gone.has(d.id));
-    S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'wall' && p.wallId === sel.id) && !(p.kind === 'device' && gone.has(p.deviceId))));
-  } else if (sel.kind === 'device') {
-    // the Апарати and Вериги of a Табло go with it; its Cables stay without a Верига
-    removePanel(S, sel.id);
-    S.devices = S.devices.filter((d) => d.id !== sel.id);
-    S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'device' && p.deviceId === sel.id)));
-  } else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
+    S.cables.forEach((c) => dropPoints(c, (p) => !(p.kind === 'wall' && p.wallId === sel.id)));
+    removeDevices(S, gone);
+  } else if (sel.kind === 'device') removeDevices(S, new Set([sel.id]));
+  else if (sel.kind === 'cable') { S.cables = S.cables.filter((c) => c.id !== sel.id); }
   else if (sel.kind === 'breaker' || sel.kind === 'circuit') remove(S, { kind: sel.kind, id: sel.id });
   else if (sel.kind === 'group') removeGroup(S, sel.id);
   // a Кабел through an Отвор that is gone goes straight through with a Пробив (§9 т. 5)

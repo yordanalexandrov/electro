@@ -32,7 +32,7 @@ const NAME_PREFIX: Record<BreakerKind, string> = { main: 'Q', mcb: 'Q', rcbo: 'Q
 
 /** An id no object of the Project has, from the counter `seq[kind]`: `prefix` and the next number. */
 export function freshId(P: Project, kind: string, prefix: string): string {
-  const taken = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups, ...P.beams, ...P.columns, ...P.holes].map((o) => o.id));
+  const taken = new Set([...P.layout.walls, ...P.layout.doors, ...P.layout.rooms, ...P.devices, ...P.cables, ...P.breakers, ...P.circuits, ...P.groups, ...P.beams, ...P.columns, ...P.holes, ...P.appliances, ...P.ceilings, ...P.linings, ...P.zones].map((o) => o.id));
   let id: string;
   do { P.seq[kind] = (P.seq[kind] || 0) + 1; id = prefix + P.seq[kind]; } while (taken.has(id));
   return id;

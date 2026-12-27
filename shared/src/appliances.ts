@@ -78,6 +78,8 @@ function followTemplate(P: Project, d: Outlet, was: ApplianceTemplate | null, tp
 
 /** A Крайна точка of Електро: a Извод за кабел, or the гнездо `module` of a Рамка. */
 export interface Endpoint { deviceId: string; module?: number }
+/** How the Уреди that go on a Крайна точка are fed. */
+export const connectionOf = (ep: Endpoint): Connection => (ep.module === undefined ? 'direct' : 'socket');
 
 /** Where the reference to the Уред of an Endpoint is kept: the Извод, or the гнездо; null for what is neither. */
 function holder(P: Project, ep: Endpoint): { appliance?: string } | null {
