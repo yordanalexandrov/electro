@@ -297,6 +297,8 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 .banner[hidden]{display:none}
 /* the bar of an Изтрит Проект sits on the stage, under the header, so the name and the status stay readable */
 #deletedBar,#proposalBar{position:absolute;top:10px;z-index:5}
+/* in the Разгъвка it leaves the choice of the wall above it free */
+.stage:has(#elevWall) #proposalBar{top:64px}
 /* a Предложена промяна open over the Project: in one row where there is room, else its buttons under the text */
 #proposalBar{flex-wrap:wrap;justify-content:center;width:max-content;padding:6px 12px}
 #proposalBar .acts{display:flex;flex-wrap:wrap;gap:6px}
