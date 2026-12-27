@@ -10,7 +10,8 @@ import { cancelChoice, chooseCrossings, choiceOpen, type ChoiceHost } from './ch
 import { cableById } from '@electro/shared/geometry.ts';
 import { routeProblems, segmentCrossings, type Route } from '@electro/shared/obstacles.ts';
 import { cableSegments, DEFAULT_SEGMENT } from '@electro/shared/segments.ts';
-import { cleanPt, samePt } from './snap.ts';
+import { cleanPt } from '@electro/shared/drawing.ts';
+import { samePt } from './snap.ts';
 import { app, snapOn, type Snap } from './state.ts';
 import { clearPointer, render, toast, updateUI } from './ui.ts';
 

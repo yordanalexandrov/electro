@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Circuit, type Project } from '@electro/shared';
 import { circuitColour } from '@electro/shared/circuits.ts';
-import { renderPlan } from './planSvg.ts';
+import { renderPlan } from '@electro/shared/planSvg.ts';
 import { C } from './theme.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
 import { acceptDeviation, checkReport } from '@electro/shared/validate.ts';

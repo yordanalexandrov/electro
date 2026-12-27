@@ -2,7 +2,7 @@
 import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
-import { frameOf, renderElevation } from './elevation.ts';
+import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';

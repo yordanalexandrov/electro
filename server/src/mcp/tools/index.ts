@@ -5,6 +5,7 @@ import { getBom } from './getBom.ts';
 import { getObjects } from './getObjects.ts';
 import { getProject } from './getProject.ts';
 import { listProjects } from './listProjects.ts';
+import { renderView } from './renderView.ts';
 import { runChecks } from './runChecks.ts';
 import { versions } from './versions.ts';
 
@@ -14,6 +15,7 @@ export const TOOLS: readonly Tool[] = [
   getObjects,
   runChecks,
   getBom,
+  renderView,
   createVariant,
   versions,
 ];

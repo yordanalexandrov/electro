@@ -8,9 +8,12 @@
   },
   "dependencies": {
     "@electro/shared": "workspace:*",
+    "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
+    "@expo-google-fonts/ibm-plex-sans": "^0.4.1",
     "@fastify/static": "^8.2.0",
     "@modelcontextprotocol/node": "^2.1.3",
     "@modelcontextprotocol/server": "^2.6.0",
+    "@resvg/resvg-js": "^2.6.2",
     "fastify": "^5.6.0",
     "zod": "^4.6.7"
   },

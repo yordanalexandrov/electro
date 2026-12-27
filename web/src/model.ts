@@ -4,6 +4,7 @@ import { sectionColour, TYPES, WALL_MATERIALS, WALL_T } from '@electro/shared/co
 import { cableType, LS_PREF } from './constants.ts';
 import { lampIp } from '@electro/shared/bathZones.ts';
 import { frameFromTemplate, frameTemplate } from '@electro/shared/frames.ts';
+import type { Placement } from '@electro/shared/drawing.ts';
 import { devById, deviceRoom, type XY } from '@electro/shared/geometry.ts';
 import { connectAppliance, makeAppliance, outletDefaults, type Endpoint } from '@electro/shared/appliances.ts';
 import { elevWall } from './elevSheet.ts';
@@ -94,8 +95,6 @@ export function addWalls(pts: XY[]): void {
   if (last) app.sel = { kind: 'wall', id: last.id };
   commit();
 }
-/** Where a new device goes: on a wall (wallId, t, side, z) or on the ceiling (x, y, z = null). */
-export interface Placement { wallId: string | null; t?: number; side?: number; x?: number; y?: number; z: number | null }
 export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   if (!editable()) return null;
   const S = app.S; pushHistory();

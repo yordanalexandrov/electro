@@ -4,7 +4,7 @@
 import { enclosureText, type Breaker, type Project } from '@electro/shared';
 import { circuitColour, circuitOfBreaker } from '@electro/shared/circuits.ts';
 import { AP_H, busesOf, frontScene, placesIn, type FrontApBox, type FrontBoard } from '@electro/shared/front.ts';
-import type { PlanView } from './planSvg.ts';
+import type { PlanView } from '@electro/shared/drawing.ts';
 import { markColour, UNRESOLVED_YELLOW, type C } from './theme.ts';
 import type { CheckMark, Selection } from '@electro/shared/validate.ts';
 import { esc } from './util.ts';

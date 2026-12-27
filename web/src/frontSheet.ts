@@ -3,7 +3,7 @@
 // which it keeps when the tree changes.
 import { frontDrop, frontHit, frontScene, HEAD, moveInFront } from '@electro/shared/front.ts';
 import { renderFront } from './frontSvg.ts';
-import type { PlanView } from './planSvg.ts';
+import type { PlanView } from '@electro/shared/drawing.ts';
 import type { Sheet } from './sheet.ts';
 import { app } from './state.ts';
 import { unresolvedDots } from '@electro/shared/unresolved.ts';

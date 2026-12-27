@@ -1,4 +1,5 @@
-export const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+import { esc } from '@electro/shared/util.ts';
+export { esc };
 /** A small square in `colour`, before the name of a Верига or a Cable. */
 export const swatch = (colour: string): string => `<span class="swatch" style="background:${esc(colour)}"></span>`;
 export const numIn = (v: unknown): number => parseFloat(String(v).replace(',', '.'));

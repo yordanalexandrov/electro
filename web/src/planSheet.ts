@@ -3,7 +3,7 @@ import { WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { isDeviceTool, isStructureTool, type StructureTool } from './constants.ts';
 import { bounds, cableById, devRP, distSeg, nearestWall, projWall, ptRP, roomAt, roomName, sideOf, snapGrid, wallById } from '@electro/shared/geometry.ts';
 import { hitCavityAll, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
-import { renderPlan } from './planSvg.ts';
+import { renderPlan } from '@electro/shared/planSvg.ts';
 import type { Sheet } from './sheet.ts';
 import { applyDrag2, snapCable, snapDevicePlace, snapThr, snapWallPoint, thr, type Drag } from './snap.ts';
 import { app, snapOn, type Selection, type Snap } from './state.ts';

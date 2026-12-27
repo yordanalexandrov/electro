@@ -3,7 +3,7 @@
 // and what snaps, taps, drags and draws there, is the sheet's.
 import { sectionColour } from '@electro/shared/constants.ts';
 import { cableType } from './constants.ts';
-import { frameOf, type Frame } from './elevation.ts';
+import { frameOf, type Frame } from '@electro/shared/elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
 import type { XY } from '@electro/shared/geometry.ts';
 import { activateKey, addColumn, addDevice, addHole, addRoomCeiling, commit, linkActiveKey, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
