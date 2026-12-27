@@ -33,6 +33,14 @@ export function openDb(path: string): Db {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS versions_project ON versions (project_id, created_at);
+    CREATE TABLE IF NOT EXISTS proposals (
+      project_id TEXT PRIMARY KEY,
+      base_rev   INTEGER NOT NULL,
+      base       TEXT NOT NULL,
+      data       TEXT NOT NULL,
+      state      TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
   // write_id (#82): the writeId of the last PUT the server took, null when the last write was not one
   addColumn(db, 'projects', 'write_id', 'TEXT');

@@ -149,6 +149,7 @@ aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--pan
 .pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--muted)}
 .pill.warn{color:var(--warn);border-color:var(--warn)}
 .pill.err{color:var(--bad);border-color:var(--bad)}
+.pill.proposal{color:var(--accent-ink);background:var(--accent);border-color:var(--accent);font-weight:600}
 /* a Работен Вариант in the list: Claude writes there */
 .pill.working{color:var(--accent);border-color:var(--accent);font-weight:600}
 /* its switch in the properties; a finger needs the whole row */
@@ -295,7 +296,14 @@ header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 .banner{position:fixed;top:max(8px, env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);z-index:45;max-width:calc(100% - 32px);display:flex;align-items:center;gap:8px;background:var(--panel);color:var(--fg);border:1px solid var(--accent);border-radius:var(--radius);padding:6px 6px 6px 12px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 .banner[hidden]{display:none}
 /* the bar of an Изтрит Проект sits on the stage, under the header, so the name and the status stay readable */
-#deletedBar{position:absolute;top:10px;z-index:5}
+#deletedBar,#proposalBar{position:absolute;top:10px;z-index:5}
+/* a Предложена промяна open over the Project: in one row where there is room, else its buttons under the text */
+#proposalBar{flex-wrap:wrap;justify-content:center;width:max-content;padding:6px 12px}
+#proposalBar .acts{display:flex;flex-wrap:wrap;gap:6px}
+header button.proposal{border-color:var(--accent);color:var(--accent);font-weight:600}
+.rlist{list-style:none;margin:0 0 8px;padding:0;font-size:13px}
+.rlist li{padding:3px 0;overflow-wrap:anywhere}
+#tab-props .stale{border:1px solid var(--warn);border-radius:var(--radius);padding:8px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
 #modal.show{display:flex}
 #modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;max-width:720px;width:100%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px}
@@ -353,5 +361,8 @@ table.list.bom tr[data-bom]{cursor:pointer}
 .phone .stage .toast{bottom:calc(var(--sheet-min) + 54px)}
 /* the whole label opens its Обяснение with a touch, and unfolds it in the sheet (§16 т. 11) */
 .phone .props .term,.phone .setting .term{min-height:44px;width:100%}
+.phone #proposalBar{padding:6px}
+.phone #proposalBar .acts{gap:4px}
+.phone #proposalBar button,.phone .rlist .link{min-height:44px}
 .phone button.info{min-width:44px;min-height:44px}
 @media (prefers-reduced-motion: reduce){ .phone #app #side{transition:none} }

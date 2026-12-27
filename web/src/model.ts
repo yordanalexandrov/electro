@@ -25,12 +25,14 @@ import { clearPointer, rebuild, toast, updateUI } from './ui.ts';
 let _uid = 0;
 export function uid(p: string): string { _uid++; return p + Date.now().toString(36).slice(-4) + _uid.toString(36); }
 
-/** What a change to an Изтрит Проект is told. */
-export const READ_ONLY_TEXT = 'Проектът е изтрит и е само за четене. „Възстанови“ го връща за редакция.';
+/** What a change is told while what is open is only read. */
+export const readOnlyText = (): string => (app.review
+  ? 'Предложената промяна е само за четене. Приложете я или я затворете, за да редактирате Проекта.'
+  : 'Проектът е изтрит и е само за четене. „Възстанови“ го връща за редакция.');
 /** False, and says so, while the open Project is only read (`app.readOnly`): every change starts by asking. */
 export function editable(): boolean {
   if (!app.readOnly) return true;
-  toast(READ_ONLY_TEXT);
+  toast(readOnlyText());
   return false;
 }
 

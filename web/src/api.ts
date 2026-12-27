@@ -14,6 +14,34 @@ export interface ProjectMeta {
   lastOpenedAt: string | null;
   /** a Работен Вариант: Claude may write in it */
   working: boolean;
+  /** the Предложена промяна of Claude that waits here; null when there is none */
+  proposal: ProposalMeta | null;
+}
+
+export interface ProposalMeta {
+  /** which content of it: „Приложи“ and „Отхвърли“ name what the user has seen */
+  state: string;
+  /** the Project was changed after it was made, so it cannot be applied */
+  stale: boolean;
+}
+
+export interface ChangedObject { id: string; kind: string; name: string }
+
+/** A row that is new in the Проверки, or gone from them. */
+export interface ReviewRow {
+  key: string;
+  group: 'Грешки' | 'Предупреждения' | 'Приети отклонения' | 'Нерешени стойности';
+  title: string | null;
+  name: string | null;
+  detail: string | null;
+}
+
+/** A Предложена промяна with its document and what it changes from the Project it was made of. */
+export interface Proposal extends ProposalMeta {
+  updatedAt: string;
+  data: Project;
+  changes: { added: ChangedObject[]; changed: ChangedObject[]; removed: ChangedObject[]; other: string[] };
+  checks: { fresh: ReviewRow[]; gone: ReviewRow[] };
 }
 
 export type ProjectWithData = ProjectMeta & {
@@ -68,8 +96,8 @@ export const api = {
   health: () => call<{ ok: boolean; schema: number }>('GET', '/api/health'),
   list: () => call<ProjectMeta[]>('GET', '/api/projects'),
   get: (id: string) => call<ProjectWithData>('GET', `/api/projects/${id}`),
-  /** the rev of a Project and whether it is deleted: what the open Project polls (§4.3 т. 3) */
-  rev: (id: string) => call<Remote>('GET', `/api/projects/${id}/rev`),
+  /** the rev of a Project, whether it is deleted and its Предложена промяна: what the open Project polls (§4.3 т. 3) */
+  rev: (id: string) => call<Remote & { proposal: ProposalMeta | null }>('GET', `/api/projects/${id}/rev`),
   create: (p: NewProject) => call<ProjectMeta>('POST', '/api/projects', p),
   rename: (id: string, name: string) => call<ProjectMeta>('PATCH', `/api/projects/${id}`, { name }),
   /** soft: the Project goes to Изтрити; `forever` deletes it with its Версии */
@@ -77,6 +105,10 @@ export const api = {
   restore: (id: string) => call<ProjectMeta>('POST', `/api/projects/${id}/restore`),
   /** allows or stops Claude in a Вариант (ADR 0005) */
   setWorking: (id: string, working: boolean) => call<ProjectMeta>('PUT', `/api/projects/${id}/working`, { working }),
+  proposal: (id: string) => call<Proposal>('GET', `/api/projects/${id}/proposal`),
+  /** `state` is what the user has seen; refused (409) when Claude has changed it since, or the Project has */
+  applyProposal: (id: string, state: string) => call<ProjectWithData>('POST', `/api/projects/${id}/proposal/apply`, { state }),
+  rejectProposal: (id: string, state: string) => call<void>('POST', `/api/projects/${id}/proposal/reject`, { state }),
   versions: (id: string) => call<VersionMeta[]>('GET', `/api/projects/${id}/versions`),
   /** „Запази версия“: an Именувана Версия of the state on the server */
   saveVersion: (id: string, label: string) => call<VersionMeta>('POST', `/api/projects/${id}/versions`, { label }),

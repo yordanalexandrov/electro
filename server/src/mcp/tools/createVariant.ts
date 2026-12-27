@@ -20,6 +20,9 @@ export const createVariant = defineTool({
     const made = done(projects.createWorking(source.id, { name, versionId }), source);
     const variant = projects.live().find((p) => p.id === made.id);
     if (!variant) throw new ToolRefusal('Направеният Вариант вече го няма.');
-    return { ...describeProject(variant), ...stateOf(variant) };
+    return {
+      ...describeProject(variant), ...stateOf(variant),
+      ...(source.proposal && !versionId ? { бележка: `Копието е на „${source.name}“ без Предложената промяна.` } : {}),
+    };
   },
 });

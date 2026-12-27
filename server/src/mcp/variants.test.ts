@@ -1,5 +1,5 @@
 // The border of ADR 0005 through MCP: Claude writes only in a Работен Вариант, and only the user, in the app,
-// allows it in a Project that is already there.
+// allows it in a Project that is already there. What it does elsewhere is in `proposals.test.ts`.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { STATE } from './projects.ts';
 import { startMcp, type McpTest } from './testClient.ts';
@@ -91,12 +91,18 @@ describe('the permission', () => {
   it('is given and taken back in the app at once, without a write of the document', async () => {
     const v = await variant();
     const { version, rev } = await withVersion(v.id);
-    const restore = async (at: number) => (await t.call('versions', { project: v.id, restore: version, rev: at })).refused;
-    expect(await restore(rev)).toBe(true);
+    const { data } = await get(v.id);
+    /** Claude restores the Версия from the state it reads now; whether it went into the Вариант itself */
+    const restores = async () => {
+      const at = (await t.call('versions', { project: v.id })).data[STATE];
+      return (await t.call('versions', { project: v.id, restore: version, rev: at })).data.записано === 'да';
+    };
+    expect(await restores()).toBe(false);
     expect(await allow(v.id)).toMatchObject({ id: v.id, working: true, rev });
-    expect(await restore(rev)).toBe(false);
+    expect((await get(v.id)).data).toEqual(data);
+    expect(await restores()).toBe(true);
     await allow(v.id, false);
-    expect(await restore(rev + 1)).toBe(true);
+    expect(await restores()).toBe(false);
     expect((await get(v.id)).rev).toBe(rev + 1);
   });
 
@@ -162,20 +168,6 @@ describe('versions', () => {
     expect(await get(work.id)).toMatchObject({ name: 'Опит 2', rev: rev + 2, working: true, data: { layout: { H: 2.5 } } });
     const kept = (await history(work.id))[0];
     expect((await t.api('GET', `/api/projects/${work.id}/versions/${kept.id}`)).data.layout.H).toBe(3);
-  });
-
-  it('refuses to restore in a Project without permission and says why', async () => {
-    const v = await variant();
-    for (const id of [home.id, v.id]) {
-      const { version, rev } = await withVersion(id);
-      const before = [await get(id), await history(id)];
-      const res = await t.call('versions', { project: id, restore: version, rev });
-      expect(res.refused).toBe(true);
-      expect(res.text).toMatch(/не е Работен Вариант/);
-      expect(res.text).toContain('create_variant');
-      expect((await get(id)).data).toEqual(before[0].data);
-      expect(await history(id)).toEqual(before[1]);
-    }
   });
 
   it('refuses to restore over a change it has not read, or without saying what it read', async () => {

@@ -362,7 +362,7 @@ describe('GET /api/projects/:id/rev', () => {
 
     const res = await app.inject({ method: 'GET', url: `/api/projects/${p.id}/rev` });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ rev: 2, deletedAt: null });
+    expect(res.json()).toEqual({ rev: 2, deletedAt: null, proposal: null });
 
     await app.inject({ method: 'DELETE', url: `/api/projects/${p.id}` });
     const gone = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/rev` })).json();

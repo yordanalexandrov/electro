@@ -12,6 +12,7 @@ import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavit
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from '@electro/shared/cavity.ts';
 import { isStructureKind, structureEditableIn } from '@electro/shared/structure.ts';
 import { fmtDate, originText } from './origin.ts';
+import { bindReview, reviewHtml } from './proposal.ts';
 import { changesHtml, oldFileNoteHtml, originWarningHtml, reportRowHtml, reportRowLive, rowTarget } from './report.ts';
 import { acceptSuggestion, declineSuggestion } from './suggest.ts';
 import { askReimport, detachSh3d, undoImport } from './sh3dDialog.ts';
@@ -59,10 +60,10 @@ export function renderSide(): void {
   for (const tab of ['props', 'list', 'groups']) bindExplanations($('tab-' + tab), (place) => openGuide(place, tab));
   noteSelection();
 }
-/** An Изтрит Проект is only read: its properties are shown, and nothing in them takes a change. */
+/** An Изтрит Проект or a Предложена промяна is only read: its properties are shown, and nothing in them takes a change. */
 function lockProps(): void {
-  // ⓘ only unfolds an Обяснение, so it stays on
-  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button:not([data-explain])').forEach((el) => { el.disabled = true; });
+  // ⓘ only unfolds an Обяснение and an object of a Предложена промяна is only shown, so they stay on
+  $('tab-props').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button:not([data-explain]):not([data-look])').forEach((el) => { el.disabled = true; });
 }
 function renderProps(): void {
   const S = app.S;
@@ -81,6 +82,7 @@ function renderProps(): void {
   if (sel && sel.kind === 'ceiling' && !S.ceilings.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (sel && sel.kind === 'lining' && !S.linings.some((o) => o.id === sel!.id)) sel = app.sel = null;
   if (sel && sel.kind === 'zone' && !S.zones.some((o) => o.id === sel!.id)) sel = app.sel = null;
+  if (!sel && app.review) { el.innerHTML = reviewHtml(app.review); bindReview(el); return; }
   if (!sel) {
     const tot = projectShown(S).total;
     el.innerHTML = `<h3>Проект</h3>

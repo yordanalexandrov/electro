@@ -60,6 +60,12 @@ export function checkLines(P: Project, r: CheckReport): CheckLine[] {
 }
 const keyOf = (check: string, sel: Selection | null) => (sel ? `${check}:${sel.id}` : check);
 
+/** The lines of `after` that are not in `before`; one that moved to another group is among them. */
+export function linesNotIn(before: readonly CheckLine[], after: readonly CheckLine[]): CheckLine[] {
+  const at = (l: CheckLine) => `${l.group} ${l.key}`, has = new Set(before.map(at));
+  return after.filter((l) => !has.has(at(l)));
+}
+
 /** The lines under their groups, each group there even when it is empty. */
 export const groupLines = (lines: readonly CheckLine[]) =>
   Object.fromEntries(CHECK_GROUPS.map((g) => [g, lines.filter((l) => l.group === g).map((l) => l.row)])) as Record<CheckGroup, CheckLine['row'][]>;

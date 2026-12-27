@@ -82,6 +82,8 @@ export function renderBom(): void {
  * changed, as the print of the Пакет does, and saves the сметка of that state under the name of the Версия.
  */
 async function downloadCsv(btn: HTMLButtonElement): Promise<void> {
+  // the Версия in the name of the file is of the Project, which has not got it yet
+  if (app.review) { toast('Сметката на Предложената промяна се изтегля, след като я приложите.'); return; }
   btn.disabled = true;
   try {
     if (!app.projectId || !(await hooks.savedNow())) return;

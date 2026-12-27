@@ -8,7 +8,7 @@ import { unresolvedDots } from '@electro/shared/unresolved.ts';
 import { checkMarks, checkReport } from '@electro/shared/validate.ts';
 import { z } from 'zod';
 import { toPng } from '../picture.ts';
-import { answerHeader, openProject, projectRef } from '../projects.ts';
+import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, Picture, ToolRefusal } from '../tool.ts';
 
@@ -28,12 +28,13 @@ export const renderView = defineTool({
     + 'На стената бледото с пунктир е от другата ѝ страна, а оранжевите ивици са поясите за Кабели.',
   input: z.object({
     project: projectRef,
+    show: showInput,
     room: z.string().optional().describe('Стая: id или единствено име от get_project'),
     wall: z.string().optional().describe('стена: id или единствено име, напр. С1'),
   }),
   readOnly: true,
-  async run({ project, room, wall }, { projects }) {
-    const opened = openProject(projects, project), P = opened.data;
+  async run({ project, show, room, wall }, { projects }) {
+    const opened = openProject(projects, project, show), P = opened.data;
     if (!P.layout.walls.length) throw new ToolRefusal('В Проекта още няма стени и няма какво да се покаже.');
     const r = room === undefined ? undefined : resolve(P.layout.rooms.map((x) => ({ id: x.id, name: roomName(P, x), room: x })), room, { one: 'Стая', hint: 'get_project показва Стаите.' }).room;
     const { markup, W, H, about } = wall === undefined

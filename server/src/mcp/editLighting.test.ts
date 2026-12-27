@@ -128,7 +128,7 @@ describe('edit_lighting', () => {
     const wet = await light({ add });
     expect(wet.data['добавени групи']).toEqual(dry.data['добавени групи']);
     expect((await t.call('edit_lighting', { project: work, rev: old, add })).refused).toBe(true);
-    expect((await t.call('edit_lighting', { project: home, rev: (await get(home)).rev, add })).refused).toBe(true);
+    expect((await t.call('edit_lighting', { project: home, rev: (await get(home)).rev, add })).data.записано).toMatch(/^не.*Предложена промяна/);
     expect((await get(home)).data.groups).toHaveLength(5);
   });
 });

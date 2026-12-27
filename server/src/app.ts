@@ -7,6 +7,7 @@ import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project 
 import type { Db } from './db.ts';
 import { registerMcp } from './mcp/index.ts';
 import { createProjects, type Refusal } from './projects.ts';
+import { reviewOf } from './review.ts';
 
 export interface AppOptions {
   db: Db;
@@ -119,6 +120,23 @@ export function buildApp({ db, webDist, now = () => new Date() }: AppOptions): F
     return send(reply, projects.print(req.params.id, what === 'bom' || what === 'import' ? what : 'print'));
   });
 
+  // --- the Предложена промяна of Claude (ADR 0005): only the app applies or rejects it, MCP does not
+
+  app.get<IdParams>('/api/projects/:id/proposal', async (req, reply) => {
+    const found = projects.proposal(req.params.id);
+    if (!found.ok) return refuse(reply, found);
+    const { base, ...proposal } = found.value;
+    return { ...proposal, ...reviewOf(base, proposal.data) };
+  });
+
+  for (const [what, run] of [['apply', projects.applyProposal], ['reject', projects.rejectProposal]] as const) {
+    app.post<IdParams & { Body: { state?: unknown } }>(`/api/projects/:id/proposal/${what}`, async (req, reply) => {
+      const state = req.body?.state;
+      if (typeof state !== 'string') return badRequest(reply, 'state', 'Липсва state.');
+      return send(reply, run(req.params.id, state), what === 'reject' ? 204 : 200);
+    });
+  }
+
   registerMcp(app, projects.claude);
 
   app.all('/api/*', async (_req, reply) => refuse(reply, { refused: 'not-found' }));
@@ -143,8 +161,14 @@ function refuse(reply: FastifyReply, r: Refusal) {
     case 'stored-invalid': return reply.code(500).send({ error: 'stored-invalid', errors: r.errors });
     case 'conflict': return reply.code(409).send({ error: 'conflict', rev: r.rev, data: r.data });
     case 'not-variant': return reply.code(409).send({ error: 'not-variant', message: 'Само във Вариант може да се разреши на Claude да пише. Дублирайте Проекта.' });
+    case 'no-proposal': return reply.code(404).send({ error: 'no-proposal', message: 'Предложената промяна вече я няма: приложена е или е отхвърлена.' });
+    case 'proposal-changed': return reply.code(409).send({ error: 'proposal-changed', message: 'Claude е променил Предложената промяна, след като я отворихте. Прегледайте я отново.' });
+    case 'proposal-stale': return reply.code(409).send({
+      error: 'proposal-stale',
+      message: 'Предложената промяна не може да се приложи: Проектът е променен, след като Claude я подготви, и тези промени щяха да изчезнат. Кажете на Claude да я направи наново.',
+    });
     // only a write of Claude is refused so, and those come through MCP
-    case 'not-working': return reply.code(403).send({ error: 'not-working', message: 'Проектът не е Работен Вариант.' });
+    case 'proposal-waits': return reply.code(409).send({ error: 'proposal-waits', message: 'Проектът има Предложена промяна.' });
     // the client reloads, migrates its buffer and sends again
     case 'reload': return reply.code(409).send({
       error: 'reload', schema: SCHEMA_VERSION,

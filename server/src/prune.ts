@@ -2,7 +2,7 @@
 // - an Именувана Версия stays until the user deletes it;
 // - an Автоматична Версия stays for 7 days, then only the newest of its (UTC) day
 //   stays, up to 90 days, and older ones go;
-// - an Изтрит Проект not opened for 90 days goes with its Версии. Deleting it counts
+// - an Изтрит Проект not opened for 90 days goes with its Версии and its Предложена промяна. Deleting it counts
 //   like an opening, so there are always 90 days to bring it back.
 import { transaction, type Db } from './db.ts';
 
@@ -36,7 +36,7 @@ export function prune(db: Db, now: Date): Pruned {
 
     // ISO times compare as text; MAX over a missing last_opened_at falls back to deleted_at
     const stale = `SELECT id FROM projects WHERE deleted_at IS NOT NULL AND MAX(COALESCE(last_opened_at, ''), deleted_at) < ?`;
-    db.prepare(`DELETE FROM versions WHERE project_id IN (${stale})`).run(ago(KEEP_DAYS));
+    for (const table of ['versions', 'proposals']) db.prepare(`DELETE FROM ${table} WHERE project_id IN (${stale})`).run(ago(KEEP_DAYS));
     const projects = db.prepare(`DELETE FROM projects WHERE id IN (${stale})`).run(ago(KEEP_DAYS)).changes;
     return { versions: Number(versions), projects: Number(projects) };
   });

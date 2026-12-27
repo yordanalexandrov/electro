@@ -221,10 +221,12 @@ describe('the rules of every change', () => {
     expect((await done({ add: [box] }))['добавени устройства']).toEqual(dry['добавени устройства']);
   });
 
-  it('refuses a stale state and a Проект that is not a Работен Вариант', async () => {
+  it('refuses a stale state and does not write in a Проект that is not a Работен Вариант', async () => {
     await done({ add: [box] });
     expect((await t.call('edit_devices', { project: work, rev: 1, add: [box] })).text).toMatch(/Прочети го отново/);
-    expect((await run({ add: [box] }, home)).text).toMatch(/не е Работен Вариант/);
+    const { data, rev } = await t.api('GET', `/api/projects/${home}`);
+    expect((await run({ add: [box] }, home)).data.записано).toMatch(/^не.*Предложена промяна/);
+    expect(await t.api('GET', `/api/projects/${home}`)).toMatchObject({ data, rev });
   });
 
   it('tells Claude not to touch what the user placed', () => {

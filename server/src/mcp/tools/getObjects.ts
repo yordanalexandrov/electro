@@ -20,7 +20,7 @@ import { describeCable, describeDevice, describeKeys, describePanel, describeRoo
 import { explanationAnswer } from '../explain.ts';
 import { findObject, objectsOf, type ObjectRef } from '../objects.ts';
 import { fromInput, page } from '../page.ts';
-import { answerHeader, openProject, projectRef } from '../projects.ts';
+import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { cableRooms, roomContents } from '../scope.ts';
 import { defineTool } from '../tool.ts';
 
@@ -32,13 +32,14 @@ export const getObjects = defineTool({
     + 'Ползвай го за въпроси „защо“: например защо Кабел е с дадено сечение. Координатите x и y са в метри в плана, височините са от готовия под.',
   input: z.object({
     project: projectRef,
+    show: showInput,
     objects: z.array(z.string().trim().min(1)).min(1).max(200).describe('Обектите: id или единствено име на всеки. Врата и прозорец имат само id.'),
     explain: z.boolean().default(false).describe('Да има ли Обяснение на изчислените стойности'),
     from: fromInput,
   }),
   readOnly: true,
-  run({ project, objects, explain, from }, { projects }) {
-    const opened = openProject(projects, project), P = opened.data, all = objectsOf(P);
+  run({ project, show, objects, explain, from }, { projects }) {
+    const opened = openProject(projects, project, show), P = opened.data, all = objectsOf(P);
     const found = [...new Set(objects.map((ref) => findObject(all, ref)))];
     const report = explain ? checkReport(P) : null;
     const { rows, note } = page(found.map((o) => ({
