@@ -4,9 +4,8 @@
 // are on the drawings too, in the badge by the object. The section is printed only when there is something in
 // it; the нерешени Грешки are printed even when it is not picked (§13 т. 5). Pure functions of the Project and
 // its Проверки; `package.ts` puts the sheets in the package and the marks on its drawings.
-import { checkById, type CheckDef, type Hole, type Project } from '@electro/shared';
+import { checkById, sourceText, type CheckDef, type Hole, type Project } from '@electro/shared';
 import { a4Sheets, A4_WIDTH, type A4Table } from './a4Tables.ts';
-import { sourceText } from './guide/build.ts';
 import type { Sheet } from './package.ts';
 import { fmt } from '@electro/shared/util.ts';
 import { esc } from './util.ts';

@@ -25,3 +25,13 @@ export function openProject(projects: Projects, ref: string): OpenProject {
 export function describeProject(p: LiveProject) {
   return { id: p.id, име: p.name, променен: p.updatedAt, ...(p.origin ? { 'Вариант на': p.origin.name } : {}) };
 }
+
+/**
+ * The state an answer was read from: the rev of the Project. A tool that writes asks for it back and refuses
+ * when the Project has changed since, so every answer about what is in a Project carries it.
+ */
+export const STATE = 'знак за състоянието';
+export const stateOf = (p: LiveProject) => ({ [STATE]: p.rev });
+
+/** The start of an answer about a part of a Project: which one and in which state. */
+export const answerHeader = (p: LiveProject) => ({ Проект: { id: p.id, име: p.name }, ...stateOf(p) });
