@@ -10,6 +10,7 @@ import { elevWall } from './elevSheet.ts';
 import { remove } from '@electro/shared/boards.ts';
 import { addCable as addCableTo, removeCable } from '@electro/shared/cables.ts';
 import { dropPoints } from '@electro/shared/segments.ts';
+import { addHole as addHoleTo } from '@electro/shared/holes.ts';
 import { releaseGoneHoles } from '@electro/shared/obstacles.ts';
 import { app, geometryOff, sheetMode, showsSheet } from './state.ts';
 import { onDrawing } from './phone.ts';
@@ -147,11 +148,9 @@ export function addColumn(at: { x: number; y: number; a: number }): void {
 /** An Отвор in a Греда, a Колона or a стоманобетонна стена, clicked at (x, y) and height z (§8 т. 3). */
 export function addHole(at: HoleAt, x: number, y: number, z: number | null): void {
   if (!structureEditable()) return;
-  const S = app.S, o = newHole(S, at, x, y, z);
-  if (!o) { toast('Отвор има само в Греда, Колона или стоманобетонна стена'); return; }
+  if (!newHole(app.S, at, x, y, z)) { toast('Отвор има само в Греда, Колона или стоманобетонна стена'); return; }
   pushHistory();
-  const op = { id: uid('o'), name: nextName(S, 'hole', 'О'), ...o };
-  S.holes.push(op); app.sel = { kind: 'hole', id: op.id }; commit();
+  app.sel = { kind: 'hole', id: addHoleTo(app.S, at, x, y, z)!.id }; commit();
 }
 /** An Окачен таван over the polygon `pts` (§8 т. 3), 20 cm under the slab. */
 export function addCeiling(pts: [number, number][]): void {

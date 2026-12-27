@@ -35,6 +35,7 @@ import { breakerById, circuitById } from '@electro/shared/circuits.ts';
 import { wrappedHint } from '@electro/shared/rating.ts';
 import { changeCable } from '@electro/shared/cables.ts';
 import { cableSegments, reversePoints, setSegment } from '@electro/shared/segments.ts';
+import { permitHole } from '@electro/shared/holes.ts';
 import { DRILL_DIA, holeCables, obstacleName, segmentCrossings, type Crossing } from '@electro/shared/obstacles.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
 import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
@@ -326,11 +327,11 @@ function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
       st.onchange = () => {
         if (!structureEditable()) { renderSide(); return; }
         // a разрешен Отвор has a reason (§8, §9 т. 6): it is asked for before the change is kept
-        if (st.value === 'permitted' && !o.reason.trim()) { const r = window.prompt('Причина за разрешения Отвор (задължителна):', ''); if (!r?.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = r.trim(); o.status = 'permitted'; commit(); return; }
-        pushHistory(); o.status = st.value === 'permitted' ? 'permitted' : 'existing'; commit();
+        if (st.value === 'permitted' && !o.reason.trim()) { const r = window.prompt('Причина за разрешения Отвор (задължителна):', ''); if (!r?.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); permitHole(o, r); commit(); return; }
+        pushHistory(); if (st.value !== 'permitted' || !permitHole(o, o.reason)) o.status = 'existing'; commit();
       };
       const rs = document.getElementById('pReason') as HTMLTextAreaElement | null;
-      if (rs) rs.onchange = () => { if (!structureEditable()) { renderSide(); return; } if (!rs.value.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); o.reason = rs.value.trim(); commit(); };
+      if (rs) rs.onchange = () => { if (!structureEditable()) { renderSide(); return; } if (!rs.value.trim()) { toast('Разрешеният Отвор иска причина'); renderSide(); return; } pushHistory(); permitHole(o, rs.value); commit(); };
     });
   }
 }

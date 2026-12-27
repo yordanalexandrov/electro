@@ -5,6 +5,7 @@ import type { Placement } from '@electro/shared/drawing.ts';
 import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen, wallPt } from '@electro/shared/geometry.ts';
 import { outside, wallFaces, type RouteProblem } from '@electro/shared/route.ts';
 import { z } from 'zod';
+import { describeHole } from './describe.ts';
 import { findObject, objectsOf } from './objects.ts';
 import { resolve } from './resolve.ts';
 import { ToolRefusal } from './tool.ts';
@@ -21,6 +22,7 @@ export const placeInput = z.union([
   z.strictObject({ ...onWall, height: z.number().min(0).describe('метри от готовия под, приема се буквално') }),
   z.strictObject({ ceiling: xy.describe('[x, y] по тавана, в метри по Плана') }),
   z.strictObject({ floor: xy.describe('[x, y] в пода, в метри по Плана') }),
+  z.strictObject({ hole: z.string().describe('през Отвор: id или единствено име. Точките от двете му страни се добавят сами') }),
 ]);
 export type Place = z.output<typeof placeInput>;
 
@@ -33,6 +35,11 @@ const FACE_TOL = 0.3;
 export function placePoint(P: Project, x: Place): CablePoint {
   if ('ceiling' in x) return { kind: 'ceiling', x: x.ceiling[0], y: x.ceiling[1] };
   if ('floor' in x) return { kind: 'floor', x: x.floor[0], y: x.floor[1] };
+  if ('hole' in x) {
+    const o = resolve(P.holes, x.hole, { one: 'Отвор', hint: 'get_routing_context показва Отворите, а нов се прави с add_hole.', describe: (h) => describeHole(P, h) });
+    if (P.goneWalls.some((g) => g.id === o.hostId)) throw new ToolRefusal(`Отвор ${o.name} е Откачен: стената му я няма.`);
+    return { kind: 'hole', holeId: o.id };
+  }
   const w = resolve(P.layout.walls, x.wall, { one: 'стена', hint: 'get_routing_context показва стените.' }), L = wallLen(w);
   if (x.along > L + 1e-6) throw new ToolRefusal(`Стена ${w.name} е дълга ${m(L)} m, а along е ${m(x.along)}.`);
   const z = 'belt' in x ? levelHeight(P, x.belt, null) : x.height;
@@ -84,9 +91,9 @@ export function pointText(P: Project, p: CablePoint): string {
 }
 
 /** Where a Трасе cannot go, why, and what to do about it. */
-export function problemText(P: Project, { a, b, why }: RouteProblem): string {
+export function problemText(P: Project, { a, b, why, holeId }: RouteProblem): string {
   if (why === 'outside') return `точката ${pointText(P, a)} е извън стените на апартамента.`;
-  if (why === 'hole') return `„${pointText(P, a)}“ и „${pointText(P, b)}“ не са от двете страни на това, в което е Отворът.`;
+  if (why === 'hole') return `„${pointText(P, a)}“ и „${pointText(P, b)}“ не са от двете страни на Отвор ${holeById(P, holeId)?.name ?? '?'}. Дай преди и след него места от двете страни на това, в което е.`;
   const run = `участъкът от „${pointText(P, a)}“ до „${pointText(P, b)}“`;
   switch (why) {
     case 'faces': return `${run} минава през стената: точките са от двете ѝ страни. За преминаване дай две точки една срещу друга, на същото място и височина, по една на всяко лице.`;

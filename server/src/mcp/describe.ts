@@ -1,11 +1,14 @@
 // How the objects of a Project read in the answers: what get_project says of each in one line and get_objects
 // starts from. Lengths and heights are in metres; the keys say so.
-import { BREAKER_KINDS_BG, enclosureText, type Breaker, type Cable, type Device, type LightingGroup, type Project, type Room } from '@electro/shared';
+import { BREAKER_KINDS_BG, enclosureText, type Breaker, type Cable, type Device, type Hole, type LightingGroup, type Project, type Room } from '@electro/shared';
 import { cableTypeLabel, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { enclosureOf, type Panel } from '@electro/shared/front.ts';
 import { cableLength, deviceRoom, roomArea, roomName } from '@electro/shared/geometry.ts';
+import { holeHostSpan } from '@electro/shared/holes.ts';
 import { allKeys, groupById, groupKeys, groupLabel, groupMembers } from '@electro/shared/lighting.ts';
+import { holeCables, obstacleName } from '@electro/shared/obstacles.ts';
+import { holePos } from '@electro/shared/structure.ts';
 
 /** after a value that is a Нерешена стойност: it is not decided yet */
 export const UNRESOLVED = ' (Нерешена стойност)';
@@ -74,5 +77,17 @@ export function describeCable(P: Project, c: Cable) {
   return {
     id: c.id, име: c.name, вид: cableTypeLabel(c) + (c.unresolved ? UNRESOLVED : ''), Верига: nameOf(P.circuits, c.circuitId),
     от: end(c.points[0]), до: end(c.points.at(-1)), 'дължина, m': round(cableLength(P, c).value, 2),
+  };
+}
+
+/** An Отвор: in what, where, how high and how wide, whether it is разрешен and why, and the Кабели through it. */
+export function describeHole(P: Project, o: Hole) {
+  const p = holePos(P, o), span = holeHostSpan(P, o), kind = o.host, reason = o.reason.trim();
+  return {
+    в: { id: o.hostId, име: nameOf({ beam: P.beams, column: P.columns, wall: [...P.layout.walls, ...P.goneWalls] }[kind], o.hostId) },
+    място: obstacleName(P, { kind, id: o.hostId }) + (span && kind !== 'column' ? `, на ${round(o.t * span.length, 3)} m от началото` : ''),
+    x: round(p.x, 3), y: round(p.y, 3), 'височина, m': round(o.z, 3), 'диаметър, mm': round(o.dia * 1000, 1),
+    състояние: o.status === 'permitted' ? 'разрешен' : 'съществуващ', ...(reason ? { причина: reason } : {}),
+    Кабели: holeCables(P, o).map((c) => ({ id: c.id, име: c.name })),
   };
 }
