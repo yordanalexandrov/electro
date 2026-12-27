@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
-import { frameOf, type Frame } from './elevation.ts';
+import { frameOf, type Frame } from '@electro/shared/elevation.ts';
 import { elevSheet, elevWall } from './elevSheet.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
 import { app } from './state.ts';

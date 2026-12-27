@@ -1,6 +1,6 @@
 // Small helpers that write SVG markup, shared by the Plan and the Разгъвка.
 import { esc } from './util.ts';
-import { UNRESOLVED_YELLOW } from './theme.ts';
+import { UNRESOLVED_YELLOW } from './ink.ts';
 
 /** A number for an attribute: at most two decimals, no trailing zeros. */
 export const num = (v: number): string => String(Math.round(v * 100) / 100);

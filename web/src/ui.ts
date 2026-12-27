@@ -7,7 +7,7 @@ import { ApplianceTemplateSchema, WallMaterialSchema } from '@electro/shared';
 import { templatesOf } from '@electro/shared/appliances.ts';
 import { holePos, selectableIn, type Mode } from '@electro/shared/structure.ts';
 import { liningCorners, zoneCorners } from '@electro/shared/cavity.ts';
-import { faceOfPoint, goToOnFace, type Face } from './elevation.ts';
+import { faceOfPoint, goToOnFace, type Face } from '@electro/shared/elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from '@electro/shared/geometry.ts';
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';

@@ -4,8 +4,8 @@
 // Sheets need no DOM: what a tap does comes back as a `TapAction` for the stage to carry out.
 import type { DeviceType } from '@electro/shared';
 import type { XY } from '@electro/shared/geometry.ts';
-import type { Placement } from './model.ts';
-import type { PlanScene, PlanView } from './planSvg.ts';
+import type { Placement, PlanView } from '@electro/shared/drawing.ts';
+import type { PlanScene } from '@electro/shared/planSvg.ts';
 import type { Selection, Snap } from './state.ts';
 import type { HoleAt } from '@electro/shared/structure.ts';
 import type { KeyRef } from '@electro/shared/lighting.ts';

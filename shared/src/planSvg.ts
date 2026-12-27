@@ -1,22 +1,20 @@
 // План: the 2D top view as SVG markup. A pure function of the Project and the view,
-// so the same drawing serves the screen and, later, print.
-import type { CablePoint, Device, Project } from '@electro/shared';
-import { CEIL_EPS, GRID, sectionColour, WALL_T } from '@electro/shared/constants.ts';
-import type { Draft, Selection, Snap } from './state.ts';
-import { markColour, type C, type C as Colors } from './theme.ts';
-import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from '@electro/shared/geometry.ts';
-import { cleanPt } from './snap.ts';
-import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from '@electro/shared/bathZones.ts';
-import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from '@electro/shared/structure.ts';
-import { liningCorners, zoneCorners } from '@electro/shared/cavity.ts';
+// so the same drawing serves the screen, print and the pictures of the server.
+import type { CablePoint, Device, Project } from './index.ts';
+import { CEIL_EPS, GRID, sectionColour, WALL_T } from './constants.ts';
+import { cleanPt, type Draft, type PlanView, type Snap } from './drawing.ts';
+import { markColour, type Ink } from './ink.ts';
+import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
+import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
+import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
+import { liningCorners, zoneCorners } from './cavity.ts';
 import { attrs, badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
-import { partitionCrossings } from '@electro/shared/obstacles.ts';
-import { clamp, cm, fmt } from '@electro/shared/util.ts';
-import { MARK_SIGN, type CheckMark } from '@electro/shared/validate.ts';
-import { cableCircuitColour } from '@electro/shared/circuits.ts';
-import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from '@electro/shared/lighting.ts';
+import { partitionCrossings } from './obstacles.ts';
+import { clamp, cm, fmt } from './util.ts';
+import { MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
+import { cableCircuitColour } from './circuits.ts';
+import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from './lighting.ts';
 
-export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {
   S: Project;
   /** px per metre and the screen position of the origin */
@@ -24,7 +22,7 @@ export interface PlanScene {
   /** size of the drawing in px */
   W: number;
   H: number;
-  colors: typeof C;
+  colors: Ink;
   sel: Selection | null;
   draft: Draft | null;
   /** the pointer, snapped */
@@ -58,7 +56,7 @@ export interface PlanScene {
 }
 
 /** How a wall of each Материал is drawn: стоманобетон darker, гипсокартон dashed. */
-const wallLook = (m: string, C: typeof Colors): { stroke: string; dash?: string } =>
+const wallLook = (m: string, C: Ink): { stroke: string; dash?: string } =>
   m === 'concrete' ? { stroke: C.fg } : m === 'drywall' ? { stroke: C.muted, dash: '6 3' } : { stroke: C.wall };
 
 const deg = (rad: number): number => rad * 180 / Math.PI;

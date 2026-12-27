@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Project } from '@electro/shared';
-import { frameFromTemplate, type FrameTemplateId } from '@electro/shared/frames.ts';
+import { emptyProject, type Project } from './index.ts';
+import { frameFromTemplate, type FrameTemplateId } from './frames.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 
 const colors = {

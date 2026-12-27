@@ -15,7 +15,7 @@ import type { Sheet } from './package.ts';
 import { circuitIZ } from '@electro/shared/rating.ts';
 import { PRINT_INK, PRINT_OK, UNRESOLVED_YELLOW } from './theme.ts';
 import { derivedOver, unresolvedReach, unresolvedValues, type UnresolvedField } from '@electro/shared/unresolved.ts';
-import { num as attr } from './svg.ts';
+import { num as attr } from '@electro/shared/svg.ts';
 import { esc, swatch } from './util.ts';
 import { checkMarks, circuitProtection, type CheckMark, type CheckReport } from '@electro/shared/validate.ts';
 

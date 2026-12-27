@@ -6,7 +6,7 @@ import { TOP_BAND, TYPES, ZSTEP } from '@electro/shared/constants.ts';
 import { frameTemplate } from '@electro/shared/frames.ts';
 import { applianceTemplate } from '@electro/shared/appliances.ts';
 import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
-import type { Placement } from './model.ts';
+import type { PlaceSnap } from '@electro/shared/drawing.ts';
 import { app, snapOn, zone, type Snap } from './state.ts';
 import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
 import { dragCeilingCorner } from '@electro/shared/cavity.ts';
@@ -42,13 +42,6 @@ export function snapZ(z: number): number {
   if (lp) { const pz = ptPos(S, lp).z; if (Math.abs(z - pz) < 0.1) z = pz; }
   if (z > ceilH(S) - 0.1) z = ceilH(S); return clamp(z, 0, ceilH(S));
 }
-export function cleanPt(p: Snap): CablePoint {
-  if (p.kind === 'device') return { kind: 'device', deviceId: p.deviceId! };
-  if (p.kind === 'wall') return { kind: 'wall', wallId: p.wallId!, t: p.t!, z: p.z!, side: p.side || 1 };
-  if (p.kind === 'floor') return { kind: 'floor', x: p.x!, y: p.y! };
-  if (p.kind === 'hole') return { kind: 'hole', holeId: p.holeId! };
-  return { kind: 'ceiling', x: p.x!, y: p.y! };
-}
 export function samePt(a: CablePoint, b: CablePoint): boolean { const p = ptPos(app.S, a), q = ptPos(app.S, b); return Math.hypot(p.x - q.x, p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6; }
 
 // 2D snapping
@@ -71,7 +64,6 @@ export function snapWallPoint(wx: number, wy: number): Snap {
   if (app.ortho && draft && draft.type === 'wall' && draft.pts.length) { const p = draft.pts[draft.pts.length - 1]!; if (Math.abs(wx - p.x) > Math.abs(wy - p.y)) y = p.y; else x = p.x; }
   return { x: snapGrid(x), y: snapGrid(y), label: '' };
 }
-export interface PlaceSnap extends Placement { ok: boolean; label: string }
 /**
  * The height of a new device on a wall: the one set in the HUD, else the default
  * of §7 т. 2: a Рамка from its template, a кутия in the пояс under the ceiling.

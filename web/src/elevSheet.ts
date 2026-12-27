@@ -2,7 +2,7 @@
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
-import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, isStructureDrag, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapHeight, snapU, tOf, type Face, type FaceDrag, type Frame, type SnapOpts } from './elevation.ts';
+import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, isStructureDrag, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapHeight, snapU, tOf, type Face, type FaceDrag, type Frame, type SnapOpts } from '@electro/shared/elevation.ts';
 import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
 import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from '@electro/shared/structure.ts';
 import type { Sheet } from './sheet.ts';

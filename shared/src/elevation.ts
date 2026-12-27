@@ -5,21 +5,19 @@
 // On the face, u is metres from the left edge as seen from the face and z is the
 // height from the floor. On the screen, x = ox + u·s and y = oy + (H − z)·s, so the
 // stage treats (u, H − z) as its world point, as the Plan treats (x, y).
-import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, Lining, Project, Wall, WallForbiddenZone } from '@electro/shared';
-import { dragLiningEnd, dragZoneEdge, type ZoneEdge } from '@electro/shared/cavity.ts';
-import { deviceLines, snapToBelts, wallZones } from '@electro/shared/belts.ts';
-import { CEIL_EPS, GRID, TYPES, ZSTEP } from '@electro/shared/constants.ts';
-import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wallLen, wallPt, wallPtLabel } from '@electro/shared/geometry.ts';
-import type { PlanView } from './planSvg.ts';
-import { cleanPt, type PlaceSnap } from './snap.ts';
-import type { Draft, Selection, Snap } from './state.ts';
+import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, Lining, Project, Room, Wall, WallForbiddenZone } from './index.ts';
+import { dragLiningEnd, dragZoneEdge, type ZoneEdge } from './cavity.ts';
+import { deviceLines, snapToBelts, wallZones } from './belts.ts';
+import { CEIL_EPS, GRID, TYPES, WALL_T, ZSTEP } from './constants.ts';
+import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, wallPtLabel } from './geometry.ts';
+import { cleanPt, type Draft, type PlaceSnap, type PlanView, type Snap } from './drawing.ts';
 import { badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
-import { markColour, type C } from './theme.ts';
-import { clamp, cm, fmt } from '@electro/shared/util.ts';
-import { MARK_SIGN, type CheckMark } from '@electro/shared/validate.ts';
-import { cableCircuitColour } from '@electro/shared/circuits.ts';
-import { lightingCable, lightingDevice } from '@electro/shared/lighting.ts';
-import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from '@electro/shared/structure.ts';
+import { markColour, type Ink } from './ink.ts';
+import { clamp, cm, fmt, inPoly } from './util.ts';
+import { MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
+import { cableCircuitColour } from './circuits.ts';
+import { lightingCable, lightingDevice } from './lighting.ts';
+import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from './structure.ts';
 
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
 export type Face = 1 | -1;
@@ -123,6 +121,40 @@ export function goToOnFace(S: Project, f: Frame | null, sel: Selection): FaceGoa
 export function fitFace(f: Frame, W: number, H: number, pad: number): PlanView {
   const s = Math.max(1, Math.min((W - pad * 2) / Math.max(f.L, 0.1), (H - pad * 2) / f.H));
   return { s, ox: (W - f.L * s) / 2, oy: (H - f.H * s) / 2 };
+}
+
+/** A wall of a Стая as its sheet unfolds it: the face that looks into the Стая and the stretch of it along the Стая, u0..u1 on that face, m. */
+export interface RoomWall { f: Frame; u0: number; u1: number }
+
+/** How far a side of a Стая may lie from the face of its wall, m: Sweet Home 3D draws a Стая on the faces, by hand it is often on the axes. */
+const ROOM_WALL_TOL = 0.06;
+/** The shortest stretch of a wall along a Стая that is unfolded, m. */
+const ROOM_WALL_MIN = 0.1;
+
+/**
+ * The walls of Стая `r`, in the order of its sides: each wall a side of the Стая lies
+ * along, on the face towards the Стая, and only the stretch of it along that side.
+ */
+export function roomWalls(S: Project, r: Room): RoomWall[] {
+  const out: RoomWall[] = [];
+  r.pts.forEach(([ax, ay], i) => {
+    const [bx, by] = r.pts[(i + 1) % r.pts.length]!;
+    for (const w of S.layout.walls) {
+      const L = wallLen(w), near = (w.th || WALL_T) / 2 + ROOM_WALL_TOL;
+      if (L < ROOM_WALL_MIN || Math.abs(sideRaw(w, ax, ay)) > near || Math.abs(sideRaw(w, bx, by)) > near) continue;
+      const along = (x: number, y: number) => ((x - w.x1) * (w.x2 - w.x1) + (y - w.y1) * (w.y2 - w.y1)) / (L * L);
+      const ta = along(ax, ay), tb = along(bx, by);
+      const t0 = clamp(Math.min(ta, tb), 0, 1), t1 = clamp(Math.max(ta, tb), 0, 1);
+      if ((t1 - t0) * L < ROOM_WALL_MIN) continue;
+      const probe = wallOff(w, (t0 + t1) / 2, 1, ROOM_WALL_TOL);
+      const f = frameOf(S, w.id, inPoly(r.pts, probe.x, probe.y) ? 1 : -1)!;
+      const [u0, u1] = [uOf(f, t0), uOf(f, t1)].sort((a, b) => a - b) as [number, number];
+      // a side split in two by a point on it is still one stretch of the wall; stretches apart (a U around a wall) stay two
+      const same = out.find((o) => o.f.wall.id === w.id && o.f.side === f.side && u0 <= o.u1 + ROOM_WALL_TOL && u1 >= o.u0 - ROOM_WALL_TOL);
+      if (same) { same.u0 = Math.min(same.u0, u0); same.u1 = Math.max(same.u1, u1); } else out.push({ f, u0, u1 });
+    }
+  });
+  return out;
 }
 
 // editing on the face
@@ -374,7 +406,7 @@ export interface ElevScene {
   /** size of the drawing in px */
   W: number;
   H: number;
-  colors: typeof C;
+  colors: Ink;
   sel: Selection | null;
   draft: Draft | null;
   /** the pointer, snapped */
