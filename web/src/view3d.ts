@@ -15,6 +15,7 @@ import { BOARD, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
 import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThrough, outsideSolids, selectableIn, type Solid } from '@electro/shared/structure.ts';
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
+import { moveDevice } from '@electro/shared/devices.ts';
 import { beltPoint, ceilingPoint, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
 import { app, beltsShown, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
@@ -598,8 +599,8 @@ function applyDrag3(d: Drag): void {
   if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
-    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dev.wallId = wi.wall.id; dev.t = wi.t; dev.side = wi.side; if (!app.fixDevH) dev.z = clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)); }
-    else { const c = ceilPt(); if (c) { dev.x = snapGrid(c.x); dev.y = snapGrid(c.y); } }
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) }); }
+    else { const c = ceilPt(); if (c) moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
     return;
   }
   if (d.kind === 'cablePt') {

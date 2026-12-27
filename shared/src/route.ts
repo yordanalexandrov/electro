@@ -102,12 +102,14 @@ export function surfaceProblem(P: Project, a: CablePoint, b: CablePoint): RouteP
   return c.touch ? null : { a, b, why: 'corner' };
 }
 
-function outside(P: Project, p: CablePoint): boolean {
+/** A point of the ceiling or the floor outside the walls of the apartment. */
+export function outside(P: Project, p: CablePoint): boolean {
   if (p.kind !== 'ceiling' && p.kind !== 'floor') return false;
   const b = bounds(P);
   return p.x < b.minx || p.x > b.maxx || p.y < b.miny || p.y > b.maxy;
 }
-function samePoint(P: Project, a: CablePoint, b: CablePoint): boolean {
+/** Whether both are one point of the Кабел: of one kind, on the same face, at the same place. */
+export function samePoint(P: Project, a: CablePoint, b: CablePoint): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'device' && b.kind === 'device') return a.deviceId === b.deviceId;
   if (a.kind === 'wall' && b.kind === 'wall' && (a.wallId !== b.wallId || (a.side ?? 1) !== (b.side ?? 1))) return false;

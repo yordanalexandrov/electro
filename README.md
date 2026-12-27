@@ -31,7 +31,7 @@ pnpm typecheck
 
 ## Claude Code (MCP)
 
-Сървърът предлага MCP на `/mcp` (Streamable HTTP, без сесии). Claude Code чете през него Проектите с `list_projects`, `get_project`, `get_objects` (подробности и Обяснения), `run_checks`, `get_bom`, `get_routing_context` и `versions`, с `render_view` получава Плана, Стая или стена като картинка, с `create_variant` прави Работен Вариант, а с `edit_cables` чертае Кабели в него. Пише направо само в Работен Вариант; в друг Проект същите инструменти подготвят Предложена промяна, която се прилага или отхвърля само в приложението, и границата се пази от сървъра ([ADR 0005](docs/adr/0005-claude-pishe-svobodno-samo-v-raboten-variant.md)). Свързването е еднократно:
+Сървърът предлага MCP на `/mcp` (Streamable HTTP, без сесии). Claude Code чете през него Проектите с `list_projects`, `get_project`, `get_objects` (подробности и Обяснения), `run_checks`, `get_bom`, `get_routing_context` и `versions`, с `render_view` получава Плана, Стая или стена като картинка, с `create_variant` прави Работен Вариант, с `edit_devices` поставя устройства и Уреди, с `edit_circuits` прави Апарати и Вериги и задава Корпуса и захранването на Табло, с `edit_cables` чертае, променя и трие Кабели, а с `edit_lighting` свързва Клавиши с лампи в Осветителни групи. Пише направо само в Работен Вариант; в друг Проект същите инструменти подготвят Предложена промяна, която се прилага или отхвърля само в приложението, и границата се пази от сървъра ([ADR 0005](docs/adr/0005-claude-pishe-svobodno-samo-v-raboten-variant.md)). Свързването е еднократно:
 
 ```sh
 claude mcp add --transport http --scope user electro https://electro.<tailnet>.ts.net/mcp

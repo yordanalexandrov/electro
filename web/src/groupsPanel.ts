@@ -3,7 +3,7 @@
 // fields „Група“ of a lamp and of the Клавиши of a ключ, which link them without the Plan.
 import type { Frame } from '@electro/shared';
 import { explainAttrs, explanationHtml, infoButton, explainedRow } from './explanation.ts';
-import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, type Member } from '@electro/shared/lighting.ts';
+import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, renameGroup, setKeyGroup, setMemberGroup, type Member } from '@electro/shared/lighting.ts';
 import { groupExplained } from '@electro/shared/explained.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
@@ -50,7 +50,7 @@ export function groupPropsHtml(id: string): string {
 }
 export function bindGroupProps(el: HTMLElement, id: string): void {
   const S = app.S;
-  el.querySelector<HTMLInputElement>('#gName')!.onchange = (e) => change(() => { const g = groupById(S, id); if (g) g.name = (e.target as HTMLInputElement).value.trim(); });
+  el.querySelector<HTMLInputElement>('#gName')!.onchange = (e) => change(() => renameGroup(S, id, (e.target as HTMLInputElement).value));
   el.querySelectorAll<HTMLElement>('[data-dev]').forEach((p) => p.onclick = () => { app.sel = { kind: 'device', id: p.dataset.dev! }; commit(); });
   el.querySelector<HTMLElement>('#gDel')!.onclick = () => change(() => { removeGroup(S, id); app.sel = null; });
 }
@@ -69,7 +69,7 @@ export function lampGroupRow(d: Member): string {
   return `<label for="pGroup">Група</label><select id="pGroup">${groupOptions(d.group)}</select>`;
 }
 export function bindLampGroup(el: HTMLElement, d: Member): void {
-  el.querySelector<HTMLSelectElement>('#pGroup')!.onchange = (e) => change(() => { d.group = chosenGroup((e.target as HTMLSelectElement).value); });
+  el.querySelector<HTMLSelectElement>('#pGroup')!.onchange = (e) => change(() => setMemberGroup(app.S, d.id, chosenGroup((e.target as HTMLSelectElement).value)));
 }
 
 /** A field „Група“ for each Клавиш of the ключове of a Рамка. */
@@ -79,7 +79,7 @@ export function keyGroupRows(f: Frame): string {
 }
 export function bindKeyGroups(el: HTMLElement, f: Frame): void {
   el.querySelectorAll<HTMLSelectElement>('[data-key-group]').forEach((s) => s.onchange = () => change(() => {
-    const [m, k] = s.dataset.keyGroup!.split(':').map(Number) as [number, number];
-    const mod = f.modules[m]; if (mod?.kind === 'switch' && mod.keys[k]) mod.keys[k].group = chosenGroup(s.value);
+    const [module, key] = s.dataset.keyGroup!.split(':').map(Number) as [number, number];
+    setKeyGroup(app.S, { frameId: f.id, module, key }, chosenGroup(s.value));
   }));
 }

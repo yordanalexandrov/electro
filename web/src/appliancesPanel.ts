@@ -3,8 +3,8 @@
 // overview of the Project, where an unconnected one can be deleted.
 import { ApplianceTemplateSchema, num, type Appliance, type Device } from '@electro/shared';
 import {
-  applianceById, applianceEndpoint, applianceTemplate, connectAppliance, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
-  templatesOf, unconnectedAppliances, type Connection, type Endpoint,
+  applianceById, applianceEndpoint, applianceTemplate, connectAppliance, connectionOf, deviceEndpoints, endpointAppliance, endpointLabel, removeAppliance,
+  templatesOf, unconnectedAppliances, type Endpoint,
 } from '@electro/shared/appliances.ts';
 import { powerText } from '@electro/shared/circuits.ts';
 import { addAppliance, commit, editable, pushHistory } from './model.ts';
@@ -23,7 +23,7 @@ const endpointOf = (d: Device, k: string): Endpoint => (k === 'o' ? { deviceId: 
 export function applianceRows(d: Device): string {
   const S = app.S, eps = deviceEndpoints(d);
   return eps.map((ep) => {
-    const k = key(ep), a = endpointAppliance(S, ep), conn: Connection = d.type === 'outlet' ? 'direct' : 'socket';
+    const k = key(ep), a = endpointAppliance(S, ep), conn = connectionOf(ep);
     const label = ep.module === undefined ? 'Уред' : `Уред на гнездо ${ep.module + 1}`;
     const opt = (v: string, text: string, sel = false) => `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc(text)}</option>`;
     const options = [
