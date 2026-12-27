@@ -72,6 +72,13 @@ export function buildApp({ db, webDist, now = () => new Date() }: AppOptions): F
     return send(reply, projects.rename(req.params.id, name));
   });
 
+  // the switch „Claude може да пише“ in the properties of a Вариант (ADR 0005); only the app has it, MCP does not
+  app.put<IdParams & { Body: { working?: unknown } }>('/api/projects/:id/working', async (req, reply) => {
+    const working = req.body?.working;
+    if (typeof working !== 'boolean') return badRequest(reply, 'working', 'working трябва да е true или false.');
+    return send(reply, projects.setWorking(req.params.id, working));
+  });
+
   app.post<IdParams & { Body: { name?: unknown } }>('/api/projects/:id/duplicate', async (req, reply) =>
     send(reply, projects.duplicate(req.params.id, cleanText(req.body?.name)), 201));
 
@@ -112,7 +119,7 @@ export function buildApp({ db, webDist, now = () => new Date() }: AppOptions): F
     return send(reply, projects.print(req.params.id, what === 'bom' || what === 'import' ? what : 'print'));
   });
 
-  registerMcp(app, projects);
+  registerMcp(app, projects.claude);
 
   app.all('/api/*', async (_req, reply) => refuse(reply, { refused: 'not-found' }));
 
@@ -135,6 +142,9 @@ function refuse(reply: FastifyReply, r: Refusal) {
     case 'invalid': return reply.code(400).send({ error: 'invalid', errors: r.errors });
     case 'stored-invalid': return reply.code(500).send({ error: 'stored-invalid', errors: r.errors });
     case 'conflict': return reply.code(409).send({ error: 'conflict', rev: r.rev, data: r.data });
+    case 'not-variant': return reply.code(409).send({ error: 'not-variant', message: 'Само във Вариант може да се разреши на Claude да пише. Дублирайте Проекта.' });
+    // only a write of Claude is refused so, and those come through MCP
+    case 'not-working': return reply.code(403).send({ error: 'not-working', message: 'Проектът не е Работен Вариант.' });
     // the client reloads, migrates its buffer and sends again
     case 'reload': return reply.code(409).send({
       error: 'reload', schema: SCHEMA_VERSION,

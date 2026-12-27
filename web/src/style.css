@@ -149,6 +149,11 @@ aside.side{grid-area:side;border-left:1px solid var(--line);background:var(--pan
 .pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--muted)}
 .pill.warn{color:var(--warn);border-color:var(--warn)}
 .pill.err{color:var(--bad);border-color:var(--bad)}
+/* a Работен Вариант in the list: Claude writes there */
+.pill.working{color:var(--accent);border-color:var(--accent);font-weight:600}
+/* its switch in the properties; a finger needs the whole row */
+.workingSwitch{display:flex;align-items:center;gap:6px}
+.phone .workingSwitch{min-height:44px}
 button.pill{background:transparent;cursor:pointer}
 button.link{background:transparent;border:0;padding:0;text-align:left;color:inherit;text-decoration:underline dotted;cursor:pointer}
 .report{list-style:none;padding:0;margin:4px 0}
@@ -280,6 +285,12 @@ header .sync[data-state="offline"],header .sync[data-state="rejected"]{color:var
 #modal .vlist li.named{border-color:var(--accent)}
 #modal .vlist .vtitle{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 #pItems .pOpen{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;text-align:left;min-height:44px}
+@media (max-width: 600px){
+  /* the name and the mark on a row of their own, the buttons under them, so nothing goes off the screen */
+  #pItems li,#pDeleted li{flex-wrap:wrap}
+  #pItems .pOpen,#pDeleted .pName{flex:1 0 100%}
+  #pItems li button,#pDeleted li button{min-height:44px}
+}
 header .sync[data-conflict]{cursor:pointer;text-decoration:underline}
 .banner{position:fixed;top:max(8px, env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);z-index:45;max-width:calc(100% - 32px);display:flex;align-items:center;gap:8px;background:var(--panel);color:var(--fg);border:1px solid var(--accent);border-radius:var(--radius);padding:6px 6px 6px 12px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 .banner[hidden]{display:none}

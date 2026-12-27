@@ -2,12 +2,12 @@
 // anywhere below it when the tool cannot do what was asked.
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
-import type { Projects } from '../projects.ts';
+import type { ClaudeProjects } from '../projects.ts';
 
 /** What the tools work with. */
 export interface ToolContext {
-  /** the store of Projects; `openProject` in `projects.ts` finds one by id or name */
-  projects: Projects;
+  /** the store as Claude has it: it writes only in a Работен Вариант; `openProject` in `projects.ts` finds one by id or name */
+  projects: ClaudeProjects;
 }
 
 /** A tool says no: the message, in Bulgarian, is what Claude reads and tells the user. */

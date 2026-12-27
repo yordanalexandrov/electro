@@ -36,6 +36,7 @@ import { DRILL_DIA, holeCables, holeFill, obstacleName, pct, segmentCrossings, t
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
 import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
 import { groupById, hasKeys, pruneGroups } from '@electro/shared/lighting.ts';
+import { bindWorking, workingHtml } from './working.ts';
 
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {
@@ -84,6 +85,7 @@ function renderProps(): void {
       <div class="props"><label>Стени</label><div class="num">${S.layout.walls.length}</div><label>Елементи</label><div class="num">${S.devices.length}</div><label>Кабели</label><div class="num">${S.cables.length}</div>
       ${calcRow('total', 'Общо кабел', tot.length)}<label>Таван</label><div class="num">${cm(ceilH(S))} см</div>
       ${S.origin ? `<label>Произход</label><div class="small">${esc(originText(S.origin, app.projects))}</div>` : ''}
+      ${workingHtml(S)}
       ${S.layout.rooms.length ? `<label>Стаи</label><div>${S.layout.rooms.map((r) => `<button class="pill${r.kind ? '' : ' warn'}" data-room="${esc(r.id)}" title="${r.kind ? esc(ROOM_KINDS[r.kind]) : 'без вид'}">${esc(roomName(S, r))}</button>`).join(' ')}</div>` : ''}
       ${appliancesOverview()}</div>
       ${sh3dHtml(S)}
@@ -93,6 +95,7 @@ function renderProps(): void {
     el.querySelectorAll<HTMLElement>('[data-room]').forEach((b) => b.onclick = () => { app.sel = { kind: 'room', id: b.dataset.room! }; commit(); });
     bindAppliancesOverview(el);
     bindSh3d(el);
+    bindWorking(el, renderSide);
     return;
   }
   if (sel.kind === 'room') { renderRoom(roomById(S, sel.id)!); return; }
