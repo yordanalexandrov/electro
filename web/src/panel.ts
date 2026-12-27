@@ -1,9 +1,9 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { amps, FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type Hole, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
+import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from './elevation.ts';
-import { bindExplanations, calcCell, calcDetail, calcRow, textRow } from './explanation.ts';
+import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable, uid } from './model.ts';
@@ -22,17 +22,17 @@ import { focusSel, openElevation, rebuild, render, setMode, setView, toast, upda
 import { center2D } from './view2d.ts';
 import { clamp, cm, fmt } from '@electro/shared/util.ts';
 import { $, esc, numIn } from './util.ts';
-import { cableShown, projectShown } from '@electro/shared/shown.ts';
+import { cableExplained, holeExplained } from '@electro/shared/explained.ts';
+import { projectShown } from '@electro/shared/shown.ts';
 import { bindUnresolved, unresolvedControl } from './unresolvedPanel.ts';
-import { derivedOver } from '@electro/shared/unresolved.ts';
 import { renderChecks } from './checksPanel.ts';
 import { renderBom } from './bomPanel.ts';
 import type { SelKind } from '@electro/shared/validate.ts';
 import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, panelPropsHtml, renderBoards } from './boardsPanel.ts';
 import { breakerById, circuitById } from '@electro/shared/circuits.ts';
-import { cableIZ, minSection, wrappedHint } from '@electro/shared/rating.ts';
+import { wrappedHint } from '@electro/shared/rating.ts';
 import { cableSegments, reversePoints, setSegment } from '@electro/shared/segments.ts';
-import { DRILL_DIA, holeCables, holeFill, obstacleName, pct, segmentCrossings, type Crossing } from '@electro/shared/obstacles.ts';
+import { DRILL_DIA, holeCables, obstacleName, segmentCrossings, type Crossing } from '@electro/shared/obstacles.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
 import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupRows, lampGroupRow, renderGroups } from './groupsPanel.ts';
 import { groupById, hasKeys, pruneGroups } from '@electro/shared/lighting.ts';
@@ -171,11 +171,11 @@ function renderProps(): void {
   if (sel.kind === 'cable') {
     const c = cableById(S, sel.id)!; const a = c.points[0]!, b = c.points[c.points.length - 1]!;
     const endName = (p: CablePoint) => p.kind === 'device' ? esc((devById(S, p.deviceId) || { name: '?' }).name) : '<span class="pill warn">отворен</span>';
-    const P = c.points.map((p) => ptPos(S, p)); const L = cableShown(S, c); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
+    const P = c.points.map((p) => ptPos(S, p)); const laid = effectiveSegments(S, c), hint = wrappedHint(c, laid);
     // a Нерешена стойност shows each of its possibilities (§11): the сечение in I_Z, the мощност in the Вид of the Верига
     // the heights of the points are where the Трасе goes: on a phone they are only shown (§16 т. 9)
     const ptzOff = placeOff('cable', 'pointZ');
-    const iz = derivedOver(S, c.id, ['section'], () => cableIZ(c, laid), amps), min = derivedOver(S, c.id, ['power'], () => minSection(S, c), mm2);
+    const x = cableExplained(S, c);
     el.innerHTML = `<h3>Кабел</h3><div class="props">
       <label for="pName">Име</label><input type="text" id="pName" value="${esc(c.name)}">
       <label for="pKind">Вид</label><input type="text" id="pKind" list="cableKinds" value="${esc(c.kind)}"><datalist id="cableKinds"><option value="СВТ"><option value="NYM"></datalist>
@@ -184,11 +184,11 @@ function renderProps(): void {
       <label for="pOuter">Външен диаметър</label><div><input type="number" id="pOuter" min="0" step="0.5" value="${c.outerDia ?? ''}" placeholder="${esc(fmtMm(outerDia(c.cores, c.section)))}"> мм <span class="small muted">${c.outerDia === undefined ? 'по таблицата' : 'зададен'}</span></div>
       <label for="pColor">Цвят</label><input type="color" id="pColor" value="${c.color}">
       ${cableCircuitSelect(c.circuitId)}
-      ${textRow('iz:' + c.id, 'I_Z', iz.text, iz.derivation)}
-      ${textRow('minsec:' + c.id, 'Мин. сечение', min.text, min.derivation)}
+      ${explainedRow('iz:' + c.id, x.iz)}
+      ${explainedRow('minsec:' + c.id, x.minSection)}
       ${hint ? `<p class="full small muted">${esc(hint)}</p>` : ''}
-      ${calcRow('cable:' + c.id, 'Дължина', L.length)}
-      ${calcRow('cable+:' + c.id, 'Със запас', L.withReserve)}
+      ${explainedRow('cable:' + c.id, x.length)}
+      ${explainedRow('cable+:' + c.id, x.withReserve)}
       <label>От → до</label><div>${endName(a)} → ${endName(b)}</div>
       <label for="pAllH">Всички точки по стени</label><div class="row"><input type="number" id="pAllH" step="5" min="0" max="${cm(ceilH(S))}" placeholder="см" ${ptzOff}><button id="pAllHBtn" ${ptzOff}>Приложи</button></div>
       <div class="full row"><button id="pRev">Обърни посоката</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
@@ -283,11 +283,6 @@ function structureKit(kind: 'beam' | 'column' | 'hole' | 'ceiling' | 'lining' | 
 }
 
 const HOST_LABEL = { beam: 'Греда', column: 'Колона', wall: 'стена' } as const;
-/** Запълване на Отвор against its limit (К7): „45 % (> 40 %, К7)“. */
-function fillText(S: Project, o: Hole): string {
-  const v = holeFill(S, o).value;
-  return pct(v) + (v > S.settings.holeFill + 1e-9 ? ` (> ${pct(S.settings.holeFill)}, К7)` : ` (до ${pct(S.settings.holeFill)})`);
-}
 /**
  * The properties of a Греда, a Колона or an Отвор (§8 т. 4): changed with numbers in „Конструкция“,
  * only read elsewhere, with „Към Конструкция“.
@@ -317,7 +312,7 @@ function renderStructure(kind: 'beam' | 'column' | 'hole', id: string): void {
     const host = o.host === 'beam' ? S.beams.find((x) => x.id === o.hostId)?.name : o.host === 'column' ? S.columns.find((x) => x.id === o.hostId)?.name : wallById(S, o.hostId)?.name;
     show('Отвор', o, `<label>В</label><div>${HOST_LABEL[o.host]} ${esc(host ?? '?')}</div>
       ${numF('pDia', 'Диаметър', o.dia, 'мм', 1000, 5)}${numF('pZ', 'Височина', o.z, 'см от пода', 100, 5)}${numF('pT', 'Място', o.t, '% по дължината', 100, 1)}
-      ${textRow('fill:' + o.id, 'Запълване', fillText(S, o), holeFill(S, o).derivation)}
+      ${explainedRow('fill:' + o.id, holeExplained(S, o))}
       <label>Кабели</label><div>${esc(holeCables(S, o).map((x) => x.name).join(', ') || 'няма')}</div>
       <label for="pStatus">Състояние</label><select id="pStatus" ${dis}><option value="existing" ${o.status === 'existing' ? 'selected' : ''}>съществуващ</option><option value="permitted" ${o.status === 'permitted' ? 'selected' : ''}>разрешен</option></select>
       ${o.status === 'permitted' ? `<label for="pReason">Причина</label><textarea id="pReason" rows="2" placeholder="Задължителна: кой и как е съгласувал Отвора" ${dis}>${esc(o.reason)}</textarea>` : ''}`,
