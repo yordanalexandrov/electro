@@ -4,6 +4,7 @@ import { levelHeight } from '@electro/shared/belts.ts';
 import { TYPES, WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { circuitLabel, circuitName } from '@electro/shared/circuits.ts';
 import { ceilH, devPos, deviceRoom, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { holeCables } from '@electro/shared/obstacles.ts';
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
 import { holePos } from '@electro/shared/structure.ts';
 import { z } from 'zod';
@@ -54,7 +55,7 @@ function rowsOf(P: Project): { group: string; row: object }[] {
     ...of('Колони', P.columns.map((c) => ({ id: c.id, име: c.name, център: [m(c.x), m(c.y)], ширина: m(c.w), дълбочина: m(c.d), 'завъртане, °': round(c.a * 180 / Math.PI, 1) }))),
     ...of('Отвори', P.holes.map((o) => {
       const p = holePos(P, o), host = o.host === 'beam' ? nameOf(P.beams, o.hostId) : o.host === 'column' ? nameOf(P.columns, o.hostId) : wallById(P, o.hostId)?.name;
-      return { id: o.id, име: o.name, в: host ?? null, на: [m(p.x), m(p.y)], височина: m(o.z), 'диаметър, mm': round(o.dia * 1000, 0) };
+      return { id: o.id, име: o.name, в: host ?? null, на: [m(p.x), m(p.y)], височина: m(o.z), 'диаметър, mm': round(o.dia * 1000, 1), състояние: o.status === 'permitted' ? 'разрешен' : 'съществуващ', Кабели: holeCables(P, o).map((c) => c.name) };
     })),
     ...of('Окачени тавани', P.ceilings.map((c) => ({ id: c.id, име: c.name, височина: m(c.h), ъгли: c.pts.map(([x, y]) => [m(x), m(y)]) }))),
     ...of('Предстенни обшивки', P.linings.map((l) => ({ id: l.id, име: l.name, ...span(l.wallId, l.side, l.t1, l.t2), кухина: m(l.depth) }))),

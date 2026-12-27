@@ -1,7 +1,7 @@
 // Everything about the objects asked for, of any kind, and on request the Обяснение of each computed value.
 import {
   BREAKER_FIELDS, BREAKER_KINDS_BG, LAYING_PLACES, mm2, num, outerDia, unresolvedOr,
-  type Breaker, type Cable, type Circuit, type Device, type ForbiddenZone, type Hole, type Project, type Room, type Wall, type WallSide,
+  type Breaker, type Cable, type Circuit, type Device, type ForbiddenZone, type Project, type Room, type Wall, type WallSide,
 } from '@electro/shared';
 import { applianceEndpoint, applianceTemplate } from '@electro/shared/appliances.ts';
 import { deviceZone } from '@electro/shared/bathZones.ts';
@@ -12,11 +12,11 @@ import { WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { explainedValues } from '@electro/shared/explained.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { deviceCables, deviceRoom, devPos, ptPos, roomName, segmentRuns, wallById, wallLen } from '@electro/shared/geometry.ts';
-import { holeCables, obstacleName } from '@electro/shared/obstacles.ts';
+import { obstacleName } from '@electro/shared/obstacles.ts';
 import { unresolvedWordsOf } from '@electro/shared/unresolved.ts';
 import { checkReport } from '@electro/shared/validate.ts';
 import { z } from 'zod';
-import { describeCable, describeDevice, describeKeys, describePanel, describeRoom, describeSwitching, groupMakeup, groupRef, round } from '../describe.ts';
+import { describeCable, describeDevice, describeHole, describeKeys, describePanel, describeRoom, describeSwitching, groupMakeup, groupRef, round } from '../describe.ts';
 import { explanationAnswer } from '../explain.ts';
 import { findObject, objectsOf, type ObjectRef } from '../objects.ts';
 import { fromInput, page } from '../page.ts';
@@ -56,7 +56,6 @@ const refs = (items: readonly Named[]) => items.map(ref);
 const circuitRef = (P: Project, c: Circuit) => ({ id: c.id, име: c.name.trim() || circuitLabel(P, c) });
 const byId = <T extends { id: string }>(items: readonly T[], id: string | null | undefined): T | undefined => items.find((x) => x.id === id);
 const m = (v: number) => round(v, 3);
-const mm = (v: number) => round(v * 1000, 1);
 /** The key only when there is something under it. */
 const some = <T>(key: string, v: T | undefined | null | '') => (v === undefined || v === null || v === '' ? {} : { [key]: v });
 
@@ -87,7 +86,7 @@ function details(P: Project, { id, name }: ObjectRef): object {
   if (beam) return { ...base, от: [m(beam.x1), m(beam.y1)], до: [m(beam.x2), m(beam.y2)], 'ширина, m': m(beam.w), 'под тавана, m': m(beam.depth), 'изместване от оста, m': m(beam.off), Отвори: refs(P.holes.filter((h) => h.hostId === id)) };
   const column = byId(P.columns, id);
   if (column) return { ...base, център: [m(column.x), m(column.y)], 'ширина, m': m(column.w), 'дълбочина, m': m(column.d), 'завъртане, °': round(column.a * 180 / Math.PI, 1), Отвори: refs(P.holes.filter((h) => h.hostId === id)) };
-  const hole = byId(P.holes, id); if (hole) return { ...base, ...holeDetails(P, hole) };
+  const hole = byId(P.holes, id); if (hole) return { ...base, ...describeHole(P, hole) };
   const ceiling = byId(P.ceilings, id);
   if (ceiling) return { ...base, 'височина, m': m(ceiling.h), 'кухина до плочата, m': m(P.layout.H - ceiling.h), 'площ, m²': round(ceilingArea(ceiling), 2), топлоизолация: ceiling.insulation, ъгли: corners(ceiling.pts) };
   const l = byId(P.linings, id);
@@ -192,14 +191,6 @@ const wallDetails = (P: Project, w: Wall) => ({
   'врати и прозорци': P.layout.doors.filter((o) => o.wallId === w.id).map((o) => ({ id: o.id, вид: o.kind === 'door' ? 'врата' : 'прозорец', 'център по стената, m': m(o.t * wallLen(w)), 'ширина, m': m(o.w) })),
   устройства: refs(P.devices.filter((d) => d.wallId === w.id)), Отвори: refs(P.holes.filter((h) => h.hostId === w.id)),
 });
-
-function holeDetails(P: Project, o: Hole) {
-  const host = o.host === 'beam' ? byId(P.beams, o.hostId) : o.host === 'column' ? byId(P.columns, o.hostId) : wallById(P, o.hostId), p = ptPos(P, { kind: 'hole', holeId: o.id });
-  return {
-    в: host ? ref(host) : null, x: m(p.x), y: m(p.y), 'височина, m': m(o.z), 'диаметър, mm': mm(o.dia),
-    състояние: o.status === 'permitted' ? 'разрешен' : 'съществуващ', ...some('причина', o.reason.trim()), Кабели: refs(holeCables(P, o)),
-  };
-}
 
 function zoneDetails(P: Project, zone: ForbiddenZone) {
   const at = zone.on === 'wall'

@@ -1,5 +1,6 @@
 // The tools the MCP server offers, in the order Claude sees them. A new one is a file here and a line in the list.
 import type { Tool } from '../tool.ts';
+import { addHole } from './addHole.ts';
 import { createVariant } from './createVariant.ts';
 import { editCables } from './editCables.ts';
 import { editDevices } from './editDevices.ts';
@@ -25,6 +26,7 @@ export const TOOLS: readonly Tool[] = [
   createVariant,
   editCircuits,
   editCables,
+  addHole,
   editDevices,
   editLighting,
   versions,
