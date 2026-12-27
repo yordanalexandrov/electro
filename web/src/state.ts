@@ -2,7 +2,7 @@
 // writes the same values the POC kept in globals.
 import { emptyProject, type ApplianceTemplate, type DeviceType, type WallMaterial } from '@electro/shared';
 import type { FrameTemplateId } from '@electro/shared/frames.ts';
-import type { ProjectMeta } from './api.ts';
+import type { ProjectMeta, Proposal, ProposalMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
 import type { CheckReport, Selection } from '@electro/shared/validate.ts';
@@ -31,8 +31,12 @@ export const app = {
   S: emptyProject(),
   /** the open Project on the server; null until one is opened */
   projectId: null as string | null,
-  /** the open Project is deleted: it is shown, not edited, until „Възстанови“ (§4.4 т. 3–4) */
+  /** what is open is shown, not edited: an Изтрит Проект until „Възстанови“ (§4.4 т. 3–4), or `review` */
   readOnly: false,
+  /** the Предложена промяна of the open Project, as last heard from the server */
+  proposal: null as ProposalMeta | null,
+  /** the Предложена промяна shown in place of the open Project: `S` is its document */
+  review: null as Proposal | null,
   /** the list from the server, as last read; null until it is */
   projects: null as ProjectMeta[] | null,
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets

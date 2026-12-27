@@ -17,6 +17,7 @@
     </div>
     <input type="text" id="projName" aria-label="Име на проекта" placeholder="Име на проекта">
     <span id="syncState" class="sync" role="status" aria-live="polite"></span>
+    <button id="btnProposal" class="proposal" title="Claude е подготвил промяна в този Проект. Прегледайте я и я приложете или отхвърлете." hidden>Предложена промяна</button>
     <div class="sep hideM"></div>
     <div class="group">
       <button id="btnProjects" title="Списък с Проекти">Проекти</button>
@@ -46,6 +47,7 @@
     <div id="labels"><div id="tip3" hidden></div></div>
     <div class="hud" id="hud"></div>
     <div id="deletedBar" class="banner" role="status" hidden>Проектът е изтрит и е само за четене. <button id="btnRestoreDeleted" class="primary">Възстанови</button></div>
+    <div id="proposalBar" class="banner" role="status" hidden><span id="proposalText"></span><span class="acts"><button id="btnProposalApply" class="primary">Приложи</button><button id="btnProposalReject" class="danger">Отхвърли</button><button id="btnProposalWhat" title="Какво променя и кои Грешки са нови">Обобщение</button><button id="btnProposalClose" title="Към Проекта, без да се решава">Затвори</button></span></div>
     <div class="draftbar" id="draftbar" hidden>
       <button id="btnFinish" class="primary">Готово ⏎</button>
       <button id="btnUndoPt" title="Махни последната точка">← точка</button>

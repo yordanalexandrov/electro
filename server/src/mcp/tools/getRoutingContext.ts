@@ -9,7 +9,7 @@ import { holePos } from '@electro/shared/structure.ts';
 import { z } from 'zod';
 import { nameOf, round } from '../describe.ts';
 import { fromInput, page } from '../page.ts';
-import { answerHeader, openProject, projectRef } from '../projects.ts';
+import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
 
 const m = (v: number) => round(v, 3);
@@ -19,10 +19,10 @@ export const getRoutingContext = defineTool({
   title: 'Какво има за Трасе',
   description: 'Всичко нужно, за да се избере откъде да мине Кабел: стените с дължини, лица към Стаите и места на допиране, вратите и прозорците, поясите, устройствата, Вериги, '
     + 'Гредите, Колоните, Отворите, Окачените тавани, Обшивките и Забранените зони. Всичко е в метри. Координатите са по Плана: x надясно, y надолу; „по стената“ е от началото ѝ, както along в edit_cables.',
-  input: z.object({ project: projectRef, from: fromInput }),
+  input: z.object({ project: projectRef, show: showInput, from: fromInput }),
   readOnly: true,
-  run({ project, from }, { projects }) {
-    const opened = openProject(projects, project), P = opened.data;
+  run({ project, show, from }, { projects }) {
+    const opened = openProject(projects, project, show), P = opened.data;
     const { rows, note } = page(rowsOf(P), from);
     const groups: Record<string, object[]> = {};
     for (const { group, row } of rows) (groups[group] ??= []).push(row);

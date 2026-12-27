@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { checkLines, checksOf, countLines, groupLines } from '../checks.ts';
 import { findObject, objectsOf, type ObjectRef } from '../objects.ts';
 import { fromInput, jsonSize, page } from '../page.ts';
-import { answerHeader, openProject, projectRef } from '../projects.ts';
+import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { cableScope, circuitScope, roomScope } from '../scope.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
 
@@ -18,14 +18,15 @@ export const runChecks = defineTool({
     + '„ключ“ е един и същ за същата Проверка и обект и след промяна на Проекта.',
   input: z.object({
     project: projectRef,
+    show: showInput,
     room: z.string().optional().describe('Само за тази Стая: id или име'),
     circuit: z.string().optional().describe('Само за тази Верига: id или име'),
     cable: z.string().optional().describe('Само за този Кабел: id или име'),
     from: fromInput,
   }),
   readOnly: true,
-  run({ project, from, ...parts }, { projects }) {
-    const opened = openProject(projects, project), P = opened.data, part = partOf(P, parts);
+  run({ project, show, from, ...parts }, { projects }) {
+    const opened = openProject(projects, project, show), P = opened.data, part = partOf(P, parts);
     const whole = checkLines(P, checkReport(P)), lines = part ? whole.filter((l) => l.about(part.ids)) : whole;
     // a Проверка is explained once in an answer, with its first row
     const told = new Set<string>();

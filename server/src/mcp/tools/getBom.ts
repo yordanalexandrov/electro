@@ -2,7 +2,7 @@ import { bom, bomConsumers, type BomGroup, type BomLine } from '@electro/shared/
 import { z } from 'zod';
 import { derivationAnswer } from '../explain.ts';
 import { fromInput, jsonSize, page } from '../page.ts';
-import { answerHeader, openProject, projectRef } from '../projects.ts';
+import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
 
 export const getBom = defineTool({
@@ -12,13 +12,14 @@ export const getBom = defineTool({
     + 'Метрите се закръглят нагоре до цял метър във всяка група, затова за общо количество вземи by: total, а не сбор на групите. „за уточняване“ значи, че Позицията зависи от Нерешена стойност.',
   input: z.object({
     project: projectRef,
+    show: showInput,
     by: z.enum(['room', 'circuit', 'total']).default('room').describe('Разбивка: room по Стаи, circuit по Вериги, total обща'),
     explain: z.boolean().default(false).describe('Да има ли Обяснение откъде идва всяко количество'),
     from: fromInput,
   }),
   readOnly: true,
-  run({ project, by, explain, from }, { projects }) {
-    const opened = openProject(projects, project), P = opened.data;
+  run({ project, show, by, explain, from }, { projects }) {
+    const opened = openProject(projects, project, show), P = opened.data;
     const line = (l: BomLine) => ({
       позиция: l.name, количество: l.qty.value, мярка: l.unit,
       ...(l.unresolved ? { 'за уточняване': l.unresolvedWords } : {}),

@@ -6,7 +6,7 @@ import type { ClaudeProjects } from '../projects.ts';
 
 /** What the tools work with. */
 export interface ToolContext {
-  /** the store as Claude has it: it writes only in a Работен Вариант; `openProject` in `projects.ts` finds one by id or name */
+  /** the store as Claude has it: outside a Работен Вариант its writes make a Предложена промяна; `openProject` in `projects.ts` finds one by id or name */
   projects: ClaudeProjects;
 }
 

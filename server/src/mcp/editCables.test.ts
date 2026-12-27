@@ -175,11 +175,11 @@ describe('a change of Claude', () => {
     expect([(await get()).data, await history()]).toEqual(before);
   });
 
-  it('is refused in a Проект that is not a Работен Вариант, a dry run too', async () => {
+  it('is not written in a Проект that is not a Работен Вариант, a dry run neither', async () => {
     const { rev: at } = await get(home);
-    for (const dry_run of [false, true]) {
+    for (const dry_run of [true, false]) {
       const res = await t.call('edit_cables', { project: home, rev: at, add: [stove], dry_run });
-      expect(res.text).toMatch(/не е Работен Вариант/);
+      expect(res.data.записано).toMatch(/^не/);
     }
     expect((await get(home)).rev).toBe(at);
   });
