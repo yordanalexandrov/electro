@@ -25,7 +25,7 @@ export const placeInput = z.union([
 export type Place = z.output<typeof placeInput>;
 
 /** A number as the answers write it: „2,40“. */
-const m = (v: number) => v.toFixed(2).replace('.', ',');
+export const m = (v: number) => v.toFixed(2).replace('.', ',');
 /** How far past the drawn edge of a Стая a point is still on its face, m. */
 const FACE_TOL = 0.3;
 
@@ -86,6 +86,7 @@ export function pointText(P: Project, p: CablePoint): string {
 /** Where a Трасе cannot go, why, and what to do about it. */
 export function problemText(P: Project, { a, b, why }: RouteProblem): string {
   if (why === 'outside') return `точката ${pointText(P, a)} е извън стените на апартамента.`;
+  if (why === 'hole') return `„${pointText(P, a)}“ и „${pointText(P, b)}“ не са от двете страни на това, в което е Отворът.`;
   const run = `участъкът от „${pointText(P, a)}“ до „${pointText(P, b)}“`;
   switch (why) {
     case 'faces': return `${run} минава през стената: точките са от двете ѝ страни. За преминаване дай две точки една срещу друга, на същото място и височина, по една на всяко лице.`;

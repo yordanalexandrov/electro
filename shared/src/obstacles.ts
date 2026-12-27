@@ -33,21 +33,21 @@ export interface Crossing {
 /** The diameter of a new Пробив, mm. */
 export const DRILL_DIA = 25;
 /** How far a detour keeps from a Колона or a Забранена зона, m. */
-const MARGIN = 0.05;
+export const MARGIN = 0.05;
 /** How much of a участък has to be inside a Колона or a зона to cross it, m. */
-const INSIDE = 0.01;
+export const INSIDE = 0.01;
 
 const lerp = (a: XYZ, b: XYZ, s: number): XYZ => ({ x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, z: a.z + (b.z - a.z) * s });
 
 /** A point of a Трасе on the face of a wall: its own, or its device's. */
-interface OnFace { wall: Wall; t: number; side: 1 | -1 }
-function onFace(P: Project, p: CablePoint): OnFace | null {
+export interface OnFace { wall: Wall; t: number; side: 1 | -1 }
+export function onFace(P: Project, p: CablePoint): OnFace | null {
   const at = p.kind === 'wall' ? { wallId: p.wallId, t: p.t, side: p.side } : p.kind === 'device' ? devById(P, p.deviceId) : undefined;
   const wall = at?.wallId ? wallById(P, at.wallId) : undefined;
   return wall && at!.t != null ? { wall, t: at!.t, side: (at!.side ?? 1) < 0 ? -1 : 1 } : null;
 }
 /** Where a point of a Трасе is: in the plan on the face of its wall (on the axis of an Отвор), and its height. */
-function facePos(P: Project, p: CablePoint): XYZ {
+export function facePos(P: Project, p: CablePoint): XYZ {
   const q = ptPos(P, p), f = onFace(P, p);
   return f ? { ...wallOff(f.wall, f.t, f.side, 0), z: q.z } : q;
 }
@@ -66,7 +66,7 @@ function levelOf(P: Project, a: CablePoint, b: CablePoint): Level {
 }
 
 /** The part of a→b inside the box [x0, x1] × [y0, y1] (Liang–Barsky), as [s0, s1] along it; null when none. */
-function clipBox(a: XY, b: XY, x0: number, y0: number, x1: number, y1: number): [number, number] | null {
+export function clipBox(a: XY, b: XY, x0: number, y0: number, x1: number, y1: number): [number, number] | null {
   let s0 = 0, s1 = 1; const dx = b.x - a.x, dy = b.y - a.y;
   for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]] as const) {
     if (Math.abs(p) < 1e-12) { if (q < 0) return null; continue; }

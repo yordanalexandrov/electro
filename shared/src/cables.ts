@@ -60,7 +60,7 @@ export function changeCable(P: Project, c: Cable, x: CableChange): void {
  * The Участъци of the Кабел along a new Трасе. One between the same two points stays as it is. A new one is laid
  * as the nearest of the old ones, without its Пробив: that was through what the old one crossed.
  */
-function segmentsAlong(P: Project, c: Cable, points: readonly CablePoint[]): CableSegment[] {
+export function segmentsAlong(P: Project, c: Cable, points: readonly CablePoint[]): CableSegment[] {
   const old = cableSegments(c).map((s, i) => ({ s, a: c.points[i]!, b: c.points[i + 1]!, from: ptPos(P, c.points[i]!), to: ptPos(P, c.points[i + 1]!) }));
   return points.slice(1).map((b, i) => {
     const a = points[i]!, same = old.find((o) => (samePoint(P, o.a, a) && samePoint(P, o.b, b)) || (samePoint(P, o.a, b) && samePoint(P, o.b, a)));
