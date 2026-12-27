@@ -11,6 +11,7 @@
     "build": "pnpm --filter @electro/web build",
     "preview": "pnpm --filter @electro/web preview",
     "start": "pnpm --filter @electro/server start",
+    "trial": "node server/trial/run.ts",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run"
   },

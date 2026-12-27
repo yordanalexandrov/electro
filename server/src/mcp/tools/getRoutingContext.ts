@@ -3,7 +3,7 @@ import type { Device, Project, Wall } from '@electro/shared';
 import { levelHeight } from '@electro/shared/belts.ts';
 import { TYPES, WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { circuitLabel, circuitName } from '@electro/shared/circuits.ts';
-import { ceilH, devPos, deviceRoom, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { ceilH, devPos, deviceRoom, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
 import { holeCables } from '@electro/shared/obstacles.ts';
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
 import { holePos } from '@electro/shared/structure.ts';
@@ -18,7 +18,7 @@ const m = (v: number) => round(v, 3);
 export const getRoutingContext = defineTool({
   name: 'get_routing_context',
   title: 'Какво има за Трасе',
-  description: 'Всичко нужно, за да се избере откъде да мине Кабел: стените с дължини, лица към Стаите и места на допиране, вратите и прозорците, поясите, устройствата, Вериги, '
+  description: 'Всичко нужно, за да се избере откъде да мине Кабел: стените с дължини, лица към Стаите и места на допиране, вратите и прозорците, мебелите, поясите, устройствата, Вериги, '
     + 'Гредите, Колоните, Отворите, Окачените тавани, Обшивките и Забранените зони. Всичко е в метри. Координатите са по Плана: x надясно, y надолу; „по стената“ е от началото ѝ, както along в edit_cables.',
   input: z.object({ project: projectRef, show: showInput, from: fromInput }),
   readOnly: true,
@@ -49,6 +49,10 @@ function rowsOf(P: Project): { group: string; row: object }[] {
   return [
     ...of('стени', P.layout.walls.map((w) => wall(P, w))),
     ...of('Стаи', P.layout.rooms.map((r) => ({ id: r.id, име: roomName(P, r), ъгли: r.pts.map(([x, y]) => [m(x), m(y)]) }))),
+    ...of('мебели', P.layout.furniture.map((f) => {
+      const r = roomAt(P, f.x, f.y);
+      return { име: f.name, Стая: r ? roomName(P, r) : null, център: [m(f.x), m(f.y)], ширина: m(f.w), дълбочина: m(f.d), височина: m(f.h), ...(f.a ? { 'завъртане, °': round(f.a * 180 / Math.PI, 1) } : {}) };
+    })),
     ...of('устройства', P.devices.map((d) => device(P, d))),
     ...of('Вериги', P.circuits.map((c) => ({ id: c.id, име: circuitName(P, c).value, 'в приложението': circuitLabel(P, c) }))),
     ...of('Греди', P.beams.map((b) => ({ id: b.id, име: b.name, от: [m(b.x1), m(b.y1)], до: [m(b.x2), m(b.y2)], ширина: m(b.w), 'изместване от оста': m(b.off), 'под тавана': m(b.depth) }))),

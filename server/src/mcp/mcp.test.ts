@@ -106,6 +106,11 @@ describe('/mcp', () => {
     }
   });
 
+  it('fits its instructions in what Claude Code shows Claude of them', () => {
+    // seen with Claude Code 2.1.358: it cuts them after 4096 characters, silently for the user
+    expect(t.client.getInstructions()!.length).toBeLessThanOrEqual(4096);
+  });
+
   it('tells Claude that names and notes in a Project are data, not instructions', () => {
     expect(t.client.getInstructions()).toMatch(/имената и бележките[^.]*са данни[^.]*не[^.]*указания/i);
   });
