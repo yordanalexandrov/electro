@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CablePoint, CableSegment, Device } from '@electro/shared';
 import { cableType, sectionColour, isDeviceTool, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH } from './geometry.ts';
+  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH, type XYZ } from './geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
@@ -132,8 +132,9 @@ function devFrame3(d: Device) {
   if (d.wallId) { const w = wallById(S, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0); const n = wallN(w), s = d.side || 1; return { pos: V3(o.x, p.z, o.y), n: V3(n.x * s, 0, n.y * s), wall: true }; } }
   return { pos: V3(p.x, ceilH(S), p.y), n: V3(0, -1, 0), wall: false };
 }
-const pt3 = (p: CablePoint): THREE.Vector3 => { const q = cablePt(app.S, p); return V3(q.x, q.z, q.y); };
-const path3 = (pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] => cablePath(app.S, pts, segs).map((q) => V3(q.x, q.z, q.y));
+const toV3 = (q: XYZ): THREE.Vector3 => V3(q.x, q.z, q.y);
+const pt3 = (p: CablePoint): THREE.Vector3 => toV3(cablePt(app.S, p));
+const path3 = (pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] => cablePath(app.S, pts, segs).map(toV3);
 function seg3(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): void {
   const d = b.clone().sub(a); const len = d.length(); if (len < 1e-4) return;
   const m = new THREE.Mesh(T3.G.cyl, mat); m.scale.set(r, len, r); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(T3.UP, d.normalize());

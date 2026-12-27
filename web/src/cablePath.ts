@@ -2,14 +2,14 @@
 // of the Project; view3d.ts draws what comes out.
 import type { CablePoint, CableSegment, Project } from '@electro/shared';
 import { CEIL_EPS } from './constants.ts';
-import { ceilH, devById, holeById, isCeil, ptPos, wallById, wallOff, type XYZ } from './geometry.ts';
+import { ceilH, devById, holeById, isCeil, ptPos, wallById, wallOff, type XY, type XYZ } from './geometry.ts';
 import { beamDetours, holeDir, holeThrough } from './structure.ts';
 import { clamp } from './util.ts';
 
 /** How far the line of a Кабел is drawn from the surface it is on, m. */
 const OFF = 0.012;
 
-/** Where a point of a Трасе is drawn in 3D: just off the surface it is on. */
+/** Where a point of a Трасе is drawn in 3D: just off the surface it is on, or in the middle of its Отвор. */
 export function cablePt(S: Project, p: CablePoint): XYZ {
   const top = ceilH(S) - OFF;
   if (p.kind === 'device') {
@@ -22,17 +22,30 @@ export function cablePt(S: Project, p: CablePoint): XYZ {
   return { x: p.x, y: p.y, z: p.kind === 'floor' ? OFF : top };
 }
 /**
- * The point `at` on the Трасе, and for an Отвор also its mouths: it is entered on the face of its host
- * towards the point before it and left on the face towards the next one, never through the host.
+ * The point `index` of the Трасе, and for an Отвор also its mouths: it is entered on the face of its host
+ * towards the point before it and left on the face towards the next one, never through the host. A Колона
+ * is gone through along its depth, or along its width when that is what lies between the two points.
  */
-function stops(S: Project, pts: readonly CablePoint[], at: number): XYZ[] {
-  const p = pts[at]!, c = cablePt(S, p), o = p.kind === 'hole' ? holeById(S, p.holeId) : undefined;
+function stops(S: Project, pts: readonly CablePoint[], index: number): XYZ[] {
+  const p = pts[index]!, c = cablePt(S, p), o = p.kind === 'hole' ? holeById(S, p.holeId) : undefined;
   if (!o) return [c];
-  const n = holeDir(S, o), reach = holeThrough(S, o) / 2 + OFF;
-  const side = (q: CablePoint | undefined): number => { if (!q) return 0; const r = cablePt(S, q), s = (r.x - c.x) * n.x + (r.y - c.y) * n.y; return Math.abs(s) < 1e-6 ? 0 : Math.sign(s); };
-  const from = side(pts[at - 1]), to = side(pts[at + 1]);
-  const mouth = (s: number): XYZ[] => (s ? [{ x: c.x + n.x * reach * s, y: c.y + n.y * reach * s, z: c.z }] : []);
-  return [...mouth(from), c, ...mouth(to)];
+  const before = pts[index - 1], after = pts[index + 1];
+  /** the mouths along `n`, on a host `size` long that way with its middle `mid` from the Отвор */
+  const along = (n: XY, size: number, mid: number) => {
+    const side = (q: CablePoint | undefined): number => {
+      if (!q) return 0;
+      const r = cablePt(S, q), s = (r.x - c.x) * n.x + (r.y - c.y) * n.y - mid;
+      return Math.abs(s) < 1e-6 ? 0 : Math.sign(s);
+    };
+    const mouth = (s: number): XYZ[] => { const k = mid + s * (size / 2 + OFF); return s ? [{ x: c.x + n.x * k, y: c.y + n.y * k, z: c.z }] : []; };
+    const from = side(before), to = side(after);
+    return { across: from * to < 0, line: [...mouth(from), c, ...mouth(to)] };
+  };
+  const n = holeDir(S, o), deep = along(n, holeThrough(S, o), 0);
+  const column = o.host === 'column' ? S.columns.find((x) => x.id === o.hostId) : undefined;
+  if (deep.across || !column) return deep.line;
+  const wide = along({ x: n.y, y: -n.x }, column.w, (0.5 - o.t) * column.w);
+  return wide.across ? wide.line : deep.line;
 }
 /**
  * The line of a Трасе. It goes vertically first when climbing, horizontally first when descending (the
