@@ -14,6 +14,8 @@ export interface ToolAnswer {
   text: string;
   /** the answer parsed; undefined for a refusal */
   data: any;
+  /** the pictures in the answer, as PNG files */
+  pictures: Buffer[];
 }
 
 export interface McpTest {
@@ -43,9 +45,10 @@ export async function startMcp(options: Partial<AppOptions> = {}): Promise<McpTe
     app, client, url,
     async call(name, args = {}) {
       const res = await client.callTool({ name, arguments: args });
-      const text = res.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+      const text = res.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
+      const pictures = res.content.flatMap((c) => (c.type === 'image' && c.mimeType === 'image/png' ? [Buffer.from(c.data, 'base64')] : []));
       const refused = res.isError === true;
-      return { refused, text, data: refused ? undefined : JSON.parse(text) };
+      return { refused, text, data: refused ? undefined : JSON.parse(text), pictures };
     },
     async api(method, path, payload) {
       const res = await app.inject({ method, url: path, payload });

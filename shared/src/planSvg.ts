@@ -4,11 +4,12 @@ import type { CablePoint, Device, Project } from './index.ts';
 import { CEIL_EPS, GRID, sectionColour, WALL_T } from './constants.ts';
 import { cleanPt, type Draft, type PlanView, type Snap } from './drawing.ts';
 import { markColour, type Ink } from './ink.ts';
-import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
+import { devRP, isCeil, polyCentroid, ptPos, ptRP, roomArea, roomName, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
-import { attrs, badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
+import { attrs, badge as badgeSvg, el, num, text, unresolvedDot, type TextStyle } from './svg.ts';
+import { boxAt, patched, Tags, textBox } from './tags.ts';
 import { partitionCrossings } from './obstacles.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
@@ -53,6 +54,8 @@ export interface PlanScene {
   litKey?: KeyRef | null;
   /** the objects a row of „Сметка“ lights: the other Кабели and устройства fade (§12 т. 9); absent or null for none */
   lit?: Set<string> | null;
+  /** the drawing is only looked at, as a picture for Claude: the Кабели and all else are named, clear of each other (`tags.ts`) */
+  tags?: boolean;
 }
 
 /** How a wall of each Материал is drawn: стоманобетон darker, гипсокартон dashed. */
@@ -73,6 +76,16 @@ export function renderPlan(sc: PlanScene): string {
   const toScreen = (x: number, y: number) => ({ x: view.ox + x * view.s, y: view.oy + y * view.s });
   const points = (pts: XY[]) => pts.map((p) => { const q = toScreen(p.x, p.y); return num(q.x) + ',' + num(q.y); }).join(' ');
   const out: string[] = [el('rect', { width: sc.W, height: sc.H, fill: C.paper })];
+  const tags = sc.tags ? new Tags() : null;
+  const label = (x: number, y: number, str: string, t: TextStyle) => {
+    tags?.taken.push(textBox(x, y, str, t));
+    out.push(tags ? patched(x, y, str, t, C) : text(x, y, str, t));
+  };
+  /** The name of what has the outline `pts`: at (x, y), or with `tags` where there is room in it. */
+  const areaLabel = (pts: XY[], x: number, y: number, str: string, t: TextStyle, mark?: Mark) => {
+    if (tags) tags.areas.push({ name: str, colour: t.fill, pts: pts.map((p) => toScreen(p.x, p.y)), badge: mark && ((bx, by) => badgeSvg(bx, by, mark.colour, mark.text, C)) });
+    else label(x, y, str, t);
+  };
   if (sc.showGrid) grid();
   const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: sc.markLabels?.get(id) ?? MARK_SIGN[m] }; };
   for (const r of S.layout.rooms) {
@@ -81,8 +94,13 @@ export function renderPlan(sc: PlanScene): string {
     out.push(el('polygon', { points: points(r.pts.map(([x, y]) => ({ x, y }))), fill: C.floor, 'fill-opacity': 0.75, ...outline }));
     if (!r.pts.length) continue;
     const c = polyCentroid(r.pts), p = toScreen(c.x, c.y);
-    if (view.s >= 30 && r.area) out.push(text(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' }));
-    if (view.s >= 30 && sc.showLabels && r.name.trim()) out.push(text(p.x, p.y - 14, r.name.trim(), { fill: C.fg, size: 12, family: C.font, align: 'center', base: 'middle' }));
+    if (tags) {
+      const pts = r.pts.map(([x, y]) => ({ x, y }));
+      areaLabel(pts, p.x, p.y, roomName(S, r) + ' · ' + fmt(r.area ?? roomArea(r)) + ' м²', { fill: C.fg, size: 12, family: C.font, align: 'center', base: 'middle' }, mark);
+      continue;
+    }
+    if (view.s >= 30 && r.area) label(p.x, p.y, fmt(r.area) + ' м²', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' });
+    if (view.s >= 30 && sc.showLabels && r.name.trim()) label(p.x, p.y - 14, r.name.trim(), { fill: C.fg, size: 12, family: C.font, align: 'center', base: 'middle' });
     if (mark) badge(p.x, p.y + 16, mark);
   }
   // zone 0 is under zone 1 in the plan, so the plan shows zones 2 and 1
@@ -104,7 +122,8 @@ export function renderPlan(sc: PlanScene): string {
     const a = toScreen(w.x1, w.y1), b = toScreen(w.x2, w.y2); const isSel = !!sel && sel.kind === 'wall' && sel.id === w.id;
     const lw = wallWidth(w.th, view.s), look = wallLook(w.material, C);
     out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: isSel ? C.acc : look.stroke, 'stroke-width': lw, 'stroke-linecap': look.dash ? 'butt' : 'square', 'stroke-dasharray': look.dash }));
-    if (view.s >= 30 && wallLen(w) > Math.max(0.45, 70 / view.s)) { // name and length beside the wall, upright
+    if (tags) tags.lines.push({ name: w.name + ' · ' + fmt(wallLen(w)) + ' м', colour: C.wall, lines: [[a, b]] });
+    else if (view.s >= 30 && wallLen(w) > Math.max(0.45, 70 / view.s)) { // name and length beside the wall, upright
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const ang = Math.atan2(b.y - a.y, b.x - a.x); const off = lw / 2 + 10;
       const px = m.x - Math.sin(ang) * off, py = m.y + Math.cos(ang) * off;
       let ra = ang; if (ra > Math.PI / 2 || ra < -Math.PI / 2) ra += Math.PI;
@@ -134,10 +153,12 @@ export function renderPlan(sc: PlanScene): string {
   for (const c of S.cables) {
     const color = byCircuit ? cableCircuitColour(S, c, C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
     faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
+    tags?.lines.push({ name: c.name || c.id, colour: color, lines: [c.points.map((p) => { const q = ptRP(S, p); return toScreen(q.x, q.y); })] });
   }
   for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   groups();
   if (fade) out.push('</g>');
+  if (tags) out.push(tags.render(sc.W, sc.H, C));
   const snap = sc.snap;
   if (sc.draft) draft(sc.draft, snap);
   if (snap && (!sc.byFinger || sc.draft)) snapMark(snap);
@@ -182,8 +203,8 @@ export function renderPlan(sc: PlanScene): string {
     for (const c of S.ceilings) {
       const isSel = !!sel && sel.kind === 'ceiling' && sel.id === c.id, mark = markOf(c.id), pts = c.pts.map(([x, y]) => ({ x, y }));
       out.push(el('polygon', { points: points(pts), fill: C.acc, 'fill-opacity': isSel ? 0.12 : 0.05, stroke: isSel ? C.acc : mark ? mark.colour : C.muted, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '12 4 2 4', 'data-ceiling': c.id }));
-      if (sc.showLabels && view.s >= 30) { const m = polyCentroid(c.pts), q = toScreen(m.x, m.y); out.push(text(q.x, q.y + 28, c.name + ' · ' + cm(c.h) + ' см', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
-      if (mark) { const m = polyCentroid(c.pts), q = toScreen(m.x, m.y); badge(q.x, q.y + 44, mark); }
+      if (sc.showLabels && view.s >= 30) { const m = polyCentroid(c.pts), q = toScreen(m.x, m.y); areaLabel(pts, q.x, q.y + 28, c.name + ' · ' + cm(c.h) + ' см', { fill: C.muted, size: 11, family: C.mono, align: 'center', base: 'middle' }, mark); }
+      if (mark && !tags) { const m = polyCentroid(c.pts), q = toScreen(m.x, m.y); badge(q.x, q.y + 44, mark); }
       if (isSel) pts.forEach((p) => handle(toScreen(p.x, p.y)));
     }
     for (const l of S.linings) {
@@ -193,19 +214,19 @@ export function renderPlan(sc: PlanScene): string {
     for (const z of S.zones) {
       const isSel = !!sel && sel.kind === 'zone' && sel.id === z.id, pts = zoneCorners(S, z); if (!pts.length) continue;
       out.push(el('polygon', { points: points(pts), fill: C.bad, 'fill-opacity': z.on === 'ceiling' ? 0.08 : 0.15, stroke: isSel ? C.acc : C.bad, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': z.on === 'ceiling' ? '7 5' : z.on === 'floor' ? '2 4' : undefined, 'data-zone-id': z.id }));
-      if (sc.showLabels && view.s >= 30 && z.on !== 'wall') { const q = toScreen((z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2); out.push(text(q.x, q.y, z.name, { fill: C.bad, size: 11, family: C.mono, align: 'center', base: 'middle' })); }
+      if (sc.showLabels && view.s >= 30 && z.on !== 'wall') { const q = toScreen((z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2); areaLabel(pts, q.x, q.y, z.name, { fill: C.bad, size: 11, family: C.mono, align: 'center', base: 'middle' }); }
     }
     for (const b of S.beams) {
       const isSel = !!sel && sel.kind === 'beam' && sel.id === b.id, mark = markOf(b.id);
       out.push(el('polygon', { points: points(beamCorners(b)), fill: C.wall, 'fill-opacity': 0.12, stroke: isSel ? C.acc : mark ? mark.colour : C.fg, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '8 4' }));
       const ax = beamAxis(b), m = toScreen((ax.x1 + ax.x2) / 2, (ax.y1 + ax.y2) / 2);
-      if (sc.showLabels && view.s >= 30) out.push(text(m.x, m.y, b.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'middle' }));
+      if (sc.showLabels && view.s >= 30) areaLabel(beamCorners(b), m.x, m.y, b.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'middle' });
       if (isSel) { handle(toScreen(b.x1, b.y1)); handle(toScreen(b.x2, b.y2)); }
     }
     for (const c of S.columns) {
       const isSel = !!sel && sel.kind === 'column' && sel.id === c.id, mark = markOf(c.id), corners = columnCorners(c);
       out.push(el('polygon', { points: points(corners), fill: C.wall, stroke: isSel ? C.acc : mark ? mark.colour : C.fg, 'stroke-width': isSel ? 2.5 : 1.5 }));
-      if (sc.showLabels && view.s >= 30) { const m = toScreen(c.x, c.y); out.push(text(m.x, m.y, c.name, { fill: C.dev, size: 10, family: C.mono, align: 'center', base: 'middle' })); }
+      if (sc.showLabels && view.s >= 30) { const m = toScreen(c.x, c.y); areaLabel(corners, m.x, m.y, c.name, { fill: tags ? C.fg : C.dev, size: 10, family: C.mono, align: 'center', base: 'middle' }); }
       if (isSel) corners.forEach((p) => handle(toScreen(p.x, p.y)));
     }
     for (const o of S.holes) {
@@ -213,6 +234,7 @@ export function renderPlan(sc: PlanScene): string {
       const r = Math.max(4, o.dia / 2 * view.s);
       if (isSel) out.push(el('circle', { cx: q.x, cy: q.y, r: r + 5, fill: C.acc, 'fill-opacity': 0.3 }));
       out.push(el('circle', { cx: q.x, cy: q.y, r, fill: C.paper, stroke: o.status === 'permitted' ? C.warn : C.fg, 'stroke-width': 2 }));
+      tags?.taken.push(boxAt(q.x, q.y, r + 2));
       const mark = markOf(o.id);
       if (mark) badge(q.x + r + 6, q.y - r - 6, mark);
     }
@@ -279,11 +301,12 @@ export function renderPlan(sc: PlanScene): string {
   }
 
   /** The badge of a Проверка: a dot in its colour with „!“, or „✓“ when accepted. */
-  function badge(x: number, y: number, m: Mark): void { out.push(badgeSvg(x, y, m.colour, m.text, C)); }
+  function badge(x: number, y: number, m: Mark): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, m.colour, m.text, C)); }
 
   /** A device as its symbol; wall devices are turned to face out of their wall. */
   function device(d: Device, isSel: boolean, mark?: Mark): void {
     const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
+    tags?.taken.push(boxAt(s.x, s.y, r * 1.3));
     let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
     const turned = d.type === 'panel' || d.type === 'frame' || d.type === 'outlet';
     out.push(`<g${attrs({ transform: `translate(${num(s.x)} ${num(s.y)}) rotate(${turned ? num(deg(ang)) : 0})` })}>`);
@@ -325,8 +348,8 @@ export function renderPlan(sc: PlanScene): string {
     }
     if (sc.dots?.has(d.id)) out.push(unresolvedDot(s.x - r * 1.2, s.y - r * 1.2, C.fg));
     if (view.s >= 35 && sc.showLabels) {
-      out.push(text(s.x, s.y + r + 4, d.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'top' }));
-      if (view.s >= 70 && d.wallId) out.push(text(s.x, s.y + r + 17, cm(p.z) + ' см', { fill: C.muted, size: 10, family: C.mono, align: 'center', base: 'top' }));
+      label(s.x, s.y + r + 4, d.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'top' });
+      if (view.s >= 70 && d.wallId) label(s.x, s.y + r + 17, cm(p.z) + ' см', { fill: C.muted, size: 10, family: C.mono, align: 'center', base: 'top' });
     }
   }
 

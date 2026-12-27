@@ -2,5 +2,6 @@
 import type { Tool } from '../tool.ts';
 import { getProject } from './getProject.ts';
 import { listProjects } from './listProjects.ts';
+import { renderView } from './renderView.ts';
 
-export const TOOLS: readonly Tool[] = [listProjects, getProject];
+export const TOOLS: readonly Tool[] = [listProjects, getProject, renderView];

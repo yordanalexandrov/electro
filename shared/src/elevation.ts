@@ -11,7 +11,8 @@ import { deviceLines, snapToBelts, wallZones } from './belts.ts';
 import { CEIL_EPS, GRID, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, wallPtLabel } from './geometry.ts';
 import { cleanPt, type Draft, type PlaceSnap, type PlanView, type Snap } from './drawing.ts';
-import { badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
+import { badge as badgeSvg, el, num, text, unresolvedDot, type TextStyle } from './svg.ts';
+import { boxAt, patched, Tags, textBox } from './tags.ts';
 import { markColour, type Ink } from './ink.ts';
 import { clamp, cm, fmt, inPoly } from './util.ts';
 import { MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
@@ -433,6 +434,8 @@ export interface ElevScene {
   belts?: boolean;
   /** the length of the wall under it and the heights of the ceiling and floor beside it; on unless false */
   measures?: boolean;
+  /** the drawing is only looked at, as a picture for Claude: the Кабели are named, clear of the rest (`tags.ts`) */
+  tags?: boolean;
   /** in „Конструкция“ the Кабели and the устройства fade (§8 т. 2), in „Осветление“ what is not lighting (§7 т. 4) */
   mode?: Mode;
 }
@@ -443,6 +446,11 @@ export function renderElevation(sc: ElevScene): string {
   const f = frameOf(S, sc.wallId, sc.side); if (!f) return out.join('');
   const X = (u: number) => view.ox + u * view.s, Y = (z: number) => view.oy + (f.H - z) * view.s;
   const points = (pts: UZ[]) => pts.map((p) => num(X(p.u)) + ',' + num(Y(p.z))).join(' ');
+  const tags = sc.tags ? new Tags() : null;
+  const label = (x: number, y: number, str: string, t: TextStyle) => {
+    tags?.taken.push(textBox(x, y, str, t));
+    out.push(tags ? patched(x, y, str, t, C) : text(x, y, str, t));
+  };
   const small = { fill: C.muted, size: 10, family: C.mono } as const;
   if (sc.showGrid) {
     for (let z = 0.5; z < f.H - 1e-6; z += 0.5) out.push(el('line', { x1: X(0), y1: Y(z), x2: X(f.L), y2: Y(z), stroke: C.gm, 'stroke-width': 1 }));
@@ -464,7 +472,7 @@ export function renderElevation(sc: ElevScene): string {
   const box = (b: FaceBox, id: string, kind: 'beam' | 'column', name: string) => {
     const isSel = !!sel && sel.kind === kind && sel.id === id;
     out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.wall, 'fill-opacity': kind === 'column' ? 0.45 : 0.2, stroke: isSel ? C.acc : C.fg, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': kind === 'beam' ? '8 4' : undefined, 'data-k': id }));
-    if (sc.showLabels) out.push(text(X((b.u0 + b.u1) / 2), Y(b.z1) + 4, name, { ...small, align: 'center', base: 'top' }));
+    if (sc.showLabels) label(X((b.u0 + b.u1) / 2), Y(b.z1) + 4, name, { ...small, align: 'center', base: 'top' });
   };
   // the Обшивки in front of this face and its Забранени зони, with the handles of the selected one (§8 т. 4)
   const fcav = faceCavities(S, f);
@@ -476,22 +484,23 @@ export function renderElevation(sc: ElevScene): string {
   for (const b of fcav.linings) {
     const isSel = !!sel && sel.kind === 'lining' && sel.id === b.l.id;
     out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.muted, 'fill-opacity': b.l.insulation ? 0.3 : 0.15, stroke: isSel ? C.acc : C.muted, 'stroke-width': isSel ? 2.5 : 1.5, 'stroke-dasharray': '10 3 2 3', 'data-k': b.l.id }));
-    if (sc.showLabels) out.push(text(X(b.u0) + 4, Y(b.z0) - 4, b.l.name + (b.l.insulation ? ' · вата' : ''), { ...small, align: 'left', base: 'bottom' }));
+    if (sc.showLabels) label(X(b.u0) + 4, Y(b.z0) - 4, b.l.name + (b.l.insulation ? ' · вата' : ''), { ...small, align: 'left', base: 'bottom' });
     if (isSel) edgeHandles(b, true);
   }
   for (const b of fcav.zones) {
     const isSel = !!sel && sel.kind === 'zone' && sel.id === b.z.id;
     out.push(el('rect', { x: X(b.u0), y: Y(b.z1), width: (b.u1 - b.u0) * view.s, height: (b.z1 - b.z0) * view.s, fill: C.bad, 'fill-opacity': 0.15, stroke: isSel ? C.acc : C.bad, 'stroke-width': isSel ? 2.5 : 1.5, 'data-k': b.z.id }));
-    if (sc.showLabels) out.push(text(X((b.u0 + b.u1) / 2), Y((b.z0 + b.z1) / 2), b.z.name, { fill: C.bad, size: 10, family: C.mono, align: 'center', base: 'middle' }));
+    if (sc.showLabels) label(X((b.u0 + b.u1) / 2), Y((b.z0 + b.z1) / 2), b.z.name, { fill: C.bad, size: 10, family: C.mono, align: 'center', base: 'middle' });
     if (isSel) edgeHandles(b, false);
   }
   for (const c of fs.columns) box(c, c.c.id, 'column', c.c.name);
   for (const b of fs.beams) box(b, b.b.id, 'beam', b.b.name);
   for (const p of [...faceHoles(S, f), ...fs.holes]) {
     const isSel = !!sel && sel.kind === 'hole' && sel.id === p.o.id, r = Math.max(4, p.o.dia / 2 * view.s);
+    tags?.taken.push(boxAt(X(p.u), Y(p.z), r + 2));
     if (isSel) out.push(el('circle', { cx: X(p.u), cy: Y(p.z), r: r + 5, fill: C.acc, 'fill-opacity': 0.3 }));
     out.push(el('circle', { cx: X(p.u), cy: Y(p.z), r, fill: C.paper, stroke: p.o.status === 'permitted' ? C.warn : C.fg, 'stroke-width': 2 }));
-    if (sc.showLabels) out.push(text(X(p.u) + r + 3, Y(p.z), p.o.name, { ...small, align: 'left', base: 'middle' }));
+    if (sc.showLabels) label(X(p.u) + r + 3, Y(p.z), p.o.name, { ...small, align: 'left', base: 'middle' });
     const mark = sc.marks?.get(p.o.id);
     if (mark) badge(X(p.u) - r - 6, Y(p.z) - r - 6, mark, p.o.id);
   }
@@ -504,6 +513,7 @@ export function renderElevation(sc: ElevScene): string {
   // what is on the other face shows faintly, as seen through the wall
   for (const o of faceDevices(S, f)) faded(!lightingDevice(o.d), () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
   if (fade) out.push('</g>');
+  if (tags) out.push(tags.render(sc.W, sc.H, C));
   if (sc.draft?.type === 'beam' && sc.snap?.x != null) {
     // the Греда being drawn along the face, as deep as a new one hangs
     const along = (p: { x: number; y: number }) => uOf(f, clamp(((p.x - f.wall.x1) * (f.wall.x2 - f.wall.x1) + (p.y - f.wall.y1) * (f.wall.y2 - f.wall.y1)) / (f.L * f.L || 1), 0, 1));
@@ -525,9 +535,13 @@ export function renderElevation(sc: ElevScene): string {
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
-  function badge(x: number, y: number, m: CheckMark, id: string): void { out.push(badgeSvg(x, y, markColour(m, C), sc.markLabels?.get(id) ?? MARK_SIGN[m], C)); }
+  function badge(x: number, y: number, m: CheckMark, id: string): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, markColour(m, C), sc.markLabels?.get(id) ?? MARK_SIGN[m], C)); }
   function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark, dashed = false): void {
     const fc = faceCable(S, f!, pts);
+    if (tags && id) {
+      const lines = [...fc.runs, ...fc.stubs];
+      tags.lines.push({ name: S.cables.find((c) => c.id === id)?.name || id, colour: color, faint: lines.every((r) => r.back), lines: lines.map((r) => r.pts.map((p) => ({ x: X(p.u), y: Y(p.z) }))) });
+    }
     for (const r of fc.runs) {
       const faint = r.back ? BACK_OPACITY : undefined;
       if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': 0.4 }));
@@ -543,6 +557,7 @@ export function renderElevation(sc: ElevScene): string {
   }
   function device(d: Device, at: FacePt, isSel: boolean, mark?: CheckMark): void {
     const x = X(at.u), y = Y(at.z), z = at.z;
+    tags?.taken.push(boxAt(x, y, 13));
     if (at.back) out.push(`<g opacity="${BACK_OPACITY}" stroke-dasharray="${BACK_DASH}">`);
     const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.5 };
     if (isSel) out.push(el('circle', { cx: x, cy: y, r: 13, fill: C.acc, 'fill-opacity': 0.3 }));
@@ -555,8 +570,8 @@ export function renderElevation(sc: ElevScene): string {
     if (sc.dots?.has(d.id)) out.push(unresolvedDot(x - ring * 0.75, y - ring * 0.75, C.fg));
     if (sc.showLabels) {
       const below = mark ? ring + 3 : d.type === 'panel' ? 14 : 8;
-      out.push(text(x, y + below, d.name, { fill: C.fg, size: 10, family: C.mono, align: 'center', base: 'top' }));
-      out.push(text(x, y + below + 12, cm(z) + ' см', { ...small, align: 'center', base: 'top' }));
+      label(x, y + below, d.name, { fill: C.fg, size: 10, family: C.mono, align: 'center', base: 'top' });
+      label(x, y + below + 12, cm(z) + ' см', { ...small, align: 'center', base: 'top' });
     }
     if (at.back) out.push('</g>');
   }
