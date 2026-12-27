@@ -9,7 +9,7 @@ import { clipBlock, faceBlocks, throughBlocks, type FaceBlock } from './faceBloc
 import { cableLength, ceilH, wallLen } from './geometry.ts';
 import { crossingCheck, crossingVariants, MARGIN, obstacleName, onFace, segmentCrossings, type Crossing } from './obstacles.ts';
 import { outlineOf, type Outline } from './outline.ts';
-import { layRoute } from './route.ts';
+import { BESIDE, layRoute } from './route.ts';
 import { cableSegments } from './segments.ts';
 import { unresolvedValues, withValues } from './unresolved.ts';
 import { checkReport, validate, type CheckRow } from './validate.ts';
@@ -45,10 +45,21 @@ export type Cleared =
 
 /** The most ways gone on with, and the most tried against the Проверки. */
 const MAX_WAYS = 500, MAX_JUDGED = 40;
+/** How many times a way may pass the same obstacle: one that keeps coming back to it leads nowhere. */
+const MAX_SAME = 3;
 /** A way under a Греда on a wall is looked at only after every one through an Отвор. */
 const UNDER = 1000;
 
-interface State { points: CablePoint[]; passed: Passed[]; /** the crossings of Греди on the ceiling that follow the surface */ over: Set<string>; extra: number; under: number }
+/** A Трасе looked at in the search: the asked one with some of its obstacles passed. */
+interface Attempt {
+  points: CablePoint[]; passed: Passed[];
+  /** the crossings of Греди on the ceiling that follow the surface, and how much longer that makes it, m */
+  over: ReadonlySet<string>; extra: number;
+  /** how many Греди on a wall it goes under */
+  under: number;
+  /** the whole Кабел, m, and what the search goes by: the lowest first */
+  length: number; rank: number;
+}
 
 const overKey = (c: Crossing) => `${c.id} ${c.at.x.toFixed(2)} ${c.at.y.toFixed(2)}`;
 const uz = (P: Project, p: CablePoint) => { const o = onWall(P, p)!; return { u: o.t * wallLen(o.wall), z: o.z }; };
@@ -86,9 +97,10 @@ function obstaclesOf(P: Project, points: CablePoint[], segments: CableSegment[],
 export const cableObstacles = (P: Project, c: Cable, i: number): Obstacle[] =>
   obstaclesOf(P, c.points, cableSegments(c), i, new Set()).filter((o) => !(o.kind === 'beam' && o.crossing));
 
-/** The ways past the obstacle: the points put in the участък, or `over` its surface. */
-function waysPast(P: Project, points: CablePoint[], o: Obstacle, outline: Outline): { label: string; insert: CablePoint[]; over?: boolean; under?: boolean }[] {
-  const a = points[o.i]!, b = points[o.i + 1]!, out: ReturnType<typeof waysPast> = [];
+/** A way past an obstacle: the points put in the участък; `over` the surface of a Греда on the ceiling or `under` one on a wall. */
+interface Way { label: string; insert: CablePoint[]; over?: boolean; under?: boolean }
+function waysPast(P: Project, points: CablePoint[], o: Obstacle, outline: Outline): Way[] {
+  const a = points[o.i]!, b = points[o.i + 1]!, out: Way[] = [];
   if (o.kind === 'opening') return out;
   if (o.crossing) {
     for (const v of crossingVariants(P, { name: '', points, segments: [] }, o.i, o.crossing)) {
@@ -99,7 +111,7 @@ function waysPast(P: Project, points: CablePoint[], o: Obstacle, outline: Outlin
   }
   const block = o.block, on = block && !o.through ? { A: uz(P, a), B: uz(P, b) } : null;
   /** the run comes from one side of the block on the wall and goes on past the other */
-  const past = on && Math.max(on.A.u, on.B.u) >= block!.u1 + 0.012 && Math.min(on.A.u, on.B.u) <= block!.u0 - 0.012;
+  const past = on && Math.max(on.A.u, on.B.u) >= block!.u1 + BESIDE && Math.min(on.A.u, on.B.u) <= block!.u0 - BESIDE;
   if (!block || o.through || past) {
     for (const h of P.holes) {
       if (h.hostId !== o.id) continue;
@@ -113,7 +125,7 @@ function waysPast(P: Project, points: CablePoint[], o: Obstacle, outline: Outlin
     const at = (u: number, z: number, side: 1 | -1): CablePoint => ({ kind: 'wall', wallId: fa.wall.id, t: u / L, z, side });
     if (o.through) out.push({ label: 'обход под нея', insert: [at(fa.t * L, low, fa.side), at(fb.t * L, low, fb.side)], under: true });
     else {
-      const { A, B } = on!, us = A.u < B.u ? [block.u0 - 0.012, block.u1 + 0.012] : [block.u1 + 0.012, block.u0 - 0.012];
+      const { A, B } = on!, us = A.u < B.u ? [block.u0 - BESIDE, block.u1 + BESIDE] : [block.u1 + BESIDE, block.u0 - BESIDE];
       const z = (u: number) => A.z + (B.z - A.z) * (u - A.u) / (B.u - A.u);
       out.push({ label: 'обход под нея', insert: [at(us[0]!, z(us[0]!), fa.side), at(us[0]!, low, fa.side), at(us[1]!, low, fa.side), at(us[1]!, z(us[1]!), fa.side)], under: true });
     }
@@ -121,55 +133,85 @@ function waysPast(P: Project, points: CablePoint[], o: Obstacle, outline: Outlin
   return out;
 }
 
-export function clearRoute(P: Project, points: CablePoint[], draft: Draft): Cleared {
-  const outline = outlineOf(P), drillAll = Object.fromEntries(P.beams.map((b) => [b.id, 1]));
-  /** the length with the Греди gone straight through, so that no way past them makes it shorter */
-  const straightOf = (pts: CablePoint[]) => cableLength(P, { name: '', points: pts, segments: pts.slice(1).map(() => ({ drill: drillAll })) }).value;
-  const next = (s: State) => { const segs = draft.segments(s.points); for (let i = 0; i < s.points.length - 1; i++) { const o = obstaclesOf(P, s.points, segs, i, s.over); if (o.length) return o.find((x) => x.kind === 'opening') ?? o[0]!; } return null; };
-  const segments = draft.segments(points), first = points.slice(1).flatMap((_, i) => obstaclesOf(P, points, segments, i, new Set()));
-  if (!first.length) return { ok: true, points, passed: [] };
-  const all = first.filter((o, k) => first.findIndex((x) => x.id === o.id) === k), inside = first.find((o) => o.block?.along && !o.through) ?? null;
-  const refuse = (obstacle: Obstacle, tried: Tried[]): Cleared => ({
-    ok: false, points, obstacle, tried: tried.sort((a, b) => a.length - b.length), straight: straightOf(points), all, inside,
-    hosts: obstacle.kind === 'opening' ? [] : all.filter((o) => ['beam', 'column', 'wall'].includes(o.kind) && o.id !== inside?.id),
-  });
-  // a врата or a прозорец is never gone round: which way to take is Claude's to say
-  const opening = first.find((o) => o.kind === 'opening');
-  if (opening) return refuse(opening, []);
+/** The length with the Греди gone straight through, so that no way past them makes it shorter. */
+function straightLength(P: Project, points: CablePoint[]): number {
+  const drill = Object.fromEntries(P.beams.map((b) => [b.id, 1]));
+  return cableLength(P, { name: '', points, segments: points.slice(1).map(() => ({ drill })) }).value;
+}
 
-  const isFresh = freshFindings(draft.project(points)), tried: Tried[] = [], queue: State[] = [{ points, passed: [], over: new Set(), extra: 0, under: 0 }];
-  const rank = (s: State) => straightOf(s.points) + s.extra + s.under * UNDER;
-  const ranks = new Map<State, number>([[queue[0]!, rank(queue[0]!)]]);
-  let fallback: State | null = null;
-  for (let n = 0, judged = 0; queue.length && n < MAX_WAYS && judged < MAX_JUDGED; n++) {
-    queue.sort((a, b) => ranks.get(a)! - ranks.get(b)!);
-    const s = queue.shift()!, length = straightOf(s.points) + s.extra, o = next(s);
-    if (o) {
-      const ways = waysPast(P, s.points, o, outline);
-      if (!ways.length) tried.push({ ways: s.passed, length, why: { obstacle: o, points: s.points } });
-      for (const w of ways) {
-        const beam = w.over ? P.beams.find((x) => x.id === o.id)! : null;
-        const to: State = {
-          points: [...s.points.slice(0, o.i + 1), ...w.insert, ...s.points.slice(o.i + 1)], passed: [...s.passed, { obstacle: { kind: o.kind, id: o.id }, label: w.label }],
-          over: beam ? new Set([...s.over, overKey(o.crossing!)]) : s.over, extra: s.extra + (beam ? 2 * beam.depth : 0), under: s.under + (w.under ? 1 : 0),
-        };
-        // a way that keeps coming back to the same obstacle leads nowhere
-        if (to.passed.filter((x) => x.obstacle.id === o.id).length > 3) continue;
-        ranks.set(to, rank(to)); queue.push(to);
-      }
+function attemptOf(P: Project, a: Omit<Attempt, 'length' | 'rank'>): Attempt {
+  const length = straightLength(P, a.points) + a.extra;
+  return { ...a, length, rank: length + a.under * UNDER };
+}
+
+/** The first obstacle still in the way, a врата or a прозорец before the others of its участък; null when it is clear. */
+function nextObstacle(P: Project, { points, over }: Attempt, draft: Draft): Obstacle | null {
+  const segments = draft.segments(points);
+  for (let i = 0; i < points.length - 1; i++) {
+    const here = obstaclesOf(P, points, segments, i, over);
+    if (here.length) return here.find((o) => o.kind === 'opening') ?? here[0]!;
+  }
+  return null;
+}
+
+/** The attempt gone on with past the obstacle, in each of the ways there are; not one that keeps coming back to it. */
+function goPast(P: Project, from: Attempt, o: Obstacle, ways: readonly Way[]): Attempt[] {
+  if (from.passed.filter((x) => x.obstacle.id === o.id).length >= MAX_SAME) return [];
+  return ways.map((way) => attemptOf(P, {
+    points: [...from.points.slice(0, o.i + 1), ...way.insert, ...from.points.slice(o.i + 1)],
+    passed: [...from.passed, { obstacle: { kind: o.kind, id: o.id }, label: way.label }],
+    over: way.over ? new Set([...from.over, overKey(o.crossing!)]) : from.over,
+    extra: from.extra + (way.over ? 2 * P.beams.find((b) => b.id === o.id)!.depth : 0),
+    under: from.under + (way.under ? 1 : 0),
+  }));
+}
+
+/** The shortest way past everything that brings no new finding, else one with only new Предупреждения; null when there is none. */
+function findWay(P: Project, asked: CablePoint[], draft: Draft): { found: Attempt | null; tried: Tried[] } {
+  const outline = outlineOf(P), newFindings = freshFindings(draft.project(asked)), tried: Tried[] = [];
+  const queue = [attemptOf(P, { points: asked, passed: [], over: new Set(), extra: 0, under: 0 })];
+  let withWarnings: Attempt | null = null;
+  for (let looked = 0, judged = 0; queue.length && looked < MAX_WAYS && judged < MAX_JUDGED; looked++) {
+    queue.sort((a, b) => a.rank - b.rank);
+    const attempt = queue.shift()!, { points, passed, length } = attempt, obstacle = nextObstacle(P, attempt, draft);
+    if (obstacle) {
+      const ways = waysPast(P, points, obstacle, outline);
+      if (!ways.length) tried.push({ ways: passed, length, why: { obstacle, points } });
+      queue.push(...goPast(P, attempt, obstacle, ways));
       continue;
     }
-    if (s.points.length === points.length) return { ok: true, points, passed: s.passed };
+    // it only follows the surface of Греди: the Кабел is as asked, and so are its Проверки
+    if (points.length === asked.length) return { found: attempt, tried };
     judged++;
-    const fresh = isFresh(draft.project(s.points));
-    if (!fresh.length) return { ok: true, points: s.points, passed: s.passed };
-    const errors = fresh.filter((x) => x.check.level === 'error' && !x.unresolved);
-    // only new Предупреждения: taken when nothing better is found, but not under a Греда that has no Отвор
-    if (!errors.length && !s.under) { fallback ??= s; continue; }
-    tried.push({ ways: s.passed, length, why: { findings: errors.length ? errors : fresh } });
+    const findings = newFindings(draft.project(points));
+    if (!findings.length) return { found: attempt, tried };
+    const errors = findings.filter((x) => x.check.level === 'error' && !x.unresolved);
+    // under a Греда that has no Отвор not even new Предупреждения are taken
+    if (!errors.length && !attempt.under) withWarnings ??= attempt;
+    else tried.push({ ways: passed, length, why: { findings: errors.length ? errors : findings } });
   }
-  if (fallback) return { ok: true, points: fallback.points, passed: fallback.passed };
-  return refuse(first.find((o) => tried.some((t) => 'obstacle' in t.why && t.why.obstacle.id === o.id)) ?? first.find((o) => !(o.crossing && o.kind === 'beam')) ?? first[0]!, tried);
+  return { found: withWarnings, tried };
+}
+
+/** The points of the Трасе with what is in it passed the shortest way, or why that cannot be. */
+export function clearRoute(P: Project, points: CablePoint[], draft: Draft): Cleared {
+  const segments = draft.segments(points), obstacles = points.slice(1).flatMap((_, i) => obstaclesOf(P, points, segments, i, new Set()));
+  if (!obstacles.length) return { ok: true, points, passed: [] };
+  // a врата or a прозорец is never gone round: which way to take is Claude's to say
+  const opening = obstacles.find((o) => o.kind === 'opening');
+  if (opening) return refusal(P, points, obstacles, opening, []);
+  const { found, tried } = findWay(P, points, draft);
+  if (found) return { ok: true, points: found.points, passed: found.passed };
+  const stopped = obstacles.find((o) => tried.some((t) => 'obstacle' in t.why && t.why.obstacle.id === o.id));
+  return refusal(P, points, obstacles, stopped ?? obstacles.find((o) => !(o.crossing && o.kind === 'beam')) ?? obstacles[0]!, tried);
+}
+
+function refusal(P: Project, points: CablePoint[], obstacles: Obstacle[], obstacle: Obstacle, tried: Tried[]): Cleared {
+  const all = obstacles.filter((o, k) => obstacles.findIndex((x) => x.id === o.id) === k), inside = obstacles.find((o) => o.block?.along && !o.through) ?? null;
+  return {
+    ok: false, points, obstacle, all, inside, tried: tried.sort((a, b) => a.length - b.length), straight: straightLength(P, points),
+    hosts: obstacle.kind === 'opening' ? [] : all.filter((o) => ['beam', 'column', 'wall'].includes(o.kind) && o.id !== inside?.id),
+  };
 }
 
 const keyOf = (check: string, sel: { id: string } | null, name: string, detail = '') => `${check} ${sel?.id ?? name}${check === 'К7' ? ' ' + detail : ''}`;

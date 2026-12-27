@@ -56,7 +56,5 @@ function documentsById(P: Project): Map<string, unknown> {
   return new Map(all.flatMap((o) => (typeof o?.id === 'string' ? [[o.id, o]] : [])));
 }
 
-function reviewRow({ key, group, check, row }: CheckLine): ReviewRow {
-  const object = row.обект as { име: string } | null, detail = row.стойност as string | undefined;
-  return { key, group, check, title: check && checkById(check)!.title, name: object && object.име, detail: detail ?? null };
-}
+const reviewRow = ({ key, group, check, name, detail }: CheckLine): ReviewRow =>
+  ({ key, group, check, title: check && checkById(check)!.title, name, detail });

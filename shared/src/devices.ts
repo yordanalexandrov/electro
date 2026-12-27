@@ -1,23 +1,22 @@
-// Placing, moving and deleting devices (spec #27, §7), and a new Уред on a Крайна точка: one set of rules for what
+// Placing, changing, moving and deleting devices (spec #27, §7), and a new Уред on a Крайна точка and its values: one set of rules for what
 // is done by hand and what Claude does (spec #140). They change the Project they are given.
-import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, Project } from './index.ts';
+import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, Project, Unresolved } from './index.ts';
 import { applianceTemplate, connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { lampIp } from './bathZones.ts';
-import { freshId, removePanel, retireId } from './boards.ts';
+import { removePanel } from './boards.ts';
 import { removeCable } from './cables.ts';
 import { TOP_BAND, TYPES } from './constants.ts';
 import type { Placement } from './drawing.ts';
 import { frameFromTemplate, frameTemplate, type FrameTemplateId } from './frames.ts';
 import { ceilH, deviceRoom } from './geometry.ts';
+import { freshId, nextName, retireId } from './ids.ts';
 import { pruneGroups } from './lighting.ts';
 import { dropPoints } from './segments.ts';
+import { resolveValue, setUnresolved } from './unresolved.ts';
 import { clamp } from './util.ts';
 
 /** What a new device is made from: its kind, and the template of a Рамка or of the Уред of a Извод за кабел (null for none). */
 export type NewDevice = { type: 'panel' | 'box' | 'light' } | { type: 'frame'; template: FrameTemplateId } | { type: 'outlet'; template: ApplianceTemplate | null };
-
-/** The next name counted in `seq[kind]`: „К3“. */
-export function nextName(P: Project, kind: string, short: string): string { P.seq[kind] = (P.seq[kind] || 0) + 1; return short + P.seq[kind]; }
 
 /**
  * The height of a new device on a wall by default (§7 т. 2): a Рамка and a Извод за кабел from the template, a
@@ -74,6 +73,47 @@ export function addAppliance(P: Project, ep: Endpoint, tpl: ApplianceTemplate): 
   const a = newAppliance(P, tpl);
   connectAppliance(P, ep, a.id);
   return a;
+}
+
+export interface ApplianceChange {
+  /** empty for the one of its template */
+  name?: string;
+  /** W; it is then no longer a Нерешена стойност */
+  power?: number;
+  /** leaves the power a Нерешена стойност */
+  unresolved?: Unresolved;
+}
+/** Changes the Уред; what is not named stays. */
+export function changeAppliance(P: Project, a: Appliance, x: ApplianceChange): void {
+  const power = { owner: 'appliance', id: a.id, field: 'power' } as const;
+  if (x.name !== undefined) a.name = x.name.trim() || applianceTemplate(a.template).label;
+  if (x.power !== undefined) resolveValue(P, power, x.power);
+  if (x.unresolved) setUnresolved(P, power, x.unresolved);
+}
+
+export interface DeviceChange {
+  name?: string;
+  /** of one on a wall: the height, m, the place along the wall and the face */
+  z?: number; t?: number; side?: number;
+  /** of a Рамка, a лампа and a Извод за кабел */
+  ip?: string;
+  /** of a лампа, W */
+  power?: number;
+  /** of a кутия: with a ревизионен отвор */
+  access?: boolean;
+  /** of a Рамка */
+  orient?: Frame['orient'];
+}
+/** Changes the properties of a device. What is not named stays, and so does what a device of its kind does not have. */
+export function changeDevice(d: Device, x: DeviceChange): void {
+  if (x.name !== undefined) d.name = x.name;
+  if (d.wallId && x.z !== undefined) d.z = x.z;
+  if (d.wallId && x.t !== undefined) d.t = x.t;
+  if (d.wallId && x.side !== undefined) d.side = x.side;
+  if (x.ip !== undefined && (d.type === 'frame' || d.type === 'light' || d.type === 'outlet')) d.ip = x.ip;
+  if (x.power !== undefined && d.type === 'light') d.power = x.power;
+  if (x.access !== undefined && d.type === 'box') d.access = x.access;
+  if (x.orient !== undefined && d.type === 'frame') d.orient = x.orient;
 }
 
 /**

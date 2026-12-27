@@ -2,7 +2,8 @@
 import type { CablePoint, Project } from '@electro/shared';
 import { obstacleText, type Cleared, type Obstacle, type Passed, type Tried } from '@electro/shared/detour.ts';
 import { wallById, wallLen } from '@electro/shared/geometry.ts';
-import { m, pointText } from './places.ts';
+import { fmt as m } from '@electro/shared/util.ts';
+import { pointText } from './places.ts';
 
 /** The most ways a refusal names. */
 const MAX_TRIED = 8;
@@ -50,6 +51,6 @@ export function blockedText(P: Project, x: Extract<Cleared, { ok: false }>): str
     out.push(`- през нов Отвор в ${obstacleText(P, h)}: направо Кабелът е ${m(straight)} m; ${has ? 'сегашните Отвори в нея не вършат работа тук' : 'сега там няма Отвор'}. Може да се направи Отвор, но само ако потребителят каже: попитай го.`);
   }
   if (inside) out.push(`${obstacleText(P, inside)} е по дължината на стената: води Кабела по тавана пред нея или по-ниско по стената и слизай право при устройството.`);
-  out.push('Може да избереш и друг път с други места във via.');
+  out.push('Може да избереш и друго Трасе с други места във via.');
   return out.join('\n');
 }

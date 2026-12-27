@@ -1,8 +1,7 @@
 // A new Отвор in the Project, made by hand or by Claude (#149): one way to add it, разрешен only with a reason,
 // and where it does not fit. Pure functions of the Project. Where it goes in its host is `newHole` (structure.ts).
-import type { Hole, Project } from './index.ts';
-import { freshId } from './boards.ts';
-import { nextName } from './devices.ts';
+import type { Beam, Column, Hole, HoleHost, Project, Wall } from './index.ts';
+import { freshId, nextName } from './ids.ts';
 import { wallById, wallLen } from './geometry.ts';
 import { beamAxis, holePos, newHole, type HoleAt } from './structure.ts';
 
@@ -20,6 +19,14 @@ export function addHole(P: Project, at: HoleAt, x: number, y: number, z: number 
   P.holes.push(hole);
   return hole;
 }
+
+/** The Греда, Колона or wall (a gone one too) an Отвор is in; undefined when it is not there. */
+export function holeHost(P: Project, { host, hostId }: HoleAt): Beam | Column | Wall | undefined {
+  if (host === 'beam') return P.beams.find((x) => x.id === hostId);
+  return host === 'column' ? P.columns.find((x) => x.id === hostId) : wallById(P, hostId);
+}
+/** Which of the three has the id; null for none. */
+export const hostKind = (P: Project, hostId: string): HoleHost | null => (['beam', 'column', 'wall'] as const).find((host) => holeHost(P, { host, hostId })) ?? null;
 
 /** What an Отвор can be in: how long it is, m, and between which heights. */
 export function holeHostSpan(P: Project, { host, hostId }: HoleAt): { length: number; z0: number; z1: number } | null {

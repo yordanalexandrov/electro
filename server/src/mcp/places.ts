@@ -5,6 +5,7 @@ import type { Placement } from '@electro/shared/drawing.ts';
 import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen, wallPt } from '@electro/shared/geometry.ts';
 import { outlineOf } from '@electro/shared/outline.ts';
 import { wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import { fmt as m } from '@electro/shared/util.ts';
 import { z } from 'zod';
 import { describeHole } from './describe.ts';
 import { findObject, objectsOf } from './objects.ts';
@@ -27,8 +28,8 @@ export const placeInput = z.union([
 ]);
 export type Place = z.output<typeof placeInput>;
 
-/** A number as the answers write it: „2,40“. */
-export const m = (v: number) => v.toFixed(2).replace('.', ',');
+/** A place of the Plan as Claude gives it: „[2.40, 1.05]“. */
+export const xyText = (x: number, y: number) => `[${x.toFixed(2)}, ${y.toFixed(2)}]`;
 /** How far past the drawn edge of a Стая a point is still on its face, m. */
 const FACE_TOL = 0.3;
 
@@ -85,7 +86,7 @@ function faceAt(P: Project, w: Wall, { along, room, side }: { along: number; roo
 export function pointText(P: Project, p: CablePoint): string {
   if (p.kind === 'device') return devById(P, p.deviceId)?.name ?? '?';
   if (p.kind === 'hole') return `Отвор ${holeById(P, p.holeId)?.name ?? '?'}`;
-  if (p.kind !== 'wall') return `${p.kind === 'floor' ? 'под' : 'таван'} [${p.x.toFixed(2)}, ${p.y.toFixed(2)}]`;
+  if (p.kind !== 'wall') return `${p.kind === 'floor' ? 'под' : 'таван'} ${xyText(p.x, p.y)}`;
   const w = wallById(P, p.wallId); if (!w) return 'стена ?';
   const r = deviceRoom(P, p);
   return `стена ${w.name} при ${m(p.t * wallLen(w))} m, височина ${m(ptPos(P, p).z)} m, ${r ? `към ${roomName(P, r)}` : `лице ${p.side ?? 1}`}`;

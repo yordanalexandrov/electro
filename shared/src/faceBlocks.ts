@@ -9,7 +9,7 @@ import { beamAxis } from './structure.ts';
 /** How far the end of a Греда or a wall may be from the face it stands against, m. */
 export const JOIN_GAP = 0.05;
 /** How far off the face something has to stand to be in the way of a run on it, m. */
-const PROUD = 0.012;
+export const PROUD = 0.012;
 
 export interface FaceBlock {
   kind: 'beam' | 'wall' | 'opening'; id: string;

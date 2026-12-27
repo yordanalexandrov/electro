@@ -1,6 +1,5 @@
 // A Project as the tools take and name it, itself or with its Предложена промяна. The Изтрити are not there for them, and reading is not an
 // opening, so when the user last opened the Project stays as the app left it.
-import type { Project } from '@electro/shared';
 import { z } from 'zod';
 import type { ClaudeProjects, LiveProject, ReadByClaude, Refusal, Result, Shown, State } from '../projects.ts';
 import { resolve } from './resolve.ts';

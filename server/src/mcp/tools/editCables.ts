@@ -11,6 +11,7 @@ import { describeCable, round } from '../describe.ts';
 import { blockedText, passedText } from '../detours.ts';
 import { findObject, objectsOf } from '../objects.ts';
 import { placeInput, placePoint, pointText, problemText, type Place } from '../places.ts';
+import { Refusals } from '../refusals.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
 
@@ -54,7 +55,7 @@ export const editCables = defineTool({
     + 'Сървърът добавя ъглите: на същата стена, между стени, които се допират, и до тавана или пода. Участък, който не лежи на стена, таван или под, се отказва. '
     + 'През тухлена стена или гипсокартон се минава по тавана или с две точки една срещу друга: същото място и височина, по една на всяко лице. '
     + 'Записва се всичко или нищо. Връща Трасетата, дължините с разликата и какво е ново и отпаднало от Проверките. '
-    + 'Пътят не се търси сам, но при Греда, Колона, стоманобетонна стена и Забранена зона се избира най-късият обход без нова Грешка; „препятствия“ в отговора казва как. '
+    + 'Трасето не се търси само, но при Греда, Колона, стоманобетонна стена и Забранена зона се избира най-късият обход без нова Грешка; „препятствия“ в отговора казва как. '
     + 'Без такъв обход, и през отвора на врата или прозорец, Кабелът се отказва с възможностите. Провери новите Грешки и виж с render_view.',
   input: z.object({
     ...changeInput,
@@ -66,15 +67,7 @@ export const editCables = defineTool({
   run: ({ add, change, remove, ...input }, ctx) => changeProject(ctx, input, (P) => {
     const asked = add.length + change.length + remove.length;
     if (!asked) throw new ToolRefusal('Няма какво да се направи: дай add, change или remove.');
-    const lengthBefore = lengthOf(P), refused: string[] = [];
-    /** `fn` for each; what it refuses is put together, so that every invalid one is named at once */
-    const each = <T, R>(what: string, items: readonly T[], name: (x: T) => string, fn: (x: T) => R): R[] => items.flatMap((x, i) => {
-      try { return [fn(x)]; } catch (e) {
-        if (!(e instanceof ToolRefusal)) throw e;
-        refused.push(`${what} ${i + 1}. ${name(x)}: ${e.message}`);
-        return [];
-      }
-    });
+    const lengthBefore = lengthOf(P), refusals = new Refusals();
 
     // the Кабели are found before anything changes, each at most once
     const used = new Set<string>();
@@ -84,18 +77,18 @@ export const editCables = defineTool({
       used.add(c.id);
       return c;
     };
-    const going = each('Триене', remove, (ref) => ref, find);
+    const going = refusals.each('Триене', remove, (ref) => ref, find);
     const changing = new Map<Change, Cable>();
-    each('Промяна', change, (x) => x.cable, (x) => changing.set(x, find(x.cable)));
+    refusals.each('Промяна', change, (x) => x.cable, (x) => changing.set(x, find(x.cable)));
 
     const removed = going.map((c) => describeCable(P, c));
     for (const c of going) removeCable(P, c.id);
-    const changed = each('Промяна', change, (x) => changing.get(x)?.name ?? x.cable, (x) => { const c = changing.get(x); return c ? [changeOne(P, c, x)] : []; }).flat();
-    const made = each('Добавяне', add, (x) => `${x.name ?? 'Кабел'} (${x.from} → ${x.to})`, (x) => {
-      const { project, cable, passed } = newCable(P, x);
-      P = project;
+    const changed = refusals.each('Промяна', change, (x) => changing.get(x)?.name ?? x.cable, (x) => { const c = changing.get(x); return c ? [changeOne(P, c, x)] : []; }).flat();
+    const made = refusals.each('Добавяне', add, (x) => `${x.name ?? 'Кабел'} (${x.from} → ${x.to})`, (x) => {
+      const { cable, passed } = newCable(P, x);
       return { ...describeCable(P, cable), Трасе: routeText(P, cable), ...obstaclesOf(P, passed) };
     });
+    const refused = refusals.lines;
     if (refused.length) throw new ToolRefusal(`Нищо не е записано. ${refused.length === asked ? '' : `От ${asked} действия останалите ${asked - refused.length} са наред. `}Отказани:\n${refused.join('\n')}`);
     return {
       project: P,
@@ -131,9 +124,9 @@ function newCable(P: Project, x: Add) {
   if (x.name && P.cables.some((c) => c.name === x.name)) throw new ToolRefusal(`вече има Кабел с име „${x.name}“.`);
   const circuitId = circuitIdOf(P, x.circuit);
   const segments = (points: CablePoint[]) => newSegments(points).map((s) => ({ ...s, place: x.place, conduit: x.conduit }));
-  const add = (points: CablePoint[]) => addCable(P, { points, circuitId, cores: x.cores, section: x.section, name: x.name, segments: segments(points) });
-  const { points, passed } = layCable(P, from, x.via, to, { segments, project: (p) => add(p).project });
-  return { ...add(points), passed };
+  const add = (Q: Project, points: CablePoint[]) => addCable(Q, { points, circuitId, cores: x.cores, section: x.section, name: x.name, segments: segments(points) });
+  const { points, passed } = layCable(P, from, x.via, to, { segments, project: (p) => { const Q = structuredClone(P); add(Q, p); return Q; } });
+  return { cable: add(P, points), passed };
 }
 
 /** Changes the Кабел as asked and says how it is now and how much longer it got. */
@@ -144,7 +137,6 @@ function changeOne(P: Project, c: Cable, { cable: _, via, from, to, circuit, ...
   const change = { ...rest, circuitId: typeof circuit === 'string' ? circuitIdOf(P, circuit) : circuit };
   const laid = via && layCable(P, from === undefined ? c.points[0]! : deviceEnd(P, from), via, to === undefined ? c.points.at(-1)! : deviceEnd(P, to), {
     segments: (points) => segmentsAlong(P, c, points),
-    // on a copy: `changeCable` writes in place
     project: (points) => { const Q = structuredClone(P); changeCable(Q, Q.cables.find((o) => o.id === c.id)!, { ...change, points }); return Q; },
   });
   changeCable(P, c, { ...change, points: laid?.points });

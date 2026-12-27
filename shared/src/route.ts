@@ -5,7 +5,7 @@ import type { CablePoint, Column, Hole, Project, Wall } from './index.ts';
 import { cornerPoints, meeting, onBeltLine, onWall, TOL, wallPoint, type OnWall } from './belts.ts';
 import { CEIL_EPS } from './constants.ts';
 import { roomWalls, tOf } from './elevation.ts';
-import { alongWall, faceBlocks, JOIN_GAP } from './faceBlocks.ts';
+import { alongWall, faceBlocks, JOIN_GAP, PROUD } from './faceBlocks.ts';
 import { ceilH, devById, devPos, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
 import { facePos } from './obstacles.ts';
 import { outlineOf, type Outline } from './outline.ts';
@@ -125,11 +125,11 @@ export function samePoint(P: Project, a: CablePoint, b: CablePoint): boolean {
 }
 
 /** How far from the face of its host the Кабел turns to an Отвор, m. */
-const BESIDE = 0.012;
+export const BESIDE = 0.012;
 /** Where along the wall a Колона stands against its face `side`, m from the start; null when it does not. */
 function columnOnFace(c: Column, w: Wall, side: number): [number, number] | null {
   const L = wallLen(w) || 1, pts = columnCorners(c), out = pts.map((p) => sideRaw(w, p.x, p.y) * (side < 0 ? -1 : 1) - w.th / 2);
-  if (Math.min(...out) > JOIN_GAP || Math.max(...out) < BESIDE) return null;
+  if (Math.min(...out) > JOIN_GAP || Math.max(...out) < PROUD) return null;
   const us = pts.map((p) => ((p.x - w.x1) * (w.x2 - w.x1) + (p.y - w.y1) * (w.y2 - w.y1)) / L);
   return [Math.min(...us), Math.max(...us)];
 }

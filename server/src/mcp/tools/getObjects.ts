@@ -1,22 +1,24 @@
 // Everything about the objects asked for, of any kind, and on request the Обяснение of each computed value.
 import {
-  BREAKER_FIELDS, BREAKER_KINDS_BG, LAYING_PLACES, mm2, num, outerDia, unresolvedOr,
-  type Breaker, type Cable, type Circuit, type Device, type ForbiddenZone, type Project, type Room, type Wall, type WallSide,
+  BREAKER_FIELDS, BREAKER_KINDS_BG, LAYING_PLACES, num, outerDia, unresolvedOr,
+  type Breaker, type Cable, type Circuit, type ForbiddenZone, type Project, type Room, type Wall, type WallSide,
 } from '@electro/shared';
 import { applianceEndpoint, applianceTemplate } from '@electro/shared/appliances.ts';
-import { deviceZone } from '@electro/shared/bathZones.ts';
 import { ceilingArea } from '@electro/shared/cavity.ts';
 import { effectiveSegments } from '@electro/shared/cavityChecks.ts';
-import { breakerLabel, circuitDevices, circuitKc, circuitLabel, circuitPanelId, deviceCircuits, fedPanels, powerText, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
+import { breakerLabel, circuitDevices, circuitKc, circuitLabel, circuitPanelId, fedPanels, powerText, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
 import { WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { explainedValues } from '@electro/shared/explained.ts';
-import { moduleLabel } from '@electro/shared/frames.ts';
-import { deviceCables, deviceRoom, devPos, ptPos, roomName, segmentRuns, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { ptPos, roomName, segmentRuns, wallLen } from '@electro/shared/geometry.ts';
+import { hostKind } from '@electro/shared/holes.ts';
 import { obstacleName } from '@electro/shared/obstacles.ts';
 import { unresolvedWordsOf } from '@electro/shared/unresolved.ts';
 import { checkReport } from '@electro/shared/validate.ts';
 import { z } from 'zod';
-import { describeCable, describeDevice, describeHole, describeKeys, describePanel, describeRoom, describeSwitching, groupMakeup, groupRef, round } from '../describe.ts';
+import {
+  byId, circuitRef, describeCable, describeHole, describeRoom, deviceDetails, faceSpan, groupMakeup, groupRef,
+  metres as m, onWall, ref, refs, round, some,
+} from '../describe.ts';
 import { explanationAnswer } from '../explain.ts';
 import { findObject, objectsOf, type ObjectRef } from '../objects.ts';
 import { fromInput, page } from '../page.ts';
@@ -50,21 +52,6 @@ export const getObjects = defineTool({
   },
 });
 
-type Named = { id: string; name: string };
-const ref = (o: Named) => ({ id: o.id, име: o.name });
-const refs = (items: readonly Named[]) => items.map(ref);
-const circuitRef = (P: Project, c: Circuit) => ({ id: c.id, име: c.name.trim() || circuitLabel(P, c) });
-const byId = <T extends { id: string }>(items: readonly T[], id: string | null | undefined): T | undefined => items.find((x) => x.id === id);
-const m = (v: number) => round(v, 3);
-/** The key only when there is something under it. */
-const some = <T>(key: string, v: T | undefined | null | '') => (v === undefined || v === null || v === '' ? {} : { [key]: v });
-
-/** A place on a wall: which one, how far along it from its start and, with a face, which Стая that looks to. */
-function onWall(P: Project, wallId: string, t: number, side?: number) {
-  const w = wallById(P, wallId), r = side === undefined ? undefined : deviceRoom(P, { wallId, t, side });
-  return { ...(w ? { стена: ref(w), 'по стената, m': m(t * wallLen(w)) } : {}), ...some('към Стая', r && roomName(P, r)) };
-}
-
 /** What there is to say of the object, by its kind. The ids are unique over the whole document, so one lookup finds it. */
 function details(P: Project, { id, name }: ObjectRef): object {
   const base = { id, име: name };
@@ -97,8 +84,8 @@ function details(P: Project, { id, name }: ObjectRef): object {
 const corners = (pts: readonly (readonly [number, number])[]) => pts.map(([x, y]) => [m(x), m(y)]);
 /** A part of a face of a wall, from `t1` to `t2` along it. */
 function span(P: Project, wallId: string, side: WallSide, t1: number, t2: number) {
-  const w = wallById(P, wallId), L = w ? wallLen(w) : 0, r = deviceRoom(P, { wallId, side, t: (t1 + t2) / 2 });
-  return { стена: w && ref(w), 'към Стая': r ? roomName(P, r) : null, 'от, m по стената': m(t1 * L), 'до, m по стената': m(t2 * L) };
+  const { wall, room, from, to } = faceSpan(P, wallId, side, t1, t2);
+  return { стена: wall && ref(wall), 'към Стая': room, 'от, m по стената': from, 'до, m по стената': to };
 }
 const unresolved = (P: Project, owner: 'breaker' | 'cable' | 'appliance', id: string) => some('Нерешени стойности', unresolvedWordsOf(P, owner, id));
 
@@ -108,32 +95,6 @@ function roomDetails(P: Project, r: Room) {
     ...describeRoom(P, r), ...(r.kind === 'bathroom' ? { 'допълнително изравняване на потенциалите': r.bonding } : {}), ъгли: corners(r.pts),
     устройства: refs(has.devices), 'Кабели, които минават': refs(has.cables), Вериги: has.circuits.map((c) => circuitRef(P, c)),
     'Осветителни групи': has.groups.map(groupRef), мебели: has.furniture.map((f) => f.name),
-  };
-}
-
-export function deviceDetails(P: Project, d: Device) {
-  const p = devPos(P, d), zone = deviceZone(P, d);
-  const applianceRef = (id: string | undefined) => { const a = byId(P.appliances, id); return a ? ref(a) : null; };
-  return {
-    ...(d.type === 'panel' ? describePanel(P, d) : describeDevice(P, d)),
-    x: m(p.x), y: m(p.y), 'височина, m': m(p.z), ...(d.wallId ? onWall(P, d.wallId, d.t!) : {}),
-    ...(zone === null ? {} : { 'Зона в баня': zone }),
-    ...('ip' in d ? { IP: d.ip } : {}),
-    ...(d.type === 'frame' ? {
-      места: d.slots, монтаж: d.orient === 'h' ? 'хоризонтална' : 'вертикална',
-      Модули: d.modules.map((x, i) => ({
-        Модул: i + 1, вид: moduleLabel(x),
-        ...(x.kind === 'socket' ? some('Уред', applianceRef(x.appliance)) : { Клавиши: describeKeys(P, d.id, i) }),
-      })),
-    } : {}),
-    ...(d.type === 'box' ? { 'ревизионен отвор': d.access ?? false } : {}),
-    ...(d.type === 'light' || d.type === 'outlet' ? describeSwitching(P, d) : {}),
-    ...(d.type === 'outlet' ? { Уред: applianceRef(d.appliance) } : {}),
-    ...(d.type === 'panel' ? {
-      Апарати: P.breakers.filter((b) => b.panelId === d.id).map((b) => ({ id: b.id, Апарат: breakerLabel(b) })),
-      ...(d.feed ? {} : { Входно: true, 'захранващ кабел': { 'дължина, m': d.supplyLength ?? 'не е въведена', сечение: d.supplySection === undefined ? 'не е въведено' : mm2(d.supplySection) } }),
-    } : {}),
-    Кабели: refs(deviceCables(P, d)), Вериги: deviceCircuits(P, d).value.map((c) => circuitRef(P, c)),
   };
 }
 
@@ -181,7 +142,7 @@ function cableDetails(P: Project, c: Cable) {
 }
 /** The Греда, Колона or wall of a Пробив, by its id. */
 function drilled(P: Project, id: string): string {
-  const kind = byId(P.beams, id) ? 'beam' : byId(P.columns, id) ? 'column' : wallById(P, id) ? 'wall' : null;
+  const kind = hostKind(P, id);
   return kind ? obstacleName(P, { kind, id }) : 'изтрито препятствие';
 }
 

@@ -5,7 +5,7 @@ import { APPLIANCE_CONNECTION, type Appliance, type ApplianceTemplate, type Conn
 import { TYPES } from './constants.ts';
 import { devById, deviceRoom, type Place } from './geometry.ts';
 import { ipWater } from './bathZones.ts';
-import { retireId } from './boards.ts';
+import { retireId } from './ids.ts';
 
 export type { Connection };
 

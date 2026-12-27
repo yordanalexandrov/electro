@@ -6,21 +6,21 @@ import {
 import { circuitName, powerText } from '@electro/shared/circuits.ts';
 import { IP_CHOICES, TYPES } from '@electro/shared/constants.ts';
 import { cableObstacles } from '@electro/shared/detour.ts';
-import { addAppliance, canPlace, defaultHeight, moveDevice, placeDevice, removeDevices, type NewDevice } from '@electro/shared/devices.ts';
+import { addAppliance, canPlace, changeAppliance, changeDevice, defaultHeight, moveDevice, placeDevice, removeDevices, type NewDevice } from '@electro/shared/devices.ts';
 import { addModule, FRAME_TEMPLATES, freeSlots, removeModule, setKeys, setSlots, usedSlots, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { ceilH, deviceCables } from '@electro/shared/geometry.ts';
 import { groupLabel, pruneGroups } from '@electro/shared/lighting.ts';
 import { outlineOf, type Outline } from '@electro/shared/outline.ts';
 import { runProblem } from '@electro/shared/route.ts';
-import { resolveValue, setUnresolved } from '@electro/shared/unresolved.ts';
 import { z } from 'zod';
 import { changeInput, changeProject } from '../change.ts';
+import { deviceDetails } from '../describe.ts';
 import { throughText } from '../detours.ts';
 import { findObject, objectsOf } from '../objects.ts';
 import { devicePlaceInput, devicePlacement, problemText, type DevicePlace } from '../places.ts';
+import { Refusals } from '../refusals.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
-import { deviceDetails } from './getObjects.ts';
 
 const name = z.string().trim().min(1).max(100);
 const deviceRef = z.string().describe('устройство: id или единствено име');
@@ -80,7 +80,7 @@ const endpoint = {
   device: z.string().describe('Извод за кабел или Рамка: id или единствено име, може и от add'),
   module: moduleNumber.optional().describe('на Рамка: номер на Модула с гнездото. Не е нужен, ако гнездото е едно'),
 };
-const changeAppliance = z.strictObject({
+const applianceChange = z.strictObject({
   appliance: applianceRef,
   name: name.optional(),
   ...powerInput,
@@ -94,7 +94,7 @@ const input = z.object({
   add: z.array(add).max(200).default([]).describe('Нови устройства'),
   change: z.array(change).max(200).default([]).describe('Промени по устройства. Поставено от потребителя се мести и променя само по негова заръка'),
   add_appliances: z.array(z.strictObject({ ...newAppliance.shape, to: z.strictObject(endpoint) })).max(100).default([]).describe('Нови Уреди на Крайни точки, които вече ги има'),
-  change_appliances: z.array(changeAppliance).max(100).default([]).describe('Промени по Уреди'),
+  change_appliances: z.array(applianceChange).max(100).default([]).describe('Промени по Уреди'),
 });
 
 export const editDevices = defineTool({
@@ -110,15 +110,8 @@ export const editDevices = defineTool({
   run: ({ project, rev, dry_run, ...x }, ctx) => changeProject(ctx, { project, rev, dry_run }, (P) => {
     const total = Object.values(x).reduce((n, list) => n + list.length, 0);
     if (!total) throw new ToolRefusal('Няма какво да се промени: дай поне едно от add, change, remove, add_appliances, change_appliances, remove_appliances.');
-    const before = structuredClone(P), refused: string[] = [];
+    const before = structuredClone(P), refusals = new Refusals();
     const made: string[] = [], changed = new Set<string>(), assumed = new Map<string, string>(), newOnes = new Set<string>();
-    /** Does each of the `items` and collects why one cannot be. */
-    const each = <T>(what: string, items: readonly T[], label: (x: T) => string, fn: (x: T) => void) => items.forEach((item, i) => {
-      try { fn(item); } catch (e) {
-        if (!(e instanceof ToolRefusal)) throw e;
-        refused.push(`${what} ${i + 1}. ${label(item)}: ${e.message}`);
-      }
-    });
     /** the values given to a new Уред; its power is an assumed one when nothing is said of it */
     const settle = (a: Appliance, v: ApplianceValues) => {
       newOnes.add(a.id);
@@ -126,9 +119,9 @@ export const editDevices = defineTool({
       if (v.power === undefined && !a.unresolved?.power) assumed.set(a.id, `шаблон „${applianceTemplate(a.template).label}“`);
     };
 
-    each('remove_appliances', x.remove_appliances, String, (ref) => removeAppliance(P, findAppliance(P, ref).id));
-    each('remove', x.remove, String, (ref) => removeDevices(P, new Set([findDevice(P, ref).id])));
-    each('add', x.add, (d) => `${TYPES[d.type].label}${d.name ? ` ${d.name}` : ''}`, (item) => {
+    refusals.each('remove_appliances', x.remove_appliances, String, (ref) => removeAppliance(P, findAppliance(P, ref).id));
+    refusals.each('remove', x.remove, String, (ref) => removeDevices(P, new Set([findDevice(P, ref).id])));
+    refusals.each('add', x.add, (d) => `${TYPES[d.type].label}${d.name ? ` ${d.name}` : ''}`, (item) => {
       const d = addDevice(P, item), wanted = 'appliance' in item ? item.appliance : undefined;
       made.push(d.id);
       if (d.type === 'light' && item.type === 'light' && item.power === undefined) assumed.set(d.id, 'настройката „Мощност на лампа“');
@@ -137,14 +130,14 @@ export const editDevices = defineTool({
       if (own) settle(own, wanted ?? {});
       else if (wanted) settle(connectNew(P, ep, wanted.template), wanted);
     });
-    each('change', x.change, (c) => c.device, (c) => {
+    refusals.each('change', x.change, (c) => c.device, (c) => {
       const d = findDevice(P, c.device);
-      changeDevice(P, d, c);
+      editDevice(P, d, c);
       changed.add(d.id);
       if (c.power !== undefined) assumed.delete(d.id);
     });
-    each('add_appliances', x.add_appliances, (a) => a.name ?? applianceTemplate(a.template).label, (a) => settle(connectNew(P, findEndpoint(P, a.to), a.template), a));
-    each('change_appliances', x.change_appliances, (a) => a.appliance, (c) => {
+    refusals.each('add_appliances', x.add_appliances, (a) => a.name ?? applianceTemplate(a.template).label, (a) => settle(connectNew(P, findEndpoint(P, a.to), a.template), a));
+    refusals.each('change_appliances', x.change_appliances, (a) => a.appliance, (c) => {
       const a = findAppliance(P, c.appliance);
       if (c.to) { const ep = findEndpoint(P, c.to); checkFits(P, ep, a.template); connectAppliance(P, ep, a.id); }
       else if (c.to === null) { const ep = applianceEndpoint(P, a.id); if (ep) connectAppliance(P, ep, null); }
@@ -152,7 +145,7 @@ export const editDevices = defineTool({
       if (c.power !== undefined || c.unresolved) assumed.delete(a.id);
       newOnes.add(a.id);
     });
-    if (refused.length) throw new ToolRefusal(`Нищо не е записано. Отказани са ${refused.length} от ${total}:\n${refused.join('\n')}`);
+    if (refusals.lines.length) throw new ToolRefusal(`Нищо не е записано. Отказани са ${refusals.lines.length} от ${total}:\n${refusals.lines.join('\n')}`);
 
     const outline = outlineOf(P);
     const devices = (ids: Iterable<string>) => [...ids].flatMap((id) => { const d = P.devices.find((o) => o.id === id); return d ? [deviceDetails(P, d)] : []; });
@@ -209,10 +202,7 @@ function connectNew(P: Project, ep: Endpoint | undefined, tpl: ApplianceTemplate
 
 function setAppliance(P: Project, a: Appliance, v: ApplianceValues): void {
   if (v.power !== undefined && v.unresolved) throw new ToolRefusal('Дай или power, или unresolved.');
-  if (v.name) a.name = v.name;
-  const ref = { owner: 'appliance', id: a.id, field: 'power' } as const;
-  if (v.power !== undefined) resolveValue(P, ref, v.power);
-  if (v.unresolved) setUnresolved(P, ref, v.unresolved);
+  changeAppliance(P, a, { name: v.name, power: v.power, unresolved: v.unresolved });
 }
 
 function checkName(P: Project, wanted: string | undefined, own?: Device): void {
@@ -231,10 +221,8 @@ function addDevice(P: Project, x: Add): Device {
     throw new ToolRefusal(`Уред „${applianceTemplate(x.appliance.template).label}“ е на гнездо, а не на Извод за кабел: сложи Рамка с template ${x.appliance.template}.`);
   }
   const d = placeDevice(P, what, devicePlacement(P, x.place, defaultHeight(P, what)));
-  if (x.name) d.name = x.name;
-  if ('ip' in x && x.ip && 'ip' in d) d.ip = x.ip;
-  if (x.type === 'light' && d.type === 'light' && x.power !== undefined) d.power = x.power;
-  if (x.type === 'box' && d.type === 'box' && x.access !== undefined) d.access = x.access;
+  const { type: _, place: _place, ...given } = x;
+  changeDevice(d, given);
   if (x.type === 'frame' && d.type === 'frame') changeFrame(d, x);
   return d;
 }
@@ -245,7 +233,7 @@ const FIELDS_OF_KIND: Partial<Record<keyof ChangeDevice, Device['type'][]>> = {
   slots: ['frame'], orient: ['frame'], add_modules: ['frame'], set_modules: ['frame'], remove_modules: ['frame'],
 };
 
-function changeDevice(P: Project, d: Device, x: ChangeDevice): void {
+function editDevice(P: Project, d: Device, x: ChangeDevice): void {
   const { device: _, ...fields } = x, given = Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k as keyof ChangeDevice);
   if (!given.length) throw new ToolRefusal('не е казано какво да се промени.');
   const wrong = given.filter((k) => FIELDS_OF_KIND[k] && !FIELDS_OF_KIND[k].includes(d.type));
@@ -261,17 +249,13 @@ function changeDevice(P: Project, d: Device, x: ChangeDevice): void {
   if (x.height !== undefined) {
     if (!d.wallId) throw new ToolRefusal(`${d.name} е на тавана и няма височина: дай place на стена.`);
     if (x.height > ceilH(P) + 1e-6) throw new ToolRefusal(`Височина ${x.height} m е над тавана (${ceilH(P)} m).`);
-    moveDevice(d, { wallId: d.wallId, t: d.t, side: d.side, z: x.height });
   }
-  if (x.name) d.name = x.name;
-  if (x.ip && 'ip' in d) d.ip = x.ip;
-  if (x.power !== undefined && d.type === 'light') d.power = x.power;
-  if (x.access !== undefined && d.type === 'box') d.access = x.access;
+  changeDevice(d, { name: x.name, z: x.height, ip: x.ip, power: x.power, access: x.access, orient: x.orient });
   if (d.type === 'frame') { changeFrame(d, x); pruneGroups(P); }
 }
 
 /** The Модули by their numbers before the change: first what is set, then what goes, the places, and what comes. */
-function changeFrame(f: Frame, x: Pick<ChangeDevice, 'slots' | 'orient' | 'add_modules' | 'set_modules' | 'remove_modules'>): void {
+function changeFrame(f: Frame, x: Pick<ChangeDevice, 'slots' | 'add_modules' | 'set_modules' | 'remove_modules'>): void {
   const at = (n: number): Module => { const m = f.modules[n - 1]; if (!m) throw new ToolRefusal(`Рамка ${f.name} няма Модул ${n}: има ${f.modules.length}.`); return m; };
   for (const s of x.set_modules ?? []) setModule(at(s.module), s, `Модул ${s.module} на Рамка ${f.name}`);
   const gone = [...new Set(x.remove_modules ?? [])].sort((a, b) => b - a);
@@ -283,7 +267,6 @@ function changeFrame(f: Frame, x: Pick<ChangeDevice, 'slots' | 'orient' | 'add_m
     if (!addModule(f, kind)) throw new ToolRefusal(`Рамка ${f.name} няма свободно място за още Модул: местата ѝ са ${f.slots}, а най-много може да са ${FRAME_SLOTS_MAX}.`);
     setModule(f.modules.at(-1)!, values, 'новият Модул');
   }
-  if (x.orient) f.orient = x.orient;
 }
 function setModule(m: Module, v: { socket?: z.output<typeof SocketKindSchema>; keys?: 1 | 2 }, label: string): void {
   if (v.socket) { if (m.kind !== 'socket') throw new ToolRefusal(`${label} е ключ, а не гнездо.`); m.socket = v.socket; }

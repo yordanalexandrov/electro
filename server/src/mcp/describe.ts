@@ -1,11 +1,13 @@
 // How the objects of a Project read in the answers: what get_project says of each in one line and get_objects
 // starts from. Lengths and heights are in metres; the keys say so.
-import { BREAKER_KINDS_BG, enclosureText, type Breaker, type Cable, type Device, type Hole, type LightingGroup, type Project, type Room } from '@electro/shared';
+import { BREAKER_KINDS_BG, enclosureText, mm2, type Breaker, type Cable, type Circuit, type Device, type Hole, type LightingGroup, type Project, type Room, type WallSide } from '@electro/shared';
+import { deviceZone } from '@electro/shared/bathZones.ts';
+import { breakerLabel, circuitLabel, deviceCircuits } from '@electro/shared/circuits.ts';
 import { cableTypeLabel, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { enclosureOf, type Panel } from '@electro/shared/front.ts';
-import { cableLength, deviceRoom, roomArea, roomName } from '@electro/shared/geometry.ts';
-import { holeHostSpan } from '@electro/shared/holes.ts';
+import { cableLength, deviceCables, deviceRoom, devPos, roomArea, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { holeHost, holeHostSpan } from '@electro/shared/holes.ts';
 import { allKeys, groupById, groupKeys, groupLabel, groupMembers } from '@electro/shared/lighting.ts';
 import { holeCables, obstacleName } from '@electro/shared/obstacles.ts';
 import { holePos } from '@electro/shared/structure.ts';
@@ -15,6 +17,28 @@ export const UNRESOLVED = ' (Нерешена стойност)';
 
 export const nameOf = (items: readonly { id: string; name: string }[], id: string | null | undefined): string | null => items.find((x) => x.id === id)?.name ?? null;
 export const round = (v: number, digits: number): number => Number(v.toFixed(digits));
+
+type Named = { id: string; name: string };
+export const ref = (o: Named) => ({ id: o.id, име: o.name });
+export const refs = (items: readonly Named[]) => items.map(ref);
+export const circuitRef = (P: Project, c: Circuit) => ({ id: c.id, име: c.name.trim() || circuitLabel(P, c) });
+export const byId = <T extends { id: string }>(items: readonly T[], id: string | null | undefined): T | undefined => items.find((x) => x.id === id);
+/** Metres in an answer: to the millimetre. */
+export const metres = (v: number) => round(v, 3);
+/** The key only when there is something under it. */
+export const some = <T>(key: string, v: T | undefined | null | '') => (v === undefined || v === null || v === '' ? {} : { [key]: v });
+
+/** A part of a face of a wall, from `t1` to `t2` along it: the wall, the Стая it looks to, and where it is, m from the start of the wall. */
+export function faceSpan(P: Project, wallId: string, side: WallSide, t1: number, t2: number) {
+  const wall = wallById(P, wallId), L = wall ? wallLen(wall) : 0, r = deviceRoom(P, { wallId, side, t: (t1 + t2) / 2 });
+  return { wall, room: r ? roomName(P, r) : null, from: metres(t1 * L), to: metres(t2 * L) };
+}
+
+/** A place on a wall: which one, how far along it from its start and, with a face, which Стая that looks to. */
+export function onWall(P: Project, wallId: string, t: number, side?: number) {
+  const w = wallById(P, wallId), r = side === undefined ? undefined : deviceRoom(P, { wallId, t, side });
+  return { ...(w ? { стена: ref(w), 'по стената, m': metres(t * wallLen(w)) } : {}), ...some('към Стая', r && roomName(P, r)) };
+}
 
 export const describeRoom = (P: Project, r: Room) => ({
   id: r.id, име: roomName(P, r), вид: r.kind ? ROOM_KINDS[r.kind] : 'без вид (жилищна)', 'площ, m²': round(roomArea(r), 2),
@@ -72,6 +96,33 @@ export const describePanel = (P: Project, d: Panel) => ({
 /** The Апарат of a Верига, an автомат or RCBO: „Q3 автомат B32“. */
 export const describeBreaker = (b: Breaker): string => `${b.name} ${BREAKER_KINDS_BG[b.kind]} ${b.curve}${b.In}`.trim() + (b.unresolved ? UNRESOLVED : '');
 
+/** Everything about a device: `describeDevice` with its exact place, its parts, its Кабели and Вериги. */
+export function deviceDetails(P: Project, d: Device) {
+  const p = devPos(P, d), zone = deviceZone(P, d);
+  const applianceRef = (id: string | undefined) => { const a = byId(P.appliances, id); return a ? ref(a) : null; };
+  return {
+    ...(d.type === 'panel' ? describePanel(P, d) : describeDevice(P, d)),
+    x: metres(p.x), y: metres(p.y), 'височина, m': metres(p.z), ...(d.wallId ? onWall(P, d.wallId, d.t!) : {}),
+    ...(zone === null ? {} : { 'Зона в баня': zone }),
+    ...('ip' in d ? { IP: d.ip } : {}),
+    ...(d.type === 'frame' ? {
+      места: d.slots, монтаж: d.orient === 'h' ? 'хоризонтална' : 'вертикална',
+      Модули: d.modules.map((x, i) => ({
+        Модул: i + 1, вид: moduleLabel(x),
+        ...(x.kind === 'socket' ? some('Уред', applianceRef(x.appliance)) : { Клавиши: describeKeys(P, d.id, i) }),
+      })),
+    } : {}),
+    ...(d.type === 'box' ? { 'ревизионен отвор': d.access ?? false } : {}),
+    ...(d.type === 'light' || d.type === 'outlet' ? describeSwitching(P, d) : {}),
+    ...(d.type === 'outlet' ? { Уред: applianceRef(d.appliance) } : {}),
+    ...(d.type === 'panel' ? {
+      Апарати: P.breakers.filter((b) => b.panelId === d.id).map((b) => ({ id: b.id, Апарат: breakerLabel(b) })),
+      ...(d.feed ? {} : { Входно: true, 'захранващ кабел': { 'дължина, m': d.supplyLength ?? 'не е въведена', сечение: d.supplySection === undefined ? 'не е въведено' : mm2(d.supplySection) } }),
+    } : {}),
+    Кабели: refs(deviceCables(P, d)), Вериги: deviceCircuits(P, d).value.map((c) => circuitRef(P, c)),
+  };
+}
+
 export function describeCable(P: Project, c: Cable) {
   const end = (p: Cable['points'][number] | undefined) => (p?.kind === 'device' ? nameOf(P.devices, p.deviceId) : null);
   return {
@@ -80,14 +131,20 @@ export function describeCable(P: Project, c: Cable) {
   };
 }
 
+/** The values of an Отвор, for the answers that tell of it more or less. */
+export function holeValues(P: Project, o: Hole) {
+  const p = holePos(P, o);
+  return { host: holeHost(P, o)?.name ?? null, x: metres(p.x), y: metres(p.y), z: metres(o.z), dia: round(o.dia * 1000, 1), status: o.status === 'permitted' ? 'разрешен' : 'съществуващ', cables: holeCables(P, o) };
+}
+
 /** An Отвор: in what, where, how high and how wide, whether it is разрешен and why, and the Кабели through it. */
 export function describeHole(P: Project, o: Hole) {
-  const p = holePos(P, o), span = holeHostSpan(P, o), kind = o.host, reason = o.reason.trim();
+  const v = holeValues(P, o), span = holeHostSpan(P, o), reason = o.reason.trim();
   return {
-    в: { id: o.hostId, име: nameOf({ beam: P.beams, column: P.columns, wall: [...P.layout.walls, ...P.goneWalls] }[kind], o.hostId) },
-    място: obstacleName(P, { kind, id: o.hostId }) + (span && kind !== 'column' ? `, на ${round(o.t * span.length, 3)} m от началото` : ''),
-    x: round(p.x, 3), y: round(p.y, 3), 'височина, m': round(o.z, 3), 'диаметър, mm': round(o.dia * 1000, 1),
-    състояние: o.status === 'permitted' ? 'разрешен' : 'съществуващ', ...(reason ? { причина: reason } : {}),
-    Кабели: holeCables(P, o).map((c) => ({ id: c.id, име: c.name })),
+    в: { id: o.hostId, име: v.host },
+    място: obstacleName(P, { kind: o.host, id: o.hostId }) + (span && o.host !== 'column' ? `, на ${metres(o.t * span.length)} m от началото` : ''),
+    x: v.x, y: v.y, 'височина, m': v.z, 'диаметър, mm': v.dia,
+    състояние: v.status, ...(reason ? { причина: reason } : {}),
+    Кабели: refs(v.cables),
   };
 }

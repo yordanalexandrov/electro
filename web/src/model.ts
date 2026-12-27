@@ -2,7 +2,8 @@
 import { type ApplianceTemplate, type CablePoint, type CableSegment, type Device, type DeviceType, type Project, type Room, type Wall, type WallMaterial } from '@electro/shared';
 import { WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { cableType, LS_PREF } from './constants.ts';
-import { addAppliance as addApplianceTo, nextName, placeDevice, removeDevices } from '@electro/shared/devices.ts';
+import { nextName } from '@electro/shared/ids.ts';
+import { addAppliance as addApplianceTo, placeDevice, removeDevices } from '@electro/shared/devices.ts';
 import type { Placement } from '@electro/shared/drawing.ts';
 import { devById, type XY } from '@electro/shared/geometry.ts';
 import type { Endpoint } from '@electro/shared/appliances.ts';
@@ -118,8 +119,8 @@ export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
 export function addCable(pts: CablePoint[], circuitId: string | null = null, segs: CableSegment[] = []) {
   if (!editable()) return null;
   pushHistory(); const { cores, section } = cableType(app.cableType);
-  const { project, cable } = addCableTo(app.S, { points: pts, circuitId, cores, section, segments: segs });
-  app.S = project; app.sel = { kind: 'cable', id: cable.id }; commit(); return cable;
+  const cable = addCableTo(app.S, { points: pts, circuitId, cores, section, segments: segs });
+  app.sel = { kind: 'cable', id: cable.id }; commit(); return cable;
 }
 // Конструкция (§8): changed only in the mode „Конструкция“; elsewhere it is only read
 /** What a change to the Конструкция outside „Конструкция“ is told. */

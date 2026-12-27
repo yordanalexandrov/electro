@@ -19,6 +19,10 @@ export interface CheckLine {
   key: string;
   /** the id of the Проверка; null for a Нерешена стойност */
   check: string | null;
+  /** the name of the object; null when it is about the whole Project */
+  name: string | null;
+  /** the value that fails, or what is not resolved; null when there is none to say */
+  detail: string | null;
   /** how it reads in an answer, its ключ first */
   row: { ключ: string } & Record<string, unknown>;
   /** whether it is about one of these objects */
@@ -34,7 +38,7 @@ export function checkLines(P: Project, r: CheckReport): CheckLine[] {
     const base = keyOf(x.check.id, x.sel), n = (seen.get(base) ?? 0) + 1, key = n > 1 ? `${base}#${n}` : base;
     seen.set(base, n);
     return {
-      group, key, check: x.check.id, about: (ids) => !!x.sel && ids.has(x.sel.id),
+      group, key, check: x.check.id, name: x.sel && x.name, detail: x.detail || null, about: (ids) => !!x.sel && ids.has(x.sel.id),
       row: {
         ключ: key, проверка: x.check.id, обект: x.sel ? object(x.sel.id, x.name) : null,
         ...(x.detail ? { стойност: x.detail } : {}),
@@ -50,7 +54,7 @@ export function checkLines(P: Project, r: CheckReport): CheckLine[] {
     ...r.unresolved.map((u): CheckLine => {
       const { head, why } = unresolvedExplained(u), { owner, id, field, note } = u.value, key = `нерешено:${id}:${field}`;
       return {
-        group: 'Нерешени стойности', key, check: null,
+        group: 'Нерешени стойности', key, check: null, name: u.name, detail: head,
         // the one of a Кабел is its own; the one of an Апарат or a Уред is also of what it reaches
         about: (ids) => ids.has(id) || (owner !== 'cable' && [...unresolvedReach(P, u.value)].some((x) => ids.has(x))),
         row: { ключ: key, обект: object(id, u.name), стойност: head, бележка: note, проверяване: why },
