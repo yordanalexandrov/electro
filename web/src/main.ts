@@ -15,7 +15,7 @@ import { currentTab, initPanel, renderSide } from './panel.ts';
 import { initProjects } from './projects.ts';
 import { app } from './state.ts';
 import { readColors } from './theme.ts';
-import { buildRail, fitBtn, initUI, markFitted2, rebuild, setView, toast, updateUI } from './ui.ts';
+import { buildRail, fitAll, initUI, rebuild, setView, toast, updateUI } from './ui.ts';
 import { initPointer } from './pointer.ts';
 import { initLayout } from './layout.ts';
 import { initWhich } from './which.ts';
@@ -38,10 +38,10 @@ loadPref();
 // on a phone the Plan opens by default (§16 т. 8)
 if (app.phone) app.viewMode = '2d';
 const has3D = init3D();
-if (!has3D) app.viewMode = '2d';
+if (!has3D) { app.viewMode = '2d'; app.split = false; }
 new ResizeObserver(() => draw2D()).observe(planEl);
 const onTheme = () => { readColors(); if (T3.ok) applyTheme3(); draw2D(); renderSide(); };
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTheme);
 new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 setView(app.viewMode);
-requestAnimationFrame(() => { resize3D(); draw2D(); fitBtn(false); if (app.viewMode === '2d') markFitted2(); renderSide(); updateUI(); initProjects(); });
+requestAnimationFrame(() => { resize3D(); draw2D(); fitAll(); renderSide(); updateUI(); initProjects(); });

@@ -20,6 +20,8 @@ export type { Selection };
 
 /** „3D | План | Разгъвка | Отпред“ (§9 т. 2, §6 т. 7): `front` is the Изглед отпред of the Табла */
 export type ViewMode = '3d' | '2d' | 'elev' | 'front';
+/** the views drawn as a 2D sheet: all but 3D */
+export type SheetMode = Exclude<ViewMode, '3d'>;
 
 /**
  * What is being drawn point by point: walls, a Cable (with its Участъци, `segs[i]` between points i
@@ -56,7 +58,12 @@ export const app = {
   /** the list from the server, as last read; null until it is */
   projects: null as ProjectMeta[] | null,
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets
+  /** the view on the stage; with „3D + 2D“ the one of the two last worked in: the keys, the zoom buttons and the hint go by it */
   viewMode: '3d' as ViewMode,
+  /** „3D + 2D“: 3D and a sheet side by side, one Project, selection and draft in both */
+  split: false,
+  /** the sheet beside 3D: the last one opened */
+  sheetMode: '2d' as SheetMode,
   /** Разгъвка: the wall and the face of it on the stage, and its own px per metre and offsets */
   elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
   /** „Конструкция | Трасе | Осветление“ (§8 т. 2): changed only by the user */
@@ -119,6 +126,15 @@ export const app = {
   /** the height of the bottom sheet in Телефонна подредба */
   sheet: 'min' as SheetHeight,
 };
+
+/** 3D and a sheet are side by side; a phone has no room for both. */
+export const splitOn = (): boolean => app.split && !app.phone;
+/** 3D is on the stage, alone or beside a sheet. */
+export const shows3 = (): boolean => app.viewMode === '3d' || splitOn();
+/** A 2D sheet is on the stage, alone or beside 3D. */
+export const showsSheet = (): boolean => app.viewMode !== '3d' || splitOn();
+/** The sheet on the stage, or the one that would be beside 3D. */
+export const sheetMode = (): SheetMode => (app.viewMode === '3d' ? app.sheetMode : app.viewMode);
 
 /** The zones of the last pointer, px (§16 т. 3). */
 export const zone = (): Zone => ZONES[app.pointer];
