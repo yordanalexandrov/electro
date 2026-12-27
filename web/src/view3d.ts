@@ -10,7 +10,7 @@ import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsTo
 import { role } from './pointer.ts';
 import { closeWhich, offerWhich } from './which.ts';
 import { BOARD, type LiningAt, type ZoneAt } from './cavity.ts';
-import { beamAxis, beamDetours, beamEnd, columnPlace, holeDir, holePos, selectableIn } from './structure.ts';
+import { beamDetours, beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, outsideSolids, selectableIn, type Solid } from './structure.ts';
 import { levelSurface, wallZones } from './belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from './bathZones.ts';
 import { beltPoint, ceilingPoint, cleanPt, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
@@ -103,6 +103,28 @@ export function applyTheme3(): void {
 }
 /** G key: grid visibility in 3D (the ceiling grid follows the tool instead). */
 export function setGrid3(show: boolean): void { if (!T3.ok) return; T3.gStatic.children.forEach((o) => { if (o !== T3.ceilGrid) o.visible = show; }); dirty3 = true; }
+/**
+ * Of two faces in one plane the same one is always drawn on top, instead of patches of both: a Колона over
+ * a Греда over a wall. The lower layer is drawn a fraction of a millimetre smaller (`inset`) and a step back
+ * in depth (`behind`), which holds from afar too.
+ */
+const LAYER = { column: 0, beam: 1, concrete: 2, brick: 3, drywall: 4 } as const;
+type Layer = keyof typeof LAYER;
+const behind = (l: Layer): THREE.MeshLambertMaterialParameters => ({ polygonOffset: true, polygonOffsetFactor: LAYER[l] * 0.3, polygonOffsetUnits: LAYER[l] + 1 });
+/** Makes a box of `w` × `h` × `d` m smaller from all sides but the floor, for its layer. */
+function inset(m: THREE.Mesh, l: Layer, w: number, h: number, d: number): void {
+  const e = LAYER[l] * 0.0005;
+  m.scale.x *= (w - 2 * e) / w; m.scale.y *= (h - e) / h; m.scale.z *= (d - 2 * e) / d; m.position.y -= e / 2;
+}
+/** The edges of a box as lines, without what of them is in `solids`. */
+function addEdges3(g: THREE.Group, m: THREE.Mesh, mat: THREE.Material, solids: readonly Solid[]): void {
+  const eg = new THREE.EdgesGeometry(m.geometry), pos = eg.getAttribute('position'), pts: THREE.Vector3[] = [];
+  m.updateMatrix();
+  const at = (i: number) => { const v = new THREE.Vector3().fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(m.matrix); return { x: v.x, y: v.z, z: v.y }; };
+  for (let i = 0; i < pos.count; i += 2) for (const ends of outsideSolids(at(i), at(i + 1), solids)) for (const v of ends) pts.push(V3(v.x, v.z, v.y));
+  eg.dispose(); if (!pts.length) return;
+  const geo = new THREE.BufferGeometry().setFromPoints(pts); T3.disp.push(geo); g.add(new THREE.LineSegments(geo, mat));
+}
 function clearGroup(g: THREE.Group): void { g.children.slice().forEach((o) => g.remove(o)); }
 function devFrame3(d: Device) {
   const S = app.S; const p = devPos(S, d);
@@ -156,9 +178,10 @@ export function rebuild3D(): void {
   const H = ceilH(S);
   const see = xray ? { transparent: true, opacity: 0.28, depthWrite: false } : {};
   // the Материал на стена shows in its colour: стоманобетон grey, гипсокартон light
-  const wallMats = { brick: lambert(C.wall3, see), concrete: lambert(CONCRETE, see), drywall: lambert(DRYWALL, see) };
-  const wallSel = lambert(C.acc, xray ? { transparent: true, opacity: 0.45, depthWrite: false } : {});
+  const wallMats = { concrete: lambert(CONCRETE, { ...see, ...behind('concrete') }), brick: lambert(C.wall3, { ...see, ...behind('brick') }), drywall: lambert(DRYWALL, { ...see, ...behind('drywall') }) };
+  const seeSel = xray ? { transparent: true, opacity: 0.45, depthWrite: false } : {}, wallSel = lambert(C.acc, { ...seeSel, ...behind('concrete') });
   const edgeMat = mat3('edge', () => new THREE.LineBasicMaterial({ color: C.wall, transparent: true, opacity: 0.55 }));
+  const columns = S.columns.map((c) => columnSolid(c, H)), beams = S.beams.map((b) => beamSolid(b, H)), solids = [...columns, ...beams];
   for (const w of S.layout.walls) {
     const L = wallLen(w); if (L < 0.02) continue; const th = w.th || WALL_T; const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
     // split the wall into solid pieces around the openings (a lintel stays above each, and the wall under a window)
@@ -172,7 +195,7 @@ export function rebuild3D(): void {
       const geo = new THREE.BoxGeometry(b - a, z1 - z0, th); T3.disp.push(geo); const mid = (a + b) / 2;
       const m = new THREE.Mesh(geo, isSel ? wallSel : wallMats[w.material]); m.position.set(w.x1 + ux * mid, (z0 + z1) / 2, w.y1 + uy * mid); m.rotation.y = rot;
       m.userData = { kind: 'wall', id: w.id }; T3.gWalls.add(m);
-      const eg = new THREE.EdgesGeometry(geo); T3.disp.push(eg); const e = new THREE.LineSegments(eg, edgeMat); e.position.copy(m.position); e.rotation.copy(m.rotation); T3.gWalls.add(e);
+      addEdges3(T3.gWalls, m, edgeMat, solids); inset(m, w.material, b - a, z1 - z0, th);
     }
   }
   // the belts on both faces of every wall (§9 т. 3, §10 т. 7): shown by overlay3D
@@ -193,20 +216,23 @@ export function rebuild3D(): void {
     const m = new THREE.Mesh(geo, zoneMat(z.zone)); m.rotation.x = Math.PI / 2; m.position.y = z.z1; m.renderOrder = 3 - z.zone; T3.gZones.add(m);
   }
   // the Конструкция: Греди under the ceiling, Колони from the floor to the ceiling, Отвори through them (§8)
-  const structMat = lambert(CONCRETE, see), structSel = lambert(C.acc, xray ? { transparent: true, opacity: 0.45, depthWrite: false } : {});
-  for (const b of S.beams) {
-    const ax = beamAxis(b), L = Math.hypot(ax.x2 - ax.x1, ax.y2 - ax.y1); if (L < 0.02) continue;
-    const m = new THREE.Mesh(T3.G.box, sel?.kind === 'beam' && sel.id === b.id ? structSel : structMat);
-    m.scale.set(L, b.depth, b.w); m.position.set((ax.x1 + ax.x2) / 2, H - b.depth / 2, (ax.y1 + ax.y2) / 2); m.rotation.y = -Math.atan2(ax.y2 - ax.y1, ax.x2 - ax.x1);
-    m.userData = { kind: 'beam', id: b.id }; T3.gStruct.add(m);
-    addLabel3(b.name, V3((ax.x1 + ax.x2) / 2, H - b.depth - 0.05, (ax.y1 + ax.y2) / 2), sel?.kind === 'beam' && sel.id === b.id);
-  }
-  for (const c of S.columns) {
-    const m = new THREE.Mesh(T3.G.box, sel?.kind === 'column' && sel.id === c.id ? structSel : structMat);
-    m.scale.set(c.w, H, c.d); m.position.set(c.x, H / 2, c.y); m.rotation.y = -c.a;
-    m.userData = { kind: 'column', id: c.id }; T3.gStruct.add(m);
+  const structSel = lambert(C.acc, seeSel);
+  const solid3 = (o: Solid, kind: 'beam' | 'column', id: string, hidden: readonly Solid[]) => {
+    const isSel = sel?.kind === kind && sel.id === id;
+    const m = new THREE.Mesh(T3.G.box, lambert(isSel ? C.acc : CONCRETE, { ...(isSel ? seeSel : see), ...behind(kind) }));
+    m.scale.set(o.w, o.z1 - o.z0, o.d); m.position.set(o.x, (o.z0 + o.z1) / 2, o.y); m.rotation.y = -o.a;
+    m.userData = { kind, id }; T3.gStruct.add(m);
+    addEdges3(T3.gStruct, m, edgeMat, hidden); inset(m, kind, o.w, o.z1 - o.z0, o.d);
+  };
+  S.beams.forEach((b, i) => {
+    const o = beams[i]!; if (o.w < 0.02) return;
+    solid3(o, 'beam', b.id, [...columns, ...beams.slice(0, i)]);
+    addLabel3(b.name, V3(o.x, o.z0 - 0.05, o.y), sel?.kind === 'beam' && sel.id === b.id);
+  });
+  S.columns.forEach((c, i) => {
+    solid3(columns[i]!, 'column', c.id, columns.slice(0, i));
     addLabel3(c.name, V3(c.x, H + 0.05, c.y), sel?.kind === 'column' && sel.id === c.id);
-  }
+  });
   const holeMat = mat3('hole', () => new THREE.MeshBasicMaterial({ color: C.fg })), holePerm = mat3('holeP', () => new THREE.MeshBasicMaterial({ color: C.warn }));
   for (const o of S.holes) {
     const p = holePos(S, o), d = holeDir(S, o), through = o.host === 'beam' ? (S.beams.find((x) => x.id === o.hostId)?.w ?? 0.25) : o.host === 'column' ? (S.columns.find((x) => x.id === o.hostId)?.d ?? 0.3) : (wallById(S, o.hostId)?.th ?? WALL_T);
