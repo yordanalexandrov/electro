@@ -5,6 +5,7 @@ import { APPLIANCE_CONNECTION, type Appliance, type ApplianceTemplate, type Conn
 import { TYPES } from './constants.ts';
 import { devById, deviceRoom, type Place } from './geometry.ts';
 import { ipWater } from './bathZones.ts';
+import { retireId } from './boards.ts';
 
 export type { Connection };
 
@@ -78,6 +79,8 @@ function followTemplate(P: Project, d: Outlet, was: ApplianceTemplate | null, tp
 
 /** A Крайна точка of Електро: a Извод за кабел, or the гнездо `module` of a Рамка. */
 export interface Endpoint { deviceId: string; module?: number }
+/** How the Уреди that go on a Крайна точка are fed. */
+export const connectionOf = (ep: Endpoint): Connection => (ep.module === undefined ? 'direct' : 'socket');
 
 /** Where the reference to the Уред of an Endpoint is kept: the Извод, or the гнездо; null for what is neither. */
 function holder(P: Project, ep: Endpoint): { appliance?: string } | null {
@@ -136,4 +139,5 @@ export function unconnectedAppliances(P: Project, c: Connection): Appliance[] {
 export function removeAppliance(P: Project, id: string): void {
   const ep = applianceEndpoint(P, id); if (ep) delete holder(P, ep)!.appliance;
   P.appliances = P.appliances.filter((a) => a.id !== id);
+  retireId(P, 'applianceId', 'u', id);
 }

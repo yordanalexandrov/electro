@@ -1,8 +1,9 @@
 // The places a Кабел goes through as Claude gives them, and as it reads them back (spec #140, „Трасе“).
 import type { CablePoint, Project, Wall } from '@electro/shared';
 import { levelHeight } from '@electro/shared/belts.ts';
-import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
-import { wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import type { Placement } from '@electro/shared/drawing.ts';
+import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen, wallPt } from '@electro/shared/geometry.ts';
+import { outside, wallFaces, type RouteProblem } from '@electro/shared/route.ts';
 import { z } from 'zod';
 import { findObject, objectsOf } from './objects.ts';
 import { resolve } from './resolve.ts';
@@ -37,6 +38,21 @@ export function placePoint(P: Project, x: Place): CablePoint {
   const z = 'belt' in x ? levelHeight(P, x.belt, null) : x.height;
   if (z > ceilH(P) + 1e-6) throw new ToolRefusal(`Височина ${m(z)} m на стена ${w.name} е над тавана (${m(ceilH(P))} m).`);
   return { kind: 'wall', wallId: w.id, t: Math.min(1, x.along / L), z, side: faceAt(P, w, x) };
+}
+
+/** Where a device goes: as the places of a Трасе, but a height that is left out is the one of the device. */
+export const devicePlaceInput = z.union([
+  z.strictObject({ ...onWall, height: z.number().min(0).optional().describe('метри от готовия под до центъра; без нея е подразбирането за вида, а при местене височината остава') }),
+  z.strictObject({ ceiling: xy.describe('[x, y] по тавана, в метри по Плана') }),
+]);
+export type DevicePlace = z.output<typeof devicePlaceInput>;
+
+/** The place of a device, at `height` on a wall when `x` has none; refuses one that is not there. */
+export function devicePlacement(P: Project, x: DevicePlace, height: number): Placement {
+  const p = placePoint(P, 'ceiling' in x ? x : { ...x, height: x.height ?? height });
+  if (p.kind === 'wall') return { wallId: p.wallId, t: p.t, side: p.side, ...wallPt(wallById(P, p.wallId)!, p.t), z: p.z };
+  if (p.kind !== 'ceiling' || outside(P, p)) throw new ToolRefusal(`точката ${pointText(P, p)} е извън стените на апартамента.`);
+  return { wallId: null, x: p.x, y: p.y, z: null };
 }
 
 /** Which face of the wall is meant at `along`. */

@@ -111,7 +111,7 @@ function roomDetails(P: Project, r: Room) {
   };
 }
 
-function deviceDetails(P: Project, d: Device) {
+export function deviceDetails(P: Project, d: Device) {
   const p = devPos(P, d), zone = deviceZone(P, d);
   const applianceRef = (id: string | undefined) => { const a = byId(P.appliances, id); return a ? ref(a) : null; };
   return {

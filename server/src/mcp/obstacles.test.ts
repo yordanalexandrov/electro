@@ -70,11 +70,11 @@ describe('Греда, whose end stands against the wall', () => {
   });
 
   it('is passed under when that stays in the belt: nothing goes through it then', async () => {
-    await edit((d) => { d.beams = [beam({ depth: 0.2 })]; });
+    await edit((d) => { d.beams = [beam({ depth: 0.22 })]; });
     const res = await draw();
     clean(res);
     expect(past(res)).toEqual(['Греда Г1: обход под нея']);
-    expect(await route()).toEqual(expect.arrayContaining([['w2', 1.637, 2.35, 1], ['w2', 1.363, 2.35, 1]]));
+    expect(await route()).toEqual(expect.arrayContaining([['w2', 1.637, 2.33, 1], ['w2', 1.363, 2.33, 1]]));
   });
 
   it('is found also when it is drawn only up to the face of the wall, or a little short of it', async () => {

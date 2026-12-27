@@ -106,7 +106,8 @@ export function surfaceProblem(P: Project, a: CablePoint, b: CablePoint): RouteP
   return c.touch ? null : { a, b, why: 'corner' };
 }
 
-function outside(P: Project, p: CablePoint): boolean {
+/** A point of the ceiling or the floor outside the walls of the apartment. */
+export function outside(P: Project, p: CablePoint): boolean {
   if (p.kind !== 'ceiling' && p.kind !== 'floor') return false;
   const b = bounds(P);
   return p.x < b.minx || p.x > b.maxx || p.y < b.miny || p.y > b.maxy;
@@ -165,8 +166,11 @@ function holeSide(P: Project, o: Hole, p: CablePoint): { deep: number; wide: num
 export function passHole(P: Project, hole: CablePoint & { kind: 'hole' }, from: CablePoint | undefined, to: CablePoint | undefined): CablePoint[] | null {
   const o = holeById(P, hole.holeId); if (!o) return null;
   const a = from && holeSide(P, o, from), b = to && holeSide(P, o, to);
-  const wide = !!a?.wideAt && !!b?.wideAt && a.deep * b.deep >= 0;
-  if (a && b && (wide ? a.wide * b.wide : a.deep * b.deep) >= 0) return null;
+  const canDeep = !a || !b || a.deep * b.deep < 0, canWide = !!a?.wideAt && !!b?.wideAt && a.wide * b.wide < 0;
+  if (!canDeep && !canWide) return null;
+  // a Колона is gone through the way that is shorter from the one place to the other
+  const far = (p: CablePoint, q: CablePoint) => { const x = facePos(P, p), y = facePos(P, q); return Math.hypot(x.x - y.x, x.y - y.y); };
+  const wide = canWide && (!canDeep || far(from!, a.wideAt!) + far(b.wideAt!, to!) + 2 * far(a.wideAt!, hole) < far(from!, a.points[0]!) + far(b.points[0]!, to!) + 2 * far(a.points[0]!, hole));
   if ((a ?? b) && (a ?? b)!.deep === 0 && !wide) return null;
   const of = (s: typeof a) => (!s ? [] : wide ? [s.wideAt!] : s.points);
   return [...of(a), hole, ...of(b).reverse()];
