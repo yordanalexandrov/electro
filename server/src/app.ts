@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
 import { transaction, type Db } from './db.ts';
+import { registerMcp } from './mcp/index.ts';
 import { createVersions, type VersionMeta } from './versions.ts';
 
 export interface AppOptions {
@@ -282,6 +283,8 @@ export function buildApp({ db, webDist, now: clock = () => new Date() }: AppOpti
     const why = what === 'bom' ? 'изтегляне на Количествена сметка' : what === 'import' ? 'преди Повторен внос' : 'печат на Пакет за изпълнение';
     return versions.auto(row.id, row.rev, row.data, why) ?? versions.list(row.id)[0]!;
   });
+
+  registerMcp(app, { db });
 
   app.all('/api/*', async (_req, reply) => notFound(reply));
 
