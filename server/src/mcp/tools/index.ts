@@ -2,6 +2,7 @@
 import type { Tool } from '../tool.ts';
 import { createVariant } from './createVariant.ts';
 import { editCables } from './editCables.ts';
+import { editLighting } from './editLighting.ts';
 import { getBom } from './getBom.ts';
 import { getObjects } from './getObjects.ts';
 import { getProject } from './getProject.ts';
@@ -21,5 +22,6 @@ export const TOOLS: readonly Tool[] = [
   renderView,
   createVariant,
   editCables,
+  editLighting,
   versions,
 ];
