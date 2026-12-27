@@ -516,6 +516,23 @@ describe('Кабел в ъгъл между две стени (#157)', () => {
       .toEqual([[200, 15.5], [384.5, 15.5], [384.5, 150]]);
   });
 
+  it('turns as well when only one of the two points is in the corner, as after a click right in it', () => {
+    const turned = [[200, 15.5], [384.5, 15.5], [384.5, 150]];
+    expect(line(flat(thick, [on('a', 0.5), on('b', 0), on('b', 0.5)]))).toEqual(turned);
+    expect(line(flat(thick, [on('a', 0.5), on('a', 1), on('b', 0.5)]))).toEqual(turned);
+    expect(line(flat(thick, [on('b', 0.5), on('a', 1), on('a', 0.5)]))).toEqual([...turned].reverse());
+  });
+
+  it('turns at both corners of a short jog, and on the way back close to a corner', () => {
+    const jog: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 4, 0, 4, 0.15, 0.25], ['c', 4, 0.15, 8, 0.15, 0.25]];
+    const there = [[200, 15.5], [384.5, 15.5], [384.5, 30.5], [600, 30.5]];
+    const pts = [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.5), on('b', 1), on('c', 0), on('c', 0.5)];
+    expect(line(flat(jog, pts))).toEqual(there);
+    expect(line(flat(jog, [...pts].reverse()))).toEqual([...there].reverse());
+    expect(line(flat(thick, [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.05), on('b', 0.05, 1), on('b', 0, 1), on('a', 1, 1), on('a', 0.25, 1)])))
+      .toEqual([[200, 15.5], [384.5, 15.5], [100, 15.5]]);
+  });
+
   it('is drawn point to point as before where it goes through a wall', () => {
     // from the one face of „a“ to the other
     expect(line(flat(thick, [on('a', 0.25), on('a', 0.5), on('a', 0.5, 0.15, -1), on('a', 0.75, 0.15, -1)]))).toEqual([[100, 15.5], [200, 15.5], [200, -15.5], [300, -15.5]]);

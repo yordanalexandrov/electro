@@ -3,22 +3,35 @@
 import type { CablePoint, Project } from './index.ts';
 import { onWall, type OnWall } from './belts.ts';
 import { JOIN_GAP } from './faceBlocks.ts';
-import { ptRP, wallPt, type XY, type XYZ } from './geometry.ts';
+import { dot, ptRP, wallPt, type XY, type XYZ } from './geometry.ts';
 import { awayFrom, faceCorner, faceOut } from './route.ts';
 
-/** How far from a corner its turn may be drawn, in distances of the line from the middle of the thicker wall. */
-const SHARP = 4, FLAT = 1.5;
+/**
+ * How far from a corner of the walls the Кабел may be drawn turning, in distances of its line from the middle of the
+ * wall: SHARP at a „T“ and up to a right angle, FLAT where one wall goes on as the other, with a slight turn. Further
+ * than that the lines of the faces meet away from the corner, and the points stay where they are.
+ */
+const SHARP = 6, FLAT = 1.5;
 
-const dot = (p: XY, q: XY): number => p.x * q.x + p.y * q.y;
 const minus = (p: XY, q: XY): XY => ({ x: p.x - q.x, y: p.y - q.y });
 
-/** One wall at a corner: the direction `dir` along it out of the corner `at`, and how far that way the Кабел turns. */
-interface Leg { on: OnWall; dir: XY; at: XY; turn: number; behind: number }
+/**
+ * One wall at a corner: the face the Кабел is on, the place of the `corner` on the wall, the direction `dir` along the
+ * wall out of it, how far that way the Кабел turns, and how thick the other wall is.
+ */
+interface Leg { face: OnWall; corner: XY; dir: XY; turn: number; otherTh: number }
+
+/** How far a point on the wall of a leg is from the corner, along the leg. */
+const along = (l: Leg, o: OnWall): number => dot(minus(wallPt(o.wall, o.t), l.corner), l.dir);
+/** Whether it is not on the far side of the other wall. */
+const thisSide = (l: Leg, o: OnWall): boolean => along(l, o) >= -l.otherTh - JOIN_GAP;
+/** Whether it is at the corner: before the Кабел turns, give or take `gap`. */
+const atCorner = (l: Leg, o: OnWall, gap: number): boolean => thisSide(l, o) && along(l, o) <= Math.max(l.turn, 0) + gap;
 
 /**
  * Where the Кабел turns when it goes from `a` to `b` round a corner of two walls: where its lines along the two faces
- * meet. Null when the points are not at a corner whose faces touch, or when the lines do not meet by it, as of two
- * walls of different thickness that go on almost straight.
+ * meet. Null when neither point is at a corner whose faces touch, or when the lines do not meet by it, as of two walls
+ * of different thickness that go on almost straight.
  */
 function turnAt(P: Project, a: CablePoint, b: CablePoint): { at: XY; legs: [Leg, Leg] } | null {
   if (a.kind !== 'wall' || b.kind !== 'wall' || a.wallId === b.wallId) return null;
@@ -27,23 +40,17 @@ function turnAt(P: Project, a: CablePoint, b: CablePoint): { at: XY; legs: [Leg,
   // along the bar of a „T“ the Кабел goes to the side the face of the stem looks at
   const barDir = (bar: OnWall, stem: OnWall): XY => { const d = awayFrom(bar.wall, 0); return dot(d, faceOut(stem)) < 0 ? { x: -d.x, y: -d.y } : d; };
   const da = c.stem === 'b' ? barDir(A, B) : awayFrom(A.wall, c.a), db = c.stem === 'a' ? barDir(B, A) : awayFrom(B.wall, c.b);
-  const pa = ptRP(P, a), pb = ptRP(P, b), sin = da.x * db.y - da.y * db.x;
-  if (Math.abs(sin) < 0.05) return null;
-  const between = minus(pb, pa), k = (between.x * db.y - between.y * db.x) / sin, at = { x: pa.x + da.x * k, y: pa.y + da.y * k };
-  const leg = (on: OnWall, t: number, dir: XY, other: OnWall): Leg => {
-    const from = wallPt(on.wall, t); return { on, dir, at: from, turn: dot(minus(at, from), dir), behind: other.wall.th };
+  const sin = da.x * db.y - da.y * db.x; if (Math.abs(sin) < 0.05) return null;
+  const pa = ptRP(P, a), between = minus(ptRP(P, b), pa), k = (between.x * db.y - between.y * db.x) / sin;
+  const at = { x: pa.x + da.x * k, y: pa.y + da.y * k };
+  const leg = (face: OnWall, t: number, dir: XY, other: OnWall): Leg => {
+    const corner = wallPt(face.wall, t); return { face, corner, dir, turn: dot(minus(at, corner), dir), otherTh: other.wall.th };
   };
-  const legs: [Leg, Leg] = [leg(A, c.a, da, B), leg(B, c.b, db, A)];
-  // the distance of each line from the middle of its wall
-  const off = Math.max(...legs.map((l) => Math.abs(dot(minus(at, l.at), { x: -l.dir.y, y: l.dir.x }))));
-  const far = Math.hypot(at.x - legs[0].at.x, at.y - legs[0].at.y);
-  if (far > off * (c.stem || dot(da, db) > -1e-6 ? SHARP : FLAT)) return null;
-  return near(legs[0], A, JOIN_GAP) && near(legs[1], B, JOIN_GAP) ? { at, legs } : null;
-}
-/** Whether a point on the wall of a leg is at the corner: between it and the turn, or in the thickness of the other wall. */
-function near(l: Leg, o: OnWall, gap: number): boolean {
-  const u = dot(minus(wallPt(o.wall, o.t), l.at), l.dir);
-  return u >= -l.behind - gap && u <= Math.max(l.turn, 0) + gap;
+  const la = leg(A, c.a, da, B), lb = leg(B, c.b, db, A);
+  const off = Math.max(...[la, lb].map((l) => Math.abs(dot(minus(at, l.corner), { x: -l.dir.y, y: l.dir.x }))));
+  if (Math.hypot(at.x - la.corner.x, at.y - la.corner.y) > off * (c.stem || dot(da, db) > -1e-6 ? SHARP : FLAT)) return null;
+  const turns = thisSide(la, A) && thisSide(lb, B) && (atCorner(la, A, JOIN_GAP) || atCorner(lb, B, JOIN_GAP));
+  return turns ? { at, legs: [la, lb] } : null;
 }
 
 /**
@@ -53,17 +60,18 @@ function near(l: Leg, o: OnWall, gap: number): boolean {
  */
 export function planPath(P: Project, pts: readonly CablePoint[]): XYZ[] {
   const out = pts.map((p) => ptRP(P, p)), turned = new Set<number>();
-  for (let i = 1; i < pts.length; i++) {
-    const turn = turned.has(i - 1) ? null : turnAt(P, pts[i - 1]!, pts[i]!); if (!turn) continue;
-    const put = (k: number) => { out[k] = { ...turn.at, z: out[k]!.z }; turned.add(k); };
-    put(i - 1); put(i);
-    for (const [leg, from, step] of [[turn.legs[0], i - 2, -1], [turn.legs[1], i + 1, 1]] as const) {
-      for (let k = from; pts[k]?.kind === 'wall' && !turned.has(k); k += step) {
-        const o = onWall(P, pts[k]!);
-        if (!o || o.wall.id !== leg.on.wall.id || o.side !== leg.on.side || !near(leg, o, 0)) break;
-        put(k);
-      }
-    }
+  /** Draws the point `k` at the turn when it is at the corner, and says whether it is. */
+  const put = (k: number, at: XY, leg: Leg, gap: number): boolean => {
+    const p = pts[k], o = p?.kind === 'wall' ? onWall(P, p) : null;
+    if (!o || turned.has(k) || o.wall.id !== leg.face.wall.id || o.side !== leg.face.side || !atCorner(leg, o, gap)) return false;
+    out[k] = { ...at, z: out[k]!.z }; turned.add(k); return true;
+  };
+  const turns = pts.slice(1).flatMap((p, i) => { const t = turnAt(P, pts[i]!, p); return t ? [{ i, ...t }] : []; });
+  // the corners first: a point of one may also be close to another
+  for (const { i, at, legs } of turns) { put(i, at, legs[0], JOIN_GAP); put(i + 1, at, legs[1], JOIN_GAP); }
+  for (const { i, at, legs } of turns) {
+    for (let k = i - 1; put(k, at, legs[0], 0);) k--;
+    for (let k = i + 2; put(k, at, legs[1], 0);) k++;
   }
   return out;
 }

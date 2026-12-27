@@ -8,6 +8,7 @@ export { inPoly };
 
 export interface XY { x: number; y: number }
 export interface XYZ { x: number; y: number; z: number }
+export const dot = (p: XY, q: XY): number => p.x * q.x + p.y * q.y;
 
 /** Ceiling height, m: part of the layout. */
 export const ceilH = (P: Project): number => P.layout.H;

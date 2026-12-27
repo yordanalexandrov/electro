@@ -6,7 +6,7 @@ import { cornerPoints, meeting, onBeltLine, onWall, TOL, wallPoint, type OnWall 
 import { CEIL_EPS } from './constants.ts';
 import { roomWalls, tOf } from './elevation.ts';
 import { alongWall, faceBlocks, JOIN_GAP, PROUD } from './faceBlocks.ts';
-import { ceilH, devById, devPos, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
+import { ceilH, devById, devPos, dot, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
 import { facePos } from './obstacles.ts';
 import { outlineOf, type Outline } from './outline.ts';
 import { columnCorners, holeDir, holePos, holeThrough } from './structure.ts';
@@ -48,7 +48,6 @@ export function faceOut(o: OnWall): XY {
 /** The corner between two faces: t on each, in a „T“ on the line of the face of the stem, and whether the faces touch there. */
 export function faceCorner(A: OnWall, B: OnWall): WallJoin & { touch: boolean } | null {
   const j = wallJoin(A.wall, B.wall); if (!j) return null;
-  const dot = (p: XY, q: XY) => p.x * q.x + p.y * q.y;
   if (j.stem) {
     const [stem, bar, end] = j.stem === 'a' ? [A, B, j.a] : [B, A, j.b];
     const face = wallOff(stem.wall, end, stem.side, 0), t = projWall(bar.wall, face.x, face.y).t;
