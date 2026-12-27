@@ -1,12 +1,13 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
 import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
-import { cableTypeLabel, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { moveDevice } from '@electro/shared/devices.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
-import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable, uid } from './model.ts';
+import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
 import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from '@electro/shared/cavityChecks.ts';
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from '@electro/shared/cavity.ts';
 import { isStructureKind, structureEditableIn } from '@electro/shared/structure.ts';
@@ -162,7 +163,7 @@ function renderProps(): void {
     if (d.type === 'frame') { bindFrameProps(el, d); bindKeyGroups(el, d); }
     if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); d.ip = val(e); commit(); }; bindLampGroup(el, d); }
     bindApplianceRows(el, d);
-    if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); d.x = p.x; d.y = p.y; d.wallId = null; d.z = null; commit(); }; }
+    if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); moveDevice(d, { wallId: null, x: p.x, y: p.y, z: null }); commit(); }; }
     if (d.type === 'panel') bindPanelProps(el, d);
     if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); d.access = (e.target as HTMLInputElement).checked; commit(); };
     $('pCable').onclick = () => { if (!geometryEditable()) return; app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
@@ -424,9 +425,8 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
 }
 
 /** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */
-const IP_CHOICES = ['IP20', 'IP44'];
 function ipSelect(ip: string): string {
-  const ips = IP_CHOICES.includes(ip) ? IP_CHOICES : [...IP_CHOICES, ip];
+  const ips = (IP_CHOICES as readonly string[]).includes(ip) ? IP_CHOICES : [...IP_CHOICES, ip];
   return `<label for="pIp">IP</label><select id="pIp">${ips.map((v) => `<option ${v === ip ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 }
 const SOCKET_KINDS: Record<string, string> = { schuko: 'шуко с капачета', 'schuko-ip44': 'шуко IP44', usb: 'USB' };
@@ -566,7 +566,7 @@ function bindSh3d(el: HTMLElement): void {
     const i = +b.dataset.reportAccept!;
     if (!rows[i] || !editable()) return;
     const before = JSON.stringify(app.S), row = app.S.report!.rows[i]!;
-    if (!acceptSuggestion(app.S, row, uid)) { toast(row.kind === 'roomKind' ? 'Стаята вече я няма.' : 'Няма стена, на която да се сложи.'); return; }
+    if (!acceptSuggestion(app.S, row)) { toast(row.kind === 'roomKind' ? 'Стаята вече я няма.' : 'Няма стена, на която да се сложи.'); return; }
     pushHistory(before);
     if (row.kind === 'appliance' && row.object) app.sel = { kind: 'device', id: row.object.id };
     commit();

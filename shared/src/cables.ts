@@ -1,6 +1,6 @@
 // Adding, changing and deleting a Кабел as functions of the Project, the same by hand and for Claude (spec #140).
 import { CABLE_KIND, type Cable, type CablePoint, type CableSegment, type LayingPlace, type Project } from './index.ts';
-import { freshId } from './boards.ts';
+import { freshId, retireId } from './boards.ts';
 import { sectionColour } from './constants.ts';
 import { ptPos, type XYZ } from './geometry.ts';
 import { samePoint } from './route.ts';
@@ -81,6 +81,5 @@ function toSegment(p: XYZ, a: XYZ, b: XYZ): number {
 /** Deletes the Кабел. No later one gets its id, or a Прието отклонение of it would pass on to that one. */
 export function removeCable(P: Project, id: string): void {
   P.cables = P.cables.filter((c) => c.id !== id);
-  const n = Number(/^c(\d+)$/.exec(id)?.[1] ?? 0);
-  if (n > (P.seq.cableId ?? 0)) P.seq.cableId = n;
+  retireId(P, 'cableId', 'c', id);
 }

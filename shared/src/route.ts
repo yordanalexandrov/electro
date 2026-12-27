@@ -102,7 +102,8 @@ export function surfaceProblem(P: Project, a: CablePoint, b: CablePoint): RouteP
   return c.touch ? null : { a, b, why: 'corner' };
 }
 
-function outside(P: Project, p: CablePoint): boolean {
+/** A point of the ceiling or the floor outside the walls of the apartment. */
+export function outside(P: Project, p: CablePoint): boolean {
   if (p.kind !== 'ceiling' && p.kind !== 'floor') return false;
   const b = bounds(P);
   return p.x < b.minx || p.x > b.maxx || p.y < b.miny || p.y > b.maxy;

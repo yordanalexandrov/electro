@@ -1,0 +1,233 @@
+// Claude places devices and Уреди: the same defaults as the app, and what a change or a deletion does to the rest.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startMcp, type McpTest } from './testClient.ts';
+
+let t: McpTest, home: string, work: string;
+/** the Стаи of the sample flat, which has none of its own */
+const ROOMS: [string, string, number[][]][] = [
+  ['Дневна', 'living', [[0, 0], [4.5, 0], [4.5, 3.2], [0, 3.2]]], ['Спалня', 'living', [[0, 3.2], [4.5, 3.2], [4.5, 6], [0, 6]]], ['Кухня', 'kitchen', [[4.5, 0], [8, 0], [8, 3.5], [4.5, 3.5]]],
+  ['Баня', 'bathroom', [[4.5, 3.5], [6.3, 3.5], [6.3, 6], [4.5, 6]]], ['Антре', 'corridor', [[6.3, 3.5], [8, 3.5], [8, 6], [6.3, 6]]],
+];
+
+beforeEach(async () => {
+  t = await startMcp();
+  home = (await t.api('POST', '/api/projects', { name: 'Дом', from: 'sample' })).id;
+  const { data, rev: baseRev } = await t.api('GET', `/api/projects/${home}`);
+  data.layout.rooms = ROOMS.map(([name, kind, pts], i) => ({ id: `r${i}`, name, kind, pts }));
+  await t.api('PUT', `/api/projects/${home}`, { data, baseRev });
+  work = (await t.call('create_variant', { project: home, name: 'Опит' })).data.id;
+});
+afterEach(() => t.close());
+
+const get = () => t.api('GET', `/api/projects/${work}`);
+const doc = async () => (await get()).data;
+const run = async (change: object, project = work) => t.call('edit_devices', { project, rev: (await t.api('GET', `/api/projects/${project}`)).rev, ...change });
+/** a change that has to go through */
+async function done(change: object) { const res = await run(change); expect(res.text).not.toMatch(/^Нищо/); expect(res.refused).toBe(false); return res.data; }
+const byName = (P: any, name: string) => [...P.devices, ...P.appliances].find((x: any) => x.name === name);
+const kitchen = { wall: 'С1', along: 6, room: 'Кухня' };
+
+describe('placing', () => {
+  it('puts every kind of device with the defaults of the app', async () => {
+    const data = await done({ add: [
+      { type: 'panel', place: { wall: 'С2', along: 5, room: 'Антре' } },
+      { type: 'box', place: { wall: 'С2', along: 4, room: 'Антре' } },
+      { type: 'box', place: { ceiling: [7, 5] } },
+      { type: 'frame', template: 'socket2', place: kitchen },
+      { type: 'frame', template: 'switch2', place: kitchen },
+      { type: 'frame', template: 'socket1', place: { wall: 'С5', along: 5, room: 'Баня' } },
+      { type: 'light', place: { ceiling: [5.4, 5] } },
+      { type: 'outlet', place: kitchen },
+      { type: 'outlet', appliance: { template: 'hob' }, place: { wall: 'С5', along: 5.5, room: 'Баня' } },
+    ] });
+    const made = (await doc()).devices.slice(-9);
+    expect(made).toMatchObject([
+      { type: 'panel', name: 'Т2', wallId: 'w2', side: 1, z: 1.5 },
+      { type: 'box', name: 'РК5', wallId: 'w2', z: 2.4 },
+      { type: 'box', name: 'РК6', wallId: null, x: 7, y: 5, z: null },
+      { type: 'frame', name: 'К10', wallId: 'w1', t: 0.75, z: 0.3, slots: 2, ip: 'IP20', modules: [{ kind: 'socket', socket: 'schuko' }, { kind: 'socket', socket: 'schuko' }] },
+      { type: 'frame', name: 'Кл5', z: 1, modules: [{ kind: 'switch', keys: [{ group: null }, { group: null }] }] },
+      { type: 'frame', name: 'К11', side: -1, ip: 'IP44', modules: [{ kind: 'socket', socket: 'schuko-ip44' }] },
+      { type: 'light', name: 'Л6', wallId: null, z: null, ip: 'IP44', group: null },
+      { type: 'outlet', name: 'И1', z: 1.1, ip: 'IP20' },
+      { type: 'outlet', name: 'И2', z: 0.2, ip: 'IP44' },
+    ]);
+    expect(made[0].t).toBeCloseTo(5 / 6);
+    expect(data['добавени устройства'].map((d: any) => [d.id, d.име])).toEqual(made.map((d: any) => [d.id, d.name]));
+    expect(data['добавени устройства'][0]).toMatchObject({ Стая: 'Антре' });
+  });
+
+  it('takes what is said instead of the defaults, and as many гнезда as asked', async () => {
+    await done({ add: [
+      { type: 'frame', template: 'socket1', name: 'К плот', place: { ...kitchen, height: 1.15 }, ip: 'IP44', orient: 'v', add_modules: [{ kind: 'socket', socket: 'usb' }, { kind: 'switch', keys: 2 }] },
+      { type: 'light', name: 'Л плот', place: { ceiling: [6, 1] }, power: 30 },
+      { type: 'box', name: 'РК ревизия', place: { ceiling: [6, 2] }, access: true },
+      { type: 'outlet', name: 'И фурна', place: { ...kitchen, height: 1.1 }, appliance: { template: 'oven' } },
+    ] });
+    expect((await doc()).devices.slice(-4)).toMatchObject([
+      { name: 'К плот', z: 1.15, ip: 'IP44', orient: 'v', slots: 3, modules: [{ kind: 'socket', socket: 'schuko' }, { kind: 'socket', socket: 'usb' }, { kind: 'switch', keys: [{}, {}] }] },
+      { name: 'Л плот', power: 30 }, { name: 'РК ревизия', access: true }, { name: 'И фурна', z: 1.1 },
+    ]);
+  });
+
+  it.each([
+    ['a лампа on a wall', { add: [{ type: 'light', place: kitchen }] }, /Лампа не се поставя на стена/],
+    ['a Рамка on the ceiling', { add: [{ type: 'frame', template: 'socket1', place: { ceiling: [6, 1] } }] }, /Рамка не се поставя на тавана/],
+    ['a place outside the apartment', { add: [{ type: 'box', place: { ceiling: [12, 1] } }] }, /извън стените/],
+    ['a place past the end of the wall', { add: [{ type: 'box', place: { ...kitchen, along: 9 } }] }, /дълга 8,00/],
+    ['a height over the ceiling', { change: [{ device: 'К1', height: 3 }] }, /над тавана/],
+    ['a taken name', { add: [{ type: 'box', name: 'РК1', place: { ceiling: [6, 1] } }] }, /вече има устройство/],
+    ['six Модула', { add: [{ type: 'frame', template: 'socket2', place: kitchen, add_modules: Array(4).fill({ kind: 'socket' }) }] }, /няма свободно място/],
+    ['a field the device does not have', { change: [{ device: 'РК1', power: 5 }] }, /няма power/],
+    ['a пералня on a Извод', { add: [{ type: 'outlet', place: kitchen, appliance: { template: 'washer' } }] }, /на гнездо/],
+    ['a котлон on a гнездо', { add_appliances: [{ template: 'hob', to: { device: 'К1' } }] }, /не се свързва с гнездо 1/],
+    ['a Уред on a кутия', { add_appliances: [{ template: 'hob', to: { device: 'РК1' } }] }, /няма Крайна точка/],
+    ['nothing at all', {}, /Няма какво/],
+  ])('refuses %s', async (_name, change, says) => {
+    const res = await run(change);
+    expect(res.refused).toBe(true);
+    expect(res.text).toMatch(says);
+    expect((await get()).rev).toBe(1);
+  });
+});
+
+describe('Уреди', () => {
+  it('come from a template with its power, which goes into the товар and is named as an assumed one', async () => {
+    const data = await done({ add: [
+      { type: 'outlet', name: 'И котлон', place: kitchen, appliance: { template: 'hob' } },
+      { type: 'outlet', name: 'И бойлер', place: { wall: 'С5', along: 5, room: 'Баня' }, appliance: { template: 'boiler', name: 'Бойлер 80 л', power: 2000 } },
+      { type: 'frame', template: 'washer', name: 'К пералня', place: { wall: 'С5', along: 5.5, room: 'Баня' } },
+    ], add_appliances: [{ template: 'dishwasher', to: { device: 'К кухня 1' } }] });
+    const P = await doc();
+    expect(P.appliances).toMatchObject([{ name: 'Котлон', power: 7000 }, { name: 'Бойлер 80 л', power: 2000 }, { name: 'Пералня', power: 2200 }, { name: 'Съдомиялна', power: 2000 }]);
+    expect(byName(P, 'И котлон').appliance).toBe(P.appliances[0].id);
+    expect(byName(P, 'К пералня').modules[0].appliance).toBe(P.appliances[2].id);
+    // a Рамка keeps its height and IP
+    expect(byName(P, 'К кухня 1')).toMatchObject({ z: 1.1, modules: [{ appliance: P.appliances[3].id }] });
+    expect(data['приети мощности'].map((x: any) => [x.Уред, x['мощност, W']])).toEqual([['Котлон', 7000], ['Пералня', 2200], ['Съдомиялна', 2000]]);
+
+    const drawn = await t.call('edit_cables', { project: work, rev: (await get()).rev, add: [{ from: 'Табло', to: 'И котлон', circuit: 'Печка', section: 6, via: [{ wall: 'С2', along: 3, belt: 'ceiling', room: 'Кухня' }] }] });
+    expect(drawn.refused).toBe(false);
+    const { data: circuit } = await t.call('get_objects', { project: work, objects: ['V3'], explain: true });
+    const ib = circuit.обекти[0].Обяснения.find((x: any) => JSON.stringify(x).includes('I_B'));
+    expect(JSON.stringify(ib)).toMatch(/Котлон/);
+    expect(JSON.stringify(ib)).toMatch(/7\s000 W/);
+  });
+
+  it('may stay a Нерешена стойност with its possibilities and a note, and be decided later', async () => {
+    const data = await done({ add: [{ type: 'outlet', place: kitchen, appliance: { template: 'hob', unresolved: { options: [3500, 7000], note: 'според модела' } } }, { type: 'outlet', place: kitchen, appliance: { template: 'floorHeating' } }] });
+    expect(data['приети мощности']).toBeUndefined();
+    expect(data.Уреди[0].мощност).toMatch(/3.?500 W \| 7.?000 W/);
+    const [hob, floor] = (await doc()).appliances;
+    expect(hob.unresolved.power).toEqual({ options: [3500, 7000], note: 'според модела' });
+    expect(floor.unresolved.power.options).toEqual([]);
+    await done({ change_appliances: [{ appliance: 'Котлон', power: 3500 }] });
+    expect((await doc()).appliances[0]).toEqual({ id: hob.id, name: 'Котлон', template: 'hob', power: 3500 });
+  });
+
+  it('move to another Крайна точка, are let go and deleted', async () => {
+    await done({ add: [{ type: 'outlet', name: 'А', place: kitchen, appliance: { template: 'hob' } }, { type: 'outlet', name: 'Б', place: kitchen }] });
+    const moved = await done({ change_appliances: [{ appliance: 'Котлон', to: { device: 'Б' } }] });
+    let P = await doc();
+    expect(byName(P, 'А').appliance).toBeUndefined();
+    // the Извод takes the height of the template, as in the app
+    expect(byName(P, 'Б')).toMatchObject({ appliance: P.appliances[0].id, z: 0.2 });
+    expect(moved.Уреди).toMatchObject([{ 'свързан с': 'Извод за кабел Б' }]);
+    expect((await done({ change_appliances: [{ appliance: 'Котлон', to: null }] })).последици).toEqual({ 'Уреди, останали несвързани': ['Котлон'] });
+    await done({ remove_appliances: ['Котлон'] });
+    P = await doc();
+    expect(P.appliances).toEqual([]);
+  });
+});
+
+describe('changing', () => {
+  it('moves a device and leaves the other points of its Кабели, and says where the Трасе is broken', async () => {
+    const before = await doc();
+    const data = await done({ change: [{ device: 'К1', place: { wall: 'С1', along: 2, room: 'Дневна' } }, { device: 'К2', place: { wall: 'С4', along: 5, room: 'Дневна' } }] });
+    const P = await doc();
+    expect(byName(P, 'К1')).toMatchObject({ wallId: 'w1', t: 0.25, x: 2, z: 0.3 });
+    expect(P.cables).toEqual(before.cables);
+    const [a, b] = data['Кабели на преместените'];
+    expect(a).toEqual({ id: 'c10', Кабел: 'Каб 8', устройство: 'К1' });
+    expect(b).toMatchObject({ Кабел: 'Каб 9', 'Трасето вече не е наред': [expect.stringMatching(/К2/)] });
+    expect(JSON.stringify(data['нови от Проверките'])).toContain('Т1:c10');
+  });
+
+  it('changes the height, the Модули and the place of a кутия between wall and ceiling', async () => {
+    await done({ change: [
+      { device: 'К1', height: 0.5, name: 'К диван', add_modules: [{ kind: 'socket' }] },
+      { device: 'РК1', place: { wall: 'С2', along: 4, room: 'Антре' } },
+    ] });
+    let P = await doc();
+    expect(byName(P, 'К диван')).toMatchObject({ z: 0.5, slots: 2, modules: [{ kind: 'socket' }, { kind: 'socket' }] });
+    expect(byName(P, 'РК1')).toMatchObject({ wallId: 'w2', z: 2.4 });
+    await done({ change: [{ device: 'К диван', set_modules: [{ module: 2, socket: 'usb' }], remove_modules: [1] }, { device: 'РК1', place: { ceiling: [7, 4] } }] });
+    P = await doc();
+    expect(byName(P, 'К диван').modules).toEqual([{ kind: 'socket', size: 1, socket: 'usb' }]);
+    expect(byName(P, 'РК1')).toMatchObject({ wallId: null, x: 7, y: 4, z: null });
+  });
+
+  it('takes the Осветителна група with its last lamp and Клавиш', async () => {
+    const data = await done({ change: [{ device: 'Кл спалня', remove_modules: [1] }], remove: ['Л спалня'] });
+    expect(data.последици).toMatchObject({ 'изтрити Осветителни групи': ['Група Спалня'], 'изтрити Кабели': ['Каб 19'] });
+    expect((await doc()).groups.map((g: any) => g.name)).not.toContain('Спалня');
+  });
+});
+
+describe('deleting', () => {
+  it('takes the point out of the Кабели, and the Кабел when nothing is left of it', async () => {
+    const data = await done({ remove: ['РК1', 'Л антре'] });
+    const P = await doc();
+    expect(data['изтрити устройства']).toEqual(['РК1', 'Л антре']);
+    expect(data.последици['изтрити Кабели']).toEqual(['Каб 21']);
+    expect(data.последици['Кабели, откачени от изтрито устройство']).toContain('Каб 1');
+    expect(P.cables.find((c: any) => c.id === 'c23')).toBeUndefined();
+    const c1 = P.cables.find((c: any) => c.id === 'c1');
+    expect(c1.points.at(-1)).toMatchObject({ kind: 'ceiling', x: 7.6, y: 3.9 });
+    expect(c1.segments).toHaveLength(c1.points.length - 1);
+  });
+
+  it('does not give the id of what is deleted to what is added', async () => {
+    const data = await done({ remove: ['РК1'], add: [{ type: 'box', place: { ceiling: [7, 5] } }] });
+    expect(data['изтрити устройства']).toEqual(['РК1']);
+    expect(data['добавени устройства'][0].id).not.toBe('d2');
+    expect(data.последици['Кабели, откачени от изтрито устройство']).toContain('Каб 1');
+  });
+
+  it('of a Табло takes its Апарати and Вериги; the Кабели stay without a Верига', async () => {
+    const data = await done({ remove: ['Табло'] });
+    const P = await doc();
+    expect([P.breakers, P.circuits]).toEqual([[], []]);
+    expect(P.cables).toHaveLength(26);
+    expect(P.cables.every((c: any) => c.circuitId === null)).toBe(true);
+    expect(data.последици['изтрити Вериги']).toEqual(['Осветление', 'Контакти', 'Печка', 'Бойлер']);
+    expect(data.последици['Кабели, останали без Верига']).toHaveLength(26);
+  });
+});
+
+describe('the rules of every change', () => {
+  const box = { type: 'box', place: { ceiling: [6, 1] } };
+  it('writes all or nothing and names every refused item', async () => {
+    const before = await get();
+    const res = await run({ add: [box, { ...box, name: 'Лоша', place: { ceiling: [20, 1] } }], remove: ['Няма'] });
+    expect(res.text).toMatch(/2 от 3[\s\S]*remove 1\. Няма[\s\S]*add 2\. Разклонителна кутия Лоша/);
+    expect((await get()).data).toEqual(before.data);
+  });
+
+  it('answers a dry run the same without writing', async () => {
+    const before = await get();
+    const dry = await done({ add: [box], dry_run: true });
+    expect((await get()).data).toEqual(before.data);
+    expect((await done({ add: [box] }))['добавени устройства']).toEqual(dry['добавени устройства']);
+  });
+
+  it('refuses a stale state and a Проект that is not a Работен Вариант', async () => {
+    await done({ add: [box] });
+    expect((await t.call('edit_devices', { project: work, rev: 1, add: [box] })).text).toMatch(/Прочети го отново/);
+    expect((await run({ add: [box] }, home)).text).toMatch(/не е Работен Вариант/);
+  });
+
+  it('tells Claude not to touch what the user placed', () => {
+    expect(t.client.getInstructions()).toMatch(/Не мести, не променяй и не трий поставеното от потребителя/);
+  });
+});

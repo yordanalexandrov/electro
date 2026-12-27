@@ -21,6 +21,8 @@ export const TYPES: Record<DeviceType, DeviceKind> = {
   /** its height comes from the template of its Уред (`appliances.ts`); 110 cm without one */
   outlet: { label: 'Извод за кабел', short: 'И', z: 1.1, place: 'any' },
 };
+/** The IP to choose from for a Рамка, a лампа and a Извод за кабел (§7 т. 2). */
+export const IP_CHOICES = ['IP20', 'IP44'] as const;
 /**
  * The пояс 20 cm under the ceiling (Н3 чл. 1717), m: where a кутия on a wall goes,
  * and where a Cable drawn along a wall in the Плана runs.
