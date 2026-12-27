@@ -4,8 +4,8 @@
 //   pnpm trial [--out DIR] [--flat ID] [--minutes 45] [--turns 150] [--model MODEL]
 //
 // Each flat has a server of its own on a free port with a new database, and its Claude has only that server: no
-// built-in tools, no settings and no other MCP servers, in an empty directory. It takes tens of minutes and is paid as any use
-// of Claude Code. Ends with 1 when a flat is left with Грешки or anything else the trial asks is not so.
+// built-in tools, no settings and no other MCP servers, in an empty directory. It takes about 10 minutes and is paid as any
+// use of Claude Code. Ends with 1 when a flat is left with Грешки or anything else the trial asks is not so.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
@@ -147,12 +147,14 @@ async function draw(url: string, id: string, P: Project, dir: string): Promise<v
   await save('plan', {});
   for (const r of P.layout.rooms) await save(`staya-${r.id}`, { room: r.id });
   const faces = new Map<string, object>();
+  // the end of a wall is in the corner of several Стаи: look a little inside
+  const roomOf = (at: { wallId: string; t: number; side: number }) => deviceRoom(P, { ...at, t: Math.min(0.98, Math.max(0.02, at.t)) })?.id;
   const onWall = [
     ...P.cables.flatMap((c) => c.points.flatMap((p) => (p.kind === 'wall' ? [{ wallId: p.wallId, t: p.t, side: p.side ?? 1 }] : []))),
     ...P.devices.flatMap((d) => (d.wallId ? [{ wallId: d.wallId, t: d.t ?? 0, side: d.side ?? 1 }] : [])),
   ];
   for (const at of onWall) {
-    const room = deviceRoom(P, at)?.id;
+    const room = roomOf(at);
     faces.set(`stena-${at.wallId}${room ? `-${room}` : ''}`, { wall: at.wallId, ...(room ? { room } : {}) });
   }
   for (const [file, view] of faces) await save(file, view);

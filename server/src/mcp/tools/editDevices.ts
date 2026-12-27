@@ -23,7 +23,7 @@ const name = z.string().trim().min(1).max(100);
 const deviceRef = z.string().describe('устройство: id или единствено име');
 const applianceRef = z.string().describe('Уред: id или единствено име');
 const moduleNumber = z.int().min(1).max(FRAME_SLOTS_MAX);
-const ip = z.enum(IP_CHOICES).optional();
+const ip = z.enum(IP_CHOICES).optional().describe('IP на самото устройство; гнездо IP44 в Рамка се задава отделно, със socket: schuko-ip44');
 const watts = z.number().min(0);
 
 const powerInput = {
@@ -64,7 +64,7 @@ const change = z.strictObject({
   name: name.optional(),
   place: devicePlaceInput.optional().describe('ново място'),
   height: z.number().min(0).optional().describe('само нова височина на същото място по стената, метри от готовия под'),
-  ip: ip.describe('за Рамка, Лампа и Извод за кабел'),
+  ip: ip.describe('за Рамка, Лампа и Извод за кабел; гнездо IP44 се задава отделно, в set_modules'),
   power: watts.optional().describe('на Лампа, W. Мощността на Уред е в change_appliances'),
   access: z.boolean().optional().describe('кутия с ревизионен отвор'),
   ...frameInput,
@@ -98,7 +98,7 @@ export const editDevices = defineTool({
   name: 'edit_devices',
   title: 'Устройства и Уреди',
   description: 'Добавя, променя и маха Табла, Разклонителни кутии, Рамки с Модули, Лампи и Изводи за кабел и Уредите, свързани с тях. '
-    + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана. '
+    + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана; за осветление на стена сложи Извод. '
     + 'Изпълнява се в реда remove_appliances, remove, add, change, add_appliances, change_appliances и се записва всичко или нищо. '
     + 'При местене Кабелите остават закачени, но другите точки на Трасетата им не се местят: виж „Кабели на преместените“. '
     + 'Триене маха и Кабелите без втори край, а на Табло и неговите Апарати и Вериги: виж „последици“. Апаратите, Корпусът и захранването на Табло не се правят тук.',
