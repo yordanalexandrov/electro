@@ -5,7 +5,7 @@
 // What is stored is always validated and in the current schema; a document
 // stored in an older one is migrated on read, never rewritten in place.
 import { randomUUID } from 'node:crypto';
-import { readProject, SCHEMA_VERSION, type Project, type ProjectError } from '@electro/shared';
+import { readProject, SCHEMA_VERSION, type Origin, type Project, type ProjectError } from '@electro/shared';
 import { transaction, type Db } from './db.ts';
 import { createVersions, type VersionMeta } from './versions.ts';
 
@@ -25,6 +25,11 @@ export interface OpenedProject extends ProjectMeta {
   /** the writeId of the last write taken (#82); null when that write did not bring one */
   writeId: string | null;
   data: Project;
+}
+
+/** A Project that is not Изтрит, with where it came from when it is a Вариант. */
+export interface LiveProject extends ProjectMeta {
+  origin: Origin | null;
 }
 
 /** Why an operation did not happen. */
@@ -71,6 +76,10 @@ const PRINT_LABEL: Record<PrintReason, string> = {
 export interface Projects {
   /** last written first, the Изтрити too */
   list(): ProjectMeta[];
+  /** the same without the Изтрити, with the origin of each Вариант */
+  live(): LiveProject[];
+  /** the Project with its document, not an opening: how MCP reads */
+  read(id: string): Result<OpenedProject, 'not-found' | 'stored-invalid'>;
   /** the Project with its document; counts as an opening, which holds off the 90-day cleanup of an Изтрит Проект */
   open(id: string): Result<OpenedProject, 'not-found' | 'stored-invalid'>;
   /** the rev alone, not an opening */
@@ -141,6 +150,8 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     get: db.prepare('SELECT * FROM projects WHERE id = ?'),
     rev: db.prepare('SELECT rev, deleted_at FROM projects WHERE id = ?'),
     list: db.prepare('SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at FROM projects ORDER BY updated_at DESC'),
+    live: db.prepare(`SELECT id, name, rev, created_at, updated_at, deleted_at, last_opened_at, json_extract(data, '$.origin') AS origin
+      FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC`),
     insert: db.prepare('INSERT INTO projects (id, name, data, rev, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)'),
     write: db.prepare('UPDATE projects SET name = ?, data = ?, rev = rev + 1, updated_at = ?, write_id = ? WHERE id = ? AND rev = ?'),
     opened: db.prepare('UPDATE projects SET last_opened_at = ? WHERE id = ?'),
@@ -171,16 +182,25 @@ export function createProjects(db: Db, clock: () => Date): Projects {
     return changes ? ok(after) : conflict(after);
   };
 
+  const readById = (id: string): Result<OpenedProject, 'not-found' | 'stored-invalid'> => {
+    const row = find(id);
+    if (!row) return NOT_FOUND;
+    const read = readStored(row);
+    return read.ok ? ok({ ...meta(row), writeId: row.write_id, data: read.value }) : read;
+  };
+
   return {
     list: () => (sql.list.all() as unknown as Row[]).map(meta),
 
+    live: () => (sql.live.all() as unknown as (Row & { origin: string | null })[])
+      .map((r) => ({ ...meta(r), origin: r.origin === null ? null : JSON.parse(r.origin) as Origin })),
+
+    read: readById,
+
     open(id) {
-      const row = find(id);
-      if (!row) return NOT_FOUND;
-      const read = readStored(row);
-      if (!read.ok) return read;
-      sql.opened.run(now(), id);
-      return ok({ ...meta(row), writeId: row.write_id, data: read.value });
+      const opened = readById(id);
+      if (opened.ok) sql.opened.run(now(), id);
+      return opened;
     },
 
     rev(id) {

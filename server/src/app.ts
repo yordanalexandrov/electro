@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
 import type { Db } from './db.ts';
+import { registerMcp } from './mcp/index.ts';
 import { createProjects, type Refusal } from './projects.ts';
 
 export interface AppOptions {
@@ -110,6 +111,8 @@ export function buildApp({ db, webDist, now = () => new Date() }: AppOptions): F
     const what = req.body?.what;
     return send(reply, projects.print(req.params.id, what === 'bom' || what === 'import' ? what : 'print'));
   });
+
+  registerMcp(app, projects);
 
   app.all('/api/*', async (_req, reply) => refuse(reply, { refused: 'not-found' }));
 

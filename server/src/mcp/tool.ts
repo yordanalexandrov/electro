@@ -1,0 +1,50 @@
+// What every MCP tool is made with: `defineTool`, one in each file of `tools/`, and `ToolRefusal`, thrown from
+// anywhere below it when the tool cannot do what was asked.
+import type { McpServer } from '@modelcontextprotocol/server';
+import type { z } from 'zod';
+import type { Projects } from '../projects.ts';
+
+/** What the tools work with. */
+export interface ToolContext {
+  /** the store of Projects; `openProject` in `projects.ts` finds one by id or name */
+  projects: Projects;
+}
+
+/** A tool says no: the message, in Bulgarian, is what Claude reads and tells the user. */
+export class ToolRefusal extends Error {}
+
+export interface Tool {
+  name: string;
+  register(server: McpServer, ctx: ToolContext): void;
+}
+
+interface ToolDef<I extends z.ZodObject> {
+  /** in English, as in the table of spec #140 */
+  name: string;
+  /** in Bulgarian, with the words of GLOSSARY.md */
+  title: string;
+  description: string;
+  input: I;
+  /** the tool changes nothing */
+  readOnly: boolean;
+  /** the answer, sent as JSON; its keys and words are in Bulgarian */
+  run(args: z.output<I>, ctx: ToolContext): object;
+}
+
+export function defineTool<I extends z.ZodObject>({ name, title, description, input, readOnly, run }: ToolDef<I>): Tool {
+  return {
+    name,
+    register(server, ctx) {
+      const config = { title, description, inputSchema: input as z.ZodObject, annotations: { readOnlyHint: readOnly, openWorldHint: false } };
+      server.registerTool(name, config, async (args) => {
+        try {
+          return { content: [{ type: 'text', text: JSON.stringify(run(args as z.output<I>, ctx)) }] };
+        } catch (e) {
+          if (!(e instanceof ToolRefusal)) console.error(`MCP ${name}:`, e);
+          const text = e instanceof ToolRefusal ? e.message : 'Вътрешна грешка в сървъра. Нищо не е върнато.';
+          return { isError: true, content: [{ type: 'text', text }] };
+        }
+      });
+    },
+  };
+}
