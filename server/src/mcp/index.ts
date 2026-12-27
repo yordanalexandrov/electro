@@ -1,17 +1,17 @@
-// The MCP server (spec #140): Claude Code reads the Projects through it. Streamable HTTP without sessions:
+// The MCP server (spec #140): Claude Code works with the Projects through it. Streamable HTTP without sessions:
 // every request gets a fresh McpServer with the tools of `tools/index.ts`. Like the HTTP API it has no
 // password of its own; it is reached only through Tailscale.
 import type { FastifyInstance } from 'fastify';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import type { Projects } from '../projects.ts';
+import type { ClaudeProjects } from '../projects.ts';
 import { guardOrigin } from './guard.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import type { ToolContext } from './tool.ts';
 import { TOOLS } from './tools/index.ts';
 
 /** Serves MCP at `/mcp` of the app. */
-export function registerMcp(app: FastifyInstance, projects: Projects): void {
+export function registerMcp(app: FastifyInstance, projects: ClaudeProjects): void {
   const ctx: ToolContext = { projects };
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: 'electro', title: 'Ремонт', version: '1.0.0' }, { instructions: INSTRUCTIONS });
