@@ -6,20 +6,20 @@
 // height from the floor. On the screen, x = ox + u·s and y = oy + (H − z)·s, so the
 // stage treats (u, H − z) as its world point, as the Plan treats (x, y).
 import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, Lining, Project, Wall, WallForbiddenZone } from '@electro/shared';
-import { dragLiningEnd, dragZoneEdge, type ZoneEdge } from './cavity.ts';
-import { deviceLines, snapToBelts, wallZones } from './belts.ts';
-import { CEIL_EPS, GRID, TYPES, ZSTEP } from './constants.ts';
-import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wallLen, wallPt, wallPtLabel } from './geometry.ts';
+import { dragLiningEnd, dragZoneEdge, type ZoneEdge } from '@electro/shared/cavity.ts';
+import { deviceLines, snapToBelts, wallZones } from '@electro/shared/belts.ts';
+import { CEIL_EPS, GRID, TYPES, ZSTEP } from '@electro/shared/constants.ts';
+import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, wallById, wallLen, wallPt, wallPtLabel } from '@electro/shared/geometry.ts';
 import type { PlanView } from './planSvg.ts';
 import { cleanPt, type PlaceSnap } from './snap.ts';
 import type { Draft, Selection, Snap } from './state.ts';
 import { badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
 import { markColour, type C } from './theme.ts';
-import { clamp, cm, fmt } from './util.ts';
-import { MARK_SIGN, type CheckMark } from './validate.ts';
-import { cableCircuitColour } from './circuits.ts';
-import { lightingCable, lightingDevice } from './lighting.ts';
-import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from './structure.ts';
+import { clamp, cm, fmt } from '@electro/shared/util.ts';
+import { MARK_SIGN, type CheckMark } from '@electro/shared/validate.ts';
+import { cableCircuitColour } from '@electro/shared/circuits.ts';
+import { lightingCable, lightingDevice } from '@electro/shared/lighting.ts';
+import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from '@electro/shared/structure.ts';
 
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
 export type Face = 1 | -1;

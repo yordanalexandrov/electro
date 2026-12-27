@@ -1,20 +1,20 @@
 // План: the 2D top view as SVG markup. A pure function of the Project and the view,
 // so the same drawing serves the screen and, later, print.
 import type { CablePoint, Device, Project } from '@electro/shared';
-import { CEIL_EPS, GRID, sectionColour, WALL_T } from './constants.ts';
+import { CEIL_EPS, GRID, sectionColour, WALL_T } from '@electro/shared/constants.ts';
 import type { Draft, Selection, Snap } from './state.ts';
 import { markColour, type C, type C as Colors } from './theme.ts';
-import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from './geometry.ts';
+import { devRP, isCeil, polyCentroid, ptPos, ptRP, wallById, wallLen, wallPt, type XY } from '@electro/shared/geometry.ts';
 import { cleanPt } from './snap.ts';
-import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
-import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
-import { liningCorners, zoneCorners } from './cavity.ts';
+import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from '@electro/shared/bathZones.ts';
+import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from '@electro/shared/structure.ts';
+import { liningCorners, zoneCorners } from '@electro/shared/cavity.ts';
 import { attrs, badge as badgeSvg, el, num, text, unresolvedDot } from './svg.ts';
-import { partitionCrossings } from './obstacles.ts';
-import { clamp, cm, fmt } from './util.ts';
-import { MARK_SIGN, type CheckMark } from './validate.ts';
-import { cableCircuitColour } from './circuits.ts';
-import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from './lighting.ts';
+import { partitionCrossings } from '@electro/shared/obstacles.ts';
+import { clamp, cm, fmt } from '@electro/shared/util.ts';
+import { MARK_SIGN, type CheckMark } from '@electro/shared/validate.ts';
+import { cableCircuitColour } from '@electro/shared/circuits.ts';
+import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from '@electro/shared/lighting.ts';
 
 export interface PlanView { s: number; ox: number; oy: number }
 export interface PlanScene {

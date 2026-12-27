@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyTap, commandsFor, commandBarShown, FingerTaps, pickWhich, pressMode, PressTrack, pointerKind, penPrefAfter, roleOf, whichShown, yieldsToPen, ZONES } from './input.ts';
-import type { Selection } from './validate.ts';
+import type { Selection } from '@electro/shared/validate.ts';
 
 describe('Вид на въвеждането (§16 т. 1)', () => {
   it('comes from the pointerType of the event', () => {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyProject, type Project } from '@electro/shared';
 import { planSheet } from './planSheet.ts';
 import type { Drag } from './snap.ts';
-import { frameFromTemplate } from './frames.ts';
+import { frameFromTemplate } from '@electro/shared/frames.ts';
 import { app } from './state.ts';
 
 // One 4 m wall along the x axis, a Рамка with a гнездо on it 1 m from its start, a light in the room.

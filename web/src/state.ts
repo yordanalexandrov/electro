@@ -1,19 +1,19 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
 import { emptyProject, type ApplianceTemplate, type CablePoint, type CableSegment, type DeviceType, type WallMaterial } from '@electro/shared';
-import type { FrameTemplateId } from './frames.ts';
+import type { FrameTemplateId } from '@electro/shared/frames.ts';
 import type { ProjectMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
-import type { XY } from './geometry.ts';
-import type { CheckReport, Selection } from './validate.ts';
+import type { XY } from '@electro/shared/geometry.ts';
+import type { CheckReport, Selection } from '@electro/shared/validate.ts';
 import type { Face } from './elevation.ts';
-import type { CableLevel } from './belts.ts';
-import type { Mode } from './structure.ts';
-import type { KeyRef } from './lighting.ts';
+import type { CableLevel } from '@electro/shared/belts.ts';
+import type { Mode } from '@electro/shared/structure.ts';
+import type { KeyRef } from '@electro/shared/lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
-import type { LiningAt, ZoneAt } from './cavity.ts';
-import type { BomBy } from './bom.ts';
+import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
+import type { BomBy } from '@electro/shared/bom.ts';
 import type { SheetHeight } from './phone.ts';
 
 export type { Selection };

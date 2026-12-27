@@ -3,10 +3,11 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { Device, Project } from '@electro/shared';
 import { importSh3d } from './sh3d.ts';
-import { mostWallsUnmatched, pruneGoneWalls, reimportSh3d } from './reimport.ts';
-import { validate } from './validate.ts';
+import { pruneGoneWalls } from '@electro/shared/detached.ts';
+import { mostWallsUnmatched, reimportSh3d } from './reimport.ts';
+import { validate } from '@electro/shared/validate.ts';
 import { acceptSuggestion, applianceOf, declineSuggestion } from './suggest.ts';
-import { devPos } from './geometry.ts';
+import { devPos } from '@electro/shared/geometry.ts';
 
 /** A .sh3d as Sweet Home 3D writes it: a ZIP with `Home.xml` in it. */
 function sh3d(body: string, version = 7400, H = 250): Uint8Array {

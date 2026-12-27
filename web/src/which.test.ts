@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject } from '@electro/shared';
-import { frameFromTemplate } from './frames.ts';
+import { frameFromTemplate } from '@electro/shared/frames.ts';
 import { whichItem } from './which.ts';
 
 describe('a row of „Кое?“', () => {

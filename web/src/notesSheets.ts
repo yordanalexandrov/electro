@@ -8,8 +8,9 @@ import { checkById, type CheckDef, type Hole, type Project } from '@electro/shar
 import { a4Sheets, A4_WIDTH, type A4Table } from './a4Tables.ts';
 import { sourceText } from './guide/build.ts';
 import type { Sheet } from './package.ts';
-import { esc, fmt } from './util.ts';
-import type { CheckMark, CheckReport, UnresolvedRow } from './validate.ts';
+import { fmt } from '@electro/shared/util.ts';
+import { esc } from './util.ts';
+import type { CheckMark, CheckReport, UnresolvedRow } from '@electro/shared/validate.ts';
 
 export const NOTES_TITLE = 'Отклонения, нерешени грешки и стойности за уточняване';
 const DEVIATIONS = 'Отклонения от нормите', ERRORS = 'Нерешени грешки', UNRESOLVED = 'Стойности за уточняване';

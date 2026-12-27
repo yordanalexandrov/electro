@@ -2,11 +2,12 @@
 // each with its icon and name, to pick the one meant. A finger opens it with a tap, a mouse and a
 // pen with a long press or a right click.
 import type { Project } from '@electro/shared';
-import { STRUCTURE_TOOLS, TOOLS, TYPES, type ToolId } from './constants.ts';
-import { deviceLabel } from './frames.ts';
-import { roomName } from './geometry.ts';
+import { TYPES } from '@electro/shared/constants.ts';
+import { STRUCTURE_TOOLS, TOOLS, type ToolId } from './constants.ts';
+import { deviceLabel } from '@electro/shared/frames.ts';
+import { roomName } from '@electro/shared/geometry.ts';
 import { whichShown } from './input.ts';
-import type { Selection } from './validate.ts';
+import type { Selection } from '@electro/shared/validate.ts';
 import { $, esc } from './util.ts';
 
 const iconOf = (tool: ToolId): string => [...TOOLS, ...STRUCTURE_TOOLS].find((t) => t.id === tool)!.icon;

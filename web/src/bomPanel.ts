@@ -5,7 +5,7 @@
 // „Изтегли CSV“ downloads the сметка (§12 т. 10) and „Печат“ prints only this section.
 import { num } from '@electro/shared';
 import { api, errText } from './api.ts';
-import { bom, BOM_BYS, bomConsumers, quantitySource, type BomBy, type BomGroup, type BomLine } from './bom.ts';
+import { bom, BOM_BYS, bomConsumers, quantitySource, type BomBy, type BomGroup, type BomLine } from '@electro/shared/bom.ts';
 import { bomCsv, bomFileName } from './bomCsv.ts';
 import { bindExplanations, explainAttrs, explanationHtml, infoButton } from './explanation.ts';
 import { openGuide } from './guide/view.ts';

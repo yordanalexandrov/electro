@@ -2,11 +2,11 @@
 // Апарати on them in the colour of their Верига, a гребенна шина over each ДТЗ, and the rows outside the
 // Корпус in a red frame. A pure function of the Project and the view; the sheet (frontSheet.ts) draws it.
 import { enclosureText, type Breaker, type Project } from '@electro/shared';
-import { circuitColour, circuitOfBreaker } from './circuits.ts';
-import { AP_H, busesOf, frontScene, placesIn, type FrontApBox, type FrontBoard } from './front.ts';
+import { circuitColour, circuitOfBreaker } from '@electro/shared/circuits.ts';
+import { AP_H, busesOf, frontScene, placesIn, type FrontApBox, type FrontBoard } from '@electro/shared/front.ts';
 import type { PlanView } from './planSvg.ts';
 import { markColour, UNRESOLVED_YELLOW, type C } from './theme.ts';
-import type { CheckMark, Selection } from './validate.ts';
+import type { CheckMark, Selection } from '@electro/shared/validate.ts';
 import { esc } from './util.ts';
 
 export interface FrontSvgScene {

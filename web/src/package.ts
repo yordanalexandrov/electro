@@ -11,20 +11,21 @@
 import { emptyProject, type Device, type Project, type Room } from '@electro/shared';
 import type { VersionMeta } from './api.ts';
 import { boardSheets, type NumberedMarks, type SldLayout } from './boardSheets.ts';
-import type { BomBy } from './bom.ts';
+import type { BomBy } from '@electro/shared/bom.ts';
 import { bomSheets } from './bomSheets.ts';
 import { hasNotes, notesSheets, packageMarks, packageNotes, type PackageNotes } from './notesSheets.ts';
-import { cableTypeLabel, WALL_T } from './constants.ts';
-import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from './circuits.ts';
+import { cableTypeLabel, WALL_T } from '@electro/shared/constants.ts';
+import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
 import { frameOf, renderElevation, uOf, type Frame } from './elevation.ts';
-import { deviceLabel, symbolKey } from './frames.ts';
-import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from './geometry.ts';
+import { deviceLabel, symbolKey } from '@electro/shared/frames.ts';
+import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, inPoly, isCeil, ptRP, roomName, sideRaw, wallById, wallLen, wallN, wallOff, wallPt, withReserve } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 import { el, num, text } from './svg.ts';
 import { PRINT_INK as INK } from './theme.ts';
-import { clamp, cm, esc, fmt, swatch } from './util.ts';
-import { circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from './validate.ts';
+import { clamp, cm, fmt } from '@electro/shared/util.ts';
+import { esc, swatch } from './util.ts';
+import { circuitProtection, protectionVerdict, type CheckReport, type CircuitProtection } from '@electro/shared/validate.ts';
 
 export type SectionId = 'cover' | 'plans' | 'board' | 'rooms' | 'circuits' | 'bom' | 'notes';
 

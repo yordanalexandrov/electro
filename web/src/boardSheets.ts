@@ -7,17 +7,17 @@
 // - D · Обзор + дърво: a sheet with a box per ДТЗ, then a tree with a row per Верига and all its values.
 // When it does not fit, it goes on to the next sheet, and the group of a ДТЗ is not split between sheets.
 import { BREAKER_KINDS_BG, breakerUnresolved as unresolvedOf, enclosureText, mm2, num, OVERCURRENT_KINDS, unresolvedOr, type Breaker, type Cable, type Circuit, type Project } from '@electro/shared';
-import { boardTree } from './boards.ts';
-import { breakerLabel, circuitColour, circuitIB, circuitLabel, circuitName, circuitOfBreaker, consumers, CIRCUIT_KINDS, circuitKind, fedPanels, feedOf, panelIB, rcdInPanel } from './circuits.ts';
-import { frontLayout, frontScene, placesIn, type Panel } from './front.ts';
+import { boardTree } from '@electro/shared/boards.ts';
+import { breakerLabel, circuitColour, circuitIB, circuitLabel, circuitName, circuitOfBreaker, consumers, CIRCUIT_KINDS, circuitKind, fedPanels, feedOf, panelIB, rcdInPanel } from '@electro/shared/circuits.ts';
+import { frontLayout, frontScene, placesIn, type Panel } from '@electro/shared/front.ts';
 import { renderFront } from './frontSvg.ts';
 import type { Sheet } from './package.ts';
-import { circuitIZ } from './rating.ts';
+import { circuitIZ } from '@electro/shared/rating.ts';
 import { PRINT_INK, PRINT_OK, UNRESOLVED_YELLOW } from './theme.ts';
-import { derivedOver, unresolvedReach, unresolvedValues, type UnresolvedField } from './unresolved.ts';
+import { derivedOver, unresolvedReach, unresolvedValues, type UnresolvedField } from '@electro/shared/unresolved.ts';
 import { num as attr } from './svg.ts';
 import { esc, swatch } from './util.ts';
-import { checkMarks, circuitProtection, type CheckMark, type CheckReport } from './validate.ts';
+import { checkMarks, circuitProtection, type CheckMark, type CheckReport } from '@electro/shared/validate.ts';
 
 /** The подредба of the еднолинейна схема (§13 т. 3), picked at the print. */
 export type SldLayout = 'E' | 'D';
