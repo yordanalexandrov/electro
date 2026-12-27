@@ -408,3 +408,8 @@ export function checkById(id: string): CheckDef | undefined {
 
 /** The level in words, as the panel and the Ръководство write it. */
 export const LEVEL_BG: Record<CheckLevel, string> = { error: 'Грешка', warning: 'Предупреждение' };
+
+/** A source as one line: „Наредба № 3/2004, чл. 1: „цитат““. */
+export function sourceText(s: CheckSource): string {
+  return s.doc + (s.clause ? ', ' + s.clause : '') + (s.quote ? `: „${s.quote}“` : '');
+}

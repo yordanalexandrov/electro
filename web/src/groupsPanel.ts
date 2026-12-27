@@ -2,8 +2,9 @@
 // Вид на управлението and its ⓘ, and „Без управление“; the properties of a група; and the
 // fields „Група“ of a lamp and of the Клавиши of a ключ, which link them without the Plan.
 import type { Frame } from '@electro/shared';
-import { explainAttrs, explanationHtml, infoButton, textRow } from './explanation.ts';
+import { explainAttrs, explanationHtml, infoButton, explainedRow } from './explanation.ts';
 import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, type Member } from '@electro/shared/lighting.ts';
+import { groupExplained } from '@electro/shared/explained.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
 import { $, esc, swatch } from './util.ts';
@@ -37,11 +38,11 @@ export function renderGroups(): void {
 
 /** The properties of a група, in the tab „Свойства“: its name, its Вид на управлението, its Клавиши and members (lamps and Изводи). */
 export function groupPropsHtml(id: string): string {
-  const S = app.S, g = groupById(S, id)!, c = controlOf(S, g);
+  const S = app.S, g = groupById(S, id)!;
   const keys = groupKeys(S, id), members = groupMembers(S, id);
   return `<h3>${swatch(groupColour(g))}Осветителна група</h3><div class="props">
     <label for="gName">Име</label><input type="text" id="gName" value="${esc(g.name)}">
-    ${textRow('control:' + g.id, 'Управление', c.value.label, c.derivation)}
+    ${explainedRow('control:' + g.id, groupExplained(S, g))}
     <label>Клавиши</label><div>${keys.length ? keys.map((k) => `<button class="pill" data-dev="${esc(k.frame.id)}">${esc(k.frame.name)} · ${k.number}</button>`).join(' ') : '<span class="pill warn">няма</span>'}</div>
     <label>Членове</label><div>${members.length ? members.map((d) => `<button class="pill" data-dev="${esc(d.id)}">${esc(d.name)}</button>`).join(' ') : '<span class="muted">няма</span>'}</div>
     <div class="full row"><button id="gDel" class="danger">Изтрий групата</button></div></div>
