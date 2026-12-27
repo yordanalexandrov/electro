@@ -16,6 +16,9 @@ services:
       HOST: 127.0.0.1
       PORT: 18097
       DB_PATH: /app/data/electro.db
+      # Cloudflare Access, from ~/electro/.env on homesrv; empty: nothing gets in through Cloudflare
+      ACCESS_TEAM_DOMAIN: ${ACCESS_TEAM_DOMAIN:-}
+      ACCESS_AUD: ${ACCESS_AUD:-}
     volumes:
       - ./data:/app/data
     healthcheck:

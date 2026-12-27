@@ -1,6 +1,6 @@
 // The MCP server (spec #140): Claude Code works with the Projects through it. Streamable HTTP without sessions:
 // every request gets a fresh McpServer with the tools of `tools/index.ts`. Like the HTTP API it has no
-// password of its own; it is reached only through Tailscale.
+// password of its own; it is reached through Tailscale, or through Cloudflare with a login (`access.ts`).
 import type { FastifyInstance } from 'fastify';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
