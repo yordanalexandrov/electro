@@ -96,6 +96,7 @@ electro/
 - `docker compose` с `network_mode: host`, `HOST=127.0.0.1`, `PORT=18097`, volume `./data` за SQLite.
 - `tailscale serve --service=svc:electro --https=443 http://127.0.0.1:18097` дава HTTPS на `https://electro.<tailnet>.ts.net` (secure context за service worker, clipboard и `crypto.randomUUID`). Достъпът остава само в Tailscale.
 - `scripts/deploy.sh`: `git push` локално, после `ssh homesrv 'cd ~/electro && git pull && docker compose up -d --build'`, после проверка на `/api/health`.
+- `scripts/auto-deploy.sh`: systemd user timer на homesrv проверява на 3 минути за нов `master` и го пуска, щом CI е минала. GitHub няма достъп до homesrv, а repo-то е публично, затова не се ползва self-hosted runner.
 - `scripts/backup.sh`: `sqlite3 .backup` в `~/electro/backups/`, пази последните 14. Пуска се нощем от systemd user timer, извън прозореца 01:00–01:15 UTC, когато рутерът се рестартира.
 - „Рила“ стига до базата чрез еднократното пренасяне от `localStorage` (резервен вариант: импорт на JSON). След като е проверено, че е там, `RILA_C` и бутонът „Рила C“ излизат от кода. Остава измисленият примерен апартамент.
 
