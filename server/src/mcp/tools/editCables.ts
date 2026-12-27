@@ -1,68 +1,140 @@
-import { LAYING_PLACES, LayingPlaceSchema, SECTIONS, type CablePoint, type Project } from '@electro/shared';
-import { addCable } from '@electro/shared/cables.ts';
+import { LAYING_PLACES, LayingPlaceSchema, SECTIONS, type Cable, type CablePoint, type Project } from '@electro/shared';
+import { addCable, changeCable, removeCable } from '@electro/shared/cables.ts';
 import { TYPES } from '@electro/shared/constants.ts';
+import { cableLength } from '@electro/shared/geometry.ts';
 import { layRoute } from '@electro/shared/route.ts';
 import { newSegments } from '@electro/shared/segments.ts';
 import { z } from 'zod';
 import { changeInput, changeProject } from '../change.ts';
-import { describeCable } from '../describe.ts';
+import { describeCable, round } from '../describe.ts';
 import { findObject, objectsOf } from '../objects.ts';
-import { placeInput, placePoint, pointText, problemText } from '../places.ts';
+import { placeInput, placePoint, pointText, problemText, type Place } from '../places.ts';
 import { resolve } from '../resolve.ts';
 import { defineTool, ToolRefusal } from '../tool.ts';
+
+const via = z.array(placeInput).max(100);
+const section = z.number().refine((s) => (SECTIONS as readonly number[]).includes(s), `Сечението е едно от ${SECTIONS.join('; ')} mm².`).describe('сечение, mm²');
+const cores = z.int().min(2).max(5);
+const place = `Къде е положен по цялата дължина: ${Object.entries(LAYING_PLACES).map(([k, v]) => `${k} (${v})`).join(', ')}`;
 
 const addInput = z.strictObject({
   from: z.string().describe('Устройство, от което тръгва (Табло, Разклонителна кутия, Рамка, Лампа, Извод за кабел): id или единствено име'),
   to: z.string().describe('Устройство, до което стига: id или единствено име'),
-  via: z.array(placeInput).max(100).default([]).describe('Местата между тях, по реда на Кабела. Ъглите се добавят сами'),
+  via: via.default([]).describe('Местата между тях, по реда на Кабела. Ъглите се добавят сами'),
   circuit: z.string().describe('Верига: id или единствено име'),
-  section: z.number().refine((s) => (SECTIONS as readonly number[]).includes(s), `Сечението е едно от ${SECTIONS.join('; ')} mm².`).describe('сечение, mm²'),
-  cores: z.int().min(2).max(5).default(3).describe('брой Жила'),
+  section,
+  cores: cores.default(3).describe('брой Жила'),
   name: z.string().trim().min(1).max(100).optional().describe('име; без него е следващото „Каб…“'),
-  place: LayingPlaceSchema.default('plaster').describe(`Къде е положен по цялата дължина: ${Object.entries(LAYING_PLACES).map(([k, v]) => `${k} (${v})`).join(', ')}`),
+  place: LayingPlaceSchema.default('plaster').describe(place),
   conduit: z.boolean().default(true).describe('в гофре'),
 });
 type Add = z.output<typeof addInput>;
 
+const cableRef = z.string().describe('Кабел: id или единствено име');
+const changeCableInput = z.strictObject({
+  cable: cableRef,
+  via: via.optional().describe('Ново Трасе: всички места между двата края, по реда на Кабела, както при нов. [] е направо. Без него Трасето остава'),
+  from: z.string().optional().describe('друго устройство в началото; само заедно с via'),
+  to: z.string().optional().describe('друго устройство в края; само заедно с via'),
+  circuit: z.string().nullable().optional().describe('Верига: id или единствено име; null го оставя без Верига'),
+  section: section.optional(),
+  cores: cores.optional().describe('брой Жила'),
+  place: LayingPlaceSchema.optional().describe(place),
+  conduit: z.boolean().optional().describe('в гофре, по цялата дължина'),
+});
+type Change = z.output<typeof changeCableInput>;
+
 export const editCables = defineTool({
   name: 'edit_cables',
   title: 'Чертане на Кабели',
-  description: 'Добавя един или повече Кабели в Работен Вариант. За всеки се дават двете устройства и местата, през които минава; виж ги с get_routing_context. '
+  description: 'Добавя, променя и трие Кабели в Работен Вариант, всичко в едно извикване; първо се трие, после се променя и добавя. За нов Кабел се дават двете устройства и местата, през които минава; виж ги с get_routing_context. '
+    + 'За съществуващ се дава само каквото се сменя: името, id-то и останалото се запазват, затова го променяй, вместо да го триеш и чертаеш наново. Дадено сечение или брой Жила решава Нерешената стойност. '
     + 'Сървърът добавя ъглите: на същата стена, между стени, които се допират, и до тавана или пода. Участък, който не лежи на стена, таван или под, се отказва. '
-    + 'Записват се всички или нито един. Връща Трасетата, дължините и какво е ново и отпаднало от Проверките. Пътят не се търси сам и препятствията не се заобикалят: провери новите Грешки и виж с render_view.',
+    + 'Записва се всичко или нищо. Връща Трасетата, дължините с разликата и какво е ново и отпаднало от Проверките. Пътят не се търси сам и препятствията не се заобикалят: провери новите Грешки и виж с render_view.',
   input: z.object({
     ...changeInput,
-    add: z.array(addInput).min(1).max(100).describe('Новите Кабели'),
+    add: z.array(addInput).max(100).default([]).describe('Нови Кабели'),
+    change: z.array(changeCableInput).max(100).default([]).describe('Промени в съществуващи Кабели'),
+    remove: z.array(cableRef).max(100).default([]).describe('Кабели за триене'),
   }),
   readOnly: false,
-  run: ({ add, ...input }, ctx) => changeProject(ctx, input, (P) => {
-    const made: object[] = [], refused: string[] = [];
-    add.forEach((x, i) => {
-      try {
-        const { project, cable } = newCable(P, x);
-        P = project;
-        made.push({ ...describeCable(P, cable), Трасе: cable.points.map((p) => pointText(P, p)) });
-      } catch (e) {
+  run: ({ add, change, remove, ...input }, ctx) => changeProject(ctx, input, (P) => {
+    const asked = add.length + change.length + remove.length;
+    if (!asked) throw new ToolRefusal('Няма какво да се направи: дай add, change или remove.');
+    const lengthBefore = lengthOf(P), refused: string[] = [];
+    /** `fn` for each; what it refuses is put together, so that every invalid one is named at once */
+    const each = <T, R>(what: string, items: readonly T[], name: (x: T) => string, fn: (x: T) => R): R[] => items.flatMap((x, i) => {
+      try { return [fn(x)]; } catch (e) {
         if (!(e instanceof ToolRefusal)) throw e;
-        refused.push(`${i + 1}. ${x.name ?? 'Кабел'} (${x.from} → ${x.to}): ${e.message}`);
+        refused.push(`${what} ${i + 1}. ${name(x)}: ${e.message}`);
+        return [];
       }
     });
-    if (refused.length) throw new ToolRefusal(`Нищо не е записано. ${refused.length === add.length ? '' : `От ${add.length} Кабела останалите ${add.length - refused.length} са наред. `}Отказани:\n${refused.join('\n')}`);
-    return { project: P, summary: { 'добавени Кабели': made } };
+
+    // the Кабели are found before anything changes, each at most once
+    const used = new Set<string>();
+    const find = (ref: string): Cable => {
+      const c = resolve(P.cables, ref, { one: 'Кабел', hint: 'get_project показва Кабелите.', describe: (x) => describeCable(P, x) });
+      if (used.has(c.id)) throw new ToolRefusal('посочен е повече от веднъж. Събери промените му в една, а за триене го дай само в remove.');
+      used.add(c.id);
+      return c;
+    };
+    const going = each('Триене', remove, (ref) => ref, find);
+    const changing = new Map<Change, Cable>();
+    each('Промяна', change, (x) => x.cable, (x) => changing.set(x, find(x.cable)));
+
+    const removed = going.map((c) => describeCable(P, c));
+    for (const c of going) removeCable(P, c.id);
+    const changed = each('Промяна', change, (x) => changing.get(x)?.name ?? x.cable, (x) => { const c = changing.get(x); return c ? [changeOne(P, c, x)] : []; }).flat();
+    const made = each('Добавяне', add, (x) => `${x.name ?? 'Кабел'} (${x.from} → ${x.to})`, (x) => {
+      const { project, cable } = newCable(P, x);
+      P = project;
+      return { ...describeCable(P, cable), Трасе: routeText(P, cable) };
+    });
+    if (refused.length) throw new ToolRefusal(`Нищо не е записано. ${refused.length === asked ? '' : `От ${asked} действия останалите ${asked - refused.length} са наред. `}Отказани:\n${refused.join('\n')}`);
+    return {
+      project: P,
+      summary: {
+        ...(made.length ? { 'добавени Кабели': made } : {}), ...(changed.length ? { 'променени Кабели': changed } : {}), ...(removed.length ? { 'изтрити Кабели': removed } : {}),
+        'разлика в дължината, m': round(lengthOf(P) - lengthBefore, 2),
+      },
+    };
   }),
 });
 
-function newCable(P: Project, x: Add) {
-  const device = (ref: string): CablePoint => ({
-    kind: 'device',
-    deviceId: resolve(P.devices, ref, { one: 'устройство', hint: 'get_routing_context и get_project показват устройствата.', describe: (d) => ({ вид: TYPES[d.type].label }) }).id,
-  });
-  const from = device(x.from), to = device(x.to);
+const lengthOf = (P: Project) => P.cables.reduce((sum, c) => sum + cableLength(P, c).value, 0);
+const routeText = (P: Project, c: Cable) => c.points.map((p) => pointText(P, p));
+const circuitIdOf = (P: Project, ref: string) => findObject(objectsOf(P), ref, 'Верига').id;
+const deviceEnd = (P: Project, ref: string): CablePoint => ({
+  kind: 'device',
+  deviceId: resolve(P.devices, ref, { one: 'устройство', hint: 'get_routing_context и get_project показват устройствата.', describe: (d) => ({ вид: TYPES[d.type].label }) }).id,
+});
+
+/** The Трасе between two ends through `places`, by the same rules for a new Кабел and for a changed one. */
+function layCable(P: Project, from: CablePoint, places: readonly Place[], to: CablePoint): CablePoint[] {
   if (from.kind === 'device' && to.kind === 'device' && from.deviceId === to.deviceId) throw new ToolRefusal('двата края са едно и също устройство.');
-  if (x.name && P.cables.some((c) => c.name === x.name)) throw new ToolRefusal(`вече има Кабел с име „${x.name}“.`);
-  const circuitId = findObject(objectsOf(P), x.circuit, 'Верига').id;
-  const route = layRoute(P, [from, ...x.via.map((p) => placePoint(P, p)), to]);
+  const route = layRoute(P, [from, ...places.map((p) => placePoint(P, p)), to]);
   if (!route.ok) throw new ToolRefusal(problemText(P, route));
-  const segments = newSegments(route.points).map((s) => ({ ...s, place: x.place, conduit: x.conduit }));
-  return addCable(P, { points: route.points, circuitId, cores: x.cores, section: x.section, name: x.name, segments });
+  return route.points;
+}
+
+function newCable(P: Project, x: Add) {
+  const from = deviceEnd(P, x.from), to = deviceEnd(P, x.to);
+  if (x.name && P.cables.some((c) => c.name === x.name)) throw new ToolRefusal(`вече има Кабел с име „${x.name}“.`);
+  const circuitId = circuitIdOf(P, x.circuit), points = layCable(P, from, x.via, to);
+  const segments = newSegments(points).map((s) => ({ ...s, place: x.place, conduit: x.conduit }));
+  return addCable(P, { points, circuitId, cores: x.cores, section: x.section, name: x.name, segments });
+}
+
+/** Changes the Кабел as asked and says how it is now and how much longer it got. */
+function changeOne(P: Project, c: Cable, { cable: _, via, from, to, circuit, ...rest }: Change) {
+  if (!via && (from !== undefined || to !== undefined)) throw new ToolRefusal('за друго устройство в края дай и via: местата, през които минава новото Трасе ([] е направо).');
+  if (!via && circuit === undefined && Object.values(rest).every((v) => v === undefined)) throw new ToolRefusal('не е казано какво да се промени.');
+  const before = cableLength(P, c).value;
+  const points = via && layCable(P, from === undefined ? c.points[0]! : deviceEnd(P, from), via, to === undefined ? c.points.at(-1)! : deviceEnd(P, to));
+  changeCable(P, c, { ...rest, points, circuitId: typeof circuit === 'string' ? circuitIdOf(P, circuit) : circuit });
+  return {
+    ...describeCable(P, c), 'беше, m': round(before, 2), 'разлика, m': round(cableLength(P, c).value - before, 2),
+    ...(points ? { Трасе: routeText(P, c) } : {}),
+  };
 }

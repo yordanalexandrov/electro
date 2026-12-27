@@ -3,10 +3,10 @@
 // and of a Верига, and the question which Верига a new Cable from a кутия takes.
 import { BREAKER_FIELDS, BREAKER_KINDS_BG, BreakerKindSchema, enclosureText, mm2, num, SECTIONS, SUPPLY_MIN_MM2, type Breaker, type Circuit, type Device, type Enclosure } from '@electro/shared';
 import { autoArrange, enclosureOf, enclosureOffers, frontLayout, overflows, placesIn, type Panel } from '@electro/shared/front.ts';
-import { boardTree, canHaveChild, moveTargets, moveUnder, plus, remove, setBreakerKind, setFeed, type BoardNode } from '@electro/shared/boards.ts';
+import { boardTree, canHaveChild, changeBreaker, changeCircuit, feedTargets, KIND_REFUSED, moveTargets, moveUnder, plus, remove, setEnclosure, setFeed, setSupply, type BoardNode, type BreakerPatch } from '@electro/shared/boards.ts';
 import {
   breakerById, breakerLabel, circuitById, circuitColour, circuitName, circuitDevices,
-  circuitKc, circuitLabel, circuitPanelId, fedPanels, feedOf, isFedFrom, rcdLabel, rcdOf,
+  circuitKc, circuitLabel, circuitPanelId, fedPanels, feedOf, rcdLabel, rcdOf,
 } from '@electro/shared/circuits.ts';
 import { explainedRow } from './explanation.ts';
 import { circuitExplained, deviceExplained, panelExplained } from '@electro/shared/explained.ts';
@@ -119,35 +119,33 @@ export function bindNodeProps(el: HTMLElement, sel: { kind: 'breaker' | 'circuit
   const S = app.S, val = (e: Event) => (e.target as HTMLInputElement).value;
   const on = (id: string, fn: (e: Event) => unknown) => { const x = el.querySelector<HTMLElement>('#' + id); if (x) x.onchange = (e) => change(() => fn(e)); };
   if (sel.kind === 'breaker') {
-    const b = breakerById(S, sel.id)!;
-    on('bName', (e) => { b.name = val(e).trim(); });
-    on('bKind', (e) => { if (!setBreakerKind(S, b.id, BreakerKindSchema.parse(val(e)))) toastRefused(); });
-    on('bIn', (e) => { const v = numIn(val(e)); if (v > 0) b.In = v; });
-    on('bCurve', (e) => { b.curve = val(e) === 'C' ? 'C' : 'B'; });
-    on('bIdn', (e) => { const v = numIn(val(e)); if (v > 0) b.idn = v; });
-    on('bType', (e) => { b.rcdType = val(e) === 'AC' ? 'AC' : 'A'; });
-    on('bDelay', (e) => { if (val(e) === 'S') b.rcdDelay = 'S'; else delete b.rcdDelay; });
-    on('bPoles', (e) => { const v = val(e); if (v === '1P' || v === '1P+N' || v === '2P') b.poles = v; });
-    on('bWidth', (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) b.width = v; });
+    const set = (x: BreakerPatch) => changeBreaker(S, sel.id, x);
+    on('bName', (e) => set({ name: val(e) }));
+    on('bKind', (e) => { if (!set({ kind: BreakerKindSchema.parse(val(e)) })) toastRefused(); });
+    on('bIn', (e) => set({ In: numIn(val(e)) }));
+    on('bCurve', (e) => set({ curve: val(e) === 'C' ? 'C' : 'B' }));
+    on('bIdn', (e) => set({ idn: numIn(val(e)) }));
+    on('bType', (e) => set({ rcdType: val(e) === 'AC' ? 'AC' : 'A' }));
+    on('bDelay', (e) => set({ rcdDelay: val(e) === 'S' ? 'S' : 'general' }));
+    on('bPoles', (e) => { const v = val(e); if (v === '1P' || v === '1P+N' || v === '2P') set({ poles: v }); });
+    on('bWidth', (e) => set({ width: numIn(val(e)) }));
     el.querySelector<HTMLElement>('#bDel')!.onclick = () => change(() => { remove(S, sel); app.sel = null; });
     return;
   }
-  const c = circuitById(S, sel.id)!;
-  on('vName', (e) => { c.name = val(e).trim(); });
-  on('vKc', (e) => { const v = numIn(val(e)); c.kc = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null; });
+  on('vName', (e) => changeCircuit(S, sel.id, { name: val(e) }));
+  on('vKc', (e) => { const v = numIn(val(e)); changeCircuit(S, sel.id, { kc: Number.isFinite(v) ? v : null }); });
   el.querySelectorAll<HTMLElement>('[data-dev]').forEach((p) => p.onclick = () => { app.sel = { kind: 'device', id: p.dataset.dev! }; commit(); });
   el.querySelector<HTMLElement>('#vDel')!.onclick = () => change(() => { remove(S, sel); app.sel = null; });
 }
-function toastRefused(): void { openModal(`<h2>Видът не е сменен</h2><p>Под Апарата има Апарати или Вериги, които новият вид не може да държи: Апарати стоят под главен прекъсвач или ДТЗ, а Вериги — на автомат или RCBO.</p><div class="row"><button id="mOk" class="primary">Добре</button></div>`); $('mOk').onclick = closeModal; }
+function toastRefused(): void { openModal(`<h2>Видът не е сменен</h2><p>${KIND_REFUSED}</p><div class="row"><button id="mOk" class="primary">Добре</button></div>`); $('mOk').onclick = closeModal; }
 
 /**
  * The захранване of a Табло in its properties (§5, §6 т. 2): the захранваща Верига of a подтабло, with
  * the I_B of the подтабло, or the захранващ кабел of a Входно Табло, its length and сечение.
  */
 export function panelPropsHtml(d: Extract<Device, { type: 'panel' }>): string {
-  // not a Верига of this Табло or of one it feeds, down the line: that would close a cycle (Л4); the current one stays
   const S = app.S;
-  const options = S.circuits.filter((c) => c.id === d.feed || !isFedFrom(S, circuitPanelId(S, c), d.id)).map((c) => `<option value="${esc(c.id)}" ${c.id === d.feed ? 'selected' : ''}>Верига ${esc(circuitLabel(S, c))} (Табло ${esc(devById(S, circuitPanelId(S, c))?.name ?? '?')})</option>`);
+  const options = feedTargets(S, d.id).map((c) => `<option value="${esc(c.id)}" ${c.id === d.feed ? 'selected' : ''}>Верига ${esc(circuitLabel(S, c))} (Табло ${esc(devById(S, circuitPanelId(S, c))?.name ?? '?')})</option>`);
   const feed = feedOf(S, d.id);
   const supply = feed ? explainedRow('panelib:' + d.id, panelExplained(S, d.id))
     : `<label for="pSupLen">Захранващ кабел</label><div><input type="number" id="pSupLen" min="0" step="0.5" value="${d.supplyLength ?? ''}" placeholder="дължина"> м</div>
@@ -183,20 +181,20 @@ export function bindEnclosureOffers(el: HTMLElement): void {
   el.querySelectorAll<HTMLElement>('[data-enc]').forEach((b) => b.onclick = (ev) => {
     ev.stopPropagation();
     const d = app.S.devices.find((x) => x.id === b.dataset.enc), { count, rows, modules } = b.dataset;
-    if (d?.type === 'panel') change(() => { d.enclosure = { count: Number(count), rows: Number(rows), modules: Number(modules) }; });
+    if (d?.type === 'panel') change(() => setEnclosure(app.S, d.id, { count: Number(count), rows: Number(rows), modules: Number(modules) }));
   });
 }
 export function bindPanelProps(el: HTMLElement, d: Extract<Device, { type: 'panel' }>): void {
   const val = (e: Event) => (e.target as HTMLInputElement).value;
   const on = (id: string, fn: (e: Event) => unknown) => { const x = el.querySelector<HTMLElement>('#' + id); if (x) x.onchange = (e) => change(() => fn(e)); };
   on('pFeed', (e) => setFeed(app.S, d.id, val(e) || null));
-  on('pSupLen', (e) => { const v = numIn(val(e)); if (Number.isFinite(v) && v >= 0) d.supplyLength = v; else delete d.supplyLength; });
-  on('pSupSec', (e) => { const v = parseFloat(val(e)); if ((SECTIONS as readonly number[]).includes(v)) d.supplySection = v; else delete d.supplySection; });
-  const encField = (id: string, key: keyof Enclosure) => on(id, (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) d.enclosure = { ...enclosureOf(app.S, d), [key]: v }; });
+  on('pSupLen', (e) => { const v = numIn(val(e)); setSupply(app.S, d.id, { length: Number.isFinite(v) ? v : null }); });
+  on('pSupSec', (e) => setSupply(app.S, d.id, { section: parseFloat(val(e)) }));
+  const encField = (id: string, key: keyof Enclosure) => on(id, (e) => { const v = Math.round(numIn(val(e))); if (v >= 1) setEnclosure(app.S, d.id, { ...enclosureOf(app.S, d), [key]: v }); });
   encField('pEncCount', 'count'); encField('pEncRows', 'rows'); encField('pEncMods', 'modules');
   bindEnclosureOffers(el);
   const encAuto = el.querySelector<HTMLElement>('#pEncAuto');
-  if (encAuto) encAuto.onclick = () => change(() => { delete d.enclosure; });
+  if (encAuto) encAuto.onclick = () => change(() => setEnclosure(app.S, d.id, null));
   const auto = el.querySelector<HTMLElement>('#pAuto');
   if (auto) auto.onclick = () => change(() => autoArrange(app.S, d.id));
   const front = el.querySelector<HTMLElement>('#pFront');

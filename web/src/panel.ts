@@ -1,6 +1,6 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
 import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
-import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, setSection, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
@@ -32,6 +32,7 @@ import type { SelKind } from '@electro/shared/validate.ts';
 import { bindNodeProps, bindPanelProps, cableCircuitSelect, deviceCircuitRow, nodePropsHtml, panelPropsHtml, renderBoards } from './boardsPanel.ts';
 import { breakerById, circuitById } from '@electro/shared/circuits.ts';
 import { wrappedHint } from '@electro/shared/rating.ts';
+import { changeCable } from '@electro/shared/cables.ts';
 import { cableSegments, reversePoints, setSegment } from '@electro/shared/segments.ts';
 import { DRILL_DIA, holeCables, obstacleName, segmentCrossings, type Crossing } from '@electro/shared/obstacles.ts';
 import { applianceRows, appliancesOverview, bindApplianceRows, bindAppliancesOverview } from './appliancesPanel.ts';
@@ -209,13 +210,13 @@ function renderProps(): void {
       <p class="small muted">Точките на маркирания кабел се влачат: по стена остават на стената, по тавана се местят свободно. Дължината включва вертикалните спускания.</p>`;
     $('pName').onchange = (e) => { pushHistory(); c.name = val(e); commit(); };
     $('pKind').onchange = (e) => { pushHistory(); c.kind = val(e).trim() || c.kind; commit(); };
-    $('pCores')?.addEventListener('change', (e) => { pushHistory(); c.cores = Number(val(e)); commit(); });
+    $('pCores')?.addEventListener('change', (e) => { pushHistory(); changeCable(S, c, { cores: Number(val(e)) }); commit(); });
     // the colour goes with the сечение, unless it was set by hand
-    $('pSection')?.addEventListener('change', (e) => { pushHistory(); setSection(c, Number(val(e))); commit(); });
+    $('pSection')?.addEventListener('change', (e) => { pushHistory(); changeCable(S, c, { section: Number(val(e)) }); commit(); });
     // the outer diameter for В10а: set by hand, or empty for the one of the table by Жила and сечение
     $('pOuter').onchange = (e) => { pushHistory(); const v = numIn(val(e)); if (v > 0) c.outerDia = v; else delete c.outerDia; commit(); };
     $('pColor').onchange = (e) => { pushHistory(); c.color = val(e); commit(); };
-    $('pCirc').onchange = (e) => { pushHistory(); c.circuitId = val(e) || null; commit(); };
+    $('pCirc').onchange = (e) => { pushHistory(); changeCable(S, c, { circuitId: val(e) || null }); commit(); };
     $('pAllHBtn').onclick = () => { const v = numIn($<HTMLInputElement>('pAllH').value); if (isNaN(v) || !placeEditable('cable', 'pointZ')) return; pushHistory(); c.points.forEach((p) => { if (p.kind === 'wall') p.z = clamp(v / 100, 0, ceilH(S)); }); commit(); };
     $('pRev').onclick = () => { pushHistory(); reversePoints(c); commit(); };
     const bindSegmentField = (cls: string, fn: (i: number, x: HTMLInputElement) => void) => el.querySelectorAll<HTMLInputElement>('.' + cls).forEach((x) => x.onchange = () => { pushHistory(); fn(+x.dataset.seg!, x); commit(); });

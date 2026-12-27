@@ -5,6 +5,7 @@ import { APPLIANCE_CONNECTION, type Appliance, type ApplianceTemplate, type Conn
 import { TYPES } from './constants.ts';
 import { devById, deviceRoom, type Place } from './geometry.ts';
 import { ipWater } from './bathZones.ts';
+import { retireId } from './boards.ts';
 
 export type { Connection };
 
@@ -138,4 +139,5 @@ export function unconnectedAppliances(P: Project, c: Connection): Appliance[] {
 export function removeAppliance(P: Project, id: string): void {
   const ep = applianceEndpoint(P, id); if (ep) delete holder(P, ep)!.appliance;
   P.appliances = P.appliances.filter((a) => a.id !== id);
+  retireId(P, 'applianceId', 'u', id);
 }

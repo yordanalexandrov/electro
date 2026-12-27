@@ -187,6 +187,13 @@ describe('deleting', () => {
     expect(c1.segments).toHaveLength(c1.points.length - 1);
   });
 
+  it('does not give the id of what is deleted to what is added', async () => {
+    const data = await done({ remove: ['РК1'], add: [{ type: 'box', place: { ceiling: [7, 5] } }] });
+    expect(data['изтрити устройства']).toEqual(['РК1']);
+    expect(data['добавени устройства'][0].id).not.toBe('d2');
+    expect(data.последици['Кабели, откачени от изтрито устройство']).toContain('Каб 1');
+  });
+
   it('of a Табло takes its Апарати and Вериги; the Кабели stay without a Верига', async () => {
     const data = await done({ remove: ['Табло'] });
     const P = await doc();

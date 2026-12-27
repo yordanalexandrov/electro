@@ -1,10 +1,11 @@
 // How the objects of a Project read in the answers: what get_project says of each in one line and get_objects
 // starts from. Lengths and heights are in metres; the keys say so.
-import { BREAKER_KINDS_BG, enclosureText, type Breaker, type Cable, type Device, type Project, type Room } from '@electro/shared';
+import { BREAKER_KINDS_BG, enclosureText, type Breaker, type Cable, type Device, type LightingGroup, type Project, type Room } from '@electro/shared';
 import { cableTypeLabel, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { enclosureOf, type Panel } from '@electro/shared/front.ts';
 import { cableLength, deviceRoom, roomArea, roomName } from '@electro/shared/geometry.ts';
+import { allKeys, groupById, groupKeys, groupLabel, groupMembers } from '@electro/shared/lighting.ts';
 
 /** after a value that is a Нерешена стойност: it is not decided yet */
 export const UNRESOLVED = ' (Нерешена стойност)';
@@ -32,6 +33,30 @@ export const describeDevice = (P: Project, d: Device) => ({
   ...(d.type === 'frame' ? { Модули: d.modules.map(moduleLabel) } : {}),
   ...(d.type === 'light' ? { 'мощност, W': d.power } : {}),
   ...(d.type === 'outlet' && d.appliance ? { Уред: nameOf(P.appliances, d.appliance) } : {}),
+});
+
+export const groupRef = (g: LightingGroup) => ({ id: g.id, име: groupLabel(g) });
+const groupOf = (P: Project, id: string | null) => { const g = groupById(P, id); return g ? groupRef(g) : null; };
+
+/**
+ * The Клавиши of a Рамка, or of one Модул in it, each by its number in the whole Рамка: as the app numbers them, and
+ * as edit_lighting takes them.
+ */
+export const describeKeys = (P: Project, frameId: string, module?: number) => allKeys(P)
+  .filter((k) => k.frame.id === frameId && (module === undefined || k.ref.module === module))
+  .map((k) => ({ Клавиш: k.number, 'Осветителна група': groupOf(P, k.key.group) }));
+
+/** What a device has to do with the lighting: the Клавиши of a Рамка, the група of a lamp or a Извод. */
+export function describeSwitching(P: Project, d: Device) {
+  if (d.type === 'light' || d.type === 'outlet') return { 'Осветителна група': groupOf(P, d.group) };
+  const keys = d.type === 'frame' ? describeKeys(P, d.id) : [];
+  return keys.length ? { Клавиши: keys } : {};
+}
+
+/** What a група is made of: its lamps and Изводи, and its Клавиши with their Рамки. */
+export const groupMakeup = (P: Project, g: LightingGroup) => ({
+  членове: groupMembers(P, g.id).map((d) => ({ id: d.id, име: d.name })),
+  Клавиши: groupKeys(P, g.id).map((k) => ({ id: k.frame.id, име: k.frame.name, Клавиш: k.number })),
 });
 
 export const describePanel = (P: Project, d: Panel) => ({

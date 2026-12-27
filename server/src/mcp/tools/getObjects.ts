@@ -1,7 +1,7 @@
 // Everything about the objects asked for, of any kind, and on request the Обяснение of each computed value.
 import {
   BREAKER_FIELDS, BREAKER_KINDS_BG, LAYING_PLACES, mm2, num, outerDia, unresolvedOr,
-  type Breaker, type Cable, type Circuit, type Device, type ForbiddenZone, type Hole, type LightingGroup, type Project, type Room, type Wall, type WallSide,
+  type Breaker, type Cable, type Circuit, type Device, type ForbiddenZone, type Hole, type Project, type Room, type Wall, type WallSide,
 } from '@electro/shared';
 import { applianceEndpoint, applianceTemplate } from '@electro/shared/appliances.ts';
 import { deviceZone } from '@electro/shared/bathZones.ts';
@@ -12,12 +12,11 @@ import { WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { explainedValues } from '@electro/shared/explained.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { deviceCables, deviceRoom, devPos, ptPos, roomName, segmentRuns, wallById, wallLen } from '@electro/shared/geometry.ts';
-import { groupKeys, groupLabel, groupMembers } from '@electro/shared/lighting.ts';
 import { holeCables, obstacleName } from '@electro/shared/obstacles.ts';
 import { unresolvedWordsOf } from '@electro/shared/unresolved.ts';
 import { checkReport } from '@electro/shared/validate.ts';
 import { z } from 'zod';
-import { describeCable, describeDevice, describePanel, describeRoom, round } from '../describe.ts';
+import { describeCable, describeDevice, describeKeys, describePanel, describeRoom, describeSwitching, groupMakeup, groupRef, round } from '../describe.ts';
 import { explanationAnswer } from '../explain.ts';
 import { findObject, objectsOf, type ObjectRef } from '../objects.ts';
 import { fromInput, page } from '../page.ts';
@@ -74,7 +73,7 @@ function details(P: Project, { id, name }: ObjectRef): object {
   const breaker = byId(P.breakers, id); if (breaker) return { ...base, ...breakerDetails(P, breaker) };
   const circuit = byId(P.circuits, id); if (circuit) return { ...base, ...circuitDetails(P, circuit) };
   const cable = byId(P.cables, id); if (cable) return cableDetails(P, cable);
-  const group = byId(P.groups, id); if (group) return { ...base, ...groupDetails(P, group) };
+  const group = byId(P.groups, id); if (group) return { ...base, ...groupMakeup(P, group) };
   const a = byId(P.appliances, id);
   if (a) {
     const ep = applianceEndpoint(P, id), d = ep && byId(P.devices, ep.deviceId);
@@ -108,13 +107,12 @@ function roomDetails(P: Project, r: Room) {
   return {
     ...describeRoom(P, r), ...(r.kind === 'bathroom' ? { 'допълнително изравняване на потенциалите': r.bonding } : {}), ъгли: corners(r.pts),
     устройства: refs(has.devices), 'Кабели, които минават': refs(has.cables), Вериги: has.circuits.map((c) => circuitRef(P, c)),
-    'Осветителни групи': has.groups.map((g) => ({ id: g.id, име: groupLabel(g) })), мебели: has.furniture.map((f) => f.name),
+    'Осветителни групи': has.groups.map(groupRef), мебели: has.furniture.map((f) => f.name),
   };
 }
 
 export function deviceDetails(P: Project, d: Device) {
   const p = devPos(P, d), zone = deviceZone(P, d);
-  const groupRef = (id: string | null) => { const g = byId(P.groups, id); return g ? { id: g.id, име: groupLabel(g) } : null; };
   const applianceRef = (id: string | undefined) => { const a = byId(P.appliances, id); return a ? ref(a) : null; };
   return {
     ...(d.type === 'panel' ? describePanel(P, d) : describeDevice(P, d)),
@@ -125,11 +123,11 @@ export function deviceDetails(P: Project, d: Device) {
       места: d.slots, монтаж: d.orient === 'h' ? 'хоризонтална' : 'вертикална',
       Модули: d.modules.map((x, i) => ({
         Модул: i + 1, вид: moduleLabel(x),
-        ...(x.kind === 'socket' ? some('Уред', applianceRef(x.appliance)) : { Клавиши: x.keys.map((k, n) => ({ Клавиш: n + 1, 'Осветителна група': groupRef(k.group) })) }),
+        ...(x.kind === 'socket' ? some('Уред', applianceRef(x.appliance)) : { Клавиши: describeKeys(P, d.id, i) }),
       })),
     } : {}),
     ...(d.type === 'box' ? { 'ревизионен отвор': d.access ?? false } : {}),
-    ...(d.type === 'light' || d.type === 'outlet' ? { 'Осветителна група': groupRef(d.group) } : {}),
+    ...(d.type === 'light' || d.type === 'outlet' ? describeSwitching(P, d) : {}),
     ...(d.type === 'outlet' ? { Уред: applianceRef(d.appliance) } : {}),
     ...(d.type === 'panel' ? {
       Апарати: P.breakers.filter((b) => b.panelId === d.id).map((b) => ({ id: b.id, Апарат: breakerLabel(b) })),
@@ -186,10 +184,6 @@ function drilled(P: Project, id: string): string {
   const kind = byId(P.beams, id) ? 'beam' : byId(P.columns, id) ? 'column' : wallById(P, id) ? 'wall' : null;
   return kind ? obstacleName(P, { kind, id }) : 'изтрито препятствие';
 }
-
-const groupDetails = (P: Project, g: LightingGroup) => ({
-  членове: refs(groupMembers(P, g.id)), Клавиши: groupKeys(P, g.id).map((k) => ({ ...ref(k.frame), Клавиш: k.number })),
-});
 
 const wallDetails = (P: Project, w: Wall) => ({
   от: [m(w.x1), m(w.y1)], до: [m(w.x2), m(w.y2)], 'дължина, m': m(wallLen(w)), 'дебелина, m': m(w.th), материал: WALL_MATERIALS[w.material],

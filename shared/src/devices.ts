@@ -3,7 +3,8 @@
 import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, Project } from './index.ts';
 import { applianceTemplate, connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { lampIp } from './bathZones.ts';
-import { freshId, removePanel } from './boards.ts';
+import { freshId, removePanel, retireId } from './boards.ts';
+import { removeCable } from './cables.ts';
 import { TOP_BAND, TYPES } from './constants.ts';
 import type { Placement } from './drawing.ts';
 import { frameFromTemplate, frameTemplate, type FrameTemplateId } from './frames.ts';
@@ -93,7 +94,8 @@ export function moveDevice(d: Device, to: Placement): void {
 export function removeDevices(P: Project, ids: ReadonlySet<string>): void {
   for (const d of P.devices) if (ids.has(d.id) && d.type === 'panel') removePanel(P, d.id);
   P.devices = P.devices.filter((d) => !ids.has(d.id));
+  for (const id of ids) retireId(P, 'deviceId', 'd', id);
   for (const c of P.cables) dropPoints(c, (p) => !(p.kind === 'device' && ids.has(p.deviceId)));
-  P.cables = P.cables.filter((c) => c.points.length >= 2);
+  for (const c of P.cables) if (c.points.length < 2) removeCable(P, c.id);
   pruneGroups(P);
 }

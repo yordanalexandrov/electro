@@ -1,8 +1,10 @@
 // The tree of a Табло (spec #27, §6 т. 1, 6): Апарати under Апарати, Вериги on the
-// автомати and RCBO. The edits of the panel „Табла“ — „+“, „↳“ and „✕“ — as pure
-// functions of the Project; a Cable of a deleted Верига is left without one.
-import { freeCircuitColour } from './circuits.ts';
-import { breakerUnresolved, breakerWidth, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Project } from './index.ts';
+// автомати and RCBO. The edits of the panel „Табла“ — „+“, „↳“, „✕“ and the properties — as
+// functions of the Project, which they change in place; the panel and the MCP tool `edit_circuits`
+// both use them. A Cable of a deleted Верига is left without one.
+import { circuitPanelId, freeCircuitColour, isFedFrom } from './circuits.ts';
+import { breakerUnresolved, breakerWidth, isSection, OVERCURRENT_KINDS, PARENT_KINDS, type Breaker, type BreakerKind, type Circuit, type Device, type Enclosure, type Project } from './index.ts';
+import { resolveValue } from './unresolved.ts';
 
 /** A row of the tree: the Табло itself, an Апарат or a Верига. */
 export type BoardNode = { kind: 'panel' | 'breaker' | 'circuit'; id: string };
@@ -37,6 +39,11 @@ export function freshId(P: Project, kind: string, prefix: string): string {
   do { P.seq[kind] = (P.seq[kind] || 0) + 1; id = prefix + P.seq[kind]; } while (taken.has(id));
   return id;
 }
+/** Keeps the id of a deleted object from `freshId`, or a Прието отклонение of it would pass on to a later one. */
+export function retireId(P: Project, kind: string, prefix: string, id: string): void {
+  const n = id.startsWith(prefix) ? Number(/^\d+$/.exec(id.slice(prefix.length))?.[0] ?? 0) : 0;
+  if (n > (P.seq[kind] ?? 0)) P.seq[kind] = n;
+}
 /** The next name of an Апарат of `kind`: Q1, Q2… or F1, F2… */
 function nextName(P: Project, kind: BreakerKind): string {
   const prefix = NAME_PREFIX[kind], key = 'breaker' + prefix;
@@ -50,28 +57,49 @@ export function canHaveChild(P: Project, node: BoardNode): boolean {
   if (node.kind === 'circuit') return false;
   const b = breaker(P, node.id);
   if (!b) return false;
+  return PARENT_KINDS.includes(b.kind) || canHoldCircuit(P, b);
+}
+/** Whether a new Верига can hang on the Апарат. */
+function canHoldCircuit(P: Project, b: Breaker): boolean {
   // one Верига per автомат or RCBO: the Верига reads by the name of its Апарат (Q1)
-  return PARENT_KINDS.includes(b.kind) || (OVERCURRENT_KINDS.includes(b.kind) && !P.circuits.some((c) => c.breakerId === b.id));
+  return OVERCURRENT_KINDS.includes(b.kind) && !P.circuits.some((c) => c.breakerId === b.id);
+}
+
+/** A new Верига on the Апарат `breakerId`; null when it is not an автомат or RCBO, or has one. */
+export function addCircuit(P: Project, breakerId: string): Circuit | null {
+  const b = breaker(P, breakerId);
+  if (!b || !canHoldCircuit(P, b)) return null;
+  const c: Circuit = { id: freshId(P, 'circuit', 'V'), breakerId, name: '', kc: null, color: freeCircuitColour(P) };
+  P.circuits.push(c);
+  return c;
+}
+
+/**
+ * A new Апарат of `kind` under a Табло or an Апарат, with the usual values of its kind and the next name when
+ * `name` is not given; null when nothing goes under that Апарат.
+ */
+export function addBreaker(P: Project, under: BoardNode, kind: BreakerKind, name?: string): Breaker | null {
+  const parent = under.kind === 'breaker' ? breaker(P, under.id) : undefined;
+  if (under.kind !== 'panel' && !(parent && PARENT_KINDS.includes(parent.kind))) return null;
+  const small = kind === 'mcb';
+  const b: Breaker = {
+    id: freshId(P, 'breaker', 'A'), panelId: parent ? parent.panelId : under.id, parentId: parent?.id ?? null,
+    kind, name: name ?? nextName(P, kind), In: small ? 16 : 40, curve: 'B', idn: 30, rcdType: 'A', poles: small ? '1P+N' : '2P', width: breakerWidth(kind),
+  };
+  P.breakers.push(b);
+  return b;
 }
 
 /** „+“: an Апарат under the row (the next kind down), or a Верига on an автомат or RCBO; null where nothing goes. */
 export function plus(P: Project, node: BoardNode): Breaker | Circuit | null {
   if (!canHaveChild(P, node)) return null;
   const parent = node.kind === 'breaker' ? breaker(P, node.id)! : null;
-  if (parent && OVERCURRENT_KINDS.includes(parent.kind)) {
-    const c: Circuit = { id: freshId(P, 'circuit', 'V'), breakerId: parent.id, name: '', kc: null, color: freeCircuitColour(P) };
-    P.circuits.push(c);
-    return c;
-  }
-  const kind = CHILD_KIND[parent ? parent.kind : 'panel'] ?? 'mcb';
-  const small = kind === 'mcb';
-  const b: Breaker = {
-    id: freshId(P, 'breaker', 'A'), panelId: parent ? parent.panelId : node.id, parentId: parent?.id ?? null,
-    kind, name: nextName(P, kind), In: small ? 16 : 40, curve: 'B', idn: 30, rcdType: 'A', poles: small ? '1P+N' : '2P', width: breakerWidth(kind),
-  };
-  P.breakers.push(b);
-  return b;
+  if (parent && OVERCURRENT_KINDS.includes(parent.kind)) return addCircuit(P, parent.id);
+  return addBreaker(P, node, CHILD_KIND[parent ? parent.kind : 'panel'] ?? 'mcb');
 }
+
+/** Why `setBreakerKind` says no. */
+export const KIND_REFUSED = 'Под Апарата има Апарати или Вериги, които новият вид не може да държи: Апарати стоят под главен прекъсвач или ДТЗ, а Вериги — на автомат или RCBO.';
 
 /** Changes the kind of an Апарат, with the width of the new kind, unless it then cannot hold the Апарати or Вериги under it. */
 export function setBreakerKind(P: Project, id: string, kind: BreakerKind): boolean {
@@ -83,6 +111,40 @@ export function setBreakerKind(P: Project, id: string, kind: BreakerKind): boole
   const u = breakerUnresolved(kind, b.unresolved);
   if (u) b.unresolved = u; else delete b.unresolved;
   return true;
+}
+
+export interface BreakerPatch {
+  name?: string; kind?: BreakerKind;
+  /** I_n, A; I_Δn, mA */
+  In?: number; curve?: Breaker['curve']; idn?: number;
+  /** `general` is the обикновена */
+  rcdType?: Breaker['rcdType']; rcdDelay?: 'general' | 'S';
+  poles?: Breaker['poles']; width?: number;
+}
+/**
+ * Changes the given properties of an Апарат, the kind first. A value given to a field that is a Нерешена стойност
+ * resolves it. A number the field cannot have is left out. False, with nothing changed, when it cannot be of that kind.
+ */
+export function changeBreaker(P: Project, id: string, x: BreakerPatch): boolean {
+  const b = breaker(P, id); if (!b) return false;
+  if (x.kind !== undefined && x.kind !== b.kind && !setBreakerKind(P, id, x.kind)) return false;
+  if (x.name !== undefined) b.name = x.name.trim();
+  const set = (field: 'In' | 'curve' | 'idn', v: number | string) => resolveValue(P, { owner: 'breaker', id, field }, v);
+  if (x.In !== undefined && x.In > 0) set('In', x.In);
+  if (x.curve !== undefined) set('curve', x.curve);
+  if (x.idn !== undefined && x.idn > 0) set('idn', x.idn);
+  if (x.rcdType !== undefined) b.rcdType = x.rcdType;
+  if (x.rcdDelay === 'S') b.rcdDelay = 'S'; else if (x.rcdDelay) delete b.rcdDelay;
+  if (x.poles !== undefined) b.poles = x.poles;
+  if (x.width !== undefined && Math.round(x.width) >= 1) b.width = Math.round(x.width);
+  return true;
+}
+
+/** Changes the name of a Верига, '' for the one from its Вид and Стаи, or its Kс, from 0 to 1; null for the one of its Вид. */
+export function changeCircuit(P: Project, id: string, x: { name?: string; kc?: number | null }): void {
+  const c = P.circuits.find((v) => v.id === id); if (!c) return;
+  if (x.name !== undefined) c.name = x.name.trim();
+  if (x.kc !== undefined) c.kc = x.kc === null ? null : Math.min(1, Math.max(0, x.kc));
 }
 
 /** The Апарат `id` and every Апарат under it. */
@@ -159,15 +221,43 @@ export function removePanel(P: Project, panelId: string): void {
   dropBreakers(P, new Set(P.breakers.filter((b) => b.panelId === panelId).map((b) => b.id)));
 }
 
+type Panel = Extract<Device, { type: 'panel' }>;
+const panelOf = (P: Project, id: string) => P.devices.find((d): d is Panel => d.id === id && d.type === 'panel');
+
+/**
+ * The Вериги that can feed the Табло: not one of its own or of a Табло it feeds, down the line, as that would close
+ * a cycle (Л4). The one that feeds it now stays among them.
+ */
+export function feedTargets(P: Project, panelId: string): Circuit[] {
+  const now = panelOf(P, panelId)?.feed;
+  return P.circuits.filter((c) => c.id === now || !isFedFrom(P, circuitPanelId(P, c), panelId));
+}
+
 /**
  * The захранване of a Табло (§5, §6 т. 2): the Верига `feed` makes it a подтабло, null a Входно Табло.
  * A подтабло has no захранващ кабел of its own, so the one entered before is dropped and does not
- * come back (with its В1) when the feed is taken away again.
+ * come back (with its В1) when the feed is taken away again. False, with nothing changed, for a Верига
+ * that is not one of its `feedTargets`.
  */
-export function setFeed(P: Project, panelId: string, feed: string | null): void {
-  const d = P.devices.find((x) => x.id === panelId);
-  if (d?.type !== 'panel') return;
-  if (feed === null) { delete d.feed; return; }
+export function setFeed(P: Project, panelId: string, feed: string | null): boolean {
+  const d = panelOf(P, panelId);
+  if (!d) return false;
+  if (feed === null) { delete d.feed; return true; }
+  if (!feedTargets(P, panelId).some((c) => c.id === feed)) return false;
   d.feed = feed;
   delete d.supplyLength; delete d.supplySection;
+  return true;
+}
+/** The захранващ кабел of a Входно Табло: its length, m, and сечение, mm²; null for not entered. False for a подтабло, which has none. */
+export function setSupply(P: Project, panelId: string, x: { length?: number | null; section?: number | null }): boolean {
+  const d = panelOf(P, panelId);
+  if (!d || d.feed !== undefined) return false;
+  if (x.length !== undefined) { if (x.length !== null && x.length >= 0) d.supplyLength = x.length; else delete d.supplyLength; }
+  if (x.section !== undefined) { if (x.section !== null && isSection(x.section)) d.supplySection = x.section; else delete d.supplySection; }
+  return true;
+}
+/** The Корпус of a Табло; null for the automatic one, the smallest that is enough. */
+export function setEnclosure(P: Project, panelId: string, e: Enclosure | null): void {
+  const d = panelOf(P, panelId); if (!d) return;
+  if (e) d.enclosure = e; else delete d.enclosure;
 }
