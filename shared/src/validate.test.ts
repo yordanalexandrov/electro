@@ -13,6 +13,12 @@ function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 's
   if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
 }
+/** `d` in the Осветителна група `group`: a lamp or a Извод, or a Рамка with every Клавиш in it. */
+function inGroup(d: Device, group: string): Device {
+  if (d.type === 'frame') for (const m of d.modules) if (m.kind === 'switch') for (const k of m.keys) k.group = group;
+  if (d.type === 'light' || d.type === 'outlet') d.group = group;
+  return d;
+}
 /** An Апарат of `kind` in the Табло `panelId`; B16, or 40 A for a главен прекъсвач and a ДТЗ 30 mA тип A. */
 const breaker = (id: string, kind: Breaker['kind'], parentId: string | null, panelId = 't') =>
   ({ id, panelId, parentId, kind, name: id, In: kind === 'mcb' || kind === 'rcbo' ? 16 : 40, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
@@ -231,11 +237,6 @@ describe('Проверки', () => {
     function between(a: string, b: string): string[] {
       const P = emptyProject();
       P.groups.push({ id: 'g1', name: 'Хол', color: '' }, { id: 'g2', name: 'Баня', color: '' });
-      const inGroup = (d: Device, group: string | null) => {
-        if (d.type === 'frame') for (const m of d.modules) if (m.kind === 'switch') for (const k of m.keys) k.group = group;
-        if (d.type === 'light' || d.type === 'outlet') d.group = group;
-        return d;
-      };
       P.devices.push(
         dev('t', 'panel', 'Т1'), dev('k', 'frame', 'К1'), dev('k2', 'frame', 'К2'),
         inGroup(dev('s1', 'frame', 'Кл1', 'switch1'), 'g1'), inGroup(dev('s2', 'frame', 'Кл2', 'switch1'), 'g2'),
@@ -262,9 +263,8 @@ describe('Проверки', () => {
     it('is not for a lamp of either Клавиш of a двуклавишен ключ', () => {
       const P = emptyProject();
       P.groups.push({ id: 'g1', name: 'Хол', color: '' }, { id: 'g2', name: 'Баня', color: '' });
-      const s = dev('s', 'frame', 'Кл1', 'switch1'), l = dev('l', 'light', 'Л1');
+      const s = dev('s', 'frame', 'Кл1', 'switch1'), l = inGroup(dev('l', 'light', 'Л1'), 'g2');
       if (s.type === 'frame') s.modules = [{ kind: 'switch', size: 1, keys: [{ group: 'g1' }, { group: 'g2' }] }];
-      if (l.type === 'light') l.group = 'g2';
       P.devices.push(dev('t', 'panel', 'Т1'), s, l);
       link(P, 'c1', 's', 'l');
       expect(found(P).filter((f) => f.startsWith('Л14'))).toEqual([]);
@@ -280,9 +280,7 @@ describe('Проверки', () => {
   it('feed a lamp through its ключ: it is on the Верига, in its load', () => {
     const P = emptyProject();
     P.groups.push({ id: 'g1', name: 'Хол', color: '' });
-    const s = dev('s', 'frame', 'Кл1', 'switch1'), l = dev('l', 'light', 'Л1');
-    if (s.type === 'frame') for (const m of s.modules) if (m.kind === 'switch') m.keys[0]!.group = 'g1';
-    if (l.type === 'light') l.group = 'g1';
+    const s = inGroup(dev('s', 'frame', 'Кл1', 'switch1'), 'g1'), l = inGroup(dev('l', 'light', 'Л1'), 'g1');
     P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), s, l);
     link(P, 'c1', 't', 'b'); link(P, 'c2', 'b', 's'); link(P, 'c3', 's', 'l');
     expect(validate(P)).toEqual([]);

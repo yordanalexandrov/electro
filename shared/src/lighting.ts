@@ -1,7 +1,7 @@
 // Осветителни групи (spec #27, §7 т. 3–4): which lamps (and Изводи for small Уреди) go on together and which Клавиши
 // switch them, the Вид на управлението computed from the Клавиши with its derivation
 // (ADR 0001), the clicks of „Осветление“ that link a Клавиш with lamps, and the
-// Проверки Л3, Л5 and Л6. Pure functions of the Project.
+// Проверки Л3, Л5, Л6 and Л21, and the Кабели Л14 lets through. Pure functions of the Project.
 import { SMALL_APPLIANCE_W, type Cable, type Derived, type DerivationInput, type Device, type Frame, type Key, type LightingGroup, type Project } from './index.ts';
 import { circuitById, circuitKind, circuitLabel, CIRCUIT_PALETTE, deviceCircuits } from './circuits.ts';
 import { devRP, wallById, wallN } from './geometry.ts';
@@ -48,7 +48,7 @@ export const hasKeys = (d: Device): d is Frame => d.type === 'frame' && d.module
 /**
  * May a Кабел go straight between `a` and `b`, with no Табло or кутия at either end (Л14): from a ключ to a lamp that
  * one of its Клавиши switches, or between two lamps of one група. The wires are joined in the конзола behind the ключ
- * or on the terminals of the lamp.
+ * or on the terminals of the lamp. A Извод of the група does not count: it has no such terminals.
  */
 export function joinsInGroup(P: Project, a: Device, b: Device): boolean {
   const lamp = a.type === 'light' ? a : b, other = lamp === a ? b : a;
