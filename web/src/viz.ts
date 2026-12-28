@@ -15,15 +15,18 @@ let unfitted = true;
 /** The scene, once it is loaded. */
 export const vizReady = (): boolean => !!viz;
 
-/** Loads the scene and makes its canvas; what went wrong, in words, when it cannot be shown. */
-export function loadViz(): Promise<string | null> {
-  return (loading ??= load().finally(() => { loading = null; }));
+/**
+ * Loads the scene and makes its canvas; what went wrong, in words, when it cannot be shown. `stand` is called with the
+ * place in the plan of a double click or a double tap on the floor.
+ */
+export function loadViz(stand: (x: number, y: number) => void): Promise<string | null> {
+  return (loading ??= load(stand).finally(() => { loading = null; }));
 }
-async function load(): Promise<string | null> {
+async function load(stand: (x: number, y: number) => void): Promise<string | null> {
   if (viz) return null;
   let createViz;
   try { ({ createViz } = await import('@electro/viz')); } catch { return '„Визуализация“ не се зареди: няма връзка със сървъра'; }
-  try { viz = createViz($('stage'), $('labels'), app.phone); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
+  try { viz = createViz($('stage'), $('labels'), app.phone, stand); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
   return null;
 }
 
@@ -37,8 +40,8 @@ export function drawViz(): void {
   if (key !== drawn) { drawn = key; viz.show(scene); }
   if (unfitted) { unfitted = false; viz.fit(); }
 }
-/** Takes the whole flat in: now, or when the view is next opened. */
-export function fitViz(now: boolean): void { if (now && viz) { unfitted = false; viz.fit(); } else unfitted = true; }
+/** Takes the whole flat in from outside: now, or when the view is next opened. */
+export function fitViz(now: boolean): void { app.viz.eye = null; unfitted = true; if (now) drawViz(); }
 export function orbitViz(dAz: number, dPol: number): void { viz?.orbit(dAz, dPol); }
 export function zoomViz(f: number): void { viz?.zoom(f); }
 

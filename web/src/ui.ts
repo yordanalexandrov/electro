@@ -82,7 +82,7 @@ export function updateUI(): void {
   split.classList.toggle('on', splitOn()); split.setAttribute('aria-pressed', String(splitOn())); split.disabled = !T3.ok; split.hidden = app.phone;
   const viz = showsViz(); $('vmV').classList.toggle('on', viz); $('vmV').setAttribute('aria-pressed', String(viz));
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
-  $('btnTop').hidden = !shows3(); $('btnXray').hidden = !shows3();
+  $('btnTop').hidden = !shows3() && !(viz && app.viz.eye); $('btnTop').title = viz ? 'Поглед отвън (Shift+F)' : 'Поглед отгоре (Shift+F)'; $('btnXray').hidden = !shows3();
   // what is of the drawing is not in „Визуализация“
   for (const id of ['btnLbl', 'btnBelts', 'btnZones']) $(id).hidden = viz;
   $('btnPicture').hidden = !viz;
@@ -226,7 +226,12 @@ function renderHud(): void {
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
 function setHint(): void {
-  if (showsViz()) { $('coords').textContent = ''; $('hint').textContent = 'Влачене върти, десен бутон мести, колелце приближава. Тук жилището само се гледа: чертае се в другите изгледи.'; return; }
+  if (showsViz()) {
+    $('coords').textContent = '';
+    $('hint').textContent = app.viz.eye ? 'Влачене оглежда, двоен клик на пода мести, колелце приближава. „Отгоре“ връща погледа отвън.'
+      : 'Влачене върти, десен бутон мести, колелце приближава, двоен клик на пода влиза вътре. Тук жилището само се гледа: чертае се в другите изгледи.';
+    return;
+  }
   const is3 = app.viewMode === '3d', isE = app.viewMode === 'elev', draft = app.draft;
   const H: Partial<Record<ToolId, string>> = {
     select: isE ? 'Клик маркира. Влачене мести елемент или точка по стената. Влачене по празно мести изгледа.' : is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
@@ -304,7 +309,7 @@ let vizAsked = false;
 /** Opens „Визуализация“ for the first time: the view before it stays until the scene is loaded, and for good when it cannot be shown. */
 async function openViz(): Promise<void> {
   vizAsked = true; $('vmV').setAttribute('aria-busy', 'true');
-  const wrong = await loadViz();
+  const wrong = await loadViz((x, y) => standViz({ x, y }));
   $('vmV').removeAttribute('aria-busy');
   if (!vizAsked) return;
   vizAsked = false;
@@ -402,14 +407,16 @@ export function focusSel(): void {
 }
 
 export function zoomBtn(f: number): void { if (showsViz()) zoomViz(f); else if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
+/** In „Визуализация“ stands at a place of the plan and looks from there; without one, goes back outside. */
+function standViz(eye: typeof app.viz.eye): void { app.viz.eye = eye; drawViz(); updateUI(); }
 export function fitBtn(top: boolean): void {
-  if (showsViz()) { fitViz(true); return; }
+  if (showsViz()) { if (top && app.viz.eye) standViz(null); else { fitViz(true); updateUI(); } return; }
   if (T3.ok && (app.viewMode === '3d' || (top && shows3()))) { fit3D(top); return; }
   fitSheet();
 }
 /** Fits every pane on the stage: another Project is shown. */
 export function fitAll(): void {
-  fitViz(showsViz());
+  fitViz(showsViz()); if (showsViz()) updateUI();
   // the views under „Визуализация“ are fitted too, for when it is closed
   if (showsViz()) { fitted2 = false; fittedE = null; fittedF = false; }
   if ((shows3() || showsViz()) && T3.ok) fit3D(false); if (showsSheet()) fitSheet();
@@ -445,7 +452,7 @@ function vizKey(e: KeyboardEvent): void {
   if (by) { e.preventDefault(); orbitViz(...by); }
   else if (e.key === '+' || e.key === '=') zoomBtn(1.2);
   else if (e.key === '-' || e.key === '_') zoomBtn(1 / 1.2);
-  else if (e.key.toUpperCase() === 'F') fitBtn(false);
+  else if (e.key.toUpperCase() === 'F') fitBtn(e.shiftKey);
 }
 function bindKeyboard(): void {
   window.addEventListener('keydown', (e) => {

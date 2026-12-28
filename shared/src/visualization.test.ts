@@ -10,7 +10,7 @@ function flat(): Project {
   P.layout.walls.push({ id: 'W1', name: 'W1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.2, material: 'brick' });
   return P;
 }
-const scene = (P: Project): VizScene => describeScene(P, { look: 'model' });
+const scene = (P: Project): VizScene => describeScene(P, { look: 'model', eye: null });
 /** What stands at the point (x, y) of the plan, `z` m over the floor. */
 const at = (s: VizScene, x: number, y: number, z: number): Block['of'][] => s.blocks.filter((b) => {
   const dx = x - b.x, dy = y - b.y, c = Math.cos(b.a), n = Math.sin(b.a);
@@ -194,6 +194,64 @@ describe('Визуализация: инсталацията и таваните
     P.zones.push({ id: 'z', name: 'З1', reason: 'тръби', on: 'wall', wallId: 'W1', side: 1, t1: 0.2, t2: 0.4, z1: 0, z2: 2 });
     P.cables.push({ id: 'c', name: 'К1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'wall', wallId: 'W1', t: 0.1, z: 2.4 }, { kind: 'ceiling', x: 2, y: 1 }] });
     expect(scene(P)).toEqual(before);
+  });
+});
+
+describe('Визуализация: поглед отвътре', () => {
+  const from = (P: Project, x: number, y: number): VizScene => describeScene(P, { look: 'model', eye: { x, y } });
+  /** The flat with a Стая of 4 × 3 m by W1, whose face is at y = 0,1, with an Окачен таван over the half of it. */
+  function home(): Project {
+    const P = flat();
+    P.layout.rooms.push({ id: 'r', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0.1], [4, 0.1], [4, 3], [0, 3]] });
+    P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0.1], [4, 0.1], [4, 3], [2, 3]], h: 2.35, insulation: false });
+    return P;
+  }
+  const cupboard = (x: number, y: number, h: number, a = 0): Project['layout']['furniture'][number] => ({ name: 'Гардероб', x, y, w: 1, d: 0.6, h, a });
+
+  it('looks from 1,60 m over the place, and from outside there is no such place', () => {
+    expect(from(home(), 1, 1.5).eye).toMatchObject({ x: 1, y: 1.5, z: 1.6 });
+    expect(scene(home()).eye).toBeNull();
+  });
+
+  it('faces the farthest corner of the Стая, and no way of its own from a врата', () => {
+    const P = home();
+    P.layout.doors.push({ id: 'd', wallId: 'W1', t: 0.5, w: 0.9, h: 2, kind: 'door', z: 0 });
+    expect(from(P, 1, 1).eye!.towards).toEqual({ x: 4, y: 3 });
+    expect(from(P, 3, 2.5).eye!.towards).toEqual({ x: 0, y: 0.1 });
+    expect(from(P, 2, 0).eye!.towards).toBeNull();
+  });
+
+  it('stops the sun with every ceiling from inside, and with none from outside', () => {
+    expect(from(home(), 1, 1.5).ceilings.map((c) => c.stopsSun)).toEqual([true, true]);
+    expect(scene(home()).ceilings.map((c) => c.stopsSun)).toEqual([false, false]);
+  });
+
+  it('stands a step away from a wall and from furniture as high as the eyes, on the same floor', () => {
+    const P = home();
+    P.layout.furniture.push(cupboard(2, 1.5, 2));
+    const eye = (x: number, y: number) => { const e = from(P, x, y).eye!; return [Math.round(e.x * 100) / 100, Math.round(e.y * 100) / 100]; };
+    // by the wall, whose face is at y = 0,1
+    expect(eye(1, 0.12)[1]).toBeGreaterThanOrEqual(0.34);
+    // by the front of the гардероб, which is at y = 1,8
+    expect(eye(2, 1.82)[1]).toBeGreaterThanOrEqual(2.04);
+    expect(inPoly(P.layout.rooms[0]!.pts, ...(eye(1, 0.12) as [number, number]))).toBe(true);
+    expect(eye(1, 2)).toEqual([1, 2]);
+  });
+
+  it('stands right by furniture lower than the eyes, and in the middle of what is too narrow for a step', () => {
+    const P = home();
+    P.layout.furniture.push(cupboard(2, 1.5, 0.8));
+    expect(from(P, 2, 1.82).eye).toMatchObject({ x: 2, y: 1.82, z: 1.6 });
+    P.layout.furniture = [cupboard(2, 1.5, 2), cupboard(2, 2.3, 2)];
+    expect(from(P, 2, 1.9).eye).toMatchObject({ x: 2, y: 1.9, z: 1.6 });
+  });
+
+  it('goes by the turn of the furniture', () => {
+    const P = home();
+    P.layout.furniture.push(cupboard(2, 1.5, 2, Math.PI / 2));
+    // turned, it is from 1,7 to 2,3 along x and from 1 to 2 along y
+    expect(from(P, 2.45, 1.5).eye!.x).toBeGreaterThanOrEqual(2.54);
+    expect(from(P, 1.4, 1.5).eye).toMatchObject({ x: 1.4, y: 1.5, z: 1.6 });
   });
 });
 

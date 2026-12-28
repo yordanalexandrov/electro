@@ -48,7 +48,7 @@ export const app = {
   /** the view „Визуализация“ was opened from, to go back to */
   viewBack: '3d' as WorkMode,
   /** „Визуализация“ as it is looked at: not in the Project, its Версии or the history */
-  viz: { look: lookOf(null) } as VizState,
+  viz: { look: lookOf(null), eye: null } as VizState,
   /** „3D + 2D“: 3D and a sheet side by side, one Project, selection and draft in both */
   split: false,
   /** the sheet beside 3D: the last one opened */

@@ -4,8 +4,9 @@ import type { Device, Door, Frame, Lining, Project, Wall } from './index.ts';
 import { BOARD, liningAt } from './cavity.ts';
 import { boxInCavity } from './cavityChecks.ts';
 import { CEIL_EPS, WALL_T } from './constants.ts';
-import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds } from './geometry.ts';
+import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds, type XY } from './geometry.ts';
 import { beamSolid, columnSolid, type Solid } from './structure.ts';
+import { inPoly } from './util.ts';
 
 /** Начините на показване, in the order they are offered. */
 export const LOOKS = [{ id: 'model', label: 'Бял макет' }] as const;
@@ -14,7 +15,11 @@ export type Look = (typeof LOOKS)[number]['id'];
 export const lookOf = (kept: unknown): Look => LOOKS.find((l) => l.id === kept)?.id ?? LOOKS[0].id;
 
 /** The state of the view. It is not in the Project, its Версии or the history. */
-export interface VizState { look: Look }
+export interface VizState {
+  look: Look;
+  /** where in the plan the one who looks stands; null from outside */
+  eye: XY | null;
+}
 
 /** What something is seen to be made of; how each looks is up to the scene. */
 export type Finish = 'white' | 'frame' | 'glass' | 'furniture' | 'floor' | 'plate' | 'recess' | 'dark';
@@ -34,10 +39,16 @@ export interface VizKey extends Block { device: string; module: number; key: num
 export interface Floor { pts: [number, number][]; finish: Finish }
 /**
  * A ceiling: its outline in the plan, its height, and how high its edge goes on, up to the slab over an Окачен таван.
- * It is solid from below and is not seen from above.
+ * It is solid from below and is not seen from above. It stops the sun only for who looks from inside: from outside the
+ * light comes in from above.
  */
-export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish }
-export interface VizScene { blocks: Block[]; keys: VizKey[]; lamps: Lamp[]; floors: Floor[]; ceilings: VizCeiling[]; size: Bounds & { H: number } }
+export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish; stopsSun: boolean }
+/**
+ * Where it is looked from, inside, at the height of the eyes, and the point in the plan to face on coming in: null when
+ * any way will do. From then on the way is of who looks.
+ */
+export interface Eye { x: number; y: number; z: number; towards: XY | null }
+export interface VizScene { blocks: Block[]; keys: VizKey[]; lamps: Lamp[]; floors: Floor[]; ceilings: VizCeiling[]; size: Bounds & { H: number }; eye: Eye | null }
 
 /** The profile of the frame of a прозорец as it is seen, how deep it is, and its glass, m. */
 const FRAME = 0.05, FRAME_DEPTH = 0.07, GLASS = 0.01;
@@ -47,26 +58,56 @@ const TWO_WINGS = 0.9;
 const LAMP_DROP = 0.38, BULB = 0.095;
 /** A Рамка as it is made: from one place to the next, its plate around one place, and a Модул in it, m. */
 const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
+/** The eyes of who stands on the floor, and how far from them the walls and the tall furniture are, m. */
+const EYES = 1.6, STEP = 0.25;
 
-export function describeScene(P: Project, _state: VizState): VizScene {
+export function describeScene(P: Project, state: VizState): VizScene {
   const H = ceilH(P), rooms = P.layout.rooms.filter((r) => r.pts.length > 2).map((r) => r.pts), lights = P.devices.filter((d) => d.type === 'light');
   const devices = P.devices.filter((d) => d.type !== 'light' && !inCavity(P, d));
+  const blocks: Block[] = [
+    ...P.layout.walls.flatMap((w) => wallBlocks(P, w)),
+    ...P.beams.map((b): Block => ({ of: 'beam', finish: 'white', ...beamSolid(b, H) })).filter((b) => b.w >= 0.02),
+    ...P.columns.map((c): Block => ({ of: 'column', finish: 'white', ...columnSolid(c, H) })),
+    ...P.linings.flatMap((l) => liningBlocks(P, l)),
+    ...P.layout.furniture.map((f): Block => ({ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h })),
+    ...lights.flatMap((d) => lampBlocks(P, d)),
+    ...devices.flatMap((d) => deviceBlocks(P, d)),
+  ];
+  const floors: Floor[] = [...rooms, ...P.layout.walls.flatMap((w) => thresholds(P, w))].map((pts) => ({ pts, finish: 'floor' }));
   return {
-    blocks: [
-      ...P.layout.walls.flatMap((w) => wallBlocks(P, w)),
-      ...P.beams.map((b): Block => ({ of: 'beam', finish: 'white', ...beamSolid(b, H) })).filter((b) => b.w >= 0.02),
-      ...P.columns.map((c): Block => ({ of: 'column', finish: 'white', ...columnSolid(c, H) })),
-      ...P.linings.flatMap((l) => liningBlocks(P, l)),
-      ...P.layout.furniture.map((f): Block => ({ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h })),
-      ...lights.flatMap((d) => lampBlocks(P, d)),
-      ...devices.flatMap((d) => deviceBlocks(P, d)),
-    ],
+    blocks, floors,
     keys: devices.flatMap((d) => (d.type === 'frame' ? frameKeys(P, d) : [])),
     lamps: lights.map((d) => { const { x, y, z } = devPos(P, d); return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB }; }),
-    floors: [...rooms, ...P.layout.walls.flatMap((w) => thresholds(P, w))].map((pts) => ({ pts, finish: 'floor' })),
-    ceilings: [...rooms.map((pts) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white' })),
+    ceilings: [...rooms.map((pts) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white', stopsSun: !!state.eye })),
     size: { ...bounds(P), H },
+    eye: state.eye && eyeAt(state.eye, blocks, floors, rooms),
   };
+}
+function eyeAt(p: XY, blocks: Block[], floors: Floor[], rooms: [number, number][][]): Eye {
+  const at = standingAt(p, blocks, floors), far = (c: [number, number]): number => Math.hypot(c[0] - at.x, c[1] - at.y);
+  // over the longest part of the Стая, not against the wall nearby
+  const corner = rooms.find((r) => inPoly(r, at.x, at.y))?.reduce((a, b) => (far(b) > far(a) ? b : a));
+  return { ...at, z: EYES, towards: corner ? { x: corner[0], y: corner[1] } : null };
+}
+/**
+ * Where who looks stands for the place `p` of the floor: there, or the nearest place on the same floor that is a step
+ * away from what is as high as the eyes. Where there is none, as between two шкафа, it is `p` itself.
+ */
+function standingAt(p: XY, blocks: Block[], floors: Floor[]): XY {
+  const tall = blocks.filter((b) => b.of !== 'lamp' && b.z0 < EYES && b.z1 > EYES), floor = floors.find((f) => inPoly(f.pts, p.x, p.y));
+  const free = (q: XY): boolean => tall.every((b) => fromBlock(b, q) >= STEP);
+  if (!floor || free(p)) return p;
+  // in a corner it is a step from both walls
+  for (let r = 0.02; r <= STEP * 1.5; r += 0.02) for (let i = 0; i < 32; i++) {
+    const a = i * Math.PI / 16, q = { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r };
+    if (inPoly(floor.pts, q.x, q.y) && free(q)) return q;
+  }
+  return p;
+}
+/** How far the point is from a box in the plan; 0 in it. */
+function fromBlock(b: Block, p: XY): number {
+  const dx = p.x - b.x, dy = p.y - b.y, c = Math.cos(b.a), n = Math.sin(b.a);
+  return Math.hypot(Math.max(0, Math.abs(dx * c + dy * n) - b.w / 2), Math.max(0, Math.abs(dy * c - dx * n) - b.d / 2));
 }
 /** The floor under the врати of a wall: a Стая ends at its face. */
 function thresholds(P: Project, w: Wall): [number, number][][] {
