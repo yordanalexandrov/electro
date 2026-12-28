@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Device, type Module, type Project } from './index.ts';
 import { inPoly } from './util.ts';
-import { describeScene, lookOf, type Block, type VizScene } from './visualization.ts';
+import { describeScene, freshViz, LAMP_LIMIT, lampsNote, lookOf, pressed, pressedAll, type Block, type Press, type VizScene, type VizState } from './visualization.ts';
 
 /** A wall W1 of 4 m along y = 0, 20 cm thick, in a flat 2,6 m high. */
 function flat(): Project {
@@ -10,7 +10,7 @@ function flat(): Project {
   P.layout.walls.push({ id: 'W1', name: 'W1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.2, material: 'brick' });
   return P;
 }
-const scene = (P: Project): VizScene => describeScene(P, { look: 'model' });
+const scene = (P: Project): VizScene => describeScene(P, freshViz('model'));
 /** What stands at the point (x, y) of the plan, `z` m over the floor. */
 const at = (s: VizScene, x: number, y: number, z: number): Block['of'][] => s.blocks.filter((b) => {
   const dx = x - b.x, dy = y - b.y, c = Math.cos(b.a), n = Math.sin(b.a);
@@ -194,6 +194,128 @@ describe('Визуализация: инсталацията и таваните
     P.zones.push({ id: 'z', name: 'З1', reason: 'тръби', on: 'wall', wallId: 'W1', side: 1, t1: 0.2, t2: 0.4, z1: 0, z2: 2 });
     P.cables.push({ id: 'c', name: 'К1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'wall', wallId: 'W1', t: 0.1, z: 2.4 }, { kind: 'ceiling', x: 2, y: 1 }] });
     expect(scene(P)).toEqual(before);
+  });
+});
+
+/**
+ * The flat with Осветителни групи: „Хол“ with Л1 and Л2, switched from К1 and К2 (девиаторно); „Маса“ with Л3, on the second
+ * Клавиш of К1; „Баня“ with only the Извод of a вентилатор, on К3; „Килер“ with Л4 and no Клавиш; Л5 in no група; К4 with no група.
+ */
+function lit(): Project {
+  const P = flat(), groups = { hol: 'Хол', masa: 'Маса', banya: 'Баня', kiler: 'Килер' };
+  for (const [id, name] of Object.entries(groups)) P.groups.push({ id, name });
+  const lamp = (id: string, x: number, group: string | null, power = 10): Device => ({ id, name: id, type: 'light', wallId: null, x, y: 1, z: null, power, ip: 'IP20', group });
+  const frame = (id: string, t: number, ...keys: (string | null)[]): Device =>
+    ({ id, name: id, type: 'frame', wallId: 'W1', t, side: 1, z: 1, slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'switch', size: 1, keys: keys.map((group) => ({ group })) }] });
+  P.devices.push(lamp('Л1', 0.5, 'hol'), lamp('Л2', 1.5, 'hol'), lamp('Л3', 2.5, 'masa'), lamp('Л4', 3.5, 'kiler'), lamp('Л5', 3.9, null),
+    frame('К1', 0.2, 'hol', 'masa'), frame('К2', 0.4, 'hol'), frame('К3', 0.6, 'banya'), frame('К4', 0.8, null),
+    { id: 'И1', name: 'И1', type: 'outlet', wallId: 'W1', t: 0.9, side: 1, z: 2.2, ip: 'IP20', group: 'banya' });
+  return P;
+}
+const shining = (P: Project, state: VizState): string[] => describeScene(P, state).lamps.filter((l) => l.lit).map((l) => l.id);
+
+describe('Визуализация: Клавиши и лампи', () => {
+  it('opens in the evening with the групи on; a лампа with no група and a група with no Клавиш stay dark', () => {
+    const state = freshViz('model');
+    expect(state.time).toBe('evening');
+    expect(shining(lit(), state)).toEqual(['Л1', 'Л2', 'Л3']);
+  });
+
+  const key = (device: string, n = 0): Press => ({ key: { device, module: 0, key: n } });
+  /** What shines after each press in turn, from the state the view opens in. */
+  const after = (P: Project, ...presses: Press[]): string[][] => { let state = freshViz('model'); return presses.map((p) => { state = pressed(P, state, p).state; return shining(P, state); }); };
+
+  it('switches the whole група from its Клавиш, off and on again', () => {
+    expect(after(lit(), key('К1'), key('К1'))).toEqual([['Л3'], ['Л1', 'Л2', 'Л3']]);
+  });
+  it('switches a девиаторна група from each of its places, wherever it was switched last', () => {
+    expect(after(lit(), key('К1'), key('К2'), key('К2'), key('К1'))).toEqual([['Л3'], ['Л1', 'Л2', 'Л3'], ['Л3'], ['Л1', 'Л2', 'Л3']]);
+  });
+  it('switches the two групи of a двуклавишен ключ apart', () => {
+    expect(after(lit(), key('К1', 1), key('К1', 0), key('К1', 1))).toEqual([['Л1', 'Л2'], [], ['Л3']]);
+  });
+  it('switches the whole група from any of its лампи', () => {
+    expect(after(lit(), { lamp: 'Л2' }, { lamp: 'Л1' })).toEqual([['Л3'], ['Л1', 'Л2', 'Л3']]);
+  });
+
+  it('says which група went on or off, and why nothing does', () => {
+    const P = lit(), says = (...presses: Press[]) => { let state = freshViz('model'); return presses.map((p) => { const r = pressed(P, state, p); state = r.state; return r.message; }); };
+    expect(says(key('К1'), { lamp: 'Л1' })).toEqual(['Група Хол: изключена', 'Група Хол: включена']);
+    expect(says({ lamp: 'Л5' })).toEqual(['Л5 не е в Осветителна група, затова не светва']);
+    expect(says({ lamp: 'Л4' })).toEqual(['Група Килер няма Клавиш, затова не светва']);
+    expect(says(key('К4'))).toEqual(['Клавиш 1 на К4 не управлява Осветителна група, затова нищо не светва']);
+  });
+  it('says what a Клавиш of a група with only a Извод switches', () => {
+    const P = lit(), says = () => { const off = pressed(P, freshViz('model'), key('К3')); return [off.message, pressed(P, off.state, key('К3')).message]; };
+    expect(says()).toEqual(['Група Баня: изключен е Извод И1. В групата няма лампи.', 'Група Баня: включен е Извод И1. В групата няма лампи.']);
+    P.appliances.push({ id: 'u', name: 'Вентилатор', template: 'ac', power: 20 });
+    (P.devices.find((d) => d.id === 'И1') as Extract<Device, { type: 'outlet' }>).appliance = 'u';
+    expect(says()[1]).toBe('Група Баня: включен е Извод И1 (Вентилатор). В групата няма лампи.');
+  });
+  it('says that a група has nothing to switch', () => {
+    const P = lit(); P.devices = P.devices.filter((d) => d.id !== 'Л3');
+    expect(pressed(P, freshViz('model'), key('К1', 1)).message).toBe('Група Маса е без лампи, затова нищо не светва');
+  });
+  it('leaves the state as it was when nothing is switched', () => {
+    const state = freshViz('model');
+    for (const p of [{ lamp: 'Л5' }, { lamp: 'Л4' }, key('К4'), { lamp: 'няма такава' }]) expect(pressed(lit(), state, p).state).toEqual(state);
+  });
+
+  it('switches every група on and off at once', () => {
+    const P = lit(), off = pressedAll(P, freshViz('model'), false), on = pressedAll(P, off.state, true);
+    expect([shining(P, off.state), off.message]).toEqual([[], 'Всички групи са изключени']);
+    expect([shining(P, on.state), on.message]).toEqual([['Л1', 'Л2', 'Л3'], 'Всички групи са включени']);
+    // with no Клавиш there is nothing to switch
+    P.devices = P.devices.filter((d) => d.type !== 'frame');
+    expect(pressedAll(P, freshViz('model'), true).message).toBe('Няма Осветителна група с Клавиш, затова нищо не светва');
+  });
+  it('starts a new група on, after the others were switched off', () => {
+    const P = lit(), { state } = pressedAll(P, freshViz('model'), false);
+    P.groups.push({ id: 'nova', name: 'Нова' });
+    for (const d of P.devices) { if (d.id === 'Л5' && d.type === 'light') d.group = 'nova'; if (d.id === 'К4' && d.type === 'frame' && d.modules[0]!.kind === 'switch') d.modules[0]!.keys[0]!.group = 'nova'; }
+    expect(shining(P, state)).toEqual(['Л5']);
+  });
+  /** Лампи in a row, every metre from x = 1, all lit; `power` of each, W. */
+  const row = (...power: number[]): Project => {
+    const P = lit(), [l] = P.devices;
+    P.devices = [...power.map((w, i) => ({ ...l, id: `${i + 1}`, x: i + 1, power: w }) as Device), ...P.devices.filter((d) => d.type === 'frame')];
+    return P;
+  };
+  const ids = (P: Project, state: VizState) => describeScene(P, state).lamps.filter((l) => l.lights).map((l) => l.id);
+
+  it('lights with shadows only the лампи nearest to the look, up to the limit; the rest are lit as a bulb only', () => {
+    const P = row(10, 10, 10, 10, 10), near = (x: number): VizState => ({ ...freshViz('model'), limit: 3, from: { x, y: 1, z: 1.6 } });
+    expect(ids(P, near(0))).toEqual(['1', '2', '3']);
+    expect(ids(P, near(6))).toEqual(['3', '4', '5']);
+    expect(shining(P, near(0))).toHaveLength(5);
+    expect(lampsNote(describeScene(P, near(0)).lamps)).toBe('Светят 5 лампи: 3 осветяват, 2 са само крушка');
+  });
+  it('does not count the лампи switched off in the limit', () => {
+    const P = row(10, 10, 10, 10);
+    for (const d of P.devices) if (d.type === 'light' && d.id === '1') d.group = 'masa';
+    expect(ids(P, { ...freshViz('model'), off: ['masa'], limit: 3, from: { x: 0, y: 1, z: 1.6 } })).toEqual(['2', '3', '4']);
+  });
+  it('lights with 8 лампи on a computer and 3 on a phone', () => {
+    expect(LAMP_LIMIT).toEqual({ computer: 8, phone: 3 });
+    const P = row(...Array.from({ length: 10 }, () => 10));
+    expect(ids(P, freshViz('model'))).toHaveLength(8);
+  });
+  it('says how many лампи shine', () => {
+    const says = (n: number, off: string[] = []) => lampsNote(describeScene(row(...Array.from({ length: n }, () => 10)), { ...freshViz('model'), off }).lamps);
+    expect([says(1), says(2), says(9), says(2, ['hol']), says(0)]).toEqual(['Свети 1 лампа', 'Светят 2 лампи', 'Светят 9 лампи: 8 осветяват, 1 е само крушка', 'Не свети нито една лампа', 'В Проекта няма лампи']);
+  });
+
+  it('is as strong as the мощност of the лампа, and as one of 10 W when it is 0', () => {
+    const [five, twenty, none] = describeScene(row(5, 20, 0), freshViz('model')).lamps;
+    expect([five!.watts, twenty!.watts, none!.watts]).toEqual([5, 20, 10]);
+  });
+
+  it('leaves the Проект as it was after every press', () => {
+    const P = lit(), before = structuredClone(P);
+    let state = freshViz('model');
+    for (const p of [key('К1'), key('К1', 1), key('К2'), key('К3'), key('К4'), ...['Л1', 'Л4', 'Л5'].map((lamp) => ({ lamp }))]) state = pressed(P, state, p).state;
+    pressedAll(P, state, false); pressedAll(P, state, true);
+    expect(P).toEqual(before);
   });
 });
 

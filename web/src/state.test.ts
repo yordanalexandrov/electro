@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { app, putView, sheetMode, shows3, showsSheet, showsViz, splitOn } from './state.ts';
+import { app, putView, resetViz, sheetMode, shows3, showsSheet, showsViz, splitOn } from './state.ts';
 
 afterEach(() => { Object.assign(app, { viewMode: '3d', viewBack: '3d', split: false, sheetMode: '2d', phone: false }); });
 
@@ -35,6 +35,11 @@ describe('„Визуализация“', () => {
       expect(app).toMatchObject(was);
       expect(splitOn()).toBe(was.split);
     }
+  });
+  it('starts from the beginning with another Проект', () => {
+    app.viz = { ...app.viz, time: 'day', off: ['g1'] };
+    resetViz();
+    expect(app.viz).toMatchObject({ look: 'model', time: 'evening', off: [] });
   });
   it('opens another view beside 3D when „3D + 2D“ was on', () => {
     Object.assign(app, { split: true, viewMode: '3d', sheetMode: 'elev' });

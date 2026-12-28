@@ -13,7 +13,7 @@ import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, pol
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, geometryOff, penMode, putView, sheetMode, shows3, showsSheet, showsViz, snapOn, splitOn, type ViewMode } from './state.ts';
+import { app, geometryOff, penMode, putView, sheetMode, shows3, showsSheet, showsViz, snapOn, splitOn, resetViz, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { cancelChoice } from './choice.ts';
 import { clamp, cm } from '@electro/shared/util.ts';
@@ -24,7 +24,7 @@ import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { drawViz, fitViz, loadViz, orbitViz, saveVizPicture, showViz, vizReady, zoomViz } from './viz.ts';
+import { drawViz, fitViz, loadViz, orbitViz, pressAllViz, saveVizPicture, setVizTime, showViz, vizNote, vizReady, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -152,11 +152,16 @@ function nextLevel(): void {
   const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
   app.cableLevel = next.id; updateUI(); render(); toast('Ниво: ' + next.label.toLowerCase());
 }
-/** „Визуализация“ has no tools: only its начин на показване to choose, once there are several. */
+/** „Визуализация“ has no tools: only its начин на показване to choose, once there are several, „Ден | Вечер“ and the групи all at once. */
 function renderLooks(): void {
   const h = $('hud');
-  h.innerHTML = (LOOKS.length < 2 ? '' : `<div class="seg" role="group" aria-label="Начин на показване">${LOOKS.map((l) => `<button data-look="${l.id}" class="${app.viz.look === l.id ? 'on' : ''}" aria-pressed="${app.viz.look === l.id}">${l.label}</button>`).join('')}</div>`)
-    + (isEmptyProject(app.S) ? '<div class="opt">Проектът е празен. Стените се чертаят в Плана или в 3D.</div>' : '');
+  const seg = (data: string, id: string, label: string, on: boolean) => `<button data-${data}="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
+  h.innerHTML = (LOOKS.length < 2 ? '' : `<div class="seg" role="group" aria-label="Начин на показване">${LOOKS.map((l) => seg('look', l.id, l.label, app.viz.look === l.id)).join('')}</div>`)
+    + (isEmptyProject(app.S) ? '<div class="opt">Проектът е празен. Стените се чертаят в Плана или в 3D.</div>'
+      : `<div class="seg" role="group" aria-label="Ден или вечер">${seg('time', 'day', 'Ден', app.viz.time === 'day')}${seg('time', 'evening', 'Вечер', app.viz.time === 'evening')}</div>
+        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button><div class="opt" id="vizNote" role="status">${vizNote()}</div>`);
+  h.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((b) => b.onclick = () => setVizTime(b.dataset.time === 'day' ? 'day' : 'evening'));
+  if (!isEmptyProject(app.S)) { $('vizAllOn').onclick = () => pressAllViz(true); $('vizAllOff').onclick = () => pressAllViz(false); }
   h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => { app.viz.look = lookOf(b.dataset.look); savePref(); rebuild(); updateUI(); });
 }
 function renderHud(): void {
@@ -226,7 +231,7 @@ function renderHud(): void {
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
 function setHint(): void {
-  if (showsViz()) { $('coords').textContent = ''; $('hint').textContent = 'Влачене върти, десен бутон мести, колелце приближава. Тук жилището само се гледа: чертае се в другите изгледи.'; return; }
+  if (showsViz()) { $('coords').textContent = ''; $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата. Влачене върти, десен бутон мести, колелце приближава.'; return; }
   const is3 = app.viewMode === '3d', isE = app.viewMode === 'elev', draft = app.draft;
   const H: Partial<Record<ToolId, string>> = {
     select: isE ? 'Клик маркира. Влачене мести елемент или точка по стената. Влачене по празно мести изгледа.' : is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
@@ -258,15 +263,15 @@ function setHint(): void {
   $('hint').textContent = H[app.tool] || '';
 }
 let toastT: ReturnType<typeof setTimeout> | undefined;
-/** A short message over the drawing; with `undo`, it has a button „Отмени“ and stays longer. */
-export function toast(msg: string, undo?: () => void): void {
+/** A short message over the drawing, for `ms`; with `undo`, it has a button „Отмени“ and stays longer. */
+export function toast(msg: string, undo?: () => void, ms = undo ? 5000 : 1800): void {
   const t = $('toast'); t.textContent = msg; t.classList.toggle('act', !!undo);
   if (undo) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Отмени';
     b.onclick = () => { t.classList.remove('show', 'act'); undo(); };
     t.append(' ', b);
   }
-  t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), undo ? 5000 : 1800);
+  t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), ms);
 }
 
 // view switching
@@ -544,7 +549,7 @@ function bindButtons(): void {
   };
   $('btnImport').onclick = () => editable() && askJson('Отвори проект', 'Зареди', (p) => {
     if (!editable()) return;
-    pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitAll(); toast('Проектът е зареден');
+    pushHistory(); app.S = p; app.sel = null; app.draft = null; resetViz(); commit(); fitAll(); toast('Проектът е зареден');
   });
   $('btnPicture').onclick = () => void savePicture();
   $('btnPng').onclick = async () => {
