@@ -7,13 +7,13 @@ import { boxInCavity } from './cavityChecks.ts';
 import { CEIL_EPS, WALL_T } from './constants.ts';
 import { furnitureParts } from './furnitureShapes.ts';
 import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, roomArea, roomAt, roomName, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds, type XY } from './geometry.ts';
-import { groupById, groupKeys, groupLabel, groupMembers, keyAt } from './lighting.ts';
+import { controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, hasKeys, keyAt } from './lighting.ts';
 import { EYES, fromBlock, roomView, STEP } from './roomView.ts';
 import { beamSolid, columnSolid, type Solid } from './structure.ts';
 import { inPoly } from './util.ts';
 
 /** Начините на показване, in the order they are offered. */
-export const LOOKS = [{ id: 'model', label: 'Бял макет' }, { id: 'inside', label: 'Отвътре' }] as const;
+export const LOOKS = [{ id: 'model', label: 'Бял макет' }, { id: 'inside', label: 'Отвътре' }, { id: 'scheme', label: 'Нощна схема' }] as const;
 export type Look = (typeof LOOKS)[number]['id'];
 /** The начин на показване kept for the device; the first one when there is none or it is not known here. */
 export const lookOf = (kept: unknown): Look => LOOKS.find((l) => l.id === kept)?.id ?? LOOKS[0].id;
@@ -64,6 +64,8 @@ export interface Lamp {
   lights: boolean;
   /** how strong it is, W */
   watts: number;
+  /** the colour of its light: that of its група in „Нощна схема“, null for the ordinary warm white */
+  colour: string | null;
 }
 /** A Клавиш as it is seen: the id of its Рамка, which of its Модули it is in and which Клавиш of the ключ it is, from 0. */
 export interface VizKey extends Block { device: string; module: number; key: number }
@@ -75,6 +77,21 @@ export interface Floor { pts: [number, number][]; z: number; finish: Finish }
  * light comes in from above.
  */
 export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish; stopsSun: boolean }
+type Point = { x: number; y: number; z: number };
+/** A дъга of „Нощна схема“: from a Клавиш to the bulb of a лампа it switches, in the colour of their група. */
+export interface Arc { from: Point; to: Point; colour: string; /** the група is on */ on: boolean }
+/** A row of the list of „Нощна схема“: a група, or a лампа in none. */
+export interface VizRow {
+  /** what a click on it presses */
+  press: Extract<Press, { group: string } | { lamp: string }>;
+  name: string;
+  /** its лампи and Вид на управлението */
+  about: string;
+  /** null for a лампа with no група */
+  colour: string | null;
+  /** `dead` is what cannot be switched on: the press says why */
+  state: 'on' | 'off' | 'dead';
+}
 /**
  * Where it is looked from, inside, at the height of the eyes, and the point in the plan to face on coming in: null when
  * any way will do. From then on the way is of who looks. `room` is the id of the Стая it is in.
@@ -82,12 +99,26 @@ export interface VizCeiling { pts: [number, number][]; z: number; top: number; f
 export interface Eye { x: number; y: number; z: number; towards: XY | null; room: string | null }
 /** The light of the scene: what changes with a press and with „Ден | Вечер“, while the rest stays. */
 export interface VizLight {
-  time: VizState['time'];
+  /** `night` is that of „Нощна схема“, which has no day */
+  time: VizState['time'] | 'night';
   lamps: Lamp[];
   /** how many of the lamps can light at once, whichever are on */
   most: number;
+  /** only in „Нощна схема“ */
+  arcs: Arc[];
+  /** the list of „Нощна схема“, empty in the others */
+  rows: VizRow[];
 }
-export interface VizScene extends VizLight { blocks: Block[]; keys: VizKey[]; floors: Floor[]; ceilings: VizCeiling[]; size: Bounds & { H: number }; eye: Eye | null; rooms: VizRoom[] }
+export interface VizScene extends VizLight {
+  blocks: Block[]; keys: VizKey[]; floors: Floor[]; ceilings: VizCeiling[];
+  /** what is not seen but stops the light of the лампи: the walls of „Нощна схема“ as high as they are */
+  shades: Block[];
+  size: Bounds & { H: number };
+  /** null from outside, as „Нощна схема“ always is: its walls are lower than the eyes */
+  eye: Eye | null;
+  /** the Стаи to go to, only in „Отвътре“ */
+  rooms: VizRoom[];
+}
 /** A Стая to go to, in „Отвътре“. */
 export interface VizRoom { id: string; name: string }
 
@@ -101,30 +132,38 @@ const LAMP_DROP = 0.38, BULB = 0.095;
 const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
 /** How far the floor below a врата is under that of the Стаи, m. */
 const UNDER = 0.003;
+/** „Нощна схема“ has its walls cut at this height, m, to be looked into from the side. */
+const CUT = 1.15;
 /** The мощност taken for a лампа with none, W. */
 const LAMP_WATTS = 10;
 
 export function describeScene(P: Project, state: VizState): VizScene {
-  const H = ceilH(P), inside = state.look === 'inside', rooms = drawnRooms(P), lights = P.devices.filter((d) => d.type === 'light');
-  const devices = P.devices.filter((d) => d.type !== 'light' && !inCavity(P, d));
-  const blocks: Block[] = [
+  const H = ceilH(P), rooms = drawnRooms(P), lights = P.devices.filter((d) => d.type === 'light');
+  const inside = state.look === 'inside', scheme = state.look === 'scheme';
+  // over the cut there is no wall for a device to be on, and no ceiling; a Клавиш stays, as it is pressed and has its дъги
+  const devices = P.devices.filter((d) => d.type !== 'light' && !inCavity(P, d) && (!scheme || hasKeys(d) || devPos(P, d).z <= CUT));
+  const built = [
     ...P.layout.walls.flatMap((w) => wallBlocks(P, w)),
     ...P.beams.map((b): Block => ({ of: 'beam', finish: 'white', ...beamSolid(b, H) })).filter((b) => b.w >= 0.02),
     ...P.columns.map((c): Block => ({ of: 'column', finish: 'white', ...columnSolid(c, H) })),
     ...P.linings.flatMap((l) => liningBlocks(P, l)),
+  ];
+  const blocks: Block[] = [
+    ...(scheme ? built.filter((b) => b.z0 < CUT).map((b) => ({ ...b, z1: Math.min(b.z1, CUT) })) : built),
     ...P.layout.furniture.flatMap((f): Block[] => (inside && furnitureParts(f)) || [{ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h }]),
-    ...lights.flatMap((d) => lampBlocks(P, d)),
+    ...(scheme ? [] : lights.flatMap((d) => lampBlocks(P, d))),
     ...devices.flatMap((d) => deviceBlocks(P, d)),
   ];
   const floors: Floor[] = [
     ...rooms.map((r) => ({ pts: r.pts, z: 0, finish: inside ? floorOf(r.kind) : 'floor' as const })),
     ...P.layout.walls.flatMap((w) => thresholds(P, w)).map(({ pts, by }) => ({ pts, z: -UNDER, finish: inside ? floorOf(by?.kind ?? null) : 'floor' as const })),
   ];
-  const eye = eyeAt(state.eye, blocks, floors, rooms);
+  const eye = scheme ? null : eyeAt(state.eye, blocks, floors, rooms);
   return {
     blocks, floors,
     keys: devices.flatMap((d) => (d.type === 'frame' ? frameKeys(P, d) : [])),
-    ceilings: [...rooms.map(({ pts }) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white', stopsSun: !!eye })),
+    shades: scheme ? built.filter((b) => b.z1 > CUT && b.of !== 'glass' && b.of !== 'frame') : [],
+    ceilings: scheme ? [] : [...rooms.map(({ pts }) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white', stopsSun: !!eye })),
     size: { ...bounds(P), H },
     eye,
     rooms: inside ? rooms.map((r) => ({ id: r.id, name: roomName(P, r) })) : [],
@@ -159,15 +198,40 @@ function standingAt(p: XY, blocks: Block[], floors: Floor[]): XY {
 }
 /** The light of the scene on its own, for when only the state changed. */
 export function describeLight(P: Project, state: VizState): VizLight {
-  const on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
+  const scheme = state.look === 'scheme', on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
   const lamps = P.devices.filter((d) => d.type === 'light').map((d): Lamp => {
-    const { x, y, z } = devPos(P, d);
-    return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB, lit: d.group !== null && on.has(d.group), lights: false, watts: d.power || LAMP_WATTS };
+    const { x, y, z } = devPos(P, d), g = groupById(P, d.group);
+    return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB, lit: d.group !== null && on.has(d.group), lights: false, watts: d.power || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
   });
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
   for (const l of lamps.filter((l) => l.lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
-  return { time: state.time, lamps, most: Math.min(state.limit, lamps.length) };
+  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? rows(P, on) : [] };
+}
+/** From every Клавиш to every лампа of its група. */
+function arcs(P: Project, lamps: readonly Lamp[], on: ReadonlySet<string>): Arc[] {
+  const bulbs = new Map(lamps.map((l) => [l.id, l]));
+  return P.devices.flatMap((d) => (d.type === 'frame' && !inCavity(P, d) ? frameKeys(P, d) : [])).flatMap((k) => {
+    const g = groupById(P, keyAt(P, { frameId: k.device, module: k.module, key: k.key })?.key.group);
+    if (!g) return [];
+    const from = { x: k.x, y: k.y, z: (k.z0 + k.z1) / 2 };
+    return groupMembers(P, g.id).flatMap((m): Arc[] => { const l = bulbs.get(m.id); return l ? [{ from, to: { x: l.x, y: l.y, z: l.z }, colour: groupColour(g), on: on.has(g.id) }] : []; });
+  });
+}
+/** The групи as they are in the Project, then the лампи in none. */
+function rows(P: Project, on: ReadonlySet<string>): VizRow[] {
+  return [
+    ...P.groups.map((g): VizRow => {
+      const members = groupMembers(P, g.id), lamps = members.filter((d) => d.type === 'light').length, outlets = members.length - lamps, keys = groupKeys(P, g.id).length;
+      const has = [...(lamps ? [`${lamps} ${lamps === 1 ? 'лампа' : 'лампи'}`] : []), ...(outlets ? [`${outlets} ${outlets === 1 ? 'Извод' : 'Извода'}`] : [])];
+      return {
+        press: { group: g.id }, name: groupLabel(g), colour: groupColour(g),
+        about: `${has.join(', ') || 'без лампи'}, ${keys ? controlOf(P, g).value.label : 'без Клавиш'}`,
+        state: !keys || !members.length ? 'dead' : on.has(g.id) ? 'on' : 'off',
+      };
+    }),
+    ...P.devices.flatMap((d): VizRow[] => (d.type === 'light' && !groupById(P, d.group) ? [{ press: { lamp: d.id }, name: d.name || 'Лампа', about: 'лампа без група', colour: null, state: 'dead' }] : [])),
+  ];
 }
 /** How many лампи shine, and how many of them only as a bulb, in words. */
 export function lampsNote(lamps: readonly Lamp[]): string {
@@ -177,17 +241,18 @@ export function lampsNote(lamps: readonly Lamp[]): string {
   return `${lit === 1 ? 'Свети 1 лампа' : `Светят ${lit} лампи`}${bulbs ? `: ${light} ${light === 1 ? 'осветява' : 'осветяват'}, ${bulbs} ${bulbs === 1 ? 'е' : 'са'} само крушка` : ''}`;
 }
 
-/** What is pressed: a лампа by its id, or a Клавиш as it is in the scene. */
-export type Press = { lamp: string } | { key: Pick<VizKey, 'device' | 'module' | 'key'> };
+/** What is pressed: a лампа or, in the list, a група by its id, or a Клавиш as it is in the scene. */
+export type Press = { lamp: string } | { group: string } | { key: Pick<VizKey, 'device' | 'module' | 'key'> };
 /** What a press gives: the state after it, the same one when nothing is switched, and what to tell. */
 export interface Pressed { state: VizState; message: string }
 
-/** A press of a Клавиш or a лампа: its whole група goes on or off, or the message says why nothing does. */
+/** A press of a Клавиш, a лампа or a група in the list: the whole група goes on or off, or the message says why nothing does. */
 export function pressed(P: Project, state: VizState, press: Press): Pressed {
   if ('lamp' in press) {
     const d = P.devices.find((x) => x.type === 'light' && x.id === press.lamp), g = d?.type === 'light' ? groupById(P, d.group) : undefined;
     return g ? switched(P, state, g) : { state, message: `${d?.name || 'Лампата'} не е в Осветителна група, затова не светва` };
   }
+  if ('group' in press) { const g = groupById(P, press.group); return g ? switched(P, state, g) : { state, message: 'Няма такава Осветителна група' }; }
   const k = keyAt(P, { frameId: press.key.device, module: press.key.module, key: press.key.key }), g = groupById(P, k?.key.group);
   return g ? switched(P, state, g) : { state, message: `${k ? `Клавиш ${k.number} на ${k.frame.name}` : 'Клавишът'} не управлява Осветителна група, затова нищо не светва` };
 }

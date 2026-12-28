@@ -1,10 +1,12 @@
 // „Визуализация“ on the page (spec #161). Its scene is a package of its own (viz/) with a newer three.js, loaded when
 // the view is first opened; here it is given the description of the Project to draw.
-import { describeLight, describeScene, LAMP_LIMIT, lampsNote, opening, pressed, pressedAll, type Pressed, type Look, type VizLight, type VizRoom, type VizState, withLook } from '@electro/shared/visualization.ts';
+import { describeLight, describeScene, LAMP_LIMIT, lampsNote, opening, pressed, pressedAll, withLook, type Look, type Pressed, type VizLight, type VizRoom, type VizRow, type VizState } from '@electro/shared/visualization.ts';
+import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { Viz } from '@electro/viz';
+import { savePref } from './model.ts';
 import { app, zone } from './state.ts';
 import { toast, updateUI } from './ui.ts';
-import { $, downloadFile, pictureFileName } from './util.ts';
+import { $, downloadFile, esc, pictureFileName, swatch } from './util.ts';
 
 let viz: Viz | null = null;
 let loading: Promise<string | null> | null = null;
@@ -39,13 +41,36 @@ export function drawViz(): void {
   viz.setPhone(app.phone);
   if (unfitted) app.viz.eye = opening(app.S, app.viz.look);
   app.viz.limit = app.phone ? LAMP_LIMIT.phone : LAMP_LIMIT.computer;
-  const { time, lamps, most, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
-  light = { time, lamps, most }; rooms = still.rooms; room = still.eye?.room ?? null;
+  const { time, lamps, most, arcs, rows, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
+  light = { time, lamps, most, arcs, rows }; rooms = still.rooms; room = still.eye?.room ?? null;
+  // before the scene is drawn: the canvas is smaller beside the list
+  showList(rows);
   const lightKey = JSON.stringify(light);
   if (key !== drawn) viz.show({ ...still, ...light }); else if (lightKey !== lightDrawn) viz.light(light);
   drawn = key; lightDrawn = lightKey;
   showNote();
   if (unfitted) { unfitted = false; viz.fit(); }
+}
+const STATES: Record<VizRow['state'], string> = { on: 'включена', off: 'изключена', dead: 'не светва' };
+/** what the list was made of: a press only turns its rows on and off, so that the one pressed keeps the focus */
+let listed = '';
+/** The list of „Нощна схема“ beside the scene, or under it on a phone; hidden in the other looks. */
+function showList(rows: readonly VizRow[]): void {
+  const el = $('vizList'), shown = app.viz.look === 'scheme' && !isEmptyProject(app.S);
+  el.hidden = !shown; $('app').classList.toggle('listed', shown);
+  if (!shown) return;
+  const key = JSON.stringify(rows.map(({ state: _, ...r }) => r));
+  if (key !== listed) {
+    listed = key;
+    el.innerHTML = `<div class="head"><h3>Осветителни групи</h3><button data-all="on">Включи всички</button><button data-all="off">Изгаси всички</button></div>${rows.map((r) => `<button data-row>${r.colour === null ? '<span class="swatch none"></span>' : swatch(r.colour)}<span class="who"><b>${esc(r.name)}</b><span>${esc(r.about)}</span></span><span class="state"></span></button>`).join('') || '<p class="small muted">Няма лампи и групи.</p>'}`;
+  }
+  el.querySelectorAll<HTMLButtonElement>('[data-all]').forEach((b) => b.onclick = () => pressAllViz(b.dataset.all === 'on'));
+  el.querySelectorAll<HTMLButtonElement>('[data-row]').forEach((b, i) => {
+    const r = rows[i]!;
+    b.className = r.state; b.querySelector('.state')!.textContent = STATES[r.state];
+    if (r.state === 'dead') b.removeAttribute('aria-pressed'); else b.setAttribute('aria-pressed', String(r.state === 'on'));
+    b.onclick = () => press(pressed(app.S, app.viz, r.press));
+  });
 }
 /** Another place is looked at: the лампи nearest to it light, when not all that shine can. */
 function lookFrom(from: NonNullable<VizState['from']>): void {
@@ -58,13 +83,13 @@ function lookFrom(from: NonNullable<VizState['from']>): void {
 function press(p: Pressed): void { app.viz = p.state; drawViz(); toast(p.message, undefined, Math.max(1800, p.message.length * 60)); }
 export function pressAllViz(on: boolean): void { press(pressedAll(app.S, app.viz, on)); }
 /** Stands at a place of the plan and looks from there; without one, goes back outside. */
-export function standViz(eye: VizState['eye']): void { app.viz = { ...app.viz, eye }; drawViz(); updateUI(); }
+export function standViz(eye: VizState['eye']): void { if (eye && app.viz.look === 'scheme') return; app.viz = { ...app.viz, eye }; drawViz(); updateUI(); }
 /** Goes to a Стая and looks over it, also when it is in it already and looks elsewhere. */
 export function standInRoom(id: string): void { standViz({ room: id }); viz?.face(); }
 /** The Стаи to go to, with the one it is looked from. */
 export const vizRooms = (): (VizRoom & { here: boolean })[] => rooms.map((r) => ({ ...r, here: r.id === room }));
 /** Another начин на показване; the групи and „Ден | Вечер“ stay. */
-export function setLook(look: Look): void { app.viz = withLook(app.S, app.viz, look); drawViz(); updateUI(); }
+export function setVizLook(look: Look): void { app.viz = withLook(app.S, app.viz, look); savePref(); drawViz(); updateUI(); }
 export function setVizTime(time: VizState['time']): void { app.viz = { ...app.viz, time }; drawViz(); updateUI(); }
 /** What shines now, and that it is only roughly so. */
 export const vizNote = (): string => `${light ? lampsNote(light.lamps) + '. ' : ''}Светлината е ориентировъчна.`;
