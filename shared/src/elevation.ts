@@ -11,7 +11,8 @@ import { deviceLines, snapToBelts, wallZones } from './belts.ts';
 import { CEIL_EPS, GRID, TYPES, WALL_T, ZSTEP } from './constants.ts';
 import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, wallPtLabel } from './geometry.ts';
 import { cleanPt, type Draft, type PlaceSnap, type PlanView, type Snap } from './drawing.ts';
-import { badge as badgeSvg, el, num, text, unresolvedDot, type TextStyle } from './svg.ts';
+import { hasLan } from './frames.ts';
+import { badge as badgeSvg, el, lanMark, num, text, unresolvedDot, type TextStyle } from './svg.ts';
 import { boxAt, patched, Tags, textBox } from './tags.ts';
 import { markColour, type Ink } from './ink.ts';
 import { clamp, cm, fmt, inPoly } from './util.ts';
@@ -565,6 +566,8 @@ export function renderElevation(sc: ElevScene): string {
     else if (d.type === 'box') out.push(el('rect', { x: x - 5, y: y - 5, width: 10, height: 10, transform: `rotate(45 ${num(x)} ${num(y)})`, ...sym }));
     else if (d.type === 'outlet') { out.push(el('rect', { x: x - 6, y: y - 6, width: 12, height: 12, ...sym })); out.push(el('path', { d: `M${num(x)} ${num(y - 3)}V${num(y + 3)}M${num(x - 3)} ${num(y)}H${num(x + 3)}`, fill: 'none', stroke: C.fg, 'stroke-width': 1.5 })); }
     else out.push(el('circle', { cx: x, cy: y, r: 6, ...sym }));
+    // the triangle of a LAN розетка in the Plan, inside the circle of its Рамка
+    if (d.type === 'frame' && hasLan(d)) out.push(el('path', { d: lanMark(x, y, 4), fill: C.fg, 'data-module': 'lan' }));
     const ring = d.type === 'panel' ? 16 : 10;
     if (mark) { out.push(el('circle', { cx: x, cy: y, r: ring, fill: 'none', stroke: markColour(mark, C), 'stroke-width': 2.5 })); badge(x + ring * 0.75, y - ring * 0.75, mark, d.id); }
     if (sc.dots?.has(d.id)) out.push(unresolvedDot(x - ring * 0.75, y - ring * 0.75, C.fg));

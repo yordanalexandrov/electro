@@ -1,8 +1,8 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Project, type Room, type Wall } from '@electro/shared';
+import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Module, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { changeDevice, moveDevice } from '@electro/shared/devices.ts';
-import { addModule, deviceLabel, freeSlots, moduleLabel, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
+import { addModule, deviceLabel, freeSlots, moduleLabel, moveModule, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
@@ -433,6 +433,7 @@ function ipSelect(ip: string): string {
   return `<label for="pIp">IP</label><select id="pIp">${ips.map((v) => `<option ${v === ip ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 }
 const SOCKET_KINDS: Record<string, string> = { schuko: 'шуко с капачета', 'schuko-ip44': 'шуко IP44', usb: 'USB' };
+const MODULE_NAMES: Record<Module['kind'], string> = { socket: 'Гнездо', switch: 'Ключ', lan: 'LAN розетка' };
 
 /** The properties of a Рамка: IP, orientation and the editor of its Модули with the places 1–5 (§7 т. 1). */
 /** A diameter in mm the Bulgarian way: „9,5“. */
@@ -447,10 +448,11 @@ function frameProps(d: Frame): string {
     const m = d.modules[c.index]!;
     return `<span class="slot ${m.kind}${c.first ? '' : ' cont'}" title="Място ${n}: ${esc(moduleLabel(m))}">${n}</span>`;
   }).join('');
-  const rows = d.modules.map((m, i) => `<div class="modrow"><span>${i + 1}. ${m.kind === 'socket' ? 'Гнездо' : 'Ключ'}</span>
+  const rows = d.modules.map((m, i) => `<div class="modrow"><span>${i + 1}. ${MODULE_NAMES[m.kind]}</span>
     ${m.kind === 'socket'
       ? `<select data-sock="${i}" aria-label="Вид на гнездо ${i + 1}">${SocketKindSchema.options.map((v) => `<option value="${v}" ${v === m.socket ? 'selected' : ''}>${SOCKET_KINDS[v]}</option>`).join('')}</select>`
-      : `<select data-keys="${i}" aria-label="Клавиши на ключ ${i + 1}"><option value="1" ${m.keys.length === 1 ? 'selected' : ''}>1 Клавиш</option><option value="2" ${m.keys.length === 2 ? 'selected' : ''}>2 Клавиша</option></select>`}
+      : m.kind === 'lan' ? '' : `<select data-keys="${i}" aria-label="Клавиши на ключ ${i + 1}"><option value="1" ${m.keys.length === 1 ? 'selected' : ''}>1 Клавиш</option><option value="2" ${m.keys.length === 2 ? 'selected' : ''}>2 Клавиша</option></select>`}
+    <button data-mv="${i}" data-to="${i - 1}" ${i ? '' : 'disabled'} title="По-напред в реда" aria-label="Премести Модул ${i + 1} по-напред">↑</button><button data-mv="${i}" data-to="${i + 1}" ${i < d.modules.length - 1 ? '' : 'disabled'} title="По-назад в реда" aria-label="Премести Модул ${i + 1} по-назад">↓</button>
     <button data-rm="${i}" class="danger" aria-label="Махни Модул ${i + 1}">✕</button></div>`).join('');
   const full = freeSlots(d) < 1;
   return `${ipSelect(d.ip)}
@@ -458,7 +460,7 @@ function frameProps(d: Frame): string {
     <label for="pSlots">Места</label><select id="pSlots">${Array.from({ length: FRAME_SLOTS_MAX }, (_, i) => i + 1).map((n) => `<option ${n === d.slots ? 'selected' : ''} ${n < Math.max(1, used) ? 'disabled' : ''}>${n}</option>`).join('')}</select>
     <div class="full"><h4>Модули</h4><div class="slots" role="group" aria-label="Местата на Рамката">${cells}</div>
     ${rows || '<p class="small muted">Рамката е празна.</p>'}
-    <div class="row"><button id="pAddSock" ${full ? 'disabled' : ''}>+ Гнездо</button><button id="pAddSw" ${full ? 'disabled' : ''}>+ Ключ</button>${full ? '<span class="small muted">Няма свободно място</span>' : ''}</div></div>`;
+    <div class="row"><button id="pAddSock" ${full ? 'disabled' : ''}>+ Гнездо</button><button id="pAddSw" ${full ? 'disabled' : ''}>+ Ключ</button><button id="pAddLan" ${full ? 'disabled' : ''}>+ LAN</button>${full ? '<span class="small muted">Няма свободно място</span>' : ''}</div></div>`;
 }
 function bindFrameProps(el: HTMLElement, d: Frame): void {
   // a ключ taken out takes its Клавиши: a група left with nothing goes, and the active Клавиш of this Рамка is let go,
@@ -474,8 +476,10 @@ function bindFrameProps(el: HTMLElement, d: Frame): void {
   $('pSlots').onchange = (e) => change(() => setSlots(d, Number(val(e))));
   $('pAddSock').onclick = () => change(() => addModule(d, 'socket'));
   $('pAddSw').onclick = () => change(() => addModule(d, 'switch'));
+  $('pAddLan').onclick = () => change(() => addModule(d, 'lan'));
   el.querySelectorAll<HTMLElement>('[data-slots]').forEach((b) => b.onclick = () => change(() => setSlots(d, Number(b.dataset.slots))));
   el.querySelectorAll<HTMLElement>('[data-rm]').forEach((b) => b.onclick = () => change(() => removeModule(d, Number(b.dataset.rm))));
+  el.querySelectorAll<HTMLElement>('[data-mv]').forEach((b) => b.onclick = () => change(() => moveModule(d, Number(b.dataset.mv), Number(b.dataset.to))));
   el.querySelectorAll<HTMLSelectElement>('[data-sock]').forEach((s) => s.onchange = () => change(() => {
     const m = d.modules[Number(s.dataset.sock)]; if (m?.kind === 'socket') m.socket = SocketKindSchema.parse(s.value);
   }));

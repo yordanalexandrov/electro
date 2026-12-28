@@ -168,6 +168,44 @@ describe('changing', () => {
     expect(byName(P, 'РК1')).toMatchObject({ wallId: null, x: 7, y: 4, z: null });
   });
 
+  it('adds a LAN before the гнезда that are there, reorders and removes it', async () => {
+    const lan = { kind: 'lan', size: 1 };
+    const kinds = async () => byName(await doc(), 'К кухня').modules.map((m: any) => m.kind);
+    await done({ add: [{ type: 'frame', template: 'washer', name: 'К кухня', place: kitchen }] });
+    const washer = byName(await doc(), 'К кухня').modules[0];
+    const added = await done({ change: [{ device: 'К кухня', add_modules: [{ kind: 'lan', at: 1 }, { kind: 'switch' }] }] });
+    expect(byName(await doc(), 'К кухня')).toMatchObject({ slots: 3, modules: [lan, washer, { kind: 'switch' }] });
+    // the answer names it, and gives it neither a Уред nor Клавиши
+    expect(added['променени устройства'][0].Модули[0]).toEqual({ Модул: 1, вид: 'LAN розетка' });
+    await done({ change: [{ device: 'К кухня', order_modules: [2, 3, 1] }] });
+    expect(byName(await doc(), 'К кухня').modules).toMatchObject([washer, { kind: 'switch' }, lan]);
+    // the numbers are those before the change, whatever goes and comes in it
+    await done({ change: [{ device: 'К кухня', remove_modules: [2], order_modules: [3, 1], add_modules: [{ kind: 'socket', at: 2 }] }] });
+    expect(await kinds()).toEqual(['lan', 'socket', 'socket']);
+    await done({ change: [{ device: 'К кухня', remove_modules: [1] }] });
+    expect(await kinds()).toEqual(['socket', 'socket']);
+  });
+
+  it('places a Рамка only with LAN', async () => {
+    const data = await done({ add: [{ type: 'frame', template: 'lan', name: 'LAN дневна', place: kitchen }] });
+    expect(byName(await doc(), 'LAN дневна')).toMatchObject({ slots: 1, z: 0.3, modules: [{ kind: 'lan', size: 1 }] });
+    expect(JSON.stringify(data['нови от Проверките'] ?? '')).not.toContain('Л15');
+  });
+
+  it('refuses an order that is not of all the Модули, and what a LAN does not have', async () => {
+    await done({ add: [{ type: 'frame', template: 'socket1', name: 'К кухня', place: kitchen, add_modules: [{ kind: 'lan' }] }] });
+    for (const [change, says] of [
+      [{ order_modules: [2] }, /order_modules/], [{ order_modules: [1, 1] }, /order_modules/], [{ order_modules: [1, 2], remove_modules: [2] }, /order_modules/],
+      [{ add_modules: [{ kind: 'lan', at: 5 }] }, /място 5/],
+      [{ set_modules: [{ module: 2, socket: 'usb' }] }, /LAN розетка, а не гнездо/], [{ set_modules: [{ module: 2, keys: 1 }] }, /LAN розетка, а не ключ/],
+    ] as const) {
+      const res = await run({ change: [{ device: 'К кухня', ...change }] });
+      expect(res.text).toMatch(/^Нищо/); expect(res.text).toMatch(says);
+    }
+    const res = await run({ add_appliances: [{ template: 'washer', to: { device: 'К кухня', module: 2 } }] });
+    expect(res.text).toMatch(/Модул 2 на Рамка К кухня не е гнездо/);
+  });
+
   it('takes the Осветителна група with its last lamp and Клавиш', async () => {
     const data = await done({ change: [{ device: 'Кл спалня', remove_modules: [1] }], remove: ['Л спалня'] });
     expect(data.последици).toMatchObject({ 'изтрити Осветителни групи': ['Група Спалня'], 'изтрити Кабели': ['Каб 19'] });

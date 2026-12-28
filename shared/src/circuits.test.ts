@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { amps, emptyProject, num, type Circuit, type Device, type Project } from './index.ts';
 import { frameFromTemplate } from './frames.ts';
 import { plus, remove } from './boards.ts';
-import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, feedCycle, isFedFrom, newCableCircuit, panelIB, rcdOf, rcdsAbove, rcdsAboveBreaker } from './circuits.ts';
+import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, feedCycle, isConsumer, isFedFrom, newCableCircuit, panelIB, rcdOf, rcdsAbove, rcdsAboveBreaker } from './circuits.ts';
 
 /** A device of `type` at (x, 0); a Рамка holds one гнездо, or a ключ with `tpl` 'switch1'. */
 function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2' | 'switch1' = 'socket1'): Device {
@@ -39,6 +39,17 @@ const device = (P: Project, id: string) => P.devices.find((d) => d.id === id)!;
 describe('Вид на Верига', () => {
   it('is осветителна with only lamps', () => {
     expect(circuitKind(board(), circuit(board(), 'V2')).value).toBe('lighting');
+  });
+
+  it('is the same, and so is I_B, with a LAN розетка in its Рамки: it is not a consumer', () => {
+    const P = board(), K = device(P, 'K');
+    const all = () => ['V1', 'V2'].map((id) => [circuitKind(P, circuit(P, id)).value, circuitIB(P, circuit(P, id)).value]);
+    const before = all();
+    if (K.type === 'frame') { K.slots = 3; K.modules.unshift({ kind: 'lan', size: 1 }); }
+    const lan = { ...dev('N', 'frame'), slots: 1, modules: [{ kind: 'lan', size: 1 }] } as Device;
+    P.devices.push(lan); link(P, 'c6', 'L3', 'N', 'V2');
+    expect(all()).toEqual(before);
+    expect([isConsumer(lan), isConsumer(K)]).toEqual([false, true]);
   });
 
   it('is контактна with lamps and гнезда together, and says why', () => {

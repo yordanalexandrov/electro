@@ -7,7 +7,7 @@ import { circuitName, powerText } from '@electro/shared/circuits.ts';
 import { IP_CHOICES, TYPES } from '@electro/shared/constants.ts';
 import { cableObstacles } from '@electro/shared/detour.ts';
 import { addAppliance, canPlace, changeAppliance, changeDevice, defaultHeight, moveDevice, placeDevice, removeDevices, type NewDevice } from '@electro/shared/devices.ts';
-import { addModule, FRAME_TEMPLATES, freeSlots, removeModule, setKeys, setSlots, usedSlots, type FrameTemplateId } from '@electro/shared/frames.ts';
+import { addModule, FRAME_TEMPLATES, freeSlots, MODULE_KINDS, removeModule, setKeys, setSlots, usedSlots, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { ceilH, deviceCables } from '@electro/shared/geometry.ts';
 import { groupLabel, pruneGroups } from '@electro/shared/lighting.ts';
 import { outlineOf, type Outline } from '@electro/shared/outline.ts';
@@ -42,11 +42,13 @@ type ApplianceValues = Pick<z.output<typeof newAppliance>, 'name' | 'power' | 'u
 
 const socketModule = { socket: SocketKindSchema.optional().describe('вид на гнездо: schuko, schuko-ip44, usb') };
 const switchModule = { keys: z.union([z.literal(1), z.literal(2)]).optional().describe('Клавиши на ключ') };
+const newModuleAt = { at: moduleNumber.optional().describe('място в реда на Модулите, от 1; следващите се отместват. Без него е последен') };
 const frameInput = {
   slots: z.int().min(1).max(FRAME_SLOTS_MAX).optional().describe('места в Рамката; без него тя расте колкото е нужно за новите Модули'),
   orient: z.enum(['h', 'v']).optional().describe('хоризонтална или вертикална'),
-  add_modules: z.array(z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('socket'), ...socketModule }), z.strictObject({ kind: z.literal('switch'), ...switchModule })]))
-    .max(FRAME_SLOTS_MAX).optional().describe('още Модули, след сегашните'),
+  add_modules: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('socket'), ...socketModule, ...newModuleAt }), z.strictObject({ kind: z.literal('switch'), ...switchModule, ...newModuleAt }), z.strictObject({ kind: z.literal('lan'), ...newModuleAt }),
+  ])).max(FRAME_SLOTS_MAX).optional().describe('още Модули: гнездо, ключ или LAN розетка'),
 };
 
 const add = z.discriminatedUnion('type', [
@@ -73,6 +75,7 @@ const change = z.strictObject({
   ...frameInput,
   set_modules: z.array(z.strictObject({ module: moduleNumber, ...socketModule, ...switchModule })).max(FRAME_SLOTS_MAX).optional().describe('промяна на Модули по номер'),
   remove_modules: z.array(moduleNumber).max(FRAME_SLOTS_MAX).optional().describe('номера на Модули за махане, както са преди промяната'),
+  order_modules: z.array(moduleNumber).max(FRAME_SLOTS_MAX).optional().describe('нов ред: номерата на всички оставащи Модули, както са преди промяната; новите от add_modules влизат след подреждането'),
 });
 type ChangeDevice = z.output<typeof change>;
 
@@ -102,6 +105,7 @@ export const editDevices = defineTool({
   title: 'Устройства и Уреди',
   description: 'Добавя, променя и маха Табла, Разклонителни кутии, Рамки с Модули, Лампи и Изводи за кабел и Уредите, свързани с тях. '
     + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана; за осветление на стена сложи Извод. '
+    + 'LAN розетка е слаботоков Модул: не е контакт и не носи Уред, а до Рамка само с LAN не се прекарва Кабел 230 V. '
     + 'Изпълнява се в реда remove_appliances, remove, add, change, add_appliances, change_appliances и се записва всичко или нищо. '
     + 'При местене Кабелите остават закачени, но другите точки на Трасетата им не се местят. Кабел, чието Трасе вече не е наред, е отбелязан в „Кабели на преместените“: прекарай го веднага с edit_cables. '
     + 'Триене маха и Кабелите без втори край, а на Табло и неговите Апарати и Вериги: виж „последици“. Апаратите, Корпусът и захранването на Табло не се правят тук.',
@@ -230,7 +234,7 @@ function addDevice(P: Project, x: Add): Device {
 /** The fields of `change` only some kinds of device have. */
 const FIELDS_OF_KIND: Partial<Record<keyof ChangeDevice, Device['type'][]>> = {
   ip: ['frame', 'light', 'outlet'], power: ['light'], access: ['box'],
-  slots: ['frame'], orient: ['frame'], add_modules: ['frame'], set_modules: ['frame'], remove_modules: ['frame'],
+  slots: ['frame'], orient: ['frame'], add_modules: ['frame'], set_modules: ['frame'], remove_modules: ['frame'], order_modules: ['frame'],
 };
 
 function editDevice(P: Project, d: Device, x: ChangeDevice): void {
@@ -254,23 +258,28 @@ function editDevice(P: Project, d: Device, x: ChangeDevice): void {
   if (d.type === 'frame') { changeFrame(d, x); pruneGroups(P); }
 }
 
-/** The Модули by their numbers before the change: first what is set, then what goes, the places, and what comes. */
-function changeFrame(f: Frame, x: Pick<ChangeDevice, 'slots' | 'add_modules' | 'set_modules' | 'remove_modules'>): void {
+/** The Модули by their numbers before the change: first what is set, then what goes, the order of the rest, the places, and what comes. */
+function changeFrame(f: Frame, x: Pick<ChangeDevice, 'slots' | 'add_modules' | 'set_modules' | 'remove_modules' | 'order_modules'>): void {
   const at = (n: number): Module => { const m = f.modules[n - 1]; if (!m) throw new ToolRefusal(`Рамка ${f.name} няма Модул ${n}: има ${f.modules.length}.`); return m; };
   for (const s of x.set_modules ?? []) setModule(at(s.module), s, `Модул ${s.module} на Рамка ${f.name}`);
   const gone = [...new Set(x.remove_modules ?? [])].sort((a, b) => b - a);
   gone.forEach(at);
-  gone.forEach((n) => removeModule(f, n - 1));
+  const stay = f.modules.map((_, i) => i + 1).filter((n) => !gone.includes(n));
+  if (x.order_modules && [...x.order_modules].sort((a, b) => a - b).join() !== stay.join()) throw new ToolRefusal(`В order_modules на Рамка ${f.name} трябва да е всеки оставащ Модул, по веднъж: ${stay.join(', ') || 'няма такива'}.`);
+  if (x.order_modules) f.modules = x.order_modules.map(at);
+  else gone.forEach((n) => removeModule(f, n - 1));
   if (x.slots !== undefined && !setSlots(f, x.slots)) throw new ToolRefusal(`Модулите на Рамка ${f.name} заемат ${usedSlots(f.modules)} места и не се побират в ${x.slots}.`);
-  for (const { kind, ...values } of x.add_modules ?? []) {
+  for (const { kind, at: place, ...values } of x.add_modules ?? []) {
     if (x.slots === undefined && freeSlots(f) < 1) setSlots(f, f.slots + 1);
-    if (!addModule(f, kind)) throw new ToolRefusal(`Рамка ${f.name} няма свободно място за още Модул: местата ѝ са ${f.slots}, а най-много може да са ${FRAME_SLOTS_MAX}.`);
-    setModule(f.modules.at(-1)!, values, 'новият Модул');
+    if (place !== undefined && place > f.modules.length + 1) throw new ToolRefusal(`Рамка ${f.name} няма място ${place} в реда: Модулите ѝ са ${f.modules.length}, а новият може да е най-много ${f.modules.length + 1}.`);
+    const index = place === undefined ? f.modules.length : place - 1;
+    if (!addModule(f, kind, index)) throw new ToolRefusal(`Рамка ${f.name} няма свободно място за още Модул: местата ѝ са ${f.slots}, а най-много може да са ${FRAME_SLOTS_MAX}.`);
+    setModule(f.modules[index]!, values, 'новият Модул');
   }
 }
 function setModule(m: Module, v: { socket?: z.output<typeof SocketKindSchema>; keys?: 1 | 2 }, label: string): void {
-  if (v.socket) { if (m.kind !== 'socket') throw new ToolRefusal(`${label} е ключ, а не гнездо.`); m.socket = v.socket; }
-  if (v.keys) { if (m.kind !== 'switch') throw new ToolRefusal(`${label} е гнездо, а не ключ.`); setKeys(m, v.keys); }
+  if (v.socket) { if (m.kind !== 'socket') throw new ToolRefusal(`${label} е ${MODULE_KINDS[m.kind]}, а не гнездо.`); m.socket = v.socket; }
+  if (v.keys) { if (m.kind !== 'switch') throw new ToolRefusal(`${label} е ${MODULE_KINDS[m.kind]}, а не ключ.`); setKeys(m, v.keys); }
 }
 
 const placeOf = (d: Device): string => JSON.stringify([d.wallId, d.wallId ? [d.t, d.side ?? 1] : [d.x, d.y], d.z]);

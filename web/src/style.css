@@ -166,6 +166,7 @@ button.link{background:transparent;border:0;padding:0;text-align:left;color:inhe
 .slot.none{opacity:.5;border-style:dotted}
 .slot.socket{background:color-mix(in srgb,#2f7fd9 25%,transparent);color:var(--fg)}
 .slot.switch{background:color-mix(in srgb,#d98a2b 28%,transparent);color:var(--fg)}
+.slot.lan{background:color-mix(in srgb,#2f9e63 28%,transparent);color:var(--fg)}
 .slot.cont{border-left-style:dotted}
 .modrow{display:flex;gap:6px;align-items:center;margin:4px 0}
 .modrow span{flex:1}

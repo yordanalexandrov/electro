@@ -75,7 +75,7 @@ const FURNISHED = {
 
 function furnished(): Project {
   // the version of the schema it was written for: a later one migrates it like any stored Project
-  const read = readProject({ v: 21, ...structuredClone(FURNISHED) });
+  const read = readProject({ v: 22, ...structuredClone(FURNISHED) });
   if (!read.ok) throw new Error(`Апартаментът не минава схемата: ${read.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`);
   return read.project;
 }
