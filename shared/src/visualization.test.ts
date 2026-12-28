@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Project } from './index.ts';
+import { emptyProject, type Device, type Module, type Project } from './index.ts';
 import { inPoly } from './util.ts';
 import { describeScene, lookOf, type Block, type VizScene } from './visualization.ts';
 
@@ -88,9 +88,112 @@ describe('Визуализация: „Бял макет“', () => {
   it('leaves the Проект as it was', () => {
     const P = flat();
     P.layout.doors.push({ id: 'o', wallId: 'W1', t: 0.75, w: 1.2, h: 1.4, kind: 'window', z: 0.9 }, { id: 'd', wallId: 'W1', t: 0.25, w: 0.9, h: 2, kind: 'door', z: 0 });
+    P.devices.push({ id: 'f', name: 'Кл1', type: 'frame', wallId: 'W1', t: 0.5, side: 1, z: 1, slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'switch', size: 1, keys: [{ group: null }] }] }, { id: 'l', name: 'Л1', type: 'light', wallId: null, x: 2, y: 1, z: null, power: 10, ip: 'IP20', group: null });
+    P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0], [4, 0], [4, 3]], h: 2.35, insulation: false });
     const before = structuredClone(P);
     scene(P);
     expect(P).toEqual(before);
+  });
+});
+
+describe('Визуализация: инсталацията и таваните', () => {
+  const lamp = (x: number, y: number): Device => ({ id: 'l', name: 'Л1', type: 'light', wallId: null, x, y, z: null, power: 10, ip: 'IP20', group: null });
+
+  it('hangs a лампа from the slab, and under an Окачен таван from it', () => {
+    const P = flat();
+    P.devices.push({ ...lamp(1, 1), id: 'l1' }, { ...lamp(3, 1), id: 'l2' });
+    P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0], [4, 0], [4, 3], [2, 3]], h: 2.35, insulation: false });
+    const s = scene(P), [free, under] = s.lamps;
+    expect([free!.id, free!.x, free!.y, under!.id, under!.x, under!.y]).toEqual(['l1', 1, 1, 'l2', 3, 1]);
+    // the cord goes up to what it hangs from, and no further
+    expect([at(s, 1, 1, 2.59), at(s, 3, 1, 2.34), at(s, 3, 1, 2.36)]).toEqual([['lamp'], ['lamp'], []]);
+    expect(under!.z).toBeCloseTo(free!.z - 0.25);
+    expect(under!.z).toBeLessThan(2.35);
+  });
+
+  it('has a ceiling over every Стая, and an Окачен таван at its height with its edge up to the slab', () => {
+    const P = flat();
+    P.layout.rooms.push({ id: 'r', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0.1], [4, 0.1], [4, 3], [0, 3]] });
+    P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0.1], [4, 0.1], [4, 3], [2, 3]], h: 2.35, insulation: false });
+    const over = (x: number, y: number) => scene(P).ceilings.filter((c) => inPoly(c.pts, x, y)).map((c) => [c.z, c.top]);
+    expect(over(1, 1)).toEqual([[2.6, 2.6]]);
+    expect(over(3, 1)).toContainEqual([2.35, 2.6]);
+    expect(over(5, 1)).toEqual([]);
+  });
+
+  it('shows an Обшивка as thick as its cavity and board, open where the wall is', () => {
+    const P = flat();
+    P.layout.doors.push({ id: 'o', wallId: 'W1', t: 0.5, w: 1, h: 1.4, kind: 'window', z: 0.9 });
+    // from 1 to 3 m along the wall, whose face is at y = 0,1: 5 cm of cavity and 1,25 cm of board
+    P.linings.push({ id: 'l', name: 'О1', wallId: 'W1', side: 1, t1: 0.25, t2: 0.75, depth: 0.05, insulation: false });
+    const s = scene(P);
+    expect([at(s, 1.2, 0.16, 1.5), at(s, 1.2, 0.17, 1.5), at(s, 0.9, 0.15, 1.5), at(s, 1.2, -0.15, 1.5)]).toEqual([['lining'], [], [], []]);
+    expect([at(s, 2, 0.15, 0.5), at(s, 2, 0.15, 1.5), at(s, 2, 0.15, 2.5)]).toEqual([['lining'], [], ['lining']]);
+  });
+
+  const onWall = { wallId: 'W1', t: 0.5, side: 1 };
+  const frame = (modules: Module[], more: Partial<Extract<Device, { type: 'frame' }>> = {}): Device =>
+    ({ id: 'f', name: 'Кл1', type: 'frame', ...onWall, z: 1, slots: modules.length, ip: 'IP20', orient: 'h', modules, ...more });
+  const socket: Module = { kind: 'socket', size: 1, socket: 'schuko' }, keys = (n: number): Module => ({ kind: 'switch', size: 1, keys: Array.from({ length: n }, () => ({ group: null })) });
+
+  it('has both Клавиши of a двуклавишен ключ, side by side as they are seen from the Стая', () => {
+    const P = flat();
+    P.devices.push(frame([keys(2)]));
+    // from y > 0 the left is towards x = 0; from the other face it is the other way round
+    const xs = () => scene(P).keys.map((k) => [k.device, k.module, k.key, Math.sign(Math.round((k.x - 2) * 1000))]);
+    expect(xs()).toEqual([['f', 0, 0, -1], ['f', 0, 1, 1]]);
+    for (const k of scene(P).keys) { expect(k.y).toBeGreaterThan(0.1); expect(k.y).toBeLessThan(0.13); expect((k.z0 + k.z1) / 2).toBeCloseTo(1); }
+    P.devices[0]!.side = -1;
+    expect(xs()).toEqual([['f', 0, 0, 1], ['f', 0, 1, -1]]);
+    expect(scene(P).keys.every((k) => k.y < -0.1)).toBe(true);
+  });
+
+  it('puts the Модули of a вертикална Рамка one under the other, and of a хоризонтална one beside the other', () => {
+    const P = flat();
+    P.devices.push(frame([keys(1), socket], { orient: 'v' }));
+    const plate = () => { const s = scene(P), k = s.keys[0]!; return { key: [Math.round((k.x - 2) * 100), Math.round(((k.z0 + k.z1) / 2 - 1) * 100)], up: at(s, 2, 0.105, 1.07), beside: at(s, 2.07, 0.105, 1) }; };
+    // 71 mm from the middle of one place to the next: the first of two is 3,55 cm off the middle
+    expect(plate()).toEqual({ key: [0, 4], up: ['device'], beside: [] });
+    P.devices = [frame([keys(1), socket])];
+    expect(plate()).toEqual({ key: [-4, 0], up: [], beside: ['device'] });
+  });
+
+  it('puts a Рамка behind an Обшивка on the face of it', () => {
+    const P = flat();
+    P.linings.push({ id: 'l', name: 'О1', wallId: 'W1', side: 1, t1: 0, t2: 1, depth: 0.05, insulation: false });
+    P.devices.push(frame([keys(1)]));
+    expect(scene(P).keys[0]!.y).toBeGreaterThan(0.1625);
+  });
+
+  it('shows Табла, Изводи and капаци на кутии where they are, on a wall and on the ceiling', () => {
+    const P = flat(), base = { ...onWall, name: '' };
+    P.devices.push(
+      { ...base, id: 'p', type: 'panel', t: 0.25, z: 1.5 }, { ...base, id: 'o', type: 'outlet', t: 0.5, z: 1.1, ip: 'IP20', group: null }, { ...base, id: 'b', type: 'box', t: 0.75, z: 2.4 },
+      { id: 'o2', name: '', type: 'outlet', wallId: null, x: 1, y: 1, z: null, ip: 'IP20', group: null }, { id: 'b2', name: '', type: 'box', wallId: null, x: 3, y: 1, z: null },
+    );
+    const s = scene(P), here = (x: number, y: number, z: number) => at(s, x, y, z).includes('device');
+    expect([here(1, 0.101, 1.5), here(2, 0.101, 1.1), here(3, 0.101, 2.4), here(1, 1, 2.599), here(3, 1, 2.599)]).toEqual([true, true, true, true, true]);
+    expect([here(1, 0.101, 1), here(2, 0.101, 1.5), here(2, 1, 2.599)]).toEqual([false, false, false]);
+  });
+
+  it('leaves out a кутия over an Окачен таван or behind an Обшивка: it is not seen after the works', () => {
+    const P = flat(), box = (id: string, more: Partial<Device>) => ({ id, name: id, type: 'box', wallId: null, z: null, ...more }) as Device;
+    P.devices.push(box('b1', { x: 3, y: 1 }), box('b2', { ...onWall, t: 0.75, z: 2.45 }), box('b3', { ...onWall, t: 0.25, side: -1, z: 2.4 }));
+    const shown = () => scene(P).blocks.some((b) => b.of === 'device');
+    expect(shown()).toBe(true);
+    P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0], [4, 0], [4, 3], [2, 3]], h: 2.35, insulation: false });
+    P.linings.push({ id: 'l', name: 'О1', wallId: 'W1', side: -1, t1: 0, t2: 0.5, depth: 0.05, insulation: false });
+    expect(shown()).toBe(false);
+  });
+
+  it('shows no Кабели, Отвори and Забранени зони', () => {
+    const P = flat();
+    P.layout.walls[0]!.material = 'concrete';
+    const before = scene(P);
+    P.holes.push({ id: 'h', name: 'О1', host: 'wall', hostId: 'W1', t: 0.5, z: 2, dia: 0.05, status: 'existing', reason: '' });
+    P.zones.push({ id: 'z', name: 'З1', reason: 'тръби', on: 'wall', wallId: 'W1', side: 1, t1: 0.2, t2: 0.4, z1: 0, z2: 2 });
+    P.cables.push({ id: 'c', name: 'К1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'wall', wallId: 'W1', t: 0.1, z: 2.4 }, { kind: 'ceiling', x: 2, y: 1 }] });
+    expect(scene(P)).toEqual(before);
   });
 });
 
