@@ -6,7 +6,7 @@ import { cornerPoints, meeting, onBeltLine, onWall, TOL, wallPoint, type OnWall 
 import { CEIL_EPS } from './constants.ts';
 import { roomWalls, tOf } from './elevation.ts';
 import { alongWall, faceBlocks, JOIN_GAP, PROUD } from './faceBlocks.ts';
-import { ceilH, devById, devPos, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
+import { ceilH, devById, devPos, dot, holeById, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, type XY } from './geometry.ts';
 import { facePos } from './obstacles.ts';
 import { outlineOf, type Outline } from './outline.ts';
 import { columnCorners, holeDir, holePos, holeThrough } from './structure.ts';
@@ -38,23 +38,26 @@ export function wallFaces(P: Project, w: Wall): WallFace[] {
   }));
 }
 
+/** The direction along a wall away from its end `t`. */
+export function awayFrom(w: Wall, t: number): XY { const k = (t < 0.5 ? 1 : -1) / (wallLen(w) || 1); return { x: k * (w.x2 - w.x1), y: k * (w.y2 - w.y1) }; }
+/** The direction out of the face a point is on. */
+export function faceOut(o: OnWall): XY {
+  const p = wallOff(o.wall, 0, o.side, 0), L = Math.hypot(p.x - o.wall.x1, p.y - o.wall.y1) || 1;
+  return { x: (p.x - o.wall.x1) / L, y: (p.y - o.wall.y1) / L };
+}
 /** The corner between two faces: t on each, in a „T“ on the line of the face of the stem, and whether the faces touch there. */
-function corner(A: OnWall, B: OnWall): { a: number; b: number; touch: boolean } | null {
+export function faceCorner(A: OnWall, B: OnWall): WallJoin & { touch: boolean } | null {
   const j = wallJoin(A.wall, B.wall); if (!j) return null;
-  const dot = (p: XY, q: XY) => p.x * q.x + p.y * q.y;
-  // the direction from the corner along the wall, and out of the face
-  const along = (w: Wall, t: number): XY => { const k = (t < 0.5 ? 1 : -1) / (wallLen(w) || 1); return { x: k * (w.x2 - w.x1), y: k * (w.y2 - w.y1) }; };
-  const out = (o: OnWall): XY => { const p = wallOff(o.wall, 0, o.side, 0), L = Math.hypot(p.x - o.wall.x1, p.y - o.wall.y1) || 1; return { x: (p.x - o.wall.x1) / L, y: (p.y - o.wall.y1) / L }; };
   if (j.stem) {
     const [stem, bar, end] = j.stem === 'a' ? [A, B, j.a] : [B, A, j.b];
     const face = wallOff(stem.wall, end, stem.side, 0), t = projWall(bar.wall, face.x, face.y).t;
-    const touch = dot(out(bar), along(stem.wall, end)) > 0;
-    return j.stem === 'a' ? { a: end, b: t, touch } : { a: t, b: end, touch };
+    const touch = dot(faceOut(bar), awayFrom(stem.wall, end)) > 0;
+    return j.stem === 'a' ? { a: end, b: t, stem: 'a', touch } : { a: t, b: end, stem: 'b', touch };
   }
-  const da = along(A.wall, j.a), db = along(B.wall, j.b), na = out(A), nb = out(B);
+  const da = awayFrom(A.wall, j.a), db = awayFrom(B.wall, j.b), na = faceOut(A), nb = faceOut(B);
   // one wall goes on as the other: the same side of both; else both faces look into the corner, or both out of it
   const touch = Math.abs(da.x * db.y - da.y * db.x) < 0.05 ? dot(na, nb) > 0 : (dot(na, db) > 0) === (dot(nb, da) > 0);
-  return { a: j.a, b: j.b, touch };
+  return { ...j, touch };
 }
 
 /** A device off the walls as the point of the ceiling or of the floor it is at; under an Окачен таван too, where the Кабел is over it. */
@@ -77,7 +80,7 @@ function corners(P: Project, a: CablePoint, b: CablePoint): CablePoint[] {
   if (a.kind === 'hole' || b.kind === 'hole') return [];
   const A = onWall(P, a), B = onWall(P, b);
   if (!A || !B || A.wall.id === B.wall.id) return cornerPoints(P, flat(P, a), flat(P, b), true);
-  const c = sameFlat(P, a, b) ? null : corner(A, B); if (!c) return [];
+  const c = sameFlat(P, a, b) ? null : faceCorner(A, B); if (!c) return [];
   const z = onBeltLine(P, B) && !onBeltLine(P, A) ? B.z : A.z, ca = wallPoint(A, c.a, z), cb = wallPoint(B, c.b, z);
   return [...cornerPoints(P, a, ca, true), ca, cb, ...cornerPoints(P, cb, b, true)];
 }
@@ -103,7 +106,7 @@ function surfaceProblem(P: Project, a: CablePoint, b: CablePoint, outline: Outli
   const level = Math.abs(A.z - B.z) <= TOL, near = (o: OnWall, t: number, reach: number) => Math.abs(o.t - t) * wallLen(o.wall) <= reach;
   // through the wall, from one face straight to the other
   if (A.wall.id === B.wall.id) return A.side === B.side || (level && near(A, B.t, TOL)) ? null : { a, b, why: 'faces' };
-  const c = corner(A, B), reach = (A.wall.th + B.wall.th) / 2 + JOIN_GAP;
+  const c = faceCorner(A, B), reach = (A.wall.th + B.wall.th) / 2 + JOIN_GAP;
   if (!c || !level || !near(A, c.a, reach) || !near(B, c.b, reach)) return { a, b, why: 'air' };
   return c.touch ? null : { a, b, why: 'corner' };
 }

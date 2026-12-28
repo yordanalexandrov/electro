@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { emptyProject, type Project } from '@electro/shared';
+import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import { planSheet } from './planSheet.ts';
 import type { Drag } from './snap.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
@@ -128,6 +128,27 @@ describe('Планът като лист', () => {
     it('lists a Cable over a wall, nearest first', () => {
       app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'wall', wallId: 'w1', t: 0.5, z: 2.5, side: 1 }, { kind: 'wall', wallId: 'w1', t: 0.9, z: 2.5, side: 1 }] });
       expect(planSheet.pickAll({ x: 3, y: 0.06 })).toEqual([{ kind: 'cable', id: 'c1' }, { kind: 'wall', id: 'w1' }]);
+    });
+  });
+
+  describe('a Cable round a corner of two walls (#157)', () => {
+    // walls of 25 cm: the line goes along y = 0.155 to x = 3.845 and turns down there
+    const on = (wallId: string, t: number): CablePoint => ({ kind: 'wall', wallId, t, z: 0.15, side: 1 });
+    beforeEach(() => {
+      app.S.layout.walls[0]!.th = 0.25;
+      app.S.layout.walls.push({ id: 'w2', name: 'С2', x1: 4, y1: 0, x2: 4, y2: 3, th: 0.25, material: 'brick' });
+      app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [on('w1', 0.5), on('w1', 1), on('w2', 0), on('w2', 0.5)] });
+    });
+
+    it('is picked where it is drawn, and not in the corner of the walls', () => {
+      expect(planSheet.tap({ x: 3.8, y: 0.2 })).toEqual({ kind: 'select', sel: { kind: 'cable', id: 'c1' } });
+      expect(planSheet.pickAll({ x: 3.9, y: 0.04 }).map((s) => s.kind)).not.toContain('cable');
+    });
+
+    it('has the handle of the corner where it turns', () => {
+      app.sel = { kind: 'cable', id: 'c1' };
+      expect(planSheet.pickDrag({ x: 3.845, y: 0.155 })).toEqual({ kind: 'cablePt', id: 'c1', idx: 1 });
+      expect(planSheet.pickDrag({ x: 4, y: 0.155 })).toBeNull();
     });
   });
 
