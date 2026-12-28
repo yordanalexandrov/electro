@@ -34,7 +34,7 @@ export interface VizState {
   /** the лампи that shine only as a bulb since a група went off: they do not take its place until something else is looked at, for one Стая not to light up when another goes dark */
   bulbs: readonly string[];
 }
-/** The most лампи that light with shadows. Measured on a computer, a guess for a phone. */
+/** The most лампи that light with shadows. Measured on a computer, tried on one phone. */
 export const LAMP_LIMIT = { computer: 12, phone: 8 };
 /** „Визуализация“ as a Project opens in it: in the evening, with every група on. */
 export const freshViz = (look: Look): VizState => ({ look, eye: null, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer, bulbs: [] });
