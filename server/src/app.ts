@@ -4,6 +4,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { emptyProject, readProject, sampleProject, SCHEMA_VERSION, type Project } from '@electro/shared';
+import { registerAccess, type Access } from './access.ts';
 import type { Db } from './db.ts';
 import { registerMcp } from './mcp/index.ts';
 import { createProjects, type Refusal } from './projects.ts';
@@ -15,6 +16,8 @@ export interface AppOptions {
   webDist?: string;
   /** the clock; tests set it to step over the 10 minutes between Автоматични Версии */
   now?: () => Date;
+  /** Cloudflare Access; without it nothing gets in through Cloudflare */
+  access?: Access;
 }
 
 type IdParams = { Params: { id: string } };
@@ -23,9 +26,10 @@ type VersionParams = { Params: { id: string; vid: string } };
 /** A whole Project is a few MB at most; Fastify's default of 1 MB is too tight. */
 const BODY_LIMIT = 32 * 1024 * 1024;
 
-export function buildApp({ db, webDist, now = () => new Date() }: AppOptions): FastifyInstance {
+export function buildApp({ db, webDist, now = () => new Date(), access }: AppOptions): FastifyInstance {
   const app = Fastify({ bodyLimit: BODY_LIMIT });
   const projects = createProjects(db, now);
+  registerAccess(app, access);
 
   app.get('/api/health', async () => ({ ok: true, schema: SCHEMA_VERSION }));
 
