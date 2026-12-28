@@ -104,6 +104,37 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 #vmV[aria-busy]{opacity:.6;cursor:progress}
 #cvViz{cursor:grab}
 #cvViz:active{cursor:grabbing}
+/* the list of „Нощна схема“ beside its scene, or under it on a tall narrow screen: it covers nothing of the scene */
+#app{--list-w:0px;--list-h:0px;--list-under:0px}
+#app.viz.listed{--list-w:264px}
+.phone #app.viz.listed{--list-under:calc(var(--sheet-min) + env(safe-area-inset-bottom, 0px))}
+#app:not(.viz) #vizList{display:none}
+#app.viz.listed #cvViz{width:calc(100% - var(--list-w));height:calc(100% - var(--list-h) - var(--list-under))}
+#app.viz.listed .hud{max-width:calc(100% - var(--list-w) - 20px)}
+#app.viz.listed .corner{right:calc(var(--list-w) + 10px);max-width:calc(100% - var(--list-w) - 20px)}
+#app.viz.listed .toast{left:calc(50% - var(--list-w) / 2)}
+#vizList{position:absolute;right:0;top:0;bottom:var(--list-under);width:var(--list-w);overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:var(--panel);border-left:1px solid var(--line)}
+#vizList h3{margin:0;flex:1 0 100%;font-size:13px;font-weight:600}
+#vizList .head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#vizList .head button{flex:1;font-size:12px;padding:0 6px;min-height:32px;white-space:nowrap}
+.phone #vizList .head button{min-height:44px}
+#vizList [data-row]{display:flex;gap:8px;align-items:center;text-align:left;min-height:44px;flex:none}
+#vizList .swatch{border-radius:50%;margin:0;flex:none}
+#vizList .swatch.none{border:1.5px dashed var(--muted)}
+#vizList .who{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+#vizList .who span,#vizList .state{font-size:12px;color:var(--muted)}
+#vizList .on{background:var(--panel);color:var(--fg);border-color:var(--line)}
+#vizList .on .state{color:var(--fg);font-weight:600}
+#vizList .off :is(.swatch,.who){opacity:.45}
+#vizList .dead{border-style:dashed;border-color:var(--warn)}
+#vizList .dead :is(.who span,.state){color:var(--warn)}
+@media (orientation:portrait) and (max-width:860px){
+  #app.viz.listed{--list-w:0px;--list-h:min(34%,280px)}
+  #vizList{left:0;top:auto;width:auto;height:var(--list-h);border-left:0;border-top:1px solid var(--line)}
+  #vizList h3{flex:1 1 auto}
+  #app.viz.listed .corner{bottom:calc(var(--list-h) + var(--list-under) + 10px)}
+  #app.viz.listed .toast{bottom:calc(var(--list-h) + var(--list-under) + 54px)}
+}
 #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .lbl{position:absolute;left:0;top:0;transform:translate(-50%,-150%);font:11px/1.2 var(--mono);color:var(--fg);background:color-mix(in srgb,var(--panel) 82%,transparent);border:1px solid var(--line);border-radius:4px;padding:1px 5px;white-space:nowrap}
 .lbl.furn{color:var(--muted);font-size:10px;border-style:dashed}

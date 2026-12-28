@@ -158,10 +158,11 @@ function renderLooks(): void {
   const seg = (data: string, id: string, label: string, on: boolean) => `<button data-${data}="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
   h.innerHTML = (LOOKS.length < 2 ? '' : `<div class="seg" role="group" aria-label="Начин на показване">${LOOKS.map((l) => seg('look', l.id, l.label, app.viz.look === l.id)).join('')}</div>`)
     + (isEmptyProject(app.S) ? '<div class="opt">Проектът е празен. Стените се чертаят в Плана или в 3D.</div>'
-      : `<div class="seg" role="group" aria-label="Ден или вечер">${seg('time', 'day', 'Ден', app.viz.time === 'day')}${seg('time', 'evening', 'Вечер', app.viz.time === 'evening')}</div>
-        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button><div class="opt" id="vizNote" role="status">${vizNote()}</div>`);
+      // „Нощна схема“ has no day, and „Включи всички“ and „Изгаси всички“ are over its list
+      : (app.viz.look === 'scheme' ? '' : `<div class="seg" role="group" aria-label="Ден или вечер">${seg('time', 'day', 'Ден', app.viz.time === 'day')}${seg('time', 'evening', 'Вечер', app.viz.time === 'evening')}</div>
+        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button>`) + `<div class="opt" id="vizNote" role="status">${vizNote()}</div>`);
   h.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((b) => b.onclick = () => setVizTime(b.dataset.time === 'day' ? 'day' : 'evening'));
-  if (!isEmptyProject(app.S)) { $('vizAllOn').onclick = () => pressAllViz(true); $('vizAllOff').onclick = () => pressAllViz(false); }
+  if (!isEmptyProject(app.S) && app.viz.look !== 'scheme') { $('vizAllOn').onclick = () => pressAllViz(true); $('vizAllOff').onclick = () => pressAllViz(false); }
   h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => { app.viz.look = lookOf(b.dataset.look); savePref(); rebuild(); updateUI(); });
 }
 function renderHud(): void {

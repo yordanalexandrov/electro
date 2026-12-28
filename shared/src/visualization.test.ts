@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Device, type Module, type Project } from './index.ts';
+import { groupColour } from './lighting.ts';
 import { inPoly } from './util.ts';
 import { describeScene, freshViz, LAMP_LIMIT, lampsNote, lookOf, pressed, pressedAll, type Block, type Press, type VizScene, type VizState } from './visualization.ts';
 
@@ -319,9 +320,98 @@ describe('Визуализация: Клавиши и лампи', () => {
   });
 });
 
+describe('Визуализация: „Нощна схема“', () => {
+  const night = (P: Project, more: Partial<VizState> = {}): VizScene => describeScene(P, { ...freshViz('scheme'), ...more });
+  const shadeAt = (s: VizScene, x: number, y: number, z: number) => at({ ...s, blocks: s.shades }, x, y, z);
+
+  it('cuts the walls and what is in and on them at 1,15 m, while their light is stopped at full height', () => {
+    const P = flat();
+    P.layout.doors.push({ id: 'o', wallId: 'W1', t: 0.75, w: 1.2, h: 1.4, kind: 'window', z: 0.9 }, { id: 'd', wallId: 'W1', t: 0.25, w: 0.9, h: 2, kind: 'door', z: 0 });
+    P.columns.push({ id: 'k', name: 'К1', x: 2, y: 1, w: 0.3, d: 0.3, a: 0 });
+    P.beams.push({ id: 'b', name: 'Г1', x1: 0, y1: 2, x2: 4, y2: 2, w: 0.25, off: 0, depth: 0.35 });
+    P.linings.push({ id: 'l', name: 'О1', wallId: 'W1', side: 1, t1: 0.45, t2: 0.55, depth: 0.05, insulation: false });
+    const s = night(P);
+    expect(Math.max(...s.blocks.map((b) => b.z1))).toBe(1.15);
+    expect([at(s, 2, 0, 1.1), at(s, 2, 1, 1.1), at(s, 2, 0.13, 1.1), at(s, 2.8, 0, 1.1)]).toEqual([['wall'], ['column'], ['lining'], ['glass']]);
+    // over the cut the light meets the wall, the lintel of the врата, the Колона and the Греда, and goes through the openings
+    expect([shadeAt(s, 2, 0, 2), shadeAt(s, 1, 0, 2.3), shadeAt(s, 2, 1, 2), shadeAt(s, 2, 2, 2.4)]).toEqual([['wall'], ['wall'], ['column'], ['beam']]);
+    expect([shadeAt(s, 1, 0, 1.5), shadeAt(s, 2.8, 0, 1.6)]).toEqual([[], []]);
+    expect(scene(P).shades).toEqual([]);
+  });
+
+  it('shows no ceiling and nothing that would hang over the cut walls but the лампи and the Клавиши', () => {
+    const P = lit(), wall = { wallId: 'W1', side: 1, name: '' };
+    P.layout.rooms.push({ id: 'r', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0.1], [4, 0.1], [4, 3], [0, 3]] });
+    P.devices = P.devices.filter((d) => d.type === 'light');
+    P.devices.push({ ...wall, id: 'p', type: 'panel', t: 0.25, z: 1.5 }, { ...wall, id: 'o', type: 'outlet', t: 0.5, z: 0.3, ip: 'IP20', group: null }, { id: 'b', name: '', type: 'box', wallId: null, x: 1, y: 1, z: null },
+      { ...wall, id: 'f', type: 'frame', t: 0.75, z: 1.3, slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'switch', size: 1, keys: [{ group: 'hol' }] }] });
+    const s = night(P), here = (x: number, y: number, z: number) => at(s, x, y, z).includes('device');
+    expect([here(1, 0.101, 1.5), here(1, 1, 2.599), here(2, 0.101, 0.3), here(3, 0.101, 1.3)]).toEqual([false, false, true, true]);
+    expect([s.ceilings, s.keys.length, s.lamps.length]).toEqual([[], 1, 5]);
+    // the cord of a лампа would hang from nothing
+    expect(s.blocks.some((b) => b.of === 'lamp')).toBe(false);
+  });
+
+  it('is never in the day, and the choice „Ден | Вечер“ is kept for the other look', () => {
+    const state: VizState = { ...freshViz('scheme'), time: 'day' };
+    expect(describeScene(lit(), state).time).toBe('night');
+    expect(describeScene(lit(), { ...pressed(lit(), state, { lamp: 'Л1' }).state, look: 'model' }).time).toBe('day');
+  });
+
+  it('gives each група the colour it has in „Осветление“, to its лампи and дъги', () => {
+    const P = lit(); P.groups[0]!.color = '#3cb44b';
+    const s = night(P), masa = groupColour(P.groups[1]!);
+    expect(s.lamps.map((l) => l.colour)).toEqual(['#3cb44b', '#3cb44b', masa, groupColour(P.groups[3]!), null]);
+    expect(s.arcs.map((a) => a.colour)).toEqual(['#3cb44b', '#3cb44b', masa, '#3cb44b', '#3cb44b']);
+    // elsewhere the light is the ordinary warm one
+    expect(scene(P).lamps.every((l) => l.colour === null)).toBe(true);
+  });
+
+  it('has a дъга from every Клавиш of a група to every лампа of it, from both places of a девиаторна', () => {
+    const P = lit(), s = night(P), near = (p: { x: number; y: number }) => Math.round(p.x * 10) / 10;
+    // К1 is at 0,8 m along the wall with „Хол“ and „Маса“, К2 at 1,6 m with „Хол“; the лампи are at 0,5, 1,5 and 2,5 m
+    expect(s.arcs.map((a) => [near(a.from), near(a.to)])).toEqual([[0.8, 0.5], [0.8, 1.5], [0.8, 2.5], [1.6, 0.5], [1.6, 1.5]]);
+    for (const a of s.arcs) { expect(a.from.z).toBeCloseTo(1); expect(a.to.z).toBeCloseTo(2.22); }
+    expect(night(P, { off: ['hol'] }).arcs.map((a) => a.on)).toEqual([false, false, true, false, false]);
+    expect(scene(P).arcs).toEqual([]);
+  });
+
+  const rows = (P: Project, more?: Partial<VizState>) => night(P, more).rows;
+  it('lists the групи with their лампи and Вид на управлението, and whether they are on', () => {
+    expect(rows(lit(), { off: ['masa'] }).slice(0, 3).map((r) => [r.name, r.about, r.state])).toEqual([
+      ['Група Хол', '2 лампи, 2 девиатора', 'on'], ['Група Маса', '1 лампа, сериен ключ', 'off'], ['Група Баня', '1 Извод, обикновен ключ', 'on'],
+    ]);
+    expect(rows(lit())[0]!.colour).toBe(groupColour(lit().groups[0]!));
+    expect(scene(lit()).rows).toEqual([]);
+  });
+  it('lists a група with no Клавиш and a лампа with no група as what cannot be switched', () => {
+    const P = lit(); P.devices = P.devices.filter((d) => d.id !== 'Л3');
+    expect(rows(P).filter((r) => r.state === 'dead').map((r) => [r.name, r.about, r.colour === null])).toEqual([
+      ['Група Маса', 'без лампи, сериен ключ', false], ['Група Килер', '1 лампа, без Клавиш', false], ['Л5', 'лампа без група', true],
+    ]);
+  });
+  it('switches the група of a pressed row, and says why nothing happens at one that cannot be switched', () => {
+    const P = lit(), state = freshViz('scheme'), row = (name: string) => rows(P).find((r) => r.name === name)!.press;
+    const off = pressed(P, state, row('Група Хол'));
+    expect([shining(P, off.state), off.message, rows(P, off.state)[0]!.state]).toEqual([['Л3'], 'Група Хол: изключена', 'off']);
+    expect(pressed(P, off.state, row('Група Хол')).state.off).toEqual([]);
+    expect(pressed(P, state, row('Група Килер'))).toEqual({ state, message: 'Група Килер няма Клавиш, затова не светва' });
+    expect(pressed(P, state, row('Л5'))).toEqual({ state, message: 'Л5 не е в Осветителна група, затова не светва' });
+  });
+  it('keeps the групи switched off in one look for the other', () => {
+    const P = lit(), { state } = pressed(P, freshViz('model'), { lamp: 'Л1' });
+    expect(shining(P, { ...state, look: 'scheme' })).toEqual(['Л3']);
+  });
+  it('leaves the Проект as it was', () => {
+    const P = lit(), before = structuredClone(P);
+    for (const r of rows(P)) pressed(P, freshViz('scheme'), r.press);
+    expect(P).toEqual(before);
+  });
+});
+
 describe('Начин на показване', () => {
   it('is the one kept for the device, or the first when that is not known', () => {
-    expect(lookOf('model')).toBe('model');
+    expect([lookOf('model'), lookOf('scheme')]).toEqual(['model', 'scheme']);
     expect([lookOf('старо'), lookOf(undefined)]).toEqual(['model', 'model']);
   });
 });
