@@ -1,0 +1,8 @@
+{
+  "name": "prototype-vizualizatsia-render",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite" },
+  "dependencies": { "three": "0.170.0", "three-gpu-pathtracer": "0.0.23", "three-mesh-bvh": "0.7.8" },
+  "devDependencies": { "vite": "^7.1.0" }
+}
