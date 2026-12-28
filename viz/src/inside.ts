@@ -7,8 +7,8 @@ const FOV = 66, FOV_UPRIGHT = 80;
 const NEAREST = 3;
 /** The head goes up and down this far, radians. */
 const NOD = 1.3;
-/** On coming in it looks this much down, radians: the floor to go on to is in the picture. */
-const DOWN = 0.12;
+/** On coming in it looks this much down, radians: the floor to go on to is in the picture. More at what is near, `UNDER` the eyes, m. */
+const DOWN = 0.12, DOWN_NEAR = 0.45, UNDER = 0.7;
 
 export interface Inside {
   /** Looks from the camera to a point `right` of it and `back` from it, or the way it looks now, a little down. */
@@ -51,7 +51,7 @@ export function lookInside(camera: PerspectiveCamera, el: HTMLElement, changed: 
   return {
     turn, zoom, fov,
     enter(to) {
-      on = true; near = 1; pitch = -DOWN;
+      on = true; near = 1; pitch = -(to ? Math.max(DOWN, Math.min(DOWN_NEAR, Math.atan(UNDER / (Math.hypot(to.right, to.back) || 1)))) : DOWN);
       yaw = to ? Math.atan2(-to.right, -to.back) : new Euler().setFromQuaternion(camera.quaternion, 'YXZ').y; aim();
     },
     leave() { on = false; held.clear(); camera.rotation.order = 'XYZ'; },

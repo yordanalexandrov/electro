@@ -24,7 +24,7 @@ import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { drawViz, fitViz, loadViz, orbitViz, pressAllViz, saveVizPicture, setVizTime, showViz, standViz, vizNote, vizReady, zoomViz } from './viz.ts';
+import { drawViz, fitViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setLook, setVizTime, showViz, standInRoom, standViz, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -152,17 +152,21 @@ function nextLevel(): void {
   const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
   app.cableLevel = next.id; updateUI(); render(); toast('Ниво: ' + next.label.toLowerCase());
 }
-/** „Визуализация“ has no tools: only its начин на показване to choose, once there are several, „Ден | Вечер“ and the групи all at once. */
+/** „Визуализация“ has no tools: only its начин на показване to choose, „Ден | Вечер“, the групи all at once and, in „Отвътре“, the Стаи to go to. */
 function renderLooks(): void {
-  const h = $('hud');
+  const h = $('hud'), rooms = vizRooms(), scrolled = h.querySelector('.rooms')?.scrollLeft ?? 0;
   const seg = (data: string, id: string, label: string, on: boolean) => `<button data-${data}="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
-  h.innerHTML = (LOOKS.length < 2 ? '' : `<div class="seg" role="group" aria-label="Начин на показване">${LOOKS.map((l) => seg('look', l.id, l.label, app.viz.look === l.id)).join('')}</div>`)
+  h.innerHTML = `<div class="seg" role="group" aria-label="Начин на показване">${LOOKS.map((l) => seg('look', l.id, l.label, app.viz.look === l.id)).join('')}</div>`
     + (isEmptyProject(app.S) ? '<div class="opt">Проектът е празен. Стените се чертаят в Плана или в 3D.</div>'
       : `<div class="seg" role="group" aria-label="Ден или вечер">${seg('time', 'day', 'Ден', app.viz.time === 'day')}${seg('time', 'evening', 'Вечер', app.viz.time === 'evening')}</div>
-        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button><div class="opt" id="vizNote" role="status">${vizNote()}</div>`);
+        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button><div class="opt" id="vizNote" role="status">${vizNote()}</div>`)
+    + (rooms.length ? `<div class="rooms" role="group" aria-label="Стаи">${rooms.map((r) => seg('stand', esc(r.id), esc(r.name), r.here)).join('')}</div>` : '')
+    + (app.viz.look === 'inside' && !rooms.length && !isEmptyProject(app.S) ? '<div class="opt">Няма начертани Стаи, затова жилището се вижда отвън.</div>' : '');
+  const row = h.querySelector('.rooms'); if (row) row.scrollLeft = scrolled;
   h.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((b) => b.onclick = () => setVizTime(b.dataset.time === 'day' ? 'day' : 'evening'));
   if (!isEmptyProject(app.S)) { $('vizAllOn').onclick = () => pressAllViz(true); $('vizAllOff').onclick = () => pressAllViz(false); }
-  h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => { app.viz.look = lookOf(b.dataset.look); savePref(); rebuild(); updateUI(); });
+  h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => { setLook(lookOf(b.dataset.look)); savePref(); });
+  h.querySelectorAll<HTMLButtonElement>('[data-stand]').forEach((b) => b.onclick = () => standInRoom(b.dataset.stand!));
 }
 function renderHud(): void {
   if (showsViz()) { renderLooks(); return; }
@@ -413,13 +417,13 @@ export function focusSel(): void {
 
 export function zoomBtn(f: number): void { if (showsViz()) zoomViz(f); else if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
 export function fitBtn(top: boolean): void {
-  if (showsViz()) { if (top && app.viz.eye) standViz(null); else { fitViz(true); updateUI(); } return; }
+  if (showsViz()) { if (top && app.viz.eye) standViz(null); else fitViz(); return; }
   if (T3.ok && (app.viewMode === '3d' || (top && shows3()))) { fit3D(top); return; }
   fitSheet();
 }
 /** Fits every pane on the stage: another Project is shown. */
 export function fitAll(): void {
-  fitViz(showsViz()); if (showsViz()) updateUI();
+  openInViz(showsViz()); if (showsViz()) updateUI();
   // the views under „Визуализация“ are fitted too, for when it is closed
   if (showsViz()) { fitted2 = false; fittedE = null; fittedF = false; }
   if ((shows3() || showsViz()) && T3.ok) fit3D(false); if (showsSheet()) fitSheet();

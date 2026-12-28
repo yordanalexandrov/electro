@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Device, type Module, type Project } from './index.ts';
 import { inPoly } from './util.ts';
-import { describeScene, freshViz, LAMP_LIMIT, lampsNote, lookOf, pressed, pressedAll, type Block, type Press, type VizScene, type VizState } from './visualization.ts';
+import { describeScene, freshViz, LAMP_LIMIT, lampsNote, lookOf, opening, pressed, pressedAll, type Block, type Press, type VizScene, type VizState, withLook } from './visualization.ts';
 
 /** A wall W1 of 4 m along y = 0, 20 cm thick, in a flat 2,6 m high. */
 function flat(): Project {
@@ -377,9 +377,162 @@ describe('Визуализация: поглед отвътре', () => {
   });
 });
 
+describe('Визуализация: „Отвътре“', () => {
+  const inside = (P: Project, eye: VizState['eye'] = null): VizScene => describeScene(P, { ...freshViz('inside'), eye });
+  const room = (id: string, kind: Project['layout']['rooms'][number]['kind'], x0: number, y0: number, x1: number, y1: number): Project['layout']['rooms'][number] =>
+    ({ id, name: id, kind, bonding: false, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] });
+  /** The finish of the floor at a place: the higher one, where a врата and a Стая both have one. */
+  const floorAt = (s: VizScene, x: number, y: number) => s.floors.filter((f) => inPoly(f.pts, x, y)).sort((a, b) => b.z - a.z)[0]?.finish;
+
+  it('has паркет in a жилищна, a друга and a Стая без Вид, and плочки in a кухня, a коридор and a баня', () => {
+    const P = flat(), kinds = ['living', 'other', null, 'kitchen', 'corridor', 'bathroom'] as const;
+    P.layout.rooms = kinds.map((k, i) => room(`r${i}`, k, i * 3, 1, i * 3 + 3, 4));
+    const s = inside(P);
+    expect(kinds.map((_, i) => floorAt(s, i * 3 + 1.5, 2))).toEqual(['parquet', 'parquet', 'parquet', 'tiles', 'tiles', 'tiles']);
+  });
+
+  it('goes on with the floor of a Стая by it under a врата, and does not cover that of a Стая drawn up to the axis of the wall', () => {
+    const P = flat();
+    P.layout.doors.push({ id: 'd', wallId: 'W1', t: 0.25, w: 0.9, h: 2, kind: 'door', z: 0 });
+    P.layout.rooms = [room('Баня', 'bathroom', 0, 0.1, 4, 3)];
+    expect(floorAt(inside(P), 1, 0)).toBe('tiles');
+    P.layout.rooms = [room('Баня', 'bathroom', 0, 0, 4, 3), room('Хол', 'living', 0, -3, 4, 0)];
+    expect([floorAt(inside(P), 1, 0.05), floorAt(inside(P), 1, -0.05)]).toEqual(['tiles', 'parquet']);
+  });
+
+  const piece = (name: string, w: number, d: number, h: number, a = 0): Project['layout']['furniture'][number] => ({ name, x: 2, y: 2, w, d, h, a });
+  const withPiece = (...f: Parameters<typeof piece>): VizScene => { const P = flat(); P.layout.walls = []; P.layout.furniture = [piece(...f)]; return inside(P); };
+  /** How far the parts of the мебел go along its width, its depth and up from its middle on the floor, whatever its turn. */
+  const extent = (s: VizScene, a = 0): number[] => {
+    const c = Math.cos(a), n = Math.sin(a), r = (v: number) => Math.round(v * 1000) / 1000 + 0;
+    const mid = s.blocks.map((b) => ({ ...b, u: (b.x - 2) * c + (b.y - 2) * n, v: (b.y - 2) * c - (b.x - 2) * n }));
+    return [Math.min(...mid.map((b) => b.u - b.w / 2)), Math.max(...mid.map((b) => b.u + b.w / 2)), Math.min(...mid.map((b) => b.v - b.d / 2)), Math.max(...mid.map((b) => b.v + b.d / 2)), Math.min(...mid.map((b) => b.z0)), Math.max(...mid.map((b) => b.z1))].map(r);
+  };
+
+  it.each([['Диван', 2.2, 0.9, 0.8], ['Легло', 1.6, 2, 0.5], ['Маса', 1.2, 0.8, 0.75], ['Стол', 0.45, 0.5, 0.9], ['Шкаф', 0.8, 0.4, 0.9], ['Гардероб', 1.6, 0.6, 2.2], ['Хладилник', 0.6, 0.65, 1.8],
+    ['Пералня', 0.6, 0.6, 0.85], ['Котлон', 0.6, 0.6, 0.9], ['Мивка', 0.8, 0.6, 0.9], ['Вана', 0.7, 1.6, 0.55]] as const)('gives a %s a shape that fills its size, turned as it is, in capital and small letters', (name, w, d, h) => {
+    for (const a of [0, 0.7]) for (const n of [name, name.toUpperCase(), `Нов ${name.toLowerCase()} 2`]) {
+      const s = withPiece(n, w, d, h, a);
+      expect(s.blocks.length).toBeGreaterThan(2);
+      expect(new Set(s.blocks.map((b) => b.of))).toEqual(new Set(['furniture']));
+      expect(extent(s, a)).toEqual([-w / 2, w / 2, -d / 2, d / 2, 0, h]);
+    }
+  });
+
+  it('leaves a мебел whose name is not known a box of its size', () => {
+    // names that only look like a known one, among them
+    for (const name of ['Пиано', '', 'Настолна лампа', 'Лампа за маса', 'Масажор', 'Столова', 'Покривана']) {
+      const s = withPiece(name, 1, 0.5, 0.8, 0.3);
+      expect(s.blocks).toHaveLength(1);
+      expect(s.blocks[0]).toMatchObject({ of: 'furniture', finish: 'furniture', x: 2, y: 2, w: 1, d: 0.5, a: 0.3, z0: 0, z1: 0.8 });
+    }
+  });
+
+  it('puts the back of a диван where the back of the мебел is, also when it is turned', () => {
+    // not turned it faces y up, as in Sweet Home 3D: its back is at the smaller y
+    const s = withPiece('Диван', 2, 0.9, 0.8);
+    expect([at(s, 2, 1.6, 0.75), at(s, 2, 2.4, 0.75)]).toEqual([['furniture'], []]);
+    // by a quarter turn the back goes to the greater x
+    const q = withPiece('Диван', 2, 0.9, 0.8, Math.PI / 2);
+    expect([at(q, 2.4, 2, 0.75), at(q, 1.6, 2, 0.75)]).toEqual([['furniture'], []]);
+  });
+
+  it('stands a маса on legs, and leaves a вана hollow', () => {
+    const table = withPiece('маса', 1.2, 0.8, 0.75), bath = withPiece('Вана', 0.7, 1.6, 0.55);
+    expect([at(table, 2, 2, 0.3), at(table, 2, 2, 0.74).length]).toEqual([[], 1]);
+    expect([at(bath, 2, 2, 0.4), at(bath, 2, 2, 0.02).length]).toEqual([[], 1]);
+  });
+
+  it('knows no shapes in „Бял макет“', () => {
+    const P = flat(); P.layout.furniture = [piece('Диван', 2, 0.9, 0.8)];
+    expect(scene(P).blocks.filter((b) => b.of === 'furniture')).toHaveLength(1);
+  });
+
+  it('keeps a very small or flat мебел in its size', () => {
+    for (const name of ['Диван', 'Легло', 'Маса', 'Стол', 'Шкаф', 'Гардероб', 'Хладилник', 'Пералня', 'Котлон', 'Мивка', 'Вана']) for (const [w, d, h] of [[0.6, 0.5, 0.05], [0.1, 0.1, 0.1], [0.3, 2, 0.3], [4, 0.3, 2.5]] as const) {
+      const s = withPiece(name, w, d, h), [x0, x1, y0, y1, z0, z1] = extent(s) as [number, number, number, number, number, number];
+      expect([x0 >= -w / 2, x1 <= w / 2, y0 >= -d / 2, y1 <= d / 2, z0 >= 0, z1 <= h]).toEqual(Array(6).fill(true));
+      expect(s.blocks.every((b) => b.w > 0 && b.d > 0 && b.z1 > b.z0)).toBe(true);
+    }
+  });
+
+  /** The way it looks on coming in: a unit vector in the plan. */
+  const way = (s: VizScene) => { const e = s.eye!, dx = e.towards!.x - e.x, dy = e.towards!.y - e.y, L = Math.hypot(dx, dy); return { x: dx / L, y: dy / L }; };
+  /** How far a place is from the box of a мебел in the plan. */
+  const from = (f: Project['layout']['furniture'][number], p: { x: number; y: number }) => Math.hypot(Math.max(0, Math.abs(p.x - f.x) - f.w / 2), Math.max(0, Math.abs(p.y - f.y) - f.d / 2));
+
+  it('offers every Стая by its name, also one without a name', () => {
+    const P = flat(); P.layout.rooms = [room('Хол', 'living', 0, 0.1, 4, 3), { ...room('r2', null, 0, 3, 4, 6), name: ' ' }];
+    expect(inside(P).rooms).toEqual([{ id: 'Хол', name: 'Хол' }, { id: 'r2', name: 'Стая 2' }]);
+    expect(scene(P).rooms).toEqual([]);
+  });
+
+  it('stands in the Стая that is asked for, a step from the walls and the мебели, low ones too, and looks over it', () => {
+    const P = flat(); P.layout.rooms = [room('Хол', 'living', 0, 0.1, 4, 3), room('Баня', 'bathroom', 0, 3, 4, 5)];
+    P.layout.furniture = [{ name: 'Диван', x: 1.1, y: 0.6, w: 2.2, d: 0.9, h: 0.8 }, { name: 'Пиано', x: 3.6, y: 2.4, w: 0.7, d: 1, h: 1.1 }];
+    const s = inside(P, { room: 'Хол' }), e = s.eye!, w = way(s);
+    expect(e).toMatchObject({ z: 1.6, room: 'Хол' });
+    expect(inPoly(P.layout.rooms[0]!.pts, e.x, e.y)).toBe(true);
+    expect(e.y).toBeGreaterThanOrEqual(0.35);
+    for (const f of P.layout.furniture) expect(from(f, e)).toBeGreaterThanOrEqual(0.25);
+    // the middle of the Стая is before it
+    expect(w.x * (2 - e.x) + w.y * (1.55 - e.y)).toBeGreaterThan(0.5);
+    expect(inside(P, { room: 'Баня' }).eye!.y).toBeGreaterThan(3);
+  });
+
+  it('looks along the bigger part of an L-образна Стая, not at the wall in its bend', () => {
+    const P = flat(); P.layout.walls = [];
+    // 6 × 2 m, and 1,5 × 2 m more under its left end
+    P.layout.rooms = [{ id: 'L', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0], [6, 0], [6, 2], [1.5, 2], [1.5, 4], [0, 4]] }];
+    const s = inside(P, { room: 'L' }), e = s.eye!, w = way(s);
+    expect(inPoly(P.layout.rooms[0]!.pts, e.x, e.y)).toBe(true);
+    // it is in the long part, or at the bend, and looks along it
+    expect(e.y).toBeLessThan(2.5);
+    expect(Math.abs(w.x)).toBeGreaterThan(0.8);
+    expect(floorAt(s, 0.7, 3.5)).toBe('parquet'); expect(floorAt(s, 3, 3)).toBeUndefined();
+  });
+
+  it('does not look at a гардероб right before it', () => {
+    const P = flat(); P.layout.walls = []; P.layout.rooms = [room('r', 'living', 0, 0, 4, 3)];
+    P.layout.furniture = [{ name: 'Гардероб', x: 2, y: 1.2, w: 0.6, d: 2.4, h: 2.2 }];
+    const s = inside(P, { room: 'r' }), e = s.eye!, w = way(s), ahead = { x: e.x + w.x * 0.8, y: e.y + w.y * 0.8 };
+    expect(from(P.layout.furniture[0]!, ahead)).toBeGreaterThan(0);
+  });
+
+  it('stands in the Стая even where the мебели leave no place', () => {
+    const P = flat(); P.layout.walls = []; P.layout.rooms = [room('Килер', 'other', 0, 0, 0.7, 0.9)];
+    P.layout.furniture = [{ name: 'Рафт', x: 0.35, y: 0.45, w: 0.7, d: 0.9, h: 2 }];
+    const e = inside(P, { room: 'Килер' }).eye!;
+    expect(inPoly(P.layout.rooms[0]!.pts, e.x, e.y)).toBe(true);
+  });
+
+  it('says which Стая it is in after a step on the floor too, and is outside when the Стая is gone', () => {
+    const P = flat(); P.layout.rooms = [room('Хол', 'living', 0, 0.1, 4, 3), room('Баня', 'bathroom', 0, 3, 4, 6)];
+    expect(inside(P, { x: 2, y: 4 }).eye!.room).toBe('Баня');
+    expect(inside(P, { room: 'няма' })).toMatchObject({ eye: null, ceilings: [{ stopsSun: false }, { stopsSun: false }] });
+  });
+
+  it('opens in the biggest Стая, and from outside in „Бял макет“ and without Стаи', () => {
+    const P = flat(); P.layout.rooms = [room('Баня', 'bathroom', 0, 3, 4, 5), room('Хол', 'living', 0, 0.1, 4, 3)];
+    expect(opening(P, 'inside')).toEqual({ room: 'Хол' });
+    expect([opening(P, 'model'), opening(flat(), 'inside')]).toEqual([null, null]);
+    expect(inside(flat()).rooms).toEqual([]);
+  });
+
+  it('keeps the групи and „Ден | Вечер“ with another начин на показване, and goes into a Стая or out of it', () => {
+    const P = flat(); P.layout.rooms = [room('Хол', 'living', 0, 0.1, 4, 3)];
+    const was: VizState = { ...freshViz('model'), time: 'day', off: ['g1'] };
+    const into = withLook(P, was, 'inside');
+    expect(into).toEqual({ ...was, look: 'inside', eye: { room: 'Хол' } });
+    expect(withLook(P, into, 'model')).toEqual(was);
+    // who stands inside already stays there
+    expect(withLook(P, { ...was, eye: { x: 1, y: 1 } }, 'inside').eye).toEqual({ x: 1, y: 1 });
+  });
+});
+
 describe('Начин на показване', () => {
   it('is the one kept for the device, or the first when that is not known', () => {
-    expect(lookOf('model')).toBe('model');
+    expect([lookOf('model'), lookOf('inside')]).toEqual(['model', 'inside']);
     expect([lookOf('старо'), lookOf(undefined)]).toEqual(['model', 'model']);
   });
 });

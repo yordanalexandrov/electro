@@ -10,6 +10,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { Block, Eye, Finish, Floor, Lamp, Press, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
 import { onDoubleTap } from './doubleTap.ts';
 import { lookInside } from './inside.ts';
+import { parquet, tiles } from './textures.ts';
 
 export interface Viz {
   /** its canvas, for the page to show and hide */
@@ -21,8 +22,10 @@ export interface Viz {
   show(scene: VizScene): void;
   /** Draws only its light anew: the лампи, the day or the evening. */
   light(light: VizLight): void;
-  /** Takes the whole flat in, from outside; inside it does nothing. */
+  /** Takes the whole flat in, from outside; inside, for when it is gone out of. */
   fit(): void;
+  /** Inside, turns the head to where the place it is looked from faces. */
+  face(): void;
   /** Turns the camera around the middle of the view, by radians; inside, the head to the same side. */
   orbit(dAz: number, dPol: number): void;
   /** Comes `f` times nearer. */
@@ -49,11 +52,21 @@ const MATERIALS: Record<Finish, () => THREE.MeshStandardMaterial> = {
   frame: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
   furniture: () => new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.85 }),
   floor: () => new THREE.MeshStandardMaterial({ color: '#cdae86', roughness: 0.8 }),
+  parquet: () => new THREE.MeshStandardMaterial({ roughness: 0.6 }),
+  tiles: () => new THREE.MeshStandardMaterial({ roughness: 0.35 }),
+  wood: () => new THREE.MeshStandardMaterial({ color: '#c09a70', roughness: 0.65 }),
+  fabric: () => new THREE.MeshStandardMaterial({ color: '#93a09a', roughness: 0.95 }),
+  cushion: () => new THREE.MeshStandardMaterial({ color: '#cc9768', roughness: 0.95 }),
+  linen: () => new THREE.MeshStandardMaterial({ color: '#f0ece3', roughness: 0.9 }),
+  blanket: () => new THREE.MeshStandardMaterial({ color: '#788da0', roughness: 0.95 }),
+  metal: () => new THREE.MeshStandardMaterial({ color: '#b4b9be', roughness: 0.35, metalness: 0.25 }),
   plate: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }),
   recess: () => new THREE.MeshStandardMaterial({ color: '#b4b8be', roughness: 0.6 }),
   dark: () => new THREE.MeshStandardMaterial({ color: '#3a3e45', roughness: 0.6 }),
   glass: () => new THREE.MeshStandardMaterial({ color: '#a9cbe0', roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false }),
 };
+/** The pictures of the floors, made when one is first shown. */
+const PICTURES: Partial<Record<Finish, () => THREE.Texture>> = { parquet, tiles };
 /** The glass, and what is too small for the shadow map: around its shadow there would be a ring of light. */
 const NO_SHADOW: ReadonlySet<Block['of']> = new Set(['glass', 'lamp', 'device', 'key']);
 /**
@@ -102,8 +115,12 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20);
   /** cylinders that fill the unit box, with the axis up and across it */
   const round = { z: new THREE.CylinderGeometry(0.5, 0.5, 1, 32), d: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateX(Math.PI / 2) };
-  /** in the shadow map of what throws no shadow: with VSM whatever takes shadows is drawn there, `castShadow` or not */
-  const noShadow = new THREE.MeshDepthMaterial({ colorWrite: false, depthWrite: false });
+  /**
+   * In the shadow map of what throws no shadow: with VSM whatever takes shadows is drawn there, `castShadow` or not. It is put
+   * out of the picture and not kept from writing: three.js clears the map of the next лампа with what the last material may
+   * write, so the shadows of what is no longer there would stay in it.
+   */
+  const noShadow = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' });
   /** of what is not seen but stops the light of the лампи */
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
@@ -172,7 +189,10 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   }
   function floorMesh(f: Floor): THREE.Mesh {
     const geo = new THREE.ShapeGeometry(new THREE.Shape(f.pts.map(([x, y]) => new THREE.Vector2(x, -y)))).rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(geo, materials[f.finish]); m.receiveShadow = true;
+    const material = materials[f.finish], picture = PICTURES[f.finish];
+    // the geometry is in metres, and so is its picture
+    if (picture && !material.map) { material.map = picture(); material.needsUpdate = true; }
+    const m = new THREE.Mesh(geo, material); m.position.y = f.z; m.receiveShadow = true;
     return m;
   }
   function lampMesh(l: Lamp): THREE.Mesh {
@@ -289,6 +309,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   });
   el.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; });
 
+  /** Turns the head to where the place it is looked from faces, or leaves it as it is when that is any way. */
+  function face(): void { if (eye) { const to = eye.towards; inside.enter(to && { right: to.x - eye.x, back: to.y - eye.y }); camera.fov = inside.fov(camera.aspect); camera.updateProjectionMatrix(); } }
   /** Looks from `next`, or from outside. */
   function lookFrom(next: Eye | null): void {
     const was = eye; eye = next;
@@ -297,7 +319,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
         // the turn it still glides with is not for inside
         controls.enableDamping = false; controls.update(); controls.enableDamping = true; controls.enabled = false;
         outside.position.copy(camera.position); outside.target.copy(controls.target);
-        inside.enter(next.towards && { right: next.towards.x - next.x, back: next.towards.y - next.y }); camera.fov = inside.fov(camera.aspect);
+        face();
       }
       camera.position.set(next.x, next.z, next.y);
     } else if (was) {
@@ -312,8 +334,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     // On a phone there is hardly any floor out of reach of every лампа
     if (hit?.object.parent === floors && !pressAt(x, y, on.zone().move)) on.stand(hit.point.x, hit.point.z);
   });
-  /** Puts the camera at `off` from the middle of the view. */
-  function place(off: THREE.Vector3): void { camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
+  /** Puts the camera at `off` from the middle of the view; inside, the one it goes back to. */
+  function place(off: THREE.Vector3): void { if (eye) { outside.position.copy(outside.target).add(off); return; } camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
 
   /**
    * The view now, `PICTURE` times the screen. It is put together from pieces as big as the canvas, so that nothing is
@@ -351,7 +373,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
 
   setPhone(phone);
   return {
-    el, setPhone, light,
+    el, setPhone, light, face,
     async picture() {
       const out = drawPicture();
       return new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error('the picture is too big for the browser'))), 'image/png'));
@@ -369,14 +391,14 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       light(next);
     },
     fit() {
-      measure(); if (eye) return;
-      controls.target.set((size.minx + size.maxx) / 2, size.H / 3, (size.miny + size.maxy) / 2);
+      measure();
+      const target = eye ? outside.target : controls.target; target.set((size.minx + size.maxx) / 2, size.H / 3, (size.miny + size.maxy) / 2);
       const out = new THREE.Vector3().setFromSpherical(new THREE.Spherical(1, 0.72, 0.35));
       // as near as every corner of the flat stays in the picture, seen from there
-      const right = new THREE.Vector3(0, 1, 0).cross(out).normalize(), up = out.clone().cross(right), t = Math.tan(camera.fov * Math.PI / 360) * FIT;
+      const right = new THREE.Vector3(0, 1, 0).cross(out).normalize(), up = out.clone().cross(right), t = Math.tan(FOV * Math.PI / 360) * FIT;
       let dist = controls.minDistance;
       for (const x of [size.minx, size.maxx]) for (const y of [0, size.H]) for (const z of [size.miny, size.maxy]) {
-        const p = new THREE.Vector3(x, y, z).sub(controls.target);
+        const p = new THREE.Vector3(x, y, z).sub(target);
         dist = Math.max(dist, p.dot(out) + Math.max(Math.abs(p.dot(up)) / t, Math.abs(p.dot(right)) / t / camera.aspect));
       }
       place(out.multiplyScalar(dist));
