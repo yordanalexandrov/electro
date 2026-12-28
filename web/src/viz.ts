@@ -3,7 +3,7 @@
 import { describeScene } from '@electro/shared/visualization.ts';
 import type { Viz } from '@electro/viz';
 import { app } from './state.ts';
-import { $ } from './util.ts';
+import { $, downloadFile, pictureFileName } from './util.ts';
 
 let viz: Viz | null = null;
 let loading: Promise<string | null> | null = null;
@@ -41,3 +41,10 @@ export function drawViz(): void {
 export function fitViz(now: boolean): void { if (now && viz) { unfitted = false; viz.fit(); } else unfitted = true; }
 export function orbitViz(dAz: number, dPol: number): void { viz?.orbit(dAz, dPol); }
 export function zoomViz(f: number): void { viz?.zoom(f); }
+
+/** Saves what the view shows now as a PNG named after the Project; false when it cannot be made. */
+export async function saveVizPicture(): Promise<boolean> {
+  if (!viz) return false;
+  const name = pictureFileName(app.S.name);
+  try { downloadFile(await viz.picture(), name); return true; } catch { return false; }
+}

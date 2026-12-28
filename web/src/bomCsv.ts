@@ -7,6 +7,7 @@ import { bomItems, byPosition, panelTitle, unresolvedWordsIn, type BomItem } fro
 import { circuitById, circuitLabel } from '@electro/shared/circuits.ts';
 import { roomName } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
+import { inFileName } from './util.ts';
 
 export const CSV_COLUMNS = ['ключ', 'позиция', 'мярка', 'количество', 'стая', 'верига', 'нерешено', 'откъде'] as const;
 
@@ -52,6 +53,5 @@ export function bomCsv(P: Project): string {
 export function bomFileName(project: string, v: VersionMeta): string {
   const at = new Date(v.createdAt), p = (n: number) => String(n).padStart(2, '0');
   const version = v.kind === 'named' && v.label ? v.label : `незапазено състояние от ${fmtDate(v.createdAt)} ${p(at.getHours())}.${p(at.getMinutes())}`;
-  const clean = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
-  return `${clean(project) || 'Проект'} – ${clean(version)}-сметка.csv`;
+  return `${inFileName(project) || 'Проект'} – ${inFileName(version)}-сметка.csv`;
 }

@@ -22,6 +22,8 @@ export interface Viz {
   zoom(f: number): void;
   /** On a phone the corners are not darkened: it is too much for it. */
   setPhone(on: boolean): void;
+  /** The view as it is now, as a PNG of twice the pixels of the screen each way; rejects when it cannot be made. */
+  picture(): Promise<Blob>;
 }
 
 const MATERIALS: Record<Finish, () => THREE.Material> = {
@@ -36,6 +38,8 @@ const BACKGROUND = '#eef0f3';
 const GROUND = 0.01;
 /** The part of the picture „Побери“ fills. */
 const FIT = 0.86;
+/** The picture to save has this many pixels for one of the screen, each way. */
+const PICTURE = 2;
 /** Where the sun comes from: an ordinary direction, not that of the flat. */
 const SUN = new THREE.Vector3(-0.75, 1.25, 0.5).normalize();
 
@@ -129,9 +133,47 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   /** Puts the camera at `off` from the middle of the view. */
   function place(off: THREE.Vector3): void { camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
 
+  /**
+   * The view now, `PICTURE` times the screen. It is put together from pieces as big as the canvas, so that nothing is
+   * resized for it and the memory of the video card is enough on any screen.
+   */
+  function drawPicture(): HTMLCanvasElement {
+    if (!measure() || renderer.getContext().isContextLost()) throw new Error('nothing is drawn to make a picture of');
+    const scale = PICTURE * (window.devicePixelRatio || 1), out = document.createElement('canvas'), piece = document.createElement('canvas');
+    out.width = Math.round(width * scale); out.height = Math.round(height * scale);
+    const ctx = out.getContext('2d'), pen = piece.getContext('2d'); if (!ctx || !pen) throw new Error('no canvas for the picture');
+    // the corners at the edge of a piece are darkened without what is beyond it, so the pieces overlap and each fades
+    // into the one before: no line shows between them
+    const w = el.width, h = el.height, edge = Math.floor(Math.min(w, h) / 6), dx = w - 2 * edge, dy = h - 2 * edge;
+    piece.width = w; piece.height = h;
+    const fadeIn = (x: number, y: number): void => {
+      const g = pen.createLinearGradient(0, 0, x, y); g.addColorStop(0, 'transparent'); g.addColorStop(1, '#000');
+      pen.globalCompositeOperation = 'destination-in'; pen.fillStyle = g; pen.fillRect(0, 0, w, h);
+    };
+    try {
+      for (let y = 0; y < out.height; y += dy) for (let x = 0; x < out.width; x += dx) {
+        camera.setViewOffset(out.width, out.height, x - edge, y - edge, w, h);
+        composer.render();
+        pen.globalCompositeOperation = 'copy'; pen.drawImage(el, 0, 0);
+        if (x && ao.enabled) fadeIn(2 * edge, 0);
+        if (y && ao.enabled) fadeIn(0, 2 * edge);
+        ctx.drawImage(piece, x - edge, y - edge);
+      }
+    } finally {
+      camera.clearViewOffset(); camera.aspect = width / height; camera.updateProjectionMatrix();
+      // before the browser shows the canvas again
+      composer.render();
+    }
+    return out;
+  }
+
   setPhone(phone);
   return {
     el, setPhone,
+    async picture() {
+      const out = drawPicture();
+      return new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error('the picture is too big for the browser'))), 'image/png'));
+    },
     show(next) {
       for (const m of floors.children) (m as THREE.Mesh).geometry.dispose();
       solids.clear(); glass.clear(); floors.clear();

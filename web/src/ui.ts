@@ -24,7 +24,7 @@ import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { drawViz, fitViz, loadViz, orbitViz, showViz, vizReady, zoomViz } from './viz.ts';
+import { drawViz, fitViz, loadViz, orbitViz, saveVizPicture, showViz, vizReady, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -85,7 +85,7 @@ export function updateUI(): void {
   $('btnTop').hidden = !shows3(); $('btnXray').hidden = !shows3();
   // what is of the drawing is not in „Визуализация“
   for (const id of ['btnLbl', 'btnBelts', 'btnZones']) $(id).hidden = viz;
-  $<HTMLButtonElement>('btnPng').disabled = viz;
+  $('btnPicture').hidden = !viz;
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
   const ro = app.readOnly;
@@ -309,6 +309,14 @@ async function openViz(): Promise<void> {
   if (!vizAsked) return;
   vizAsked = false;
   if (wrong) toast(wrong); else setView('viz');
+}
+/** „Запази като картинка“, and „PNG“ in „Визуализация“; both wait until the picture is made. */
+async function savePicture(): Promise<void> {
+  const buttons = [$<HTMLButtonElement>('btnPicture'), $<HTMLButtonElement>('btnPng')];
+  for (const b of buttons) b.disabled = true;
+  const saved = await saveVizPicture();
+  for (const b of buttons) b.disabled = false;
+  if (!saved) toast('Картинката не се получи');
 }
 /** „Визуализация“ from its button and key: again, it goes back to the view it was opened from. */
 function toggleViz(): void { setView(showsViz() ? app.viewBack : 'viz'); }
@@ -538,7 +546,9 @@ function bindButtons(): void {
     if (!editable()) return;
     pushHistory(); app.S = p; app.sel = null; app.draft = null; commit(); fitAll(); toast('Проектът е зареден');
   });
+  $('btnPicture').onclick = () => void savePicture();
   $('btnPng').onclick = async () => {
+    if (showsViz()) { await savePicture(); return; }
     let url: string; try { url = app.viewMode === '3d' && T3.ok ? snapshot3() : await planPng(); } catch { toast('Снимката не се получи'); return; }
     openModal(`<h2>Снимка на изгледа</h2><p class="muted small">Задръжте или десен клик върху картинката, за да я запазите.</p><img src="${url}" alt="Изглед на инсталацията"><div class="row"><button id="mDl" class="primary">Свали .png</button><button id="mNo">Затвори</button></div>`); $('mNo').onclick = closeModal;
     $('mDl').onclick = () => downloadFile(dataUrlToBlob(url), `${app.S.name || 'plan'}.png`);
