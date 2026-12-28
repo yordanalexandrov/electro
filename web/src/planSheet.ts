@@ -1,8 +1,9 @@
 // The План as a sheet on the stage: the floor seen from above, world point (x, y) in metres.
 import { WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { isDeviceTool, isStructureTool, type StructureTool } from './constants.ts';
-import { bounds, cableById, devRP, distSeg, nearestWall, projWall, ptRP, roomAt, roomName, sideOf, snapGrid, wallById } from '@electro/shared/geometry.ts';
+import { bounds, cableById, devRP, distSeg, nearestWall, projWall, roomAt, roomName, sideOf, snapGrid, wallById } from '@electro/shared/geometry.ts';
 import { hitCavityAll, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
+import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan } from '@electro/shared/planSvg.ts';
 import type { Sheet } from './sheet.ts';
 import { applyDrag2, snapCable, snapDevicePlace, snapThr, snapWallPoint, thr, type Drag } from './snap.ts';
@@ -24,7 +25,7 @@ function hitAll2(wx: number, wy: number): Selection[] {
   if (selectableIn(app.mode, 'device')) nearest('device', S.devices.map((d) => { const p = devRP(S, d); return { id: d.id, d: Math.hypot(p.x - wx, p.y - wy) }; }).filter((h) => h.d <= t));
   if (selectableIn(app.mode, 'cable')) {
     nearest('cable', S.cables.flatMap((c) => {
-      const P = c.points.map((p) => ptRP(S, p)); let d = Infinity;
+      const P = planPath(S, c.points); let d = Infinity;
       for (let i = 1; i < P.length; i++) d = Math.min(d, distSeg(wx, wy, P[i - 1]!.x, P[i - 1]!.y, P[i]!.x, P[i]!.y));
       return d <= t ? [{ id: c.id, d }] : [];
     }));
@@ -93,7 +94,7 @@ export const planSheet: Sheet<Drag> = {
     }
     // the walls of a Свързан Проект are only read (ADR 0002)
     if (sel && sel.kind === 'wall' && !S.sh3d) { const w = wallById(S, sel.id); if (w) { if (Math.hypot(w.x1 - wx, w.y1 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 1 }; if (Math.hypot(w.x2 - wx, w.y2 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 2 }; } }
-    if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) { for (let i = 0; i < c.points.length; i++) { const p = c.points[i]!; if (p.kind === 'device') continue; const q = ptRP(S, p); if (Math.hypot(q.x - wx, q.y - wy) <= t) return { kind: 'cablePt', id: c.id, idx: i }; } } }
+    if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) { const P = planPath(S, c.points); for (let i = 0; i < P.length; i++) { if (c.points[i]!.kind === 'device') continue; const q = P[i]!; if (Math.hypot(q.x - wx, q.y - wy) <= t) return { kind: 'cablePt', id: c.id, idx: i }; } } }
     // the square of a Клавиш is clicked, not dragged
     if (app.mode === 'lighting' && keyUnder(S, app.view.s, wx, wy)) return null;
     const h = hitAll2(wx, wy)[0];

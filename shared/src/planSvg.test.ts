@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Project } from './index.ts';
+import { emptyProject, type CablePoint, type Project } from './index.ts';
 import { frameFromTemplate, type FrameTemplateId } from './frames.ts';
 import { renderPlan, type PlanScene } from './planSvg.ts';
 
@@ -445,5 +445,112 @@ describe('Планът като SVG', () => {
       expect(texts(renderPlan(scene(emptyProject(), { snap, byFinger: true })))).not.toContain('ъгъл');
       expect(texts(renderPlan(scene(emptyProject(), { snap, byFinger: true, draft: { type: 'wall', pts: [{ x: 0, y: 0 }] } })))).toContain('ъгъл');
     });
+  });
+});
+
+describe('Кабел в ъгъл между две стени (#157)', () => {
+  type W = [id: string, x1: number, y1: number, x2: number, y2: number, th: number];
+  const on = (wallId: string, t: number, z = 0.15, side: 1 | -1 = 1): CablePoint => ({ kind: 'wall', wallId, t, z, side });
+  function flat(walls: W[], points: CablePoint[]): Project {
+    const p = emptyProject(); p.layout.H = 2.6;
+    for (const [id, x1, y1, x2, y2, th] of walls) p.layout.walls.push({ id, name: id, x1, y1, x2, y2, th, material: 'brick' });
+    p.cables.push({ id: 'c', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points });
+    return p;
+  }
+  /** The line of the Кабел as drawn at 100 px per metre from (0, 0), so in cm; the участъци have to follow one another. */
+  function line(p: Project): [number, number][] {
+    const segs = tags(renderPlan(scene(p, { view: { s: 100, ox: 0, oy: 0 } })), 'line').filter((l) => l.stroke === '#cab');
+    segs.slice(1).forEach((l, i) => expect([l.x1, l.y1]).toEqual([segs[i]!.x2, segs[i]!.y2]));
+    return [[Number(segs[0]!.x1), Number(segs[0]!.y1)], ...segs.map((l): [number, number] => [Number(l.x2), Number(l.y2)])];
+  }
+  // the line is drawn 3 cm off the face: 15.5 cm off the middle of a wall of 25 cm
+  const thick: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 4, 0, 4, 3, 0.25]];
+
+  it('turns once, where the lines along the two faces meet', () => {
+    expect(line(flat(thick, [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.5)]))).toEqual([[200, 15.5], [384.5, 15.5], [384.5, 150]]);
+  });
+
+  it('turns the same drawn the other way, and on the outer faces', () => {
+    expect(line(flat(thick, [on('b', 0.5), on('b', 0), on('a', 1), on('a', 0.5)]))).toEqual([[384.5, 150], [384.5, 15.5], [200, 15.5]]);
+    expect(line(flat(thick, [on('a', 0.5, 0.15, -1), on('a', 1, 0.15, -1), on('b', 0, 0.15, -1), on('b', 0.5, 0.15, -1)])))
+      .toEqual([[200, -15.5], [415.5, -15.5], [415.5, 150]]);
+  });
+
+  it('turns by the face of each wall when they are not as thick', () => {
+    const walls: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 4, 0, 4, 3, 0.1]];
+    expect(line(flat(walls, [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.5)]))).toEqual([[200, 15.5], [392, 15.5], [392, 150]]);
+  });
+
+  it('turns where a wall stands against the middle of another, ending at its middle or at its face', () => {
+    for (const y of [0, 0.125]) {
+      // the stem „b“ goes down from the bar „a“ at x = 2; its face to the right is 5 cm off its middle
+      const walls: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 2, y, 2, 3, 0.1]], mid = on('b', (1.5 - y) / (3 - y), 0.15, -1);
+      expect(line(flat(walls, [on('a', 0.75), on('a', 0.5125), on('b', 0, 0.15, -1), mid]))).toEqual([[300, 15.5], [208, 15.5], [208, 150]]);
+      expect(line(flat(walls, [mid, on('b', 0, 0.15, -1), on('a', 0.5125), on('a', 0.75)]))).toEqual([[208, 150], [208, 15.5], [300, 15.5]]);
+    }
+  });
+
+  it('turns once between walls that are not at a right angle, on both faces', () => {
+    /** The line keeps 15.5 cm off the middle of both walls, all the way. */
+    const check = (walls: W[], from: CablePoint, points: CablePoint[]) => {
+      const p = flat(walls, [from, ...points]), l = line(p);
+      expect(l).toHaveLength(3);
+      const off = (id: string, [x, y]: [number, number]) => {
+        const w = p.layout.walls.find((o) => o.id === id)!, L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+        return Math.abs((w.x2 - w.x1) * (y / 100 - w.y1) - (w.y2 - w.y1) * (x / 100 - w.x1)) / L;
+      };
+      for (const [id, k] of [['a', 0], ['a', 1], ['b', 1], ['b', 2]] as const) expect(off(id, l[k]!)).toBeCloseTo(0.155, 3);
+    };
+    for (const [x, y] of [[2, 2], [6, 2], [2.5, 2.6], [7, 1]] as const) {
+      const walls: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 4, 0, x, y, 0.25]];
+      for (const side of [1, -1] as const) check(walls, on('a', 0.25, 0.15, side), [on('a', 1, 0.15, side), on('b', 0, 0.15, side), on('b', 0.75, 0.15, side)]);
+    }
+    // a slanting stem, on both sides of it: the corner of its end is 8.84 cm along the bar from its middle
+    const tee: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 2, 0, 4, 2, 0.25]];
+    check(tee, on('a', 0.9), [on('a', 0.5 + 0.0884 / 4), on('b', 0, 0.15, -1), on('b', 0.75, 0.15, -1)]);
+    check(tee, on('a', 0.1), [on('a', 0.5 - 0.0884 / 4), on('b', 0, 0.15, 1), on('b', 0.75, 0.15, 1)]);
+  });
+
+  it('does not go into the other wall to a point put close to the corner', () => {
+    expect(line(flat(thick, [on('a', 0.5), on('a', 0.98), on('a', 1), on('b', 0), on('b', 0.03), on('b', 0.03, 1), on('b', 0.5, 1)])))
+      .toEqual([[200, 15.5], [384.5, 15.5], [384.5, 150]]);
+  });
+
+  it('turns as well when only one of the two points is in the corner, as after a click right in it', () => {
+    const turned = [[200, 15.5], [384.5, 15.5], [384.5, 150]];
+    expect(line(flat(thick, [on('a', 0.5), on('b', 0), on('b', 0.5)]))).toEqual(turned);
+    expect(line(flat(thick, [on('a', 0.5), on('a', 1), on('b', 0.5)]))).toEqual(turned);
+    expect(line(flat(thick, [on('b', 0.5), on('a', 1), on('a', 0.5)]))).toEqual([...turned].reverse());
+  });
+
+  it('turns at both corners of a short jog, and on the way back close to a corner', () => {
+    const jog: W[] = [['a', 0, 0, 4, 0, 0.25], ['b', 4, 0, 4, 0.15, 0.25], ['c', 4, 0.15, 8, 0.15, 0.25]];
+    const there = [[200, 15.5], [384.5, 15.5], [384.5, 30.5], [600, 30.5]];
+    const pts = [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.5), on('b', 1), on('c', 0), on('c', 0.5)];
+    expect(line(flat(jog, pts))).toEqual(there);
+    expect(line(flat(jog, [...pts].reverse()))).toEqual([...there].reverse());
+    expect(line(flat(thick, [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.05), on('b', 0.05, 1), on('b', 0, 1), on('a', 1, 1), on('a', 0.25, 1)])))
+      .toEqual([[200, 15.5], [384.5, 15.5], [100, 15.5]]);
+  });
+
+  it('is drawn point to point as before where it goes through a wall', () => {
+    // from the one face of „a“ to the other
+    expect(line(flat(thick, [on('a', 0.25), on('a', 0.5), on('a', 0.5, 0.15, -1), on('a', 0.75, 0.15, -1)]))).toEqual([[100, 15.5], [200, 15.5], [200, -15.5], [300, -15.5]]);
+    // at the corner, from the inner face of „a“ to the outer one of „b“
+    expect(line(flat(thick, [on('a', 0.5), on('a', 1), on('b', 0, 0.15, -1), on('b', 0.5, 0.15, -1)]))).toEqual([[200, 15.5], [400, 15.5], [415.5, 0], [415.5, 150]]);
+  });
+
+  it('steps from face to face where a thinner wall goes straight on, or almost', () => {
+    const step = (y: number) => line(flat([['a', 0, 0, 4, 0, 0.25], ['b', 4, 0, 8, y, 0.1]], [on('a', 0.5), on('a', 1), on('b', 0), on('b', 0.5)]));
+    expect(step(0)).toEqual([[200, 15.5], [400, 15.5], [400, 8], [600, 8]]);
+    for (const [x] of step(0.4).slice(1, 3)) expect(Math.abs(x - 400)).toBeLessThan(2);
+  });
+
+  it('has one mark and one height at the corner, the riser when it is one', () => {
+    const p = flat(thick, [on('b', 0.5, 1), on('b', 0, 1), on('b', 0), on('a', 1), on('a', 0.5)]);
+    const svg = renderPlan(scene(p, { view: { s: 100, ox: 0, oy: 0 }, sel: { kind: 'cable', id: 'c' } }));
+    const at = tags(svg, 'circle').filter((c) => c.stroke === '#cab' && c.cx === '384.5' && c.cy === '15.5');
+    expect(at.at(-1)).toMatchObject({ 'stroke-width': '2' });
+    expect(texts(svg).filter((t) => t === '15')).toHaveLength(2); // at the corner and at the end
   });
 });
