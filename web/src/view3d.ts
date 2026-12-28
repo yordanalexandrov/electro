@@ -295,6 +295,7 @@ export function rebuild3D(): void {
         const c = (slot + (m.size - 1) / 2 - (n - 1) / 2) * P; slot += m.size;
         at(B(...along(0.11 + (m.size - 1) * P, 0.11), 0.014, 0.012, '#f7f8fa'), c);
         if (m.kind === 'socket') at(Cy(0.04, 0.012, 0.024, '#2f7fd9'), c);
+        else if (m.kind === 'lan') at(B(0.045, 0.032, 0.012, 0.024, '#2f9e63'), c); // the port of a LAN розетка
         else m.keys.forEach((_, k) => { const key = at(B(0.05 / m.keys.length, 0.075, 0.012, 0.025, '#d98a2b'), c); key.position.x += (k - (m.keys.length - 1) / 2) * 0.027; });
       }
     }

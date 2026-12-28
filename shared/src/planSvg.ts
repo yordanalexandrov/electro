@@ -9,7 +9,7 @@ import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
 import { planPath } from './planPath.ts';
-import { attrs, badge as badgeSvg, el, num, text, unresolvedDot, type TextStyle } from './svg.ts';
+import { attrs, badge as badgeSvg, el, lanMark, num, text, unresolvedDot, type TextStyle } from './svg.ts';
 import { boxAt, patched, Tags, textBox } from './tags.ts';
 import { partitionCrossings } from './obstacles.ts';
 import { clamp, cm, fmt } from './util.ts';
@@ -320,13 +320,15 @@ export function renderPlan(sc: PlanScene): string {
       out.push(el('rect', { x: -r * 0.75, y: -r * 0.75, width: r * 1.5, height: r * 1.5, transform: 'rotate(45)', ...sym }));
       out.push(el('circle', { r: r * 0.25, fill: C.fg }));
     } else if (d.type === 'frame') {
-      // the Модули side by side along the wall: a гнездо, or a ключ with a tick per Клавиш
+      // the Модули side by side along the wall: a гнездо, a ключ with a tick per Клавиш, or a LAN розетка as a triangle
       if (!d.modules.length) out.push(el('rect', { x: -r, y: -r * 0.6, width: r * 2, height: r * 1.2, ...sym, 'stroke-dasharray': '3 2' }));
       d.modules.forEach((m, i) => {
         const x = (i - (d.modules.length - 1) / 2) * r * 2.4;
         if (m.kind === 'socket') {
           out.push(el('circle', { cx: x, r, ...sym }));
           out.push(el('path', { d: `M${num(x - r * 0.5)} 0H${num(x + r * 0.5)}M${num(x)} ${num(-r)}V${num(-r * 1.7)}`, ...line }));
+        } else if (m.kind === 'lan') {
+          out.push(el('path', { d: lanMark(x, 0, r), ...sym, 'data-module': 'lan' }));
         } else {
           out.push(el('circle', { cx: x, r: r * 0.8, ...sym }));
           const ticks = m.keys.map((_, k) => `L${num(x + r * 1.1 + k * r * 0.4)} ${num(-r * 1.4 + k * r * 0.3)}`);

@@ -125,6 +125,13 @@ describe('Пакет за изпълнение: листовете', () => {
     expect(legend.match(/Рамка · [^<]*/g)).toEqual(['Рамка · гнездо', 'Рамка · ключ']);
   });
 
+  it('names the LAN of a Рамка in the legend', () => {
+    const P = flat();
+    P.devices.push({ id: 'k2', type: 'frame', name: 'К2', wallId: 'w1', t: 0.5, side: 1, z: 0.3, ...frameFromTemplate('socket2', null), slots: 3 });
+    const d = P.devices.at(-1)!; if (d.type === 'frame') d.modules.push({ kind: 'lan', size: 1 });
+    expect(packageSheets(input(P))[1]!.html.split('class="legend"')[1]).toContain('Рамка · 2 гнезда + LAN');
+  });
+
   it('dimensions the wall devices along their wall, from its start, and gives their heights', () => {
     const [, , dims] = packageSheets(input(flat()));
     const texts = [...dims!.html.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);

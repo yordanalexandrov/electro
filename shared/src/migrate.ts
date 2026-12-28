@@ -106,6 +106,9 @@ export const MIGRATIONS: Migrations = {
   // the Стаи, objects in an opening and merged walls; a Уред may remember its мебел, and the Project the мебели whose
   // предложение was refused. Nothing to move; the version goes up so an older app does not drop them.
   20: (d) => d,
+  // v21 → v22 (#164): a Модул may be a LAN розетка. Nothing to move; the version goes up so an older app does not
+  // refuse a Рамка with one as an invalid document.
+  21: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

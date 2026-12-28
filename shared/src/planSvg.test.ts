@@ -308,6 +308,20 @@ describe('Планът като SVG', () => {
       expect(tags(svg, 'circle').filter((c) => c.stroke === '#fg').map((c) => [c.cx, c.r])).toEqual([['-14.4', '9.6'], ['14.4', '12']]);
     });
 
+    it('shows a LAN розетка as a triangle at its place in the row, neither a гнездо nor a ключ', () => {
+      const p = withSocket('switchSocket'), d = p.devices.at(-1)!;
+      const glyphs = () => {
+        const svg = renderPlan(scene(p, { view: { s: 100, ox: 0, oy: 0 }, showLabels: false }));
+        return { circles: tags(svg, 'circle').filter((c) => c.stroke === '#fg').map((c) => c.cx), lan: tags(svg, 'path').filter((x) => x['data-module'] === 'lan').map((x) => x.d!.split(' ')[0]) };
+      };
+      expect(glyphs()).toEqual({ circles: ['-14.4', '14.4'], lan: [] });
+      if (d.type === 'frame') { d.slots = 3; d.modules.splice(1, 0, { kind: 'lan', size: 1 }); }
+      // between the ключ and the гнездо, its apex on the middle of the Рамка
+      expect(glyphs()).toEqual({ circles: ['-28.8', '28.8'], lan: ['M0'] });
+      if (d.type === 'frame') d.modules.unshift(...d.modules.splice(1, 1));
+      expect(glyphs()).toEqual({ circles: ['0', '28.8'], lan: ['M-28.8'] });
+    });
+
     it('shows a Рамка without Модули as a dashed frame', () => {
       const p = withSocket(); const d = p.devices[0]!; if (d.type === 'frame') d.modules = [];
       expect(tags(renderPlan(scene(p)), 'rect').find((x) => x['stroke-dasharray'] === '3 2')).toBeDefined();

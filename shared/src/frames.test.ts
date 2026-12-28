@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addModule, frameFromTemplate, frameTemplate, frameSummary, FRAME_TEMPLATES, freeSlots, removeModule, setKeys, setSlots, slotCells, type FrameTemplateId } from './frames.ts';
+import type { Frame } from './index.ts';
+import { addModule, frameFromTemplate, frameTemplate, frameSummary, FRAME_TEMPLATES, freeSlots, moduleLabel, moveModule, removeModule, setKeys, setSlots, slotCells, symbolKey, type FrameTemplateId } from './frames.ts';
 
 describe('шаблони на Рамка', () => {
   it('has the templates of §7 т. 1', () => {
-    expect(FRAME_TEMPLATES.map((t) => t.label)).toEqual(['1 гнездо', '2 гнезда', 'Ключ с 1 Клавиш', 'Ключ с 2 Клавиша', 'Ключ + гнездо', 'Гнездо за пералня', 'Гнездо за съдомиялна']);
+    expect(FRAME_TEMPLATES.map((t) => t.label)).toEqual(['1 гнездо', '2 гнезда', 'Ключ с 1 Клавиш', 'Ключ с 2 Клавиша', 'Ключ + гнездо', 'LAN розетка', 'Гнездо за пералня', 'Гнездо за съдомиялна']);
   });
 
   it('puts a гнездо at 30 cm and a ключ at 100 cm', () => {
-    expect(FRAME_TEMPLATES.map((t) => [t.id, t.z])).toEqual([['socket1', 0.3], ['socket2', 0.3], ['switch1', 1], ['switch2', 1], ['switchSocket', 1], ['washer', 1.1], ['dishwasher', 0.3]]);
+    expect(FRAME_TEMPLATES.map((t) => [t.id, t.z])).toEqual([['socket1', 0.3], ['socket2', 0.3], ['switch1', 1], ['switch2', 1], ['switchSocket', 1], ['lan', 0.3], ['washer', 1.1], ['dishwasher', 0.3]]);
   });
 
   it('makes the гнездо of a Уред on its own контакт with the height and IP of the Уред (§7 т. 5)', () => {
@@ -88,5 +89,40 @@ describe('редактор на Модулите', () => {
     const ids: FrameTemplateId[] = ['socket1', 'socket2', 'switch2', 'switchSocket'];
     expect(ids.map((id) => frameSummary(frameFromTemplate(id, null)))).toEqual(['гнездо', '2 гнезда', 'ключ', 'ключ + гнездо']);
     expect(frameSummary({ slots: 1, ip: 'IP20', orient: 'h', modules: [] })).toBe('празна');
+  });
+
+  it('puts a LAN before the гнезда that are there, which keep their Уред', () => {
+    const f = frameFromTemplate('socket2', null); setSlots(f, 3);
+    if (f.modules[0]!.kind === 'socket') f.modules[0]!.appliance = 'u1';
+    expect(addModule(f, 'lan', 0)).toBe(true);
+    expect(f.modules).toEqual([{ kind: 'lan', size: 1 }, { kind: 'socket', size: 1, socket: 'schuko', appliance: 'u1' }, { kind: 'socket', size: 1, socket: 'schuko' }]);
+    expect(addModule(f, 'lan')).toBe(false);
+  });
+
+  it('moves a Модул to another place in the row, and nowhere outside it', () => {
+    const f = frameFromTemplate('switchSocket', null); setSlots(f, 4); addModule(f, 'lan');
+    expect(moveModule(f, 2, 0)).toBe(true);
+    expect(f.modules.map((m) => m.kind)).toEqual(['lan', 'switch', 'socket']);
+    expect(moveModule(f, 0, 1)).toBe(true);
+    expect(f.modules.map((m) => m.kind)).toEqual(['switch', 'lan', 'socket']);
+    expect([moveModule(f, 0, -1), moveModule(f, 2, 3), moveModule(f, 3, 0)]).toEqual([false, false, false]);
+    expect(f.modules.map((m) => m.kind)).toEqual(['switch', 'lan', 'socket']);
+  });
+
+  it('names a LAN apart from the гнезда and the ключове', () => {
+    const f = frameFromTemplate('socket2', null); setSlots(f, 5); addModule(f, 'lan');
+    expect(frameSummary(f)).toBe('2 гнезда + LAN');
+    addModule(f, 'lan');
+    expect(frameSummary(f)).toBe('2 гнезда + 2 LAN');
+    expect(frameSummary(frameFromTemplate('lan', null))).toBe('LAN');
+    expect(moduleLabel(f.modules[2]!)).toBe('LAN розетка');
+  });
+
+  it('gives a Рамка with a LAN a symbol of its own, by the order of its Модули', () => {
+    const key = (kinds: ('socket' | 'switch' | 'lan')[]) => {
+      const f = frameFromTemplate('lan', null); f.slots = 5; f.modules = []; kinds.forEach((k) => addModule(f, k));
+      return symbolKey({ id: 'd', name: 'd', wallId: null, x: 0, y: 0, z: 0, type: 'frame', ...f } satisfies Frame);
+    };
+    expect(new Set([key(['lan']), key(['socket']), key(['switch']), key(['lan', 'socket']), key(['socket', 'lan'])]).size).toBe(5);
   });
 });
