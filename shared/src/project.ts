@@ -1,4 +1,4 @@
-// Project document, schema v21. Plan coordinates in metres:
+// Project document, schema v22. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -127,7 +127,7 @@ export type SocketKind = z.infer<typeof SocketKindSchema>;
 /** How many places a Рамка can have. */
 export const FRAME_SLOTS_MAX = 5;
 
-/** Модул in a Рамка: a гнездо or a ключ with 1 or 2 Клавиша. `size` is the places it takes. */
+/** Модул in a Рамка: a гнездо, a ключ with 1 or 2 Клавиша or a LAN розетка. `size` is the places it takes. */
 export const ModuleSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('socket'), size: z.int().min(1).default(1), socket: SocketKindSchema.default('schuko'),
@@ -135,6 +135,8 @@ export const ModuleSchema = z.discriminatedUnion('kind', [
     appliance: z.string().optional(),
   }),
   z.object({ kind: z.literal('switch'), size: z.int().min(1).default(1), keys: z.array(KeySchema).min(1).max(2) }),
+  /** LAN розетка: слаботокова, so not a контакт 230 V, not a consumer and without a Уред */
+  z.object({ kind: z.literal('lan'), size: z.int().min(1).default(1) }),
 ]);
 export type Module = z.infer<typeof ModuleSchema>;
 

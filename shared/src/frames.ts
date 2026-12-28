@@ -4,7 +4,7 @@ import { FRAME_SLOTS_MAX, type ApplianceTemplate, type Device, type Frame, type 
 import { TYPES } from './constants.ts';
 import { applianceTemplate } from './appliances.ts';
 
-export type FrameTemplateId = 'socket1' | 'socket2' | 'switch1' | 'switch2' | 'switchSocket' | 'washer' | 'dishwasher';
+export type FrameTemplateId = 'socket1' | 'socket2' | 'switch1' | 'switch2' | 'switchSocket' | 'lan' | 'washer' | 'dishwasher';
 export interface FrameTemplate {
   id: FrameTemplateId;
   label: string;
@@ -23,7 +23,8 @@ const forAppliance = (id: 'washer' | 'dishwasher'): FrameTemplate =>
 
 /**
  * The templates of §7 т. 1. A Рамка with a гнездо is at 30 cm, one with a ключ at
- * 100 cm (Н3 чл. 1768). A ключ + гнездо is at 100 cm, the one height both allow. The гнездо
+ * 100 cm (Н3 чл. 1768). A ключ + гнездо is at 100 cm, the one height both allow. A LAN розетка (#164)
+ * is at 30 cm, in line with the гнезда. The гнездо
  * of a пералня or a съдомиялна comes with its Уред, at its height (§7 т. 5).
  */
 export const FRAME_TEMPLATES: readonly FrameTemplate[] = [
@@ -32,6 +33,7 @@ export const FRAME_TEMPLATES: readonly FrameTemplate[] = [
   { id: 'switch1', label: 'Ключ с 1 Клавиш', short: 'Кл', seq: 'switch', z: 1.0 },
   { id: 'switch2', label: 'Ключ с 2 Клавиша', short: 'Кл', seq: 'switch', z: 1.0 },
   { id: 'switchSocket', label: 'Ключ + гнездо', short: 'Р', seq: 'frame', z: 1.0 },
+  { id: 'lan', label: 'LAN розетка', short: 'Р', seq: 'frame', z: 0.3 },
   forAppliance('washer'),
   forAppliance('dishwasher'),
 ];
@@ -43,12 +45,17 @@ const socket = (bath: boolean): Module => ({ kind: 'socket', size: 1, socket: ba
 const applianceSocket = (id: 'washer' | 'dishwasher', bath: boolean): Module => socket(bath || applianceTemplate(id).ip === 'IP44');
 const switchOf = (keys: number): Module => ({ kind: 'switch', size: 1, keys: Array.from({ length: keys }, () => ({ group: null })) });
 
+const lan = (): Module => ({ kind: 'lan', size: 1 });
+/** A new Модул of each kind, in a Рамка of IP44 or not. */
+const NEW_MODULE: Record<Module['kind'], (ip44: boolean) => Module> = { socket, switch: () => switchOf(1), lan };
+
 const MODULES: Record<FrameTemplateId, (bath: boolean) => Module[]> = {
   socket1: (b) => [socket(b)],
   socket2: (b) => [socket(b), socket(b)],
   switch1: () => [switchOf(1)],
   switch2: () => [switchOf(2)],
   switchSocket: (b) => [switchOf(1), socket(b)],
+  lan: () => [lan()],
   washer: (b) => [applianceSocket('washer', b)],
   dishwasher: (b) => [applianceSocket('dishwasher', b)],
 };
@@ -83,10 +90,17 @@ export function slotCells(f: FrameFields): SlotCell[] {
   return cells;
 }
 
-/** Puts a гнездо or a ключ in the first free place; false when there is none. */
-export function addModule(f: FrameFields, kind: Module['kind']): boolean {
+/** Puts a new Модул before the one at `at`, or after the last; false when there is no free place. */
+export function addModule(f: FrameFields, kind: Module['kind'], at = f.modules.length): boolean {
   if (freeSlots(f) < 1) return false;
-  f.modules.push(kind === 'socket' ? socket(f.ip === 'IP44') : switchOf(1));
+  f.modules.splice(at, 0, NEW_MODULE[kind](f.ip === 'IP44'));
+  return true;
+}
+
+/** Moves a Модул to the place `to` in the row, with its Уред or Клавиши; false when either is outside it. */
+export function moveModule(f: FrameFields, from: number, to: number): boolean {
+  if (!f.modules[from] || !f.modules[to]) return false;
+  f.modules.splice(to, 0, ...f.modules.splice(from, 1));
   return true;
 }
 
@@ -105,16 +119,22 @@ export function setKeys(m: Module, n: 1 | 2): void {
   m.keys = Array.from({ length: n }, (_, i) => m.keys[i] ?? { group: null });
 }
 
-/** A Модул in words: „гнездо“, „ключ, 2 Клавиша“. */
-export function moduleLabel(m: Module): string {
-  return m.kind === 'socket' ? 'гнездо' : m.keys.length === 1 ? 'ключ, 1 Клавиш' : 'ключ, 2 Клавиша';
-}
+/** Whether a Рамка has a LAN розетка. */
+export const hasLan = (f: Pick<Frame, 'modules'>): boolean => f.modules.some((m) => m.kind === 'lan');
+/** Whether a device is to have a Кабел 230 V (Л15): every one, but a Рамка that holds LAN розетки and nothing else. */
+export const needsCable = (d: Device): boolean => !(d.type === 'frame' && hasLan(d) && d.modules.every((m) => m.kind === 'lan'));
 
-/** What a Рамка holds, for lists: „2 гнезда“, „ключ + гнездо“, „празна“. */
+/** The kinds of Модул in words. */
+export const MODULE_KINDS: Record<Module['kind'], string> = { socket: 'гнездо', switch: 'ключ', lan: 'LAN розетка' };
+/** A Модул in words: „гнездо“, „ключ, 2 Клавиша“, „LAN розетка“. */
+export const moduleLabel = (m: Module): string =>
+  MODULE_KINDS[m.kind] + (m.kind !== 'switch' ? '' : m.keys.length === 1 ? ', 1 Клавиш' : ', 2 Клавиша');
+
+/** What a Рамка holds, for lists: „2 гнезда“, „ключ + гнездо“, „2 гнезда + LAN“, „празна“. */
 export function frameSummary(f: FrameFields): string {
-  const sockets = f.modules.filter((m) => m.kind === 'socket').length, switches = f.modules.length - sockets;
+  const count = (kind: Module['kind']) => f.modules.filter((m) => m.kind === kind).length;
   const part = (n: number, one: string, many: string) => (n === 0 ? [] : [n === 1 ? one : `${n} ${many}`]);
-  const parts = [...part(switches, 'ключ', 'ключа'), ...part(sockets, 'гнездо', 'гнезда')];
+  const parts = [...part(count('switch'), 'ключ', 'ключа'), ...part(count('socket'), 'гнездо', 'гнезда'), ...part(count('lan'), 'LAN', 'LAN')];
   return parts.length ? parts.join(' + ') : 'празна';
 }
 
@@ -123,4 +143,4 @@ export const deviceLabel = (d: Device): string => TYPES[d.type].label + (d.type 
 
 /** Which symbol a device has: its kind, and for a Рамка the Модули it holds, in order. */
 export const symbolKey = (d: Device): string =>
-  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : 'k' + m.keys.length)).join(',') : d.type;
+  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : m.kind === 'switch' ? 'k' + m.keys.length : m.kind)).join(',') : d.type;

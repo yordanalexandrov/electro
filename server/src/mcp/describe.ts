@@ -109,7 +109,7 @@ export function deviceDetails(P: Project, d: Device) {
       места: d.slots, монтаж: d.orient === 'h' ? 'хоризонтална' : 'вертикална',
       Модули: d.modules.map((x, i) => ({
         Модул: i + 1, вид: moduleLabel(x),
-        ...(x.kind === 'socket' ? some('Уред', applianceRef(x.appliance)) : { Клавиши: describeKeys(P, d.id, i) }),
+        ...(x.kind === 'socket' ? some('Уред', applianceRef(x.appliance)) : x.kind === 'switch' ? { Клавиши: describeKeys(P, d.id, i) } : {}),
       })),
     } : {}),
     ...(d.type === 'box' ? { 'ревизионен отвор': d.access ?? false } : {}),

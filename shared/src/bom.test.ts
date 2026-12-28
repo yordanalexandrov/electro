@@ -188,6 +188,13 @@ describe('the Рамки and the Модули in the сметка', () => {
     ]);
   });
 
+  it('counts a LAN розетка as a Позиция of its own, not as a заглушка', () => {
+    const P = flat();
+    frame(P, 'К1', 3, { slots: 4, modules: [{ kind: 'lan', size: 1 }, { kind: 'socket', size: 1, socket: 'schuko' }, { kind: 'lan', size: 1 }] });
+    expect(lines(P).filter((l) => /^(frame|module|box):/.test(l))).toEqual(['box:flush:masonry: 4', 'frame:4: 1', 'module:socket:schuko: 1', 'module:lan: 2', 'module:blank: 1']);
+    expect(line(P, 'module:lan').name).toBe('LAN розетка');
+  });
+
   it('counts the ключове by their computed вид: обикновен, сериен, девиаторен, кръстат and двоен', () => {
     const P = flat();
     const sw = (keys: (string | null)[]) => ({ kind: 'switch' as const, size: 1, keys: keys.map((group) => ({ group })) });
@@ -246,6 +253,18 @@ describe('the Модули by Верига', () => {
     const keys = (title: string) => lines(P, 'circuit', title).filter((l) => !l.startsWith('cable:') && !l.startsWith('breaker:'));
     expect(keys('Q1 Контакти')).toEqual(['module:socket:schuko: 1']);
     expect(keys('Q3 Осветление')).toEqual(['box:flush:masonry: 2', 'frame:2: 1', 'module:switch:simple: 1']);
+  });
+});
+
+describe('a LAN розетка by Верига', () => {
+  it('is in no Верига, though its Рамка is in the one of its Кабел', () => {
+    const P = flat();
+    board(P);
+    frame(P, 'К1', 2, { slots: 2, modules: [{ kind: 'socket', size: 1, socket: 'schuko' }, { kind: 'lan', size: 1 }] });
+    cable(P, 'Каб1', [at('T'), at('К1')], { circuitId: 'V1' });
+    const where = (key: string) => bom(P, 'circuit').filter((g) => g.lines.some((l) => l.key === key)).map((g) => g.title);
+    expect(where('module:lan')).toEqual(['Без Верига']);
+    expect(where('module:socket:schuko')).toEqual(['Q1 Контакти']);
   });
 });
 

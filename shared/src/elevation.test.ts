@@ -47,6 +47,14 @@ describe('Разгъвката като SVG', () => {
     expect(texts(svg)).toEqual(expect.arrayContaining(['К1', '30 см']));
   });
 
+  it('marks a Рамка with a LAN розетка among its Модули, and no other', () => {
+    const p = room(), d = p.devices[0]!;
+    const marks = () => tags(renderElevation(scene(p)), 'path').filter((x) => x['data-module'] === 'lan').length;
+    expect(marks()).toBe(0);
+    if (d.type === 'frame') { d.slots = 2; d.modules.push({ kind: 'lan', size: 1 }); }
+    expect(marks()).toBe(1);
+  });
+
   it('draws a Cable „по Верига“ in the colour of its Верига, and one without a Верига muted', () => {
     const p = room();
     p.circuits.push({ id: 'V1', breakerId: 'Q1', name: '', kc: null, color: '#e6194b' });

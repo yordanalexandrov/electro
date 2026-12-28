@@ -11,6 +11,8 @@ export function attrs(a: Attrs): string {
   return s;
 }
 export const el = (tag: string, a: Attrs): string => `<${tag}${attrs(a)}/>`;
+/** The path of a LAN розетка in the Plan and the Разгъвка: a triangle around (x, y). */
+export const lanMark = (x: number, y: number, r: number): string => `M${num(x)} ${num(y - r)}L${num(x + r)} ${num(y + r * 0.8)}H${num(x - r)}Z`;
 /** Where a text sits on its point, as canvas `textAlign` and `textBaseline` named it. */
 const ANCHOR = { center: 'middle', left: 'start', right: 'end' } as const;
 // the SVG baselines that put the text where the canvas ones did, measured in Chrome to within ~0.5 px

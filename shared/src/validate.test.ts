@@ -29,6 +29,12 @@ const link = (P: Project, id: string, a: string, b: string, circuitId: string | 
 /** The автомат Q1, on which the Верига V hangs. */
 const q1 = (P: Project) => P.breakers.find((b) => b.id === 'Q1')!;
 const found = (P: Project) => validate(P).map((f) => `${f.check} ${f.name}`);
+/** The same Project with a LAN розетка more in every Рамка, before its other Модули. */
+function withLan(P: Project): Project {
+  const Q = structuredClone(P);
+  for (const d of Q.devices) if (d.type === 'frame') { d.slots++; d.modules.unshift({ kind: 'lan', size: 1 }); }
+  return Q;
+}
 
 /** A panel, a box with one cable (Л16), and a Рамка without a cable (Л15). */
 function twoFindings(): Project {
@@ -222,6 +228,16 @@ describe('Проверки', () => {
     expect(found(P)).toEqual(['Л1 c1', 'Л17 Табло Т1', 'Л16 Разклонителна кутия РК1', 'Л15 Рамка К1', 'Л5 Лампа Л1']);
   });
 
+  it('ask no Кабел 230 V for a Рамка only with LAN, and one as before with a гнездо, a ключ or nothing in it (Л15)', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('k1', 'frame', 'К1'), dev('k2', 'frame', 'К2', 'switch1'), dev('k3', 'frame', 'К3'));
+    const k3 = P.devices[3]!; if (k3.type === 'frame') k3.modules = [];
+    const missing = (Q: Project) => found(Q).filter((f) => f.startsWith('Л15'));
+    expect(missing(P)).toEqual(['Л15 Рамка К1', 'Л15 Рамка К2', 'Л15 Рамка К3']);
+    // К3 gets a LAN and nothing else
+    expect(missing(withLan(P))).toEqual(['Л15 Рамка К1', 'Л15 Рамка К2']);
+  });
+
   it('report a Стая without a Вид, and point at it', () => {
     const P = emptyProject();
     P.devices.push(dev('t', 'panel', 'Т1'));
@@ -319,6 +335,15 @@ describe('Проверки за банята (Б1–Б6)', () => {
     if (usb.type === 'frame') usb.modules = [{ kind: 'socket', size: 1, socket: 'usb' }];
     P.devices.push(onW1(frame('К1', 'socket1', 'IP44'), 2.2, 1.2), onW1(frame('Кл1', 'switch1', 'IP44'), 2.3, 1.2), onW1(usb, 2.4, 1.2));
     expect(bath(P)).toEqual(['Б4 Рамка К1']);
+  });
+
+  it('do not take a LAN розетка in zone 2 for a контакт (Б4)', () => {
+    const P = bathroom();
+    const lan = frame('Р1', 'socket1', 'IP44');
+    if (lan.type === 'frame') lan.modules = [{ kind: 'lan', size: 1 }];
+    P.devices.push(onW1(frame('К1', 'socket1', 'IP44'), 2.2, 1.2), onW1(lan, 2.4, 1.2));
+    expect(bath(P)).toEqual(['Б4 Рамка К1']);
+    expect(bath(withLan(P))).toEqual(['Б4 Рамка К1']);
   });
 
   it('report a panel in a баня as Б5', () => {
@@ -549,6 +574,16 @@ describe('Проверки за разположение', () => {
     expect(placement(P)).toEqual(['Р4 r1 1 < 2 (7,5 m² / 4 m²)']);
   });
 
+  it('do not take a LAN розетка for a контакт: Р1, Р4 and Р5 are the same with it and without it', () => {
+    const P = room('living');
+    P.layout.furniture.push({ name: 'Мивка', x: 1, y: 0.35, w: 0.8, d: 0.6, h: 0.9 });
+    frame(P, 'k1', 'socket1', 0.4, 1.6); frame(P, 'k2', 'switch1', 0.3, 1.0);
+    const before = placement(P);
+    expect(before.map((f) => f.slice(0, 5))).toEqual(['Р1 k1', 'Р5 k1', 'Р4 r1']);
+    P.devices.push({ id: 'k3', name: 'k3', wallId: 'w1', t: 0.3, side: 1, z: 0.1, type: 'frame', slots: 2, ip: 'IP20', orient: 'h', modules: [] });
+    expect(placement(withLan(P))).toEqual(before);
+  });
+
   it('report a контакт nearer a мивка or котлон than the Праг Р5, by the face of the wall', () => {
     const P = room('kitchen');
     P.layout.rooms[0]!.area = 2; // enough гнезда for Р4
@@ -740,6 +775,18 @@ describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10г)', ()
     const P = sub(); b(P, 'F1').idn = 100;
     P.devices.push(dev('k5', 'frame', 'К5')); link(P, 'c5', 't2', 'k5', 'V5');
     expect(at(P, 'В4')).toEqual([['Верига Q1 Контакти', 'контакти: ДТЗ F1 100 mA > 30 mA'], ['Верига Q5 Контакти', 'контакти: ДТЗ F1 (Табло Т1) 100 mA > 30 mA']]);
+  });
+
+  it('do not count a LAN розетка as a контакт: В4 and В8 are the same with it and without it', () => {
+    const P = sub();
+    b(P, 'Q1').parentId = 'Q0'; b(P, 'Q2').parentId = 'Q0';
+    P.devices.push({ ...dev('k6', 'frame', 'К6'), modules: [] } as Device); link(P, 'c6', 't2', 'k6', 'V5');
+    const k = P.devices.find((d) => d.id === 'k') as Extract<Device, { type: 'frame' }>;
+    k.slots = 4; k.modules = Array.from({ length: 4 }, () => ({ kind: 'socket', size: 1, socket: 'schuko' }));
+    P.devices.push({ ...structuredClone(k), id: 'k2', name: 'К2' }); link(P, 'c7', 'k', 'k2');
+    for (const c of P.cables) if (c.circuitId === 'V') c.section = 1.5;
+    expect([at(P, 'В4'), at(P, 'В8')]).toEqual([[['Верига Q1 Контакти', 'контакти: няма ДТЗ']], []]);
+    expect([at(withLan(P), 'В4'), at(withLan(P), 'В8')]).toEqual([at(P, 'В4'), []]);
   });
 
   it('find more контакти on a Верига than NF C 15-100 allows (В8), unless В8 is turned off', () => {

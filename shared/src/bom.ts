@@ -23,7 +23,7 @@ export type BomUnit = 'м' | 'бр.';
  * Ръководство. The `key` stays only for identity and summing.
  */
 export type BomKind = 'cable' | 'conduit' | 'box-flush' | 'box-junction' | 'box-cover' | 'frame' | 'module-socket' | 'module-switch'
-  | 'module-blank' | `breaker-${BreakerKind}` | 'enclosure' | 'kit';
+  | 'module-lan' | 'module-blank' | `breaker-${BreakerKind}` | 'enclosure' | 'kit';
 /** The breakdown of the сметка (§12 т. 9): по Стаи (the default), по Вериги or обща. */
 export type BomBy = 'room' | 'circuit' | 'total';
 /** The breakdowns in the order the panel and the print offer them, по Стаи first. */
@@ -80,7 +80,7 @@ export interface BomLine {
 export interface BomGroup { id: string | null; title: string; lines: BomLine[] }
 
 /** The order of the kinds of Позиция in the сметка. */
-const ORDER: readonly BomKind[] = ['cable', 'conduit', 'box-flush', 'box-junction', 'box-cover', 'frame', 'module-socket', 'module-switch', 'module-blank',
+const ORDER: readonly BomKind[] = ['cable', 'conduit', 'box-flush', 'box-junction', 'box-cover', 'frame', 'module-socket', 'module-switch', 'module-lan', 'module-blank',
   'breaker-main', 'breaker-rcd', 'breaker-rcbo', 'breaker-mcb', 'breaker-spd', 'enclosure', 'kit'];
 const rank = (kind: BomKind) => ORDER.indexOf(kind);
 
@@ -332,9 +332,11 @@ function groupCircuit(P: Project, group: string | null): string | null {
 }
 /**
  * The Верига of a Модул by Верига (§12 т. 9): a ключ the one of the група of its first Клавиш that has one; a гнездо
- * the one of the Кабел of the Рамка that feeds no група of its ключове; else, either, the Верига of the Рамка.
+ * the one of the Кабел of the Рамка that feeds no група of its ключове; else, either, the Верига of the Рамка. A LAN
+ * розетка is слаботокова and in no Верига.
  */
 function moduleCircuit(P: Project, f: Frame, m: Module): string | null {
+  if (m.kind === 'lan') return null;
   const switched = f.modules.flatMap((x) => (x.kind === 'switch' ? x.keys.map((k) => groupCircuit(P, k.group)) : []));
   if (m.kind === 'switch') return m.keys.map((k) => groupCircuit(P, k.group)).find((c) => c) ?? circuitOfDevice(P, f);
   return deviceCircuits(P, f).value.find((c) => !switched.includes(c.id))?.id ?? circuitOfDevice(P, f);
@@ -348,6 +350,7 @@ function frameItems(P: Project): BomItem[] {
     out.push(counted(P, d, 'frame', `frame:${d.slots}`, `Рамка ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`, 1, `Рамка ${d.name}: ${d.slots} ${d.slots === 1 ? 'място' : 'места'}`));
     d.modules.forEach((m, i) => {
       if (m.kind === 'socket') out.push(own(counted(P, d, 'module-socket', `module:socket:${m.socket}`, SOCKETS[m.socket], 1, `Модул ${i + 1} на Рамка ${d.name}: гнездо`), m));
+      else if (m.kind === 'lan') out.push(own(counted(P, d, 'module-lan', 'module:lan', 'LAN розетка', 1, `Модул ${i + 1} на Рамка ${d.name}: LAN розетка`), m));
       else { const s = switchKind(P, d, m); out.push(own(counted(P, d, 'module-switch', `module:switch:${s.key}`, s.name, 1, `Модул ${i + 1} на Рамка ${d.name}: ${s.why}`), m)); }
     });
     const free = freeSlots(d);
@@ -422,7 +425,7 @@ function settingInputs(P: Project, kind: BomKind): DerivationInput[] {
 /** The place of each kind in the Ръководство. */
 const PLACE: Record<BomKind, string> = {
   cable: 'кабел', conduit: 'гофре', 'box-flush': 'кутии', 'box-junction': 'кутии', 'box-cover': 'кутии', frame: 'рамки-и-модули',
-  'module-socket': 'рамки-и-модули', 'module-switch': 'рамки-и-модули', 'module-blank': 'рамки-и-модули', 'breaker-main': 'табла',
+  'module-socket': 'рамки-и-модули', 'module-switch': 'рамки-и-модули', 'module-lan': 'рамки-и-модули', 'module-blank': 'рамки-и-модули', 'breaker-main': 'табла',
   'breaker-rcd': 'табла', 'breaker-rcbo': 'табла', 'breaker-mcb': 'табла', 'breaker-spd': 'табла', enclosure: 'табла', kit: 'табла',
 };
 
