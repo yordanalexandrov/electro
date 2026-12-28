@@ -301,6 +301,12 @@ describe('Визуализация: Клавиши и лампи', () => {
     const P = row(...Array.from({ length: 10 }, () => 10));
     expect(ids(P, freshViz('model'))).toHaveLength(8);
   });
+  it('computes „Рендер“ with the light of every лампа that shines, over the limit too, from its bulb', () => {
+    const P = row(5, 10, 0, 10, 10), state: VizState = { ...freshViz('inside'), limit: 3 }, s = describeScene(P, state);
+    expect(s.lamps.filter((l) => l.lights)).toHaveLength(3);
+    expect(s.sources).toEqual([5, 10, 10, 10, 10].map((watts, i) => ({ x: i + 1, y: 1, z: s.lamps[0]!.z, watts, colour: null })));
+    expect(describeScene(P, { ...state, off: ['hol'] }).sources).toEqual([]);
+  });
   it('says how many лампи shine', () => {
     const says = (n: number, off: string[] = []) => lampsNote(describeScene(row(...Array.from({ length: n }, () => 10)), { ...freshViz('model'), off }).lamps);
     expect([says(1), says(2), says(9), says(2, ['hol']), says(0)]).toEqual(['Свети 1 лампа', 'Светят 2 лампи', 'Светят 9 лампи: 8 осветяват, 1 е само крушка', 'Не свети нито една лампа', 'В Проекта няма лампи']);
@@ -350,6 +356,14 @@ describe('Визуализация: „Нощна схема“', () => {
     expect([s.ceilings, s.keys.length, s.lamps.length]).toEqual([[], 1, 5]);
     // the cord of a лампа would hang from nothing
     expect(s.blocks.some((b) => b.of === 'lamp')).toBe(false);
+  });
+
+  it('computes „Рендер“ with the light from under the edge of the cut walls, in the colour of the група, while the bulbs stay', () => {
+    const P = lit(), s = night(P, { off: ['masa'], limit: 1 }), hol = groupColour(P.groups[0]!);
+    expect(s.sources.map((l) => [l.x, l.colour])).toEqual([[0.5, hol], [1.5, hol]]);
+    // moved up to 9 cm for its soft shadow, it is still under the 1,15 m of the walls
+    for (const l of s.sources) { expect(l.z).toBeLessThan(1.06); expect(l.z).toBeGreaterThan(0.95); }
+    expect(s.lamps[0]!.z).toBeCloseTo(2.22);
   });
 
   it('is never in the day, and the choice „Ден | Вечер“ is kept for the other look', () => {

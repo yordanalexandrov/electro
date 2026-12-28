@@ -10,7 +10,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { Arc, Block, Eye, Finish, Floor, Lamp, Press, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
 import { onDoubleTap } from './doubleTap.ts';
 import { lookInside } from './inside.ts';
+import type { Render, RenderProgress, Subject } from './render.ts';
 import { parquet, tiles } from './textures.ts';
+
+export type { RenderProgress };
 
 export interface Viz {
   /** its canvas, for the page to show and hide */
@@ -32,8 +35,12 @@ export interface Viz {
   zoom(f: number): void;
   /** On a phone the corners are not darkened: it is too much for it. */
   setPhone(on: boolean): void;
-  /** The view as it is now, as a PNG of twice the pixels of the screen each way; rejects when it cannot be made. */
+  /** The view as it is now, as a PNG of twice the pixels of the screen each way, or „Рендер“ as far as it is; rejects when it cannot be made. */
   picture(): Promise<Blob>;
+  /** „Рендер“: computes the view with raytracing in place of the live one, again from the start whenever it changes. Rejects when it is not loaded. */
+  render(): Promise<void>;
+  /** Back to the live view. */
+  stopRender(): void;
 }
 /** What the scene tells the page. */
 export interface VizEvents {
@@ -45,6 +52,8 @@ export interface VizEvents {
   look(from: NonNullable<VizState['from']>): void;
   /** How near a press has to be, and how far it goes before it is a drag, px: by the mouse, the pen or the finger. */
   zone(): { grab: number; move: number };
+  /** How far „Рендер“ is; null when it is over because the device cannot do it, and the live view is back. */
+  render(progress: RenderProgress | null): void;
 }
 
 /** The colours of what the лампи light most, as it is made; in „Нощна схема“ they are greys, for the light to keep the colour of its група. */
@@ -186,6 +195,9 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   /** where the camera was put to take the whole flat in; while it is still there, it does so again for a canvas of another size */
   let fittedAt: THREE.Vector3 | null = null;
   const fitted = (): boolean => !!fittedAt && camera.position.distanceTo(fittedAt) < 1e-3;
+  /** „Рендер“ once it was asked for, and whether it is on */
+  let render: Render | null = null, rendering = false;
+  let shown: VizScene | null = null;
   let frame = 0, width = 0, height = 0, size: VizScene['size'] = { minx: 0, miny: 0, maxx: 6, maxy: 4, H: 2.6 };
   /** Draws in the next frame, once for whatever changed until then. */
   function invalidate(): void { if (!frame) frame = requestAnimationFrame(draw); }
@@ -198,6 +210,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     // a ceiling is seen only from under it
     for (const m of ceilings.children) m.visible = camera.position.y < m.userData.z;
     composer.render();
+    if (rendering) render?.changed();
   }
   /** Goes by the size of the canvas now; false while it is hidden. */
   function measure(): boolean {
@@ -210,6 +223,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   }
   // at once: a canvas of a new size is blank
   new ResizeObserver(() => { if (measure()) { if (fitted()) fit(); draw(); } }).observe(el);
+  // what the render kept in the video card is gone with it
+  el.addEventListener('webglcontextlost', () => { if (rendering) noRender(); render = null; });
   el.addEventListener('webglcontextrestored', () => { for (const p of pool) p.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; invalidate(); });
 
   function blockMesh(b: Block): THREE.Mesh {
@@ -286,6 +301,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     }
   }
   function light(next: VizLight): void {
+    if (shown) shown = { ...shown, ...next };
     const t = TIMES[next.time];
     background.set(t.background); sky.color.set(t.sky); sky.groundColor.set(t.under); sky.intensity = eye ? t.skyInside : t.skyPower; side.intensity = t.side;
     // in the evening there is no sun: its shadows wait for the day
@@ -443,15 +459,37 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return out;
   }
 
+  /** The scene for „Рендер“; its lights, and its ceilings from outside, are made there. */
+  function subject(): Subject {
+    const all = [solids, bulbs, apart, arcs, floors, ...(eye ? [ceilings] : [])].flatMap((g) => g.children as THREE.Mesh[]);
+    return {
+      scene: shown!, meshes: all.filter((m) => m.material !== unseen), shades: shown!.shades.length ? all.filter((m) => m.material === unseen) : [],
+      background, sun: SUN, lampLight: (colour) => (colour === null ? new THREE.Color(LAMP.color) : ofColour(colour).light), lamp: LAMP,
+    };
+  }
+  function stopRender(): void { if (!rendering) return; rendering = false; render?.stop(); invalidate(); }
+  /** The device cannot do it, or can no more: it is made anew when it is asked for again. */
+  function noRender(): void { stopRender(); render = null; on.render(null); }
+
   setPhone(phone);
   return {
-    el, setPhone, light, fit, face,
+    el, setPhone, light, fit, face, stopRender,
+    async render() {
+      if (rendering) return;
+      rendering = true;
+      let createRender;
+      try { ({ createRender } = await import('./render.ts')); } catch (e) { rendering = false; throw e; }
+      // stopped while it was loading
+      if (!rendering) return;
+      try { render ??= createRender(renderer, camera, subject, { progress: (p) => on.render(p), failed: noRender }); } catch { noRender(); return; }
+      render.changed();
+    },
     async picture() {
-      const out = drawPicture();
+      const out = (rendering && render?.picture()) || drawPicture();
       return new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error('the picture is too big for the browser'))), 'image/png'));
     },
     show(next) {
-      size = next.size; lookFrom(next.eye);
+      size = next.size; shown = next; lookFrom(next.eye);
       for (const m of [...floors.children, ...ceilings.children]) (m as THREE.Mesh).geometry.dispose();
       solids.clear(); apart.clear(); floors.clear(); ceilings.clear();
       for (const b of next.blocks) (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(blockMesh(b));

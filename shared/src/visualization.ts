@@ -67,6 +67,10 @@ export interface Lamp {
   /** the colour of its light: that of its група in „Нощна схема“, null for the ordinary warm white */
   colour: string | null;
 }
+/** Where light comes from in „Рендер“, how strong it is, W, and its colour, as those of a `Lamp`. */
+export interface Source { x: number; y: number; z: number; watts: number; colour: string | null }
+/** How far from its middle the light of a лампа may come in „Рендер“, m: from one point its shadows would be hard. */
+export const SOFT = 0.09;
 /** A Клавиш as it is seen: the id of its Рамка, which of its Модули it is in and which Клавиш of the ключ it is, from 0. */
 export interface VizKey extends Block { device: string; module: number; key: number }
 /** A floor: its outline in the plan and its height, 0 in a Стая and a little under it below a врата, where a Стая may be drawn over it. */
@@ -104,6 +108,8 @@ export interface VizLight {
   lamps: Lamp[];
   /** how many of the lamps can light at once, whichever are on */
   most: number;
+  /** the light of every лампа that shines, for „Рендер“: there is no limit there */
+  sources: Source[];
   /** only in „Нощна схема“ */
   arcs: Arc[];
   /** the list of „Нощна схема“, empty in the others */
@@ -133,7 +139,9 @@ const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
 /** How far the floor below a врата is under that of the Стаи, m. */
 const UNDER = 0.003;
 /** „Нощна схема“ has its walls cut at this height, m, to be looked into from the side. */
-const CUT = 1.15;
+export const CUT = 1.15;
+/** In „Рендер“ the light of the лампи comes from this height, m, under the cut, not to go over the walls. */
+const UNDER_CUT = CUT - SOFT - 0.02;
 /** The мощност taken for a лампа with none, W. */
 const LAMP_WATTS = 10;
 
@@ -206,7 +214,8 @@ export function describeLight(P: Project, state: VizState): VizLight {
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
   for (const l of lamps.filter((l) => l.lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
-  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? rows(P, on) : [] };
+  const sources = lamps.filter((l) => l.lit).map(({ x, y, z, watts, colour }): Source => ({ x, y, z: scheme ? Math.min(z, UNDER_CUT) : z, watts, colour }));
+  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), sources, arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? rows(P, on) : [] };
 }
 /** From every Клавиш to every лампа of its група. */
 function arcs(P: Project, lamps: readonly Lamp[], on: ReadonlySet<string>): Arc[] {

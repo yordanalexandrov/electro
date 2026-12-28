@@ -24,7 +24,7 @@ import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { drawViz, fitViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showViz, standInRoom, standViz, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
+import { drawViz, fitViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showRender, showViz, standInRoom, standViz, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -85,7 +85,7 @@ export function updateUI(): void {
   $('btnTop').hidden = !shows3() && !(viz && app.viz.eye); $('btnTop').title = viz ? 'Поглед отвън (Shift+F)' : 'Поглед отгоре (Shift+F)'; $('btnXray').hidden = !shows3();
   // what is of the drawing is not in „Визуализация“
   for (const id of ['btnLbl', 'btnBelts', 'btnZones']) $(id).hidden = viz;
-  $('btnPicture').hidden = !viz;
+  showRender();
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
   const ro = app.readOnly;
@@ -562,6 +562,7 @@ function bindButtons(): void {
     pushHistory(); app.S = p; app.sel = null; app.draft = null; resetViz(); commit(); fitAll(); toast('Проектът е зареден');
   });
   $('btnPicture').onclick = () => void savePicture();
+  $('btnRender').onclick = () => void toggleRender();
   $('btnPng').onclick = async () => {
     if (showsViz()) { await savePicture(); return; }
     let url: string; try { url = app.viewMode === '3d' && T3.ok ? snapshot3() : await planPng(); } catch { toast('Снимката не се получи'); return; }

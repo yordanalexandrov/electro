@@ -165,6 +165,8 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 .which svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .corner{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 20px)}
 .corner button{height:32px;min-width:32px;padding:0 8px;font-size:12px}
+/* how far „Рендер“ is, in numbers over a line that fills */
+#renderInfo{height:32px;padding:0 8px;font-size:12px;line-height:30px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--fg);border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(var(--accent),var(--accent)) 0 100%/var(--done,0%) 3px no-repeat var(--panel)}
 .toast{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:6px 12px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
 .toast.show{opacity:.92}
 /* over the dark evening, and with the reason nothing shines, which is longer */

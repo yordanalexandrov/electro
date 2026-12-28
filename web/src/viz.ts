@@ -2,7 +2,7 @@
 // the view is first opened; here it is given the description of the Project to draw.
 import { describeLight, describeScene, LAMP_LIMIT, lampsNote, opening, pressed, pressedAll, withLook, type Look, type Pressed, type VizLight, type VizRoom, type VizRow, type VizState } from '@electro/shared/visualization.ts';
 import { isEmptyProject } from '@electro/shared/geometry.ts';
-import type { Viz } from '@electro/viz';
+import type { RenderProgress, Viz } from '@electro/viz';
 import { savePref } from './model.ts';
 import { app, zone } from './state.ts';
 import { toast, updateUI } from './ui.ts';
@@ -15,6 +15,8 @@ let drawn = '', lightDrawn = '';
 let light: VizLight | null = null;
 /** the Стаи to go to, and the one it is looked from */
 let rooms: readonly VizRoom[] = [], room: string | null = null;
+/** how far „Рендер“ is, while it is on */
+let render: RenderProgress | null = null;
 /** another Project came since the view opened: it is to take the flat in, and to go where its начин на показване opens */
 let unfitted = true;
 
@@ -29,20 +31,21 @@ async function load(): Promise<string | null> {
   if (viz) return null;
   let createViz;
   try { ({ createViz } = await import('@electro/viz')); } catch { return '„Визуализация“ не се зареди: няма връзка със сървъра'; }
-  try { viz = createViz($('stage'), $('labels'), app.phone, { press: (what) => press(pressed(app.S, app.viz, what)), stand: (x, y) => standViz({ x, y }), look: lookFrom, zone }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
+  try { viz = createViz($('stage'), $('labels'), app.phone, { press: (what) => press(pressed(app.S, app.viz, what)), stand: (x, y) => standViz({ x, y }), look: lookFrom, zone, render: rendered }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
   return null;
 }
 
 /** Shows or hides the canvas. */
-export function showViz(on: boolean): void { if (viz) viz.el.hidden = !on; }
+export function showViz(on: boolean): void { if (!viz) return; if (!on) stopRender(); viz.el.hidden = !on; }
 /** Draws the Project as it is now; nothing happens when it looks the same. */
 export function drawViz(): void {
   if (!viz) return;
   viz.setPhone(app.phone);
+  if (isEmptyProject(app.S)) stopRender();
   if (unfitted) app.viz.eye = opening(app.S, app.viz.look);
   app.viz.limit = app.phone ? LAMP_LIMIT.phone : LAMP_LIMIT.computer;
-  const { time, lamps, most, arcs, rows, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
-  light = { time, lamps, most, arcs, rows }; rooms = still.rooms; room = still.eye?.room ?? null;
+  const { time, lamps, most, sources, arcs, rows, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
+  light = { time, lamps, most, sources, arcs, rows }; rooms = still.rooms; room = still.eye?.room ?? null;
   // before the scene is drawn: the canvas is smaller beside the list
   showList(rows);
   const lightKey = JSON.stringify(light);
@@ -91,8 +94,8 @@ export const vizRooms = (): (VizRoom & { here: boolean })[] => rooms.map((r) => 
 /** Another начин на показване; the групи and „Ден | Вечер“ stay. */
 export function setVizLook(look: Look): void { app.viz = withLook(app.S, app.viz, look); savePref(); drawViz(); updateUI(); }
 export function setVizTime(time: VizState['time']): void { app.viz = { ...app.viz, time }; drawViz(); updateUI(); }
-/** What shines now, and that it is only roughly so. */
-export const vizNote = (): string => `${light ? lampsNote(light.lamps) + '. ' : ''}Светлината е ориентировъчна.`;
+/** What shines now, and that it is only roughly so; in „Рендер“ whatever shines lights too. */
+export const vizNote = (): string => `${light ? lampsNote(render?.samples ? light.lamps.map((l) => ({ ...l, lights: l.lit })) : light.lamps) + '. ' : ''}Светлината е ориентировъчна.`;
 function showNote(): void { const n = document.getElementById('vizNote'); if (n && n.textContent !== vizNote()) n.textContent = vizNote(); }
 /** Another Project is shown: the view opens anew in it, now or when it is next shown. */
 export function openInViz(now: boolean): void { unfitted = true; if (now) drawViz(); }
@@ -100,6 +103,33 @@ export function openInViz(now: boolean): void { unfitted = true; if (now) drawVi
 export function fitViz(): void { app.viz = { ...app.viz, eye: null }; drawViz(); viz?.fit(); updateUI(); }
 export function orbitViz(dAz: number, dPol: number): void { viz?.orbit(dAz, dPol); }
 export function zoomViz(f: number): void { viz?.zoom(f); }
+
+/** „Рендер“ on, or off, back to the live view. */
+export async function toggleRender(): Promise<void> {
+  if (!viz) return;
+  if (render) { stopRender(); return; }
+  render = { samples: 0, of: 1, seconds: 0 }; showRender();
+  try { await viz.render(); } catch { render = null; showRender(); toast('Рендерът не се зареди: няма връзка със сървъра'); }
+}
+function stopRender(): void { if (!render) return; render = null; viz?.stopRender(); showRender(); }
+function rendered(progress: RenderProgress | null): void {
+  // over already, when it was stopped meanwhile
+  if (!render) return;
+  render = progress; showRender();
+  if (!progress) toast('Рендерът не е наличен на това устройство. Изгледът на живо остава.', undefined, 5000);
+}
+/** The buttons and the progress of „Рендер“. */
+export function showRender(): void {
+  const shown = app.viewMode === 'viz', done = !!render && render.samples >= render.of, start = $('btnRender'), info = $('renderInfo'), save = $<HTMLButtonElement>('btnPicture');
+  start.hidden = !shown || isEmptyProject(app.S); start.textContent = !render ? 'Рендер' : done ? 'Към изгледа на живо' : 'Спри';
+  start.title = render ? 'Връща изгледа на живо' : 'Изчислява погледа с raytracing: истински отражения и меки сенки';
+  info.hidden = !shown || !render;
+  if (render) info.textContent = !render.samples ? 'Подготвя се…' : done ? `Готово за ${Math.round(render.seconds)} s` : `${Math.floor(render.samples / render.of * 100)} % · ${Math.round(render.seconds)} s`;
+  info.style.setProperty('--done', `${render ? render.samples / render.of * 100 : 0}%`);
+  save.hidden = !shown; save.textContent = render ? 'Запази' : 'Запази като картинка'; save.disabled = !!render && !render.samples;
+  save.title = render ? 'Сваля рендера като PNG, и преди да е готов' : 'Сваля погледа като PNG с двойна резолюция';
+  showNote();
+}
 
 /** Saves what the view shows now as a PNG named after the Project; false when it cannot be made. */
 export async function saveVizPicture(): Promise<boolean> {
