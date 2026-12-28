@@ -18,6 +18,7 @@ import { readColors } from './theme.ts';
 import { buildRail, fitAll, initUI, rebuild, setView, toast, updateUI } from './ui.ts';
 import { initPointer } from './pointer.ts';
 import { initLayout } from './layout.ts';
+import { initSideWidth } from './sideWidth.ts';
 import { initWhich } from './which.ts';
 import { $ } from './util.ts';
 import { draw2D, init2D, planEl } from './view2d.ts';
@@ -28,6 +29,7 @@ initPointer(() => { rebuild(); updateUI(); }, () => toast('Режим писал
 initWhich();
 // Телефонна подредба (§16 т. 8–10): before the rail is built, since on a phone it has no drawing tools
 initLayout(() => { buildRail(); renderSide(); setView(app.viewMode); requestAnimationFrame(() => { resize3D(); draw2D(); }); });
+initSideWidth(() => renderSide());
 init2D();
 initPanel();
 initGuide();
