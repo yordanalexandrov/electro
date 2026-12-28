@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyProject, type Device, type Module, type Project } from './index.ts';
 import { groupColour } from './lighting.ts';
 import { inPoly } from './util.ts';
-import { describeScene, freshViz, LAMP_LIMIT, lampsNote, lookOf, opening, pressed, pressedAll, type Block, type Press, type VizScene, type VizState, withLook } from './visualization.ts';
+import { describeScene, freshViz, LAMP_LIMIT, lampsNote, lookOf, opening, pressed, pressedAll, standing, type Block, type Press, type VizScene, type VizState, withLook } from './visualization.ts';
 
 /** A wall W1 of 4 m along y = 0, 20 cm thick, in a flat 2,6 m high. */
 function flat(): Project {
@@ -159,6 +159,16 @@ describe('Визуализация: инсталацията и таваните
     expect(plate()).toEqual({ key: [-4, 0], up: [], beside: ['device'] });
   });
 
+  it('shows a LAN розетка with one square port, and a гнездо with two round holes', () => {
+    const P = flat(), dark = (m: Module) => { P.devices = [frame([m])]; return scene(P).blocks.filter((b) => b.finish === 'dark'); };
+    const port = dark({ kind: 'lan', size: 1 });
+    expect(port.every((b) => !b.round && Math.abs(b.x - 2) < 0.001 && b.y > 0.1)).toBe(true);
+    // the port of RJ45 is about 12 mm wide, and under it is the slot for the catch of the plug
+    expect(port.map((b) => Math.round(b.w * 1000))).toEqual([12, 6]);
+    expect(port[1]!.z1).toBeCloseTo(port[0]!.z0);
+    expect(dark(socket).map((b) => b.round)).toEqual(['d', 'd']);
+  });
+
   it('puts a Рамка behind an Обшивка on the face of it', () => {
     const P = flat();
     P.linings.push({ id: 'l', name: 'О1', wallId: 'W1', side: 1, t1: 0, t2: 1, depth: 0.05, insulation: false });
@@ -301,15 +311,26 @@ describe('Визуализация: Клавиши и лампи', () => {
     const P = row(...Array.from({ length: 10 }, () => 10));
     expect(ids(P, freshViz('model'))).toHaveLength(8);
   });
-  it('computes „Рендер“ with the light of every лампа that shines, over the limit too, from its bulb', () => {
+  it('tells „Рендер“, which has no limit, every лампа that shines', () => {
     const P = row(5, 10, 0, 10, 10), state: VizState = { ...freshViz('inside'), limit: 3 }, s = describeScene(P, state);
     expect(s.lamps.filter((l) => l.lights)).toHaveLength(3);
-    expect(s.sources).toEqual([5, 10, 10, 10, 10].map((watts, i) => ({ x: i + 1, y: 1, z: s.lamps[0]!.z, watts, colour: null })));
-    expect(describeScene(P, { ...state, off: ['hol'] }).sources).toEqual([]);
+    expect(s.lamps.filter((l) => l.lit).map((l) => l.watts)).toEqual([5, 10, 10, 10, 10]);
+    expect(shining(P, { ...state, off: ['hol'] })).toEqual([]);
   });
   it('says how many лампи shine', () => {
     const says = (n: number, off: string[] = []) => lampsNote(describeScene(row(...Array.from({ length: n }, () => 10)), { ...freshViz('model'), off }).lamps);
     expect([says(1), says(2), says(9), says(2, ['hol']), says(0)]).toEqual(['Свети 1 лампа', 'Светят 2 лампи', 'Светят 9 лампи: 8 осветяват, 1 е само крушка', 'Не свети нито една лампа', 'В Проекта няма лампи']);
+  });
+
+  it('stands where the floor is double clicked, with the групи as they were before the first of the two presses', () => {
+    const P = lit(), before: VizState = { ...freshViz('model'), off: ['masa'] }, first = pressed(P, before, { lamp: 'Л1' }).state;
+    expect(first.off).toEqual(['masa', 'hol']);
+    expect(standing(first, { x: 1, y: 2 }, before)).toEqual({ ...before, eye: { x: 1, y: 2 } });
+    // the first one pressed nothing: what was switched off by then stays so
+    expect(standing(first, { x: 1, y: 2 }, null)?.off).toEqual(['masa', 'hol']);
+  });
+  it('does not stand on the floor of „Нощна схема“: the two presses there are two presses', () => {
+    expect(standing(freshViz('scheme'), { x: 1, y: 2 }, null)).toBeNull();
   });
 
   it('is as strong as the мощност of the лампа, and as one of 10 W when it is 0', () => {
@@ -358,12 +379,9 @@ describe('Визуализация: „Нощна схема“', () => {
     expect(s.blocks.some((b) => b.of === 'lamp')).toBe(false);
   });
 
-  it('computes „Рендер“ with the light from under the edge of the cut walls, in the colour of the група, while the bulbs stay', () => {
-    const P = lit(), s = night(P, { off: ['masa'], limit: 1 }), hol = groupColour(P.groups[0]!);
-    expect(s.sources.map((l) => [l.x, l.colour])).toEqual([[0.5, hol], [1.5, hol]]);
-    // moved up to 9 cm for its soft shadow, it is still under the 1,15 m of the walls
-    for (const l of s.sources) { expect(l.z).toBeLessThan(1.06); expect(l.z).toBeGreaterThan(0.95); }
-    expect(s.lamps[0]!.z).toBeCloseTo(2.22);
+  it('lights from the bulbs, where they hang over the cut walls, in the colour of the група', () => {
+    const P = lit(), s = night(P, { off: ['masa'] }), hol = groupColour(P.groups[0]!);
+    expect(s.lamps.filter((l) => l.lit).map((l) => [l.x, Math.round(l.z * 100), l.colour])).toEqual([[0.5, 222, hol], [1.5, 222, hol]]);
   });
 
   it('is never in the day, and the choice „Ден | Вечер“ is kept for the other look', () => {

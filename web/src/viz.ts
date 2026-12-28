@@ -1,11 +1,11 @@
 // „Визуализация“ on the page (spec #161). Its scene is a package of its own (viz/) with a newer three.js, loaded when
 // the view is first opened; here it is given the description of the Project to draw.
-import { describeLight, describeScene, LAMP_LIMIT, lampsNote, opening, pressed, pressedAll, withLook, type Look, type Pressed, type VizLight, type VizRoom, type VizRow, type VizState } from '@electro/shared/visualization.ts';
+import { describeLight, describeScene, LAMP_LIMIT, lampsNote, opening, pressed, pressedAll, standing, withLook, type Look, type Press, type Pressed, type VizLight, type VizRoom, type VizRow, type VizState } from '@electro/shared/visualization.ts';
 import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { RenderProgress, Viz } from '@electro/viz';
 import { savePref } from './model.ts';
 import { app, zone } from './state.ts';
-import { toast, updateUI } from './ui.ts';
+import { hideToast, toast, updateUI } from './ui.ts';
 import { $, downloadFile, esc, pictureFileName, swatch } from './util.ts';
 
 let viz: Viz | null = null;
@@ -15,6 +15,10 @@ let drawn = '', lightDrawn = '';
 let light: VizLight | null = null;
 /** the Стаи to go to, and the one it is looked from */
 let rooms: readonly VizRoom[] = [], room: string | null = null;
+/** it is looked from inside; the place asked for may be in a Стая that is gone */
+let inside = false;
+/** the state before the last press in the scene */
+let beforePress: VizState | null = null;
 /** how far „Рендер“ is, while it is on */
 let render: RenderProgress | null = null;
 /** another Project came since the view opened: it is to take the flat in, and to go where its начин на показване opens */
@@ -31,7 +35,7 @@ async function load(): Promise<string | null> {
   if (viz) return null;
   let createViz;
   try { ({ createViz } = await import('@electro/viz')); } catch { return '„Визуализация“ не се зареди: няма връзка със сървъра'; }
-  try { viz = createViz($('stage'), $('labels'), app.phone, { press: (what) => press(pressed(app.S, app.viz, what)), stand: (x, y) => standViz({ x, y }), look: lookFrom, zone, render: rendered }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
+  try { viz = createViz($('stage'), $('labels'), app.phone, { press: pressInScene, stand, look: lookFrom, zone, render: rendered }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
   return null;
 }
 
@@ -44,15 +48,16 @@ export function drawViz(): void {
   if (isEmptyProject(app.S)) stopRender();
   if (unfitted) app.viz.eye = opening(app.S, app.viz.look);
   app.viz.limit = app.phone ? LAMP_LIMIT.phone : LAMP_LIMIT.computer;
-  const { time, lamps, most, sources, arcs, rows, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
-  light = { time, lamps, most, sources, arcs, rows }; rooms = still.rooms; room = still.eye?.room ?? null;
+  const { time, lamps, most, arcs, rows, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
+  light = { time, lamps, most, arcs, rows }; rooms = still.rooms; room = still.eye?.room ?? null; inside = !!still.eye;
   // before the scene is drawn: the canvas is smaller beside the list
   showList(rows);
   const lightKey = JSON.stringify(light);
   if (key !== drawn) viz.show({ ...still, ...light }); else if (lightKey !== lightDrawn) viz.light(light);
   drawn = key; lightDrawn = lightKey;
   showNote();
-  if (unfitted) { unfitted = false; viz.fit(); }
+  // who was inside in the Project before looks the way they did there
+  if (unfitted) { unfitted = false; viz.fit(); viz.face(); }
 }
 const STATES: Record<VizRow['state'], string> = { on: 'включена', off: 'изключена', dead: 'не светва' };
 /** what the list was made of: a press only turns its rows on and off, so that the one pressed keeps the focus */
@@ -84,11 +89,19 @@ function lookFrom(from: NonNullable<VizState['from']>): void {
 }
 /** Goes on with the state after a press, and tells what it did. Nothing of it is in the Project. */
 function press(p: Pressed): void { app.viz = p.state; drawViz(); toast(p.message, undefined, Math.max(1800, p.message.length * 60)); }
+function pressInScene(what: Press): void { beforePress = app.viz; press(pressed(app.S, app.viz, what)); }
+/** A double click on the floor; its first press, when it was one, is taken back with its message. False where nobody stands. */
+function stand(x: number, y: number, pressedToo: boolean): boolean {
+  const next = standing(app.viz, { x, y }, pressedToo ? beforePress : null); if (!next) return false;
+  app.viz = next; if (pressedToo) hideToast(); drawViz(); updateUI(); return true;
+}
 export function pressAllViz(on: boolean): void { press(pressedAll(app.S, app.viz, on)); }
-/** Stands at a place of the plan and looks from there; without one, goes back outside. */
-export function standViz(eye: VizState['eye']): void { if (eye && app.viz.look === 'scheme') return; app.viz = { ...app.viz, eye }; drawViz(); updateUI(); }
+/** Goes in a Стая or, without one, back outside. */
+function standIn(eye: { room: string } | null): void { app.viz = { ...app.viz, eye }; drawViz(); updateUI(); }
+export function leaveViz(): void { standIn(null); }
+export const insideViz = (): boolean => inside;
 /** Goes to a Стая and looks over it, also when it is in it already and looks elsewhere. */
-export function standInRoom(id: string): void { standViz({ room: id }); viz?.face(); }
+export function standInRoom(id: string): void { standIn({ room: id }); viz?.face(); }
 /** The Стаи to go to, with the one it is looked from. */
 export const vizRooms = (): (VizRoom & { here: boolean })[] => rooms.map((r) => ({ ...r, here: r.id === room }));
 /** Another начин на показване; the групи and „Ден | Вечер“ stay. */
@@ -126,7 +139,7 @@ export function showRender(): void {
   info.hidden = !shown || !render;
   if (render) info.textContent = !render.samples ? 'Подготвя се…' : done ? `Готово за ${Math.round(render.seconds)} s` : `${Math.floor(render.samples / render.of * 100)} % · ${Math.round(render.seconds)} s`;
   info.style.setProperty('--done', `${render ? render.samples / render.of * 100 : 0}%`);
-  save.hidden = !shown; save.textContent = render ? 'Запази' : 'Запази като картинка'; save.disabled = !!render && !render.samples;
+  save.hidden = !shown || isEmptyProject(app.S); save.textContent = render ? 'Запази' : 'Запази като картинка'; save.disabled = !!render && !render.samples;
   save.title = render ? 'Сваля рендера като PNG, и преди да е готов' : 'Сваля погледа като PNG с двойна резолюция';
   showNote();
 }

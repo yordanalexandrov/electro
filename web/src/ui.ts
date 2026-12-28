@@ -23,8 +23,8 @@ import { commandBarShown, commandsFor, type Command } from './input.ts';
 import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
-import { LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { drawViz, fitViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showRender, showViz, standInRoom, standViz, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
+import { drawnRooms, LOOKS, lookOf } from '@electro/shared/visualization.ts';
+import { drawViz, fitViz, insideViz, leaveViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showRender, showViz, standInRoom, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -82,10 +82,10 @@ export function updateUI(): void {
   split.classList.toggle('on', splitOn()); split.setAttribute('aria-pressed', String(splitOn())); split.disabled = !T3.ok; split.hidden = app.phone;
   const viz = showsViz(); $('vmV').classList.toggle('on', viz); $('vmV').setAttribute('aria-pressed', String(viz));
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
-  $('btnTop').hidden = !shows3() && !(viz && app.viz.eye); $('btnTop').title = viz ? 'Поглед отвън (Shift+F)' : 'Поглед отгоре (Shift+F)'; $('btnXray').hidden = !shows3();
+  $('btnTop').hidden = !shows3() && !(viz && insideViz()); $('btnTop').title = viz ? 'Поглед отвън (Shift+F)' : 'Поглед отгоре (Shift+F)'; $('btnXray').hidden = !shows3();
   // what is of the drawing is not in „Визуализация“
   for (const id of ['btnLbl', 'btnBelts', 'btnZones']) $(id).hidden = viz;
-  showRender();
+  showRender(); $('btnPng').hidden = viz && isEmptyProject(app.S);
   $<HTMLButtonElement>('btnUndo').disabled = !undoStack.length; $<HTMLButtonElement>('btnRedo').disabled = !redoStack.length;
   // an Изтрит Проект is only read (§4.4 т. 3–4): what would change it is off, what only looks stays
   const ro = app.readOnly;
@@ -238,8 +238,8 @@ function renderHud(): void {
 function setHint(): void {
   if (showsViz()) {
     $('coords').textContent = '';
-    $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата. ' + (app.viz.eye ? 'Влачене оглежда, двоен клик на пода мести, колелце приближава. „Отгоре“ връща погледа отвън.'
-      : (app.viz.look === 'scheme' ? '' : 'Двоен клик на пода влиза вътре. ') + 'Влачене върти, десен бутон мести, колелце приближава.');
+    $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата. ' + (insideViz() ? 'Влачене оглежда, двоен клик на пода мести, колелце приближава. „Отгоре“ връща погледа отвън.'
+      : (app.viz.look === 'scheme' || !drawnRooms(app.S).length ? '' : 'Двоен клик на пода влиза вътре. ') + 'Влачене върти, десен бутон мести, колелце приближава.');
     return;
   }
   const is3 = app.viewMode === '3d', isE = app.viewMode === 'elev', draft = app.draft;
@@ -283,6 +283,8 @@ export function toast(msg: string, undo?: () => void, ms = undo ? 5000 : 1800): 
   }
   t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), ms);
 }
+/** Hides the message at once: what it tells was taken back. */
+export function hideToast(): void { clearTimeout(toastT); $('toast').classList.remove('show', 'act'); }
 
 // view switching
 let fitted2 = false;
@@ -418,7 +420,7 @@ export function focusSel(): void {
 
 export function zoomBtn(f: number): void { if (showsViz()) zoomViz(f); else if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
 export function fitBtn(top: boolean): void {
-  if (showsViz()) { if (top && app.viz.eye) standViz(null); else fitViz(); return; }
+  if (showsViz()) { if (top && insideViz()) leaveViz(); else fitViz(); return; }
   if (T3.ok && (app.viewMode === '3d' || (top && shows3()))) { fit3D(top); return; }
   fitSheet();
 }
@@ -468,8 +470,13 @@ function bindKeyboard(): void {
     if (e.key === 'Shift' && !app.shiftDown) { app.shiftDown = true; render(); }
     if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (showsViz()) return; if (app.draft) cancelDraft(); else { app.sel = null; app.litKey = null; commit(); } return; }
     if (inField || $('modal').classList.contains('show')) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      // in „Визуализация“ who presses them wants a лампа back, not the last change of the drawing
+      if (showsViz()) toast('Тук „Отмени“ и „Повтори“ са само с бутоните горе: те връщат промени в Проекта', undefined, 3500);
+      else if (e.key.toLowerCase() === 'y' || e.shiftKey) redo(); else undo();
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // in „Визуализация“ the keys only look and change the view: none of the tools, nor Delete
     if (showsViz()) { vizKey(e); return; }

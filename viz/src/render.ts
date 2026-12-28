@@ -6,7 +6,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DenoiseMaterial, GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { inPoly } from '@electro/shared/util.ts';
-import { CUT, SOFT, type VizScene } from '@electro/shared/visualization.ts';
+import { CUT, type VizScene } from '@electro/shared/visualization.ts';
 
 /** What is rendered: the scene as it is drawn live, without its lights and what is not seen. */
 export interface Subject {
@@ -53,6 +53,8 @@ const THROUGH = 30;
 const BEYOND = 0.45;
 /** What is not seen is this far, m, from what is. */
 const CLEAR = 0.005;
+/** How far from its middle the light of a лампа may come, m: from one point its shadows would be hard. */
+const SOFT = 0.09;
 /** The sun is seen this wide, as a part of its distance: more than it is, for its shadows to be soft too. */
 const SUN_WIDTH = 0.012;
 /**
@@ -72,7 +74,7 @@ const LIGHT: Record<VizScene['time'], Record<'outside' | 'inside', { sky: string
  * stops only the light of the лампи: what they do not light though it is not drawn.
  */
 const CHANGES: [string, string][] = [
-  ['float lightsDenom;', 'float lightsDenom; float skyShare;'],
+  ['float lightsDenom;', 'float lightsDenom; float skyShare; bool overWall = false;'],
   ['float( lights.count + 1u );', 'max( 1.0, 2.0 * float( lights.count ) ); skyShare = lights.count == 0u ? 1.0 : 0.5;'],
   ['envPdf /= lightsDenom;', 'envPdf *= skyShare;'],
   ['LightRecord randomLightSample(', `float lightThere( Light light, vec3 p, float rest ) {
@@ -94,7 +96,9 @@ const CHANGES: [string, string][] = [
   ['randomAreaLightSample( light, rayOrigin, ruv.yz );\n\n\t\t}\n', 'randomAreaLightSample( light, rayOrigin, ruv.yz );\n\n\t\t}\n\t\tresult.pdf *= there * float( lightCount ) / all.y;\n'],
   // the same choice for a прозорец that is met by chance
   ['lightRec.pdf / lightsDenom );', 'lightRec.pdf / lightsDenom * lightThere( readLightInfo( lights.tex, i ), ray.origin, 0.0 ) * float( lights.count ) / lightsThere( lights.tex, lights.count, ray.origin ).y );'],
-  ['if ( material.matte && state.firstRay )', 'if ( false )'],
+  // nor does it go over the walls once it fell on something: a ray after its first bounce brings none of it from behind them
+  ['if ( material.matte && state.firstRay )', 'if ( material.matte && ! state.transmissiveRay ) overWall = true;\n\t\t\t\t\t\tif ( false )'],
+  ['rayOrigin, rand3( 6 ) );', 'rayOrigin, rand3( 6 ) ); if ( overWall && lightRec.type != DIR_LIGHT_TYPE ) lightRec.pdf = 0.0;'],
   ['material.side != 0.0 && surfaceHit.side != material.side', 'material.matte || material.side != 0.0 && surfaceHit.side != material.side'],
   ['if ( ! material.castShadow && isShadowRay ) {', `if ( material.matte && rayDist > 1e9 ) { i -= sign( transmissiveTraversals ); transmissiveTraversals -= sign( transmissiveTraversals ); continue; }
     if ( ! material.castShadow && isShadowRay ) {`],
@@ -172,7 +176,7 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
     sky.topColor.set(t.sky).multiplyScalar(t.power); sky.bottomColor.set(t.under).multiplyScalar(t.power); sky.update();
     traced.background = background.clone();
 
-    lights = scene.sources.map((s) => {
+    lights = scene.lamps.filter((l) => l.lit).map((s) => {
       const light = new THREE.PointLight(lampLight(s.colour), s.watts * lamp.power * t.lamps, lamp.reach);
       return { light, at: new THREE.Vector3(s.x, s.z, s.y), soft: SOFT };
     });

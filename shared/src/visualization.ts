@@ -42,7 +42,8 @@ export function opening(P: Project, look: Look): VizState['eye'] {
 }
 /** Another начин на показване. The light and the групи stay; who is inside stays there in „Отвътре“, and goes out for the others. */
 export const withLook = (P: Project, state: VizState, look: Look): VizState => ({ ...state, look, eye: (look === 'inside' && state.eye) || opening(P, look) });
-const drawnRooms = (P: Project): Room[] => P.layout.rooms.filter((r) => r.pts.length > 2);
+/** The Стаи that have a floor. */
+export const drawnRooms = (P: Project): Room[] => P.layout.rooms.filter((r) => r.pts.length > 2);
 
 /** What something is seen to be made of; how each looks is up to the scene. */
 export type Finish = 'white' | 'frame' | 'glass' | 'furniture' | 'floor' | 'parquet' | 'tiles' | 'plate' | 'recess' | 'dark'
@@ -60,17 +61,13 @@ export interface Lamp {
   id: string; x: number; y: number; z: number; r: number;
   /** its група is on */
   lit: boolean;
-  /** it lights what is around it; one that is `lit` and does not is over the limit, and only its bulb shines */
+  /** it lights what is around it; one that is `lit` and does not is over the limit, and only its bulb shines. In „Рендер“ there is no limit */
   lights: boolean;
   /** how strong it is, W */
   watts: number;
   /** the colour of its light: that of its група in „Нощна схема“, null for the ordinary warm white */
   colour: string | null;
 }
-/** Where light comes from in „Рендер“, how strong it is, W, and its colour, as those of a `Lamp`. */
-export interface Source { x: number; y: number; z: number; watts: number; colour: string | null }
-/** How far from its middle the light of a лампа may come in „Рендер“, m: from one point its shadows would be hard. */
-export const SOFT = 0.09;
 /** A Клавиш as it is seen: the id of its Рамка, which of its Модули it is in and which Клавиш of the ключ it is, from 0. */
 export interface VizKey extends Block { device: string; module: number; key: number }
 /** A floor: its outline in the plan and its height, 0 in a Стая and a little under it below a врата, where a Стая may be drawn over it. */
@@ -108,8 +105,6 @@ export interface VizLight {
   lamps: Lamp[];
   /** how many of the lamps can light at once, whichever are on */
   most: number;
-  /** the light of every лампа that shines, for „Рендер“: there is no limit there */
-  sources: Source[];
   /** only in „Нощна схема“ */
   arcs: Arc[];
   /** the list of „Нощна схема“, empty in the others */
@@ -140,8 +135,6 @@ const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
 const UNDER = 0.003;
 /** „Нощна схема“ has its walls cut at this height, m, to be looked into from the side. */
 export const CUT = 1.15;
-/** In „Рендер“ the light of the лампи comes from this height, m, under the cut, not to go over the walls. */
-const UNDER_CUT = CUT - SOFT - 0.02;
 /** The мощност taken for a лампа with none, W. */
 const LAMP_WATTS = 10;
 
@@ -214,8 +207,7 @@ export function describeLight(P: Project, state: VizState): VizLight {
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
   for (const l of lamps.filter((l) => l.lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
-  const sources = lamps.filter((l) => l.lit).map(({ x, y, z, watts, colour }): Source => ({ x, y, z: scheme ? Math.min(z, UNDER_CUT) : z, watts, colour }));
-  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), sources, arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? rows(P, on) : [] };
+  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? rows(P, on) : [] };
 }
 /** From every Клавиш to every лампа of its група. */
 function arcs(P: Project, lamps: readonly Lamp[], on: ReadonlySet<string>): Arc[] {
@@ -275,6 +267,11 @@ function switched(P: Project, state: VizState, g: LightingGroup): Pressed {
   const verb = outlets.length === 1 ? (on ? 'включен е Извод' : 'изключен е Извод') : (on ? 'включени са Изводи' : 'изключени са Изводи');
   return { state: next, message: `${name}: ${verb} ${fed}. В групата няма лампи.` };
 }
+/**
+ * A double press on the floor: who looks stands there. Its first press may have switched a лампа nearby, and `before` is
+ * the state before it, for the групи to be as they were. Null in „Нощна схема“, where nobody stands.
+ */
+export const standing = (state: VizState, eye: XY, before: VizState | null): VizState | null => (state.look === 'scheme' ? null : { ...state, eye, off: (before ?? state).off });
 /** „Включи всички“ and „Изгаси всички“. */
 export function pressedAll(P: Project, state: VizState, on: boolean): Pressed {
   if (!P.groups.some((g) => groupKeys(P, g.id).length)) return { state, message: 'Няма Осветителна група с Клавиш, затова нищо не светва' };
@@ -364,7 +361,7 @@ function deviceBlocks(P: Project, d: Device): Block[] {
       const long = PLATE + (d.slots - 1) * PITCH, [w, h] = d.orient === 'v' ? [PLATE, long] : [long, PLATE];
       return [part('plate', { w, h, from: 0, to: 0.008 }), ...modulePlaces(d).flatMap(({ m, u, v, w, h }) => [
         // the line around a Модул and between its Клавиши
-        part('recess', { u, v, w: w + 0.002, h: h + 0.002, from: 0.008, to: 0.009 }), ...(m.kind === 'socket' ? socketParts(u, v, w, h).map(([finish, p]) => part(finish, p)) : []),
+        part('recess', { u, v, w: w + 0.002, h: h + 0.002, from: 0.008, to: 0.009 }), ...(m.kind === 'switch' ? [] : (m.kind === 'lan' ? lanParts : socketParts)(u, v, w, h)).map(([finish, p]) => part(finish, p)),
       ])];
     }
     default: return [];
@@ -374,6 +371,11 @@ function deviceBlocks(P: Project, d: Device): Block[] {
 const socketParts = (u: number, v: number, w: number, h: number): [Finish, Part][] => [
   ['plate', { u, v, w, h, from: 0.009, to: 0.012 }], ['recess', { u, v, w: 0.04, h: 0.04, from: 0.012, to: 0.0125, round: true }],
   ...[-0.0095, 0.0095].map((x): [Finish, Part] => ['dark', { u: u + x, v, w: 0.005, h: 0.005, from: 0.0125, to: 0.013, round: true }]),
+];
+/** A LAN розетка: its face, and the port of RJ45 in it, with the slot under it for the catch of the plug. */
+const lanParts = (u: number, v: number, w: number, h: number): [Finish, Part][] => [
+  ['plate', { u, v, w, h, from: 0.009, to: 0.012 }], ['recess', { u, v, w: 0.02, h: 0.02, from: 0.012, to: 0.0125 }],
+  ['dark', { u, v: v + 0.0015, w: 0.012, h: 0.009, from: 0.0125, to: 0.013 }], ['dark', { u, v: v - 0.0045, w: 0.006, h: 0.003, from: 0.0125, to: 0.013 }],
 ];
 /** Where the Модули of a Рамка are in it and how big: from the left, or from the top of a вертикална one. */
 function modulePlaces(d: Frame) {

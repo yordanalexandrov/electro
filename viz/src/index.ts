@@ -8,9 +8,9 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { Arc, Block, Eye, Finish, Floor, Lamp, Press, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
-import { onDoubleTap } from './doubleTap.ts';
 import { lookInside } from './inside.ts';
 import type { Render, RenderProgress, Subject } from './render.ts';
+import { onTap } from './taps.ts';
 import { parquet, tiles } from './textures.ts';
 
 export type { RenderProgress };
@@ -46,8 +46,11 @@ export interface Viz {
 export interface VizEvents {
   /** A Клавиш or a лампа was pressed: a click or a tap with no drag, on it or by it. */
   press(what: Press): void;
-  /** A double click or a double tap on the floor, at this place in the plan. */
-  stand(x: number, y: number): void;
+  /**
+   * A double click or a double tap on the floor, at this place in the plan. `pressed` tells that its first press was a
+   * `press` too: it is to be taken back. False when nobody stands there: then the second one is a press like any other.
+   */
+  stand(x: number, y: number, pressed: boolean): boolean;
   /** What is looked at, before every frame: the eye inside the flat, else the middle of the view. In the plan, z up. */
   look(from: NonNullable<VizState['from']>): void;
   /** How near a press has to be, and how far it goes before it is a drag, px: by the mouse, the pen or the finger. */
@@ -365,21 +368,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     // one behind a wall is not pressed through it
     return near.find(({ m, at }) => met(at.x, at.y)?.object === m)?.m.userData.press ?? null;
   }
-  /** the pointer that may still be a press: where it went down; null once it is a drag or there is another finger */
-  let down: { id: number; x: number; y: number } | null = null;
-  const pointers = new Set<number>();
-  el.addEventListener('pointerdown', (e) => { pointers.add(e.pointerId); down = pointers.size === 1 && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; });
-  el.addEventListener('pointermove', (e) => {
-    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > on.zone().move) down = null;
-    // the hand shows what can be pressed
-    if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = pressAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : '';
-  });
-  el.addEventListener('pointerup', (e) => {
-    const was = down; pointers.delete(e.pointerId); down = null;
-    const what = was?.id === e.pointerId ? pressAt(e.clientX, e.clientY, on.zone().grab) : null;
-    if (what) on.press(what);
-  });
-  el.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; });
+  // the hand shows what can be pressed
+  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = pressAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : ''; });
 
   /** Turns the head to where the place it is looked from faces, or leaves it as it is when that is any way. */
   function face(): void { if (eye) { const to = eye.towards; inside.enter(to && { right: to.x - eye.x, back: to.y - eye.y }); camera.fov = inside.fov(camera.aspect); camera.updateProjectionMatrix(); } }
@@ -401,11 +391,22 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     }
     camera.updateProjectionMatrix(); invalidate();
   }
-  onDoubleTap(el, () => on.zone(), (x, y) => {
+  /**
+   * The place in the plan of the floor at a point of the page, for a double tap; null when there is something else. Right by a
+   * лампа it was meant for it; farther the floor counts, though a single tap reaches the лампа: on a phone there is hardly any
+   * floor out of reach of every лампа.
+   */
+  function floorAt(x: number, y: number): { x: number; y: number } | null {
     const r = el.getBoundingClientRect(), hit = met((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2);
-    // right by a лампа it was meant for it; farther the floor counts, though both clicks reach the лампа: on, off, as it was.
-    // On a phone there is hardly any floor out of reach of every лампа
-    if (hit?.object.parent === floors && !pressAt(x, y, on.zone().move)) on.stand(hit.point.x, hit.point.z);
+    return hit?.object.parent === floors && !pressAt(x, y, on.zone().move) ? { x: hit.point.x, y: hit.point.z } : null;
+  }
+  /** whether the last tap pressed something */
+  let didPress = false;
+  onTap(el, () => on.zone(), (x, y, second) => {
+    const floor = second ? floorAt(x, y) : null;
+    if (floor && on.stand(floor.x, floor.y, didPress)) return;
+    const what = pressAt(x, y, on.zone().grab); didPress = !!what;
+    if (what) on.press(what);
   });
   /** Puts the camera at `off` from the middle of the view; inside, the one it goes back to. */
   function place(off: THREE.Vector3): void { if (eye) { outside.position.copy(outside.target).add(off); return; } camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
