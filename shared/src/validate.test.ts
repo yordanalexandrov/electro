@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkById, emptyProject as newProject, readProject, sampleProject, type Breaker, type Device, type Project } from './index.ts';
+import { bomConsumers } from './bom.ts';
+import { consumers, deviceCircuits } from './circuits.ts';
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkMarks, checkReport, setWarningOff, validate } from './validate.ts';
 
@@ -10,6 +12,12 @@ function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 's
   if (type === 'light') return { ...at, type, power: 15, ip: 'IP20', group: null };
   if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
+}
+/** `d` in the Осветителна група `group`: a lamp or a Извод, or a Рамка with every Клавиш in it. */
+function inGroup(d: Device, group: string): Device {
+  if (d.type === 'frame') for (const m of d.modules) if (m.kind === 'switch') for (const k of m.keys) k.group = group;
+  if (d.type === 'light' || d.type === 'outlet') d.group = group;
+  return d;
 }
 /** An Апарат of `kind` in the Табло `panelId`; B16, or 40 A for a главен прекъсвач and a ДТЗ 30 mA тип A. */
 const breaker = (id: string, kind: Breaker['kind'], parentId: string | null, panelId = 't') =>
@@ -219,6 +227,66 @@ describe('Проверки', () => {
     P.devices.push(dev('t', 'panel', 'Т1'), dev('k', 'frame', 'К1'), dev('s', 'frame', 'Кл1'));
     link(P, 'c1', 'k', 's');
     expect(found(P)).toContain('Л14 c1');
+  });
+
+  describe('Л14 with an Осветителна група', () => {
+    /**
+     * A Табло `t`; the ключове `s1` (its Клавиш switches g1) and `s2` (g2); the контакти `k` and `k2`; the lamps `l1` and `l2` in g1,
+     * `l3` in g2, `l4` and `l5` in none; the Извод `i` in g1. The Cable `c1` goes from `a` to `b`.
+     */
+    function between(a: string, b: string): string[] {
+      const P = emptyProject();
+      P.groups.push({ id: 'g1', name: 'Хол', color: '' }, { id: 'g2', name: 'Баня', color: '' });
+      P.devices.push(
+        dev('t', 'panel', 'Т1'), dev('k', 'frame', 'К1'), dev('k2', 'frame', 'К2'),
+        inGroup(dev('s1', 'frame', 'Кл1', 'switch1'), 'g1'), inGroup(dev('s2', 'frame', 'Кл2', 'switch1'), 'g2'),
+        inGroup(dev('l1', 'light', 'Л1'), 'g1'), inGroup(dev('l2', 'light', 'Л2'), 'g1'), inGroup(dev('l3', 'light', 'Л3'), 'g2'),
+        dev('l4', 'light', 'Л4'), dev('l5', 'light', 'Л5'), inGroup(dev('i', 'outlet', 'И1'), 'g1'),
+      );
+      link(P, 'c1', a, b);
+      return found(P).filter((f) => f.startsWith('Л14'));
+    }
+
+    it.each([['s1', 'l1'], ['l1', 's1']])('is not for a Cable between a ключ and a lamp its Клавиш switches: %s–%s', (a, b) => {
+      expect(between(a, b)).toEqual([]);
+    });
+    it('is not for a Cable between two lamps of one група', () => {
+      expect(between('l1', 'l2')).toEqual([]);
+    });
+    it.each([
+      ['lamps of different групи', 'l1', 'l3'], ['lamps without a група', 'l4', 'l5'], ['a lamp with a група and one without', 'l1', 'l4'],
+      ['a ключ and a lamp of another група', 's1', 'l3'], ['a ключ and a lamp without a група', 's1', 'l4'],
+      ['two ключове', 's1', 's2'], ['two контакта', 'k', 'k2'], ['a контакт and a lamp', 'k', 'l1'], ['a lamp and a Извод of one група', 'l1', 'i'],
+    ])('is for a Cable between %s', (_, a, b) => {
+      expect(between(a, b)).toEqual(['Л14 c1']);
+    });
+    it('is not for a lamp of either Клавиш of a двуклавишен ключ', () => {
+      const P = emptyProject();
+      P.groups.push({ id: 'g1', name: 'Хол', color: '' }, { id: 'g2', name: 'Баня', color: '' });
+      const s = dev('s', 'frame', 'Кл1', 'switch1'), l = inGroup(dev('l', 'light', 'Л1'), 'g2');
+      if (s.type === 'frame') s.modules = [{ kind: 'switch', size: 1, keys: [{ group: 'g1' }, { group: 'g2' }] }];
+      P.devices.push(dev('t', 'panel', 'Т1'), s, l);
+      link(P, 'c1', 's', 'l');
+      expect(found(P).filter((f) => f.startsWith('Л14'))).toEqual([]);
+    });
+    it('explains both exceptions and the deeper конзола', () => {
+      const { why, fix } = checkById('Л14')!;
+      expect(why).toMatch(/ключ.*лампа/);
+      expect(why).toMatch(/лампи от една Осветителна група/);
+      expect(why + fix).toMatch(/по-дълбока конзола/);
+    });
+  });
+
+  it('feed a lamp through its ключ: it is on the Верига, in its load', () => {
+    const P = emptyProject();
+    P.groups.push({ id: 'g1', name: 'Хол', color: '' });
+    const s = inGroup(dev('s', 'frame', 'Кл1', 'switch1'), 'g1'), l = inGroup(dev('l', 'light', 'Л1'), 'g1');
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), s, l);
+    link(P, 'c1', 't', 'b'); link(P, 'c2', 'b', 's'); link(P, 'c3', 's', 'l');
+    expect(validate(P)).toEqual([]);
+    expect(deviceCircuits(P, l).value.map((c) => c.id)).toEqual(['V']);
+    expect(consumers(P, P.circuits[0]!).map((k) => [k.d.id, k.power])).toEqual([['l', 15]]);
+    expect(bomConsumers(P).map((r) => [r.name, r.power])).toEqual([['Лампа Л1', '15 W']]);
   });
 
   it('report unconnected devices, a box with a single cable and a panel without outgoing cables', () => {
