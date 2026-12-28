@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import type { Block, Finish, Floor, VizScene } from '@electro/shared/visualization.ts';
+import type { Block, Finish, Floor, Lamp, VizCeiling, VizScene } from '@electro/shared/visualization.ts';
 
 export interface Viz {
   /** its canvas, for the page to show and hide */
@@ -29,8 +29,13 @@ const MATERIALS: Record<Finish, () => THREE.Material> = {
   frame: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
   furniture: () => new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.85 }),
   floor: () => new THREE.MeshStandardMaterial({ color: '#cdae86', roughness: 0.8 }),
+  plate: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }),
+  recess: () => new THREE.MeshStandardMaterial({ color: '#b4b8be', roughness: 0.6 }),
+  dark: () => new THREE.MeshStandardMaterial({ color: '#3a3e45', roughness: 0.6 }),
   glass: () => new THREE.MeshStandardMaterial({ color: '#a9cbe0', roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false }),
 };
+/** The glass, and what is too small for the shadow map: around its shadow there would be a ring of light. */
+const NO_SHADOW: ReadonlySet<Block['of']> = new Set(['glass', 'lamp', 'device', 'key']);
 const BACKGROUND = '#eef0f3';
 /** The ground around the flat is this much under its floors, m, so that they do not flicker into each other. */
 const GROUND = 0.01;
@@ -55,22 +60,27 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   const scene = new THREE.Scene(); scene.background = new THREE.Color(BACKGROUND);
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 300);
   const materials = Object.fromEntries(Object.entries(MATERIALS).map(([k, make]) => [k, make()])) as Record<Finish, THREE.Material>;
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  /** what is drawn of the description: the glass apart, since it does not darken the corners behind it */
-  const solids = new THREE.Group(), glass = new THREE.Group(), floors = new THREE.Group();
+  const bulb = new THREE.MeshStandardMaterial({ color: '#fdf6e8', roughness: 0.4 });
+  const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20);
+  /** cylinders that fill the unit box, with the axis up and across it */
+  const round = { z: new THREE.CylinderGeometry(0.5, 0.5, 1, 32), d: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateX(Math.PI / 2) };
+  /** in the shadow map of what throws no shadow: with VSM whatever takes shadows is drawn there, `castShadow` or not */
+  const noShadow = new THREE.MeshDepthMaterial({ colorWrite: false, depthWrite: false });
+  /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
+  const solids = new THREE.Group(), apart = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.22 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -GROUND; ground.receiveShadow = true;
   // the sky, stronger from one side, so that two walls in the shade are told apart
   const sky = new THREE.HemisphereLight('#f5f8ff', '#e9e3da', 2.3), side = new THREE.DirectionalLight('#eaf1ff', 0.55); side.position.set(0.9, 0.5, 0.35);
   const sun = new THREE.DirectionalLight('#fff4e6', 2.3); sun.castShadow = true; sun.shadow.blurSamples = 25; sun.shadow.normalBias = 0.02; sun.shadow.bias = -0.0004;
-  scene.add(solids, glass, floors, ground, sky, side, sun, sun.target);
+  scene.add(solids, apart, floors, ceilings, ground, sky, side, sun, sun.target);
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
   const ao = new GTAOPass(scene, camera, 4, 4);
   ao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1, thickness: 0.6, scale: 1.1, samples: 24 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 12, rings: 3, samples: 24 });
   const renderAo = ao.render.bind(ao);
-  ao.render = (...args) => { glass.visible = false; renderAo(...args); glass.visible = true; };
+  ao.render = (...args) => { apart.visible = false; renderAo(...args); apart.visible = true; };
   composer.addPass(new RenderPass(scene, camera)); composer.addPass(ao); composer.addPass(new OutputPass());
 
   const controls = new OrbitControls(camera, el);
@@ -86,6 +96,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     if (!el.clientWidth || !el.clientHeight) return;
     // while the camera glides to a stop it asks for the next frame itself
     controls.update();
+    // a ceiling is seen only from under it
+    for (const m of ceilings.children) m.visible = camera.position.y < m.userData.z;
     composer.render();
   }
   /** Goes by the size of the canvas now; false while it is hidden. */
@@ -102,14 +114,26 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   el.addEventListener('webglcontextrestored', () => { renderer.shadowMap.needsUpdate = true; invalidate(); });
 
   function blockMesh(b: Block): THREE.Mesh {
-    const m = new THREE.Mesh(box, materials[b.finish]);
+    const m = new THREE.Mesh(b.round ? round[b.round] : box, materials[b.finish]);
     m.scale.set(b.w, b.z1 - b.z0, b.d); m.position.set(b.x, (b.z0 + b.z1) / 2, b.y); m.rotation.y = -b.a;
-    m.castShadow = b.finish !== 'glass'; m.receiveShadow = true;
+    m.receiveShadow = true;
+    if (NO_SHADOW.has(b.of)) m.customDepthMaterial = noShadow; else m.castShadow = true;
     return m;
   }
   function floorMesh(f: Floor): THREE.Mesh {
     const geo = new THREE.ShapeGeometry(new THREE.Shape(f.pts.map(([x, y]) => new THREE.Vector2(x, -y)))).rotateX(-Math.PI / 2);
     const m = new THREE.Mesh(geo, materials[f.finish]); m.receiveShadow = true;
+    return m;
+  }
+  function lampMesh(l: Lamp): THREE.Mesh {
+    const m = new THREE.Mesh(ball, bulb); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
+    m.receiveShadow = true; m.customDepthMaterial = noShadow;
+    return m;
+  }
+  /** It does not stop the sun: from outside the light comes in from above. */
+  function ceilingMesh(c: VizCeiling): THREE.Mesh {
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: c.top - c.z, bevelEnabled: false }).rotateX(Math.PI / 2);
+    const m = new THREE.Mesh(geo, materials[c.finish]); m.position.y = c.top; m.userData.z = c.z; m.receiveShadow = true; m.customDepthMaterial = noShadow;
     return m;
   }
   /** The sun over the whole flat, with its shadow map no bigger than it. */
@@ -133,10 +157,12 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   return {
     el, setPhone,
     show(next) {
-      for (const m of floors.children) (m as THREE.Mesh).geometry.dispose();
-      solids.clear(); glass.clear(); floors.clear();
-      for (const b of next.blocks) (b.finish === 'glass' ? glass : solids).add(blockMesh(b));
+      for (const m of [...floors.children, ...ceilings.children]) (m as THREE.Mesh).geometry.dispose();
+      solids.clear(); apart.clear(); floors.clear(); ceilings.clear();
+      for (const b of [...next.blocks, ...next.keys]) (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(blockMesh(b));
       for (const f of next.floors) floors.add(floorMesh(f));
+      for (const l of next.lamps) solids.add(lampMesh(l));
+      for (const c of next.ceilings) ceilings.add(ceilingMesh(c));
       size = next.size; aimSun();
       renderer.shadowMap.needsUpdate = true; invalidate();
     },

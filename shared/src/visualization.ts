@@ -1,8 +1,10 @@
 // „Визуализация“ (spec #161): the Project and the state of the view turned into a description of what is drawn. The
 // scene (viz/) only reads it: what is shown, where and of what finish is decided here. Pure functions of the Project.
-import type { Door, Project, Wall } from './index.ts';
-import { WALL_T } from './constants.ts';
-import { bounds, ceilH, wallLen, wallN, wallPieces, wallPt, type Bounds } from './geometry.ts';
+import type { Device, Door, Frame, Lining, Project, Wall } from './index.ts';
+import { BOARD, liningAt } from './cavity.ts';
+import { boxInCavity } from './cavityChecks.ts';
+import { CEIL_EPS, WALL_T } from './constants.ts';
+import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds } from './geometry.ts';
 import { beamSolid, columnSolid, type Solid } from './structure.ts';
 
 /** Начините на показване, in the order they are offered. */
@@ -15,29 +17,54 @@ export const lookOf = (kept: unknown): Look => LOOKS.find((l) => l.id === kept)?
 export interface VizState { look: Look }
 
 /** What something is seen to be made of; how each looks is up to the scene. */
-export type Finish = 'white' | 'frame' | 'glass' | 'furniture' | 'floor';
+export type Finish = 'white' | 'frame' | 'glass' | 'furniture' | 'floor' | 'plate' | 'recess' | 'dark';
 
 /** A box: where it is and how big, what of the flat it is and its finish. */
-export interface Block extends Solid { of: 'wall' | 'beam' | 'column' | 'glass' | 'frame' | 'furniture'; finish: Finish }
+export interface Block extends Solid {
+  of: 'wall' | 'beam' | 'column' | 'glass' | 'frame' | 'furniture' | 'lining' | 'lamp' | 'device' | 'key';
+  finish: Finish;
+  /** a cylinder that fills the box, with its axis up (`z`) or across the box (`d`) */
+  round?: 'z' | 'd';
+}
+/** The bulb of a Лампа, a globe: the id of the device, its centre and its radius. What it hangs on is in the blocks. */
+export interface Lamp { id: string; x: number; y: number; z: number; r: number }
+/** A Клавиш as it is seen: the id of its Рамка, which of its Модули it is in and which Клавиш of the ключ it is, from 0. */
+export interface VizKey extends Block { device: string; module: number; key: number }
 /** A floor: its outline in the plan, on the ground. */
 export interface Floor { pts: [number, number][]; finish: Finish }
-export interface VizScene { blocks: Block[]; floors: Floor[]; size: Bounds & { H: number } }
+/**
+ * A ceiling: its outline in the plan, its height, and how high its edge goes on, up to the slab over an Окачен таван.
+ * It is solid from below and is not seen from above.
+ */
+export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish }
+export interface VizScene { blocks: Block[]; keys: VizKey[]; lamps: Lamp[]; floors: Floor[]; ceilings: VizCeiling[]; size: Bounds & { H: number } }
 
 /** The profile of the frame of a прозорец as it is seen, how deep it is, and its glass, m. */
 const FRAME = 0.05, FRAME_DEPTH = 0.07, GLASS = 0.01;
 /** A прозорец wider than this, m, has two wings. */
 const TWO_WINGS = 0.9;
+/** How far under its ceiling the centre of a лампа is, and the radius of its bulb, m. */
+const LAMP_DROP = 0.38, BULB = 0.095;
+/** A Рамка as it is made: from one place to the next, its plate around one place, and a Модул in it, m. */
+const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
 
 export function describeScene(P: Project, _state: VizState): VizScene {
-  const H = ceilH(P);
+  const H = ceilH(P), rooms = P.layout.rooms.filter((r) => r.pts.length > 2).map((r) => r.pts), lights = P.devices.filter((d) => d.type === 'light');
+  const devices = P.devices.filter((d) => d.type !== 'light' && !inCavity(P, d));
   return {
     blocks: [
       ...P.layout.walls.flatMap((w) => wallBlocks(P, w)),
       ...P.beams.map((b): Block => ({ of: 'beam', finish: 'white', ...beamSolid(b, H) })).filter((b) => b.w >= 0.02),
       ...P.columns.map((c): Block => ({ of: 'column', finish: 'white', ...columnSolid(c, H) })),
+      ...P.linings.flatMap((l) => liningBlocks(P, l)),
       ...P.layout.furniture.map((f): Block => ({ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h })),
+      ...lights.flatMap((d) => lampBlocks(P, d)),
+      ...devices.flatMap((d) => deviceBlocks(P, d)),
     ],
-    floors: [...P.layout.rooms.filter((r) => r.pts.length > 2).map((r) => r.pts), ...P.layout.walls.flatMap((w) => thresholds(P, w))].map((pts) => ({ pts, finish: 'floor' })),
+    keys: devices.flatMap((d) => (d.type === 'frame' ? frameKeys(P, d) : [])),
+    lamps: lights.map((d) => { const { x, y, z } = devPos(P, d); return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB }; }),
+    floors: [...rooms, ...P.layout.walls.flatMap((w) => thresholds(P, w))].map((pts) => ({ pts, finish: 'floor' })),
+    ceilings: [...rooms.map((pts) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white' })),
     size: { ...bounds(P), H },
   };
 }
@@ -72,4 +99,79 @@ function windowBlocks(P: Project, w: Wall, o: Door): Block[] {
     ...(o.w > TWO_WINGS ? [bar(mid - FRAME / 2, mid + FRAME / 2, z0 + FRAME, z1 - FRAME)] : []),
     inWall(w, { of: 'glass', finish: 'glass' }, a + FRAME, b - FRAME, z0 + FRAME, z1 - FRAME, GLASS),
   ];
+}
+/** An Обшивка in front of its face, open where the wall is. */
+function liningBlocks(P: Project, l: Lining): Block[] {
+  const w = wallById(P, l.wallId); if (!w) return [];
+  const L = wallLen(w), d = l.depth + BOARD;
+  return wallPieces(P, w).map((p) => ({ ...p, a: Math.max(p.a, l.t1 * L), b: Math.min(p.b, l.t2 * L) })).filter((p) => p.b - p.a >= 0.005)
+    .map((p) => ({ ...inWall(w, { of: 'lining', finish: 'white' }, p.a, p.b, p.z0, p.z1, d), ...wallOff(w, (p.a + p.b) / 2 / L, l.side, d / 2) }));
+}
+
+/** What a лампа hangs on, from the ceiling over it: a rose and a cord. */
+function lampBlocks(P: Project, d: Device): Block[] {
+  const { x, y, z } = devPos(P, d), what = { of: 'lamp', finish: 'dark', round: 'z', x, y, a: 0 } as const;
+  return [{ ...what, w: 0.1, d: 0.1, z0: z - 0.024, z1: z }, { ...what, w: 0.012, d: 0.012, z0: z - LAMP_DROP, z1: z - 0.024 }];
+}
+
+/** Whether a device is not seen after the works: a кутия in a cavity, or anything on a wall over an Окачен таван. */
+function inCavity(P: Project, d: Device): boolean {
+  if (d.type === 'box') return !!boxInCavity(P, d);
+  if (!d.wallId) return false;
+  const p = placeFace(P, d, 0.05);
+  return devPos(P, d).z > ceilingHeightAt(P, p.x, p.y) + CEIL_EPS;
+}
+/**
+ * A part of a device: its middle is `u` to the right and `v` up from the middle of the device, as it is seen from the
+ * Стая, it is `w` × `h`, and goes from `from` to `to` out of the surface the device is on.
+ */
+interface Part { u?: number; v?: number; w: number; h: number; from: number; to: number; round?: boolean }
+/** Puts the parts of a device where it is: on the face of its wall or of the Обшивка before it, or on the ceiling. */
+function mounted(P: Project, d: Device): (part: Part) => Solid & Pick<Block, 'round'> {
+  const { x, y, z } = devPos(P, d), w = wallById(P, d.wallId);
+  if (!w) return ({ u = 0, v = 0, round, ...p }) => ({ x: x + u, y: y + v, a: 0, w: p.w, d: p.h, z0: z - p.to, z1: z - p.from, ...(round ? { round: 'z' } : {}) });
+  const side = d.side || 1, lining = liningAt(P, w.id, side, d.t ?? 0), out = lining ? lining.depth + BOARD : 0;
+  // out of the wall is `d` of the box, and `w` goes to the right of who looks at it
+  const n = wallN(w), a = Math.atan2(-n.x * side, n.y * side);
+  return ({ u = 0, v = 0, round, ...p }) => {
+    const at = wallOff(w, d.t ?? 0, side, out + (p.from + p.to) / 2);
+    return { x: at.x + Math.cos(a) * u, y: at.y + Math.sin(a) * u, a, w: p.w, d: p.to - p.from, z0: z + v - p.h / 2, z1: z + v + p.h / 2, ...(round ? { round: 'd' } : {}) };
+  };
+}
+function deviceBlocks(P: Project, d: Device): Block[] {
+  const put = mounted(P, d), part = (finish: Finish, p: Part): Block => ({ of: 'device', finish, ...put(p) });
+  switch (d.type) {
+    case 'panel': return [part('plate', { w: 0.34, h: 0.46, from: 0, to: 0.03 }), part('plate', { w: 0.3, h: 0.42, from: 0.03, to: 0.036 }), part('dark', { u: 0.13, w: 0.012, h: 0.05, from: 0.036, to: 0.042 })];
+    case 'box': return [part('plate', { w: 0.1, h: 0.1, from: 0, to: 0.006, round: true })];
+    case 'outlet': return [part('plate', { w: PLATE, h: PLATE, from: 0, to: 0.012 }), part('dark', { w: 0.016, h: 0.016, from: 0.012, to: 0.014, round: true })];
+    case 'frame': {
+      const long = PLATE + (d.slots - 1) * PITCH, [w, h] = d.orient === 'v' ? [PLATE, long] : [long, PLATE];
+      return [part('plate', { w, h, from: 0, to: 0.008 }), ...modulePlaces(d).flatMap(({ m, u, v, w, h }) => [
+        // the line around a Модул and between its Клавиши
+        part('recess', { u, v, w: w + 0.002, h: h + 0.002, from: 0.008, to: 0.009 }), ...(m.kind === 'socket' ? socketParts(u, v, w, h).map(([finish, p]) => part(finish, p)) : []),
+      ])];
+    }
+    default: return [];
+  }
+}
+/** A гнездо: its face, the well and the two holes in it. */
+const socketParts = (u: number, v: number, w: number, h: number): [Finish, Part][] => [
+  ['plate', { u, v, w, h, from: 0.009, to: 0.012 }], ['recess', { u, v, w: 0.04, h: 0.04, from: 0.012, to: 0.0125, round: true }],
+  ...[-0.0095, 0.0095].map((x): [Finish, Part] => ['dark', { u: u + x, v, w: 0.005, h: 0.005, from: 0.0125, to: 0.013, round: true }]),
+];
+/** Where the Модули of a Рамка are in it and how big: from the left, or from the top of a вертикална one. */
+function modulePlaces(d: Frame) {
+  let slot = 0;
+  return d.modules.map((m, module) => {
+    const c = (slot + (m.size - 1) / 2 - (d.slots - 1) / 2) * PITCH, long = MODULE + (m.size - 1) * PITCH; slot += m.size;
+    return d.orient === 'v' ? { m, module, u: 0, v: -c, w: MODULE, h: long } : { m, module, u: c, v: 0, w: long, h: MODULE };
+  });
+}
+/** The Клавиши of a Рамка, those of one ключ side by side with a gap between them. */
+function frameKeys(P: Project, d: Frame): VizKey[] {
+  const put = mounted(P, d);
+  return modulePlaces(d).flatMap(({ m, module, u, v, w, h }) => (m.kind === 'switch' ? m.keys.map((_, key): VizKey => {
+    const each = w / m.keys.length;
+    return { of: 'key', finish: 'plate', device: d.id, module, key, ...put({ u: u + (key - (m.keys.length - 1) / 2) * each, v, w: each - 0.002, h, from: 0.009, to: 0.014 }) };
+  }) : []));
 }
