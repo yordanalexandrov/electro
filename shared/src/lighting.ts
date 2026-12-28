@@ -45,6 +45,18 @@ export const groupMembers = (P: Project, groupId: string): Member[] => P.devices
 /** Has a ключ: the Рамки that come out with their Клавиши in „Осветление“. */
 export const hasKeys = (d: Device): d is Frame => d.type === 'frame' && d.modules.some((m) => m.kind === 'switch');
 
+/**
+ * May a Кабел go straight between `a` and `b`, with no Табло or кутия at either end (Л14): from a ключ to a lamp that
+ * one of its Клавиши switches, or between two lamps of one група. The wires are joined in the конзола behind the ключ
+ * or on the terminals of the lamp.
+ */
+export function joinsInGroup(P: Project, a: Device, b: Device): boolean {
+  const lamp = a.type === 'light' ? a : b, other = lamp === a ? b : a;
+  if (lamp.type !== 'light' || lamp.group === null) return false;
+  if (other.type === 'light') return other.group === lamp.group;
+  return groupKeys(P, lamp.group).some((k) => k.frame.id === other.id);
+}
+
 /** What stays in „Осветление“ while the rest fades (§7 т. 4): a member (a lamp, a Извод), a Рамка with a ключ, the Кабели of an осветителна Верига. */
 export const lightingDevice = (d: Device): boolean => isMember(d) || hasKeys(d);
 export function lightingCable(P: Project, c: Cable): boolean {

@@ -12,7 +12,7 @@ import { breakerById, circuitById, circuitIB, circuitKind, circuitLabel, circuit
 import { circuitIZ, minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
 import { placementFindings } from './placement.ts';
-import { groupById, groupLabel, lightingFindings } from './lighting.ts';
+import { groupById, groupLabel, joinsInGroup, lightingFindings } from './lighting.ts';
 import { cavityFindings } from './cavityChecks.ts';
 import {
   blockingWords, derivedOver, MAX_COMBINATIONS, optionText, ownerLabel, UNRESOLVED_FIELDS, unresolvedReach, unresolvedSel, unresolvedValues, withValues,
@@ -56,7 +56,7 @@ export function validate(P: Project): Finding[] {
     if (a.kind !== 'device' || b.kind !== 'device' || !fed.has(c.id)) at('Л1', 'cable', c.id, c.name);
     if (a.kind === 'device' && b.kind === 'device') {
       const da = devById(P, a.deviceId), db = devById(P, b.deviceId);
-      if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type)) at('Л14', 'cable', c.id, c.name);
+      if (da && db && !['panel', 'box'].includes(da.type) && !['panel', 'box'].includes(db.type) && !joinsInGroup(P, da, db)) at('Л14', 'cable', c.id, c.name);
     }
     for (const check of routeFindings(P, c)) at(check, 'cable', c.id, c.name);
     const min = minSection(P, c).value;
