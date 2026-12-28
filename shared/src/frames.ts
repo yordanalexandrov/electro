@@ -46,6 +46,8 @@ const applianceSocket = (id: 'washer' | 'dishwasher', bath: boolean): Module => 
 const switchOf = (keys: number): Module => ({ kind: 'switch', size: 1, keys: Array.from({ length: keys }, () => ({ group: null })) });
 
 const lan = (): Module => ({ kind: 'lan', size: 1 });
+/** A new Модул of each kind, in a Рамка of IP44 or not. */
+const NEW_MODULE: Record<Module['kind'], (ip44: boolean) => Module> = { socket, switch: () => switchOf(1), lan };
 
 const MODULES: Record<FrameTemplateId, (bath: boolean) => Module[]> = {
   socket1: (b) => [socket(b)],
@@ -91,7 +93,7 @@ export function slotCells(f: FrameFields): SlotCell[] {
 /** Puts a new Модул before the one at `at`, or after the last; false when there is no free place. */
 export function addModule(f: FrameFields, kind: Module['kind'], at = f.modules.length): boolean {
   if (freeSlots(f) < 1) return false;
-  f.modules.splice(at, 0, kind === 'socket' ? socket(f.ip === 'IP44') : kind === 'switch' ? switchOf(1) : lan());
+  f.modules.splice(at, 0, NEW_MODULE[kind](f.ip === 'IP44'));
   return true;
 }
 
@@ -119,8 +121,8 @@ export function setKeys(m: Module, n: 1 | 2): void {
 
 /** Whether a Рамка has a LAN розетка. */
 export const hasLan = (f: Pick<Frame, 'modules'>): boolean => f.modules.some((m) => m.kind === 'lan');
-/** Whether a Рамка holds only LAN розетки, so no Кабел 230 V is missing from it; an empty one does not. */
-export const isLanOnly = (f: Pick<Frame, 'modules'>): boolean => hasLan(f) && f.modules.every((m) => m.kind === 'lan');
+/** Whether a device is to have a Кабел 230 V (Л15): every one, but a Рамка that holds LAN розетки and nothing else. */
+export const needsCable = (d: Device): boolean => !(d.type === 'frame' && hasLan(d) && d.modules.every((m) => m.kind === 'lan'));
 
 /** The kinds of Модул in words. */
 export const MODULE_KINDS: Record<Module['kind'], string> = { socket: 'гнездо', switch: 'ключ', lan: 'LAN розетка' };
@@ -141,4 +143,4 @@ export const deviceLabel = (d: Device): string => TYPES[d.type].label + (d.type 
 
 /** Which symbol a device has: its kind, and for a Рамка the Модули it holds, in order. */
 export const symbolKey = (d: Device): string =>
-  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : m.kind === 'switch' ? 'k' + m.keys.length : 'lan')).join(',') : d.type;
+  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : m.kind === 'switch' ? 'k' + m.keys.length : m.kind)).join(',') : d.type;

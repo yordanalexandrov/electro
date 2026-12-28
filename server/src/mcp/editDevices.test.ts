@@ -196,7 +196,7 @@ describe('changing', () => {
     await done({ add: [{ type: 'frame', template: 'socket1', name: 'К кухня', place: kitchen, add_modules: [{ kind: 'lan' }] }] });
     for (const [change, says] of [
       [{ order_modules: [2] }, /order_modules/], [{ order_modules: [1, 1] }, /order_modules/], [{ order_modules: [1, 2], remove_modules: [2] }, /order_modules/],
-      [{ add_modules: [{ kind: 'lan', at: 5 }] }, /място 5/],
+      [{ add_modules: [{ kind: 'lan', at: 5 }] }, /Модул 5/],
       [{ set_modules: [{ module: 2, socket: 'usb' }] }, /LAN розетка, а не гнездо/], [{ set_modules: [{ module: 2, keys: 1 }] }, /LAN розетка, а не ключ/],
     ] as const) {
       const res = await run({ change: [{ device: 'К кухня', ...change }] });

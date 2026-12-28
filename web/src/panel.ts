@@ -2,7 +2,7 @@
 import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Module, type Project, type Room, type Wall } from '@electro/shared';
 import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { changeDevice, moveDevice } from '@electro/shared/devices.ts';
-import { addModule, deviceLabel, freeSlots, isLanOnly, moduleLabel, moveModule, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
+import { addModule, deviceLabel, freeSlots, moduleLabel, moveModule, needsCable, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
@@ -149,7 +149,7 @@ function renderProps(): void {
       ${d.type === 'box' ? boxAccessRow(d.access ?? false, boxInCavity(S, d)) : ''}
       ${d.type === 'panel' ? panelPropsHtml(d) : ''}
       ${deviceCircuitRow(d)}
-      <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : `<span class="${d.type === 'frame' && isLanOnly(d) ? 'muted' : 'pill warn'}">няма</span>`}</div>
+      <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : `<span class="${needsCable(d) ? 'pill warn' : 'muted'}">няма</span>`}</div>
       <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
       <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
     $('pName').onchange = (e) => { pushHistory(); changeDevice(d, { name: val(e) }); commit(); };

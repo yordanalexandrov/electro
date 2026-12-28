@@ -42,7 +42,7 @@ type ApplianceValues = Pick<z.output<typeof newAppliance>, 'name' | 'power' | 'u
 
 const socketModule = { socket: SocketKindSchema.optional().describe('вид на гнездо: schuko, schuko-ip44, usb') };
 const switchModule = { keys: z.union([z.literal(1), z.literal(2)]).optional().describe('Клавиши на ключ') };
-const newModuleAt = { at: moduleNumber.optional().describe('място в реда на Модулите, от 1; следващите се отместват. Без него е последен') };
+const newModuleAt = { at: moduleNumber.optional().describe('кой поред Модул да е, от 1; следващите се отместват. Без него е последен') };
 const frameInput = {
   slots: z.int().min(1).max(FRAME_SLOTS_MAX).optional().describe('места в Рамката; без него тя расте колкото е нужно за новите Модули'),
   orient: z.enum(['h', 'v']).optional().describe('хоризонтална или вертикална'),
@@ -271,7 +271,7 @@ function changeFrame(f: Frame, x: Pick<ChangeDevice, 'slots' | 'add_modules' | '
   if (x.slots !== undefined && !setSlots(f, x.slots)) throw new ToolRefusal(`Модулите на Рамка ${f.name} заемат ${usedSlots(f.modules)} места и не се побират в ${x.slots}.`);
   for (const { kind, at: place, ...values } of x.add_modules ?? []) {
     if (x.slots === undefined && freeSlots(f) < 1) setSlots(f, f.slots + 1);
-    if (place !== undefined && place > f.modules.length + 1) throw new ToolRefusal(`Рамка ${f.name} няма място ${place} в реда: Модулите ѝ са ${f.modules.length}, а новият може да е най-много ${f.modules.length + 1}.`);
+    if (place !== undefined && place > f.modules.length + 1) throw new ToolRefusal(`Рамка ${f.name} не може да има Модул ${place}: Модулите ѝ са ${f.modules.length}, а новият може да е най-много ${f.modules.length + 1}.`);
     const index = place === undefined ? f.modules.length : place - 1;
     if (!addModule(f, kind, index)) throw new ToolRefusal(`Рамка ${f.name} няма свободно място за още Модул: местата ѝ са ${f.slots}, а най-много може да са ${FRAME_SLOTS_MAX}.`);
     setModule(f.modules[index]!, values, 'новият Модул');
