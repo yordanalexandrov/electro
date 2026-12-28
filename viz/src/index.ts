@@ -7,8 +7,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import type { Arc, Block, Eye, Finish, Floor, Lamp, Press, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
+import type { Arc, Block, Eye, Finish, Floor, Lamp, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
+import type { Press } from '@electro/shared/vizPresses.ts';
 import { lookInside } from './inside.ts';
+import { GROUND, LAMP, OWN, SUN, SUN_COLOUR, TIMES } from './light.ts';
+import { choosing } from './picking.ts';
+import { drawPicture } from './picture.ts';
 import type { Render, RenderProgress, Subject } from './render.ts';
 import { onTap } from './taps.ts';
 import { parquet, tiles } from './textures.ts';
@@ -59,8 +63,6 @@ export interface VizEvents {
   render(progress: RenderProgress | null): void;
 }
 
-/** The colours of what the лампи light most, as it is made; in „Нощна схема“ they are greys, for the light to keep the colour of its група. */
-const OWN = { white: '#f6f4f0', furniture: '#d6d0c6', floor: '#cdae86' }, GREYS: typeof OWN = { white: '#b9bcc4', furniture: '#aeb1b9', floor: '#9a9da5' };
 const MATERIALS: Record<Finish, () => THREE.MeshStandardMaterial> = {
   white: () => new THREE.MeshStandardMaterial({ color: OWN.white, roughness: 0.9 }),
   frame: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
@@ -83,36 +85,17 @@ const MATERIALS: Record<Finish, () => THREE.MeshStandardMaterial> = {
 const PICTURES: Partial<Record<Finish, () => THREE.Texture>> = { parquet, tiles };
 /** The glass, and what is too small for the shadow map: around its shadow there would be a ring of light. */
 const NO_SHADOW: ReadonlySet<Block['of']> = new Set(['glass', 'lamp', 'device', 'key']);
-/**
- * The light of the day, of the evening and of „Нощна схема“, which is only from outside: what is around the flat, the sky over and under it, the sun,
- * the лампи, the glass, and the colours of what they light. Inside,
- * where the ceilings stop the sun, the sky and the sun are stronger by day: the eye gets used to less light.
- */
-const TIMES: Record<VizLight['time'], { background: string; sky: string; under: string; skyPower: number; skyInside: number; side: number; sun: number; sunInside: number; lamps: number; glass: string; glassOpacity: number; colours: typeof OWN }> = {
-  day: { background: '#eef0f3', sky: '#f5f8ff', under: '#e9e3da', skyPower: 2.3, skyInside: 3.1, side: 0.55, sun: 2.3, sunInside: 5, lamps: 0.15, glass: '#a9cbe0', glassOpacity: 0.22, colours: OWN },
-  evening: { background: '#3b3f49', sky: '#ccd2e2', under: '#b8aa9c', skyPower: 0.62, skyInside: 0.62, side: 0.12, sun: 0, sunInside: 0, lamps: 1, glass: '#5b7391', glassOpacity: 0.3, colours: OWN },
-  night: { background: '#2a2f3c', sky: '#8796c4', under: '#30374a', skyPower: 0.9, skyInside: 0.9, side: 0.18, sun: 0, sunInside: 0, lamps: 1.7, glass: '#5b7391', glassOpacity: 0.3, colours: GREYS },
-};
-/** A лампа: its colour, how strong its light is for 1 W, and how far it goes, m. */
-const LAMP = { color: '#ffe0bd', power: 0.75, reach: 14 };
 /** A дъга: how thick it is, how far over its higher end it goes, m, and how much of one that is off is seen. */
 const ARC = { r: 0.013, rise: 0.35, faded: 0.16 };
-/** The ground around the flat is this much under its floors, m, so that they do not flicker into each other. */
-const GROUND = 0.01;
 /** How much is seen up and down from outside, degrees. */
 const FOV = 36;
 /** The part of the picture „Побери“ fills. */
 const FIT = 0.86;
-/** The picture to save has this many pixels for one of the screen, each way. */
-const PICTURE = 2;
 /**
  * Inside, the ceilings and the walls go on this much over the flat, m, where it is not seen. The shadow of what is only a
  * few centimetres away lets light through, and there would be a line of sun along the top of the walls.
  */
 const ROOF = 0.3;
-/** Where the sun comes from: an ordinary direction, not that of the flat. */
-const SUN = new THREE.Vector3(-0.75, 1.25, 0.5).normalize();
-
 /** The colour that `NeutralToneMapping` turns into `c`: without it the colours of the групи come out darker and stronger than in „Осветление“. */
 function untoned(c: THREE.Color): THREE.Color {
   const p = Math.min(0.96, Math.max(c.r, c.g, c.b)), out = c.clone().multiplyScalar((p < 0.76 ? p : 0.24 ** 2 / (1 - p) + 0.52) / Math.max(c.r, c.g, c.b, 1e-6));
@@ -167,7 +150,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   ground.material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmask_pars_fragment>', THREE.ShaderChunk.shadowmask_pars_fragment.replaceAll('NUM_POINT_LIGHT_SHADOWS', '0')); };
   // the sky, stronger from one side, so that two walls in the shade are told apart
   const sky = new THREE.HemisphereLight(), side = new THREE.DirectionalLight('#eaf1ff'); side.position.set(0.9, 0.5, 0.35);
-  const sun = new THREE.DirectionalLight('#fff4e6'); sun.castShadow = true; sun.shadow.blurSamples = 25; sun.shadow.normalBias = 0.02; sun.shadow.bias = -0.0004;
+  const sun = new THREE.DirectionalLight(SUN_COLOUR); sun.castShadow = true; sun.shadow.blurSamples = 25; sun.shadow.normalBias = 0.02; sun.shadow.bias = -0.0004;
   scene.add(solids, bulbs, apart, arcs, floors, ceilings, ground, sky, side, sun, sun.target);
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
@@ -304,7 +287,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     }
   }
   function light(next: VizLight): void {
-    if (shown) shown = { ...shown, ...next };
+    if (shown) shown = { ...shown, light: next };
     const t = TIMES[next.time];
     background.set(t.background); sky.color.set(t.sky); sky.groundColor.set(t.under); sky.intensity = eye ? t.skyInside : t.skyPower; side.intensity = t.side;
     // in the evening there is no sun: its shadows wait for the day
@@ -339,42 +322,14 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return { x: p.x, y: p.z, z: p.y };
   }
 
-  const ray = new THREE.Raycaster(), spot = new THREE.Vector3(), corner = new THREE.Vector3();
-  /** The first thing a ray from the camera meets through the point (x, y) of the picture, -1..1; the glass and the cords do not stop it. */
-  function met(x: number, y: number): THREE.Intersection | undefined {
-    ray.setFromCamera(new THREE.Vector2(x, y), camera);
-    return ray.intersectObjects([...solids.children, ...bulbs.children, ...floors.children, ...ceilings.children.filter((m) => m.visible)], false)[0];
-  }
-  /**
-   * The Клавиш or the лампа at a point of the page, or the nearest one seen within `grab` px of it: from outside a
-   * Клавиш is a few pixels big. Null when there is none.
-   */
-  function pressAt(clientX: number, clientY: number, grab: number): Press | null {
-    const r = el.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top;
-    const direct = met((px / r.width) * 2 - 1, 1 - (py / r.height) * 2)?.object.userData.press as Press | undefined;
-    if (direct) return direct;
-    const near = [...solids.children, ...bulbs.children].filter((m) => m.userData.press).flatMap((m) => {
-      const middle = spot.copy(m.position).project(camera), at = { x: middle.x, y: middle.y };
-      if (Math.abs(middle.z) > 1) return [];
-      // from the edge of it as it is seen, not from its middle: near by it is bigger than `grab`
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const k = m.userData.press.lamp ? 1 : 0.5;
-      for (const a of [-k, k]) for (const b of [-k, k]) for (const c of [-k, k]) {
-        corner.set(a, b, c).applyMatrix4(m.matrixWorld).project(camera); const x = (corner.x + 1) / 2 * r.width, y = (1 - corner.y) / 2 * r.height;
-        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-      }
-      const gap = Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(y0 - py, 0, py - y1));
-      return gap <= grab ? [{ m, at, gap, off: Math.hypot((at.x + 1) / 2 * r.width - px, (1 - at.y) / 2 * r.height - py) }] : [];
-    }).sort((a, b) => a.gap - b.gap || a.off - b.off);
-    // one behind a wall is not pressed through it
-    return near.find(({ m, at }) => met(at.x, at.y)?.object === m)?.m.userData.press ?? null;
-  }
+  const { pressAt, floorAt } = choosing(el, camera, { solids, bulbs, floors, ceilings });
   // the hand shows what can be pressed
   el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = pressAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : ''; });
 
   /** Turns the head to where the place it is looked from faces, or leaves it as it is when that is any way. */
   function face(): void { if (eye) { const to = eye.towards; inside.enter(to && { right: to.x - eye.x, back: to.y - eye.y }); camera.fov = inside.fov(camera.aspect); camera.updateProjectionMatrix(); } }
-  /** Looks from `next`, or from outside. */
-  function lookFrom(next: Eye | null): void {
+  /** Moves the camera to `next`, or back outside. */
+  function moveTo(next: Eye | null): void {
     const was = eye; eye = next;
     if (next) {
       if (!was) {
@@ -391,19 +346,10 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     }
     camera.updateProjectionMatrix(); invalidate();
   }
-  /**
-   * The place in the plan of the floor at a point of the page, for a double tap; null when there is something else. Right by a
-   * лампа it was meant for it; farther the floor counts, though a single tap reaches the лампа: on a phone there is hardly any
-   * floor out of reach of every лампа.
-   */
-  function floorAt(x: number, y: number): { x: number; y: number } | null {
-    const r = el.getBoundingClientRect(), hit = met((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2);
-    return hit?.object.parent === floors && !pressAt(x, y, on.zone().move) ? { x: hit.point.x, y: hit.point.z } : null;
-  }
   /** whether the last tap pressed something */
   let didPress = false;
   onTap(el, () => on.zone(), (x, y, second) => {
-    const floor = second ? floorAt(x, y) : null;
+    const floor = second ? floorAt(x, y, on.zone().move) : null;
     if (floor && on.stand(floor.x, floor.y, didPress)) return;
     const what = pressAt(x, y, on.zone().grab); didPress = !!what;
     if (what) on.press(what);
@@ -426,38 +372,9 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     place(out.multiplyScalar(dist)); fittedAt = (eye ? outside : camera).position.clone();
   }
 
-  /**
-   * The view now, `PICTURE` times the screen. It is put together from pieces as big as the canvas, so that nothing is
-   * resized for it and the memory of the video card is enough on any screen.
-   */
-  function drawPicture(): HTMLCanvasElement {
+  function picture(): HTMLCanvasElement {
     if (!measure() || renderer.getContext().isContextLost()) throw new Error('nothing is drawn to make a picture of');
-    const scale = PICTURE * (window.devicePixelRatio || 1), out = document.createElement('canvas'), piece = document.createElement('canvas');
-    out.width = Math.round(width * scale); out.height = Math.round(height * scale);
-    const ctx = out.getContext('2d'), pen = piece.getContext('2d'); if (!ctx || !pen) throw new Error('no canvas for the picture');
-    // the corners at the edge of a piece are darkened without what is beyond it, so the pieces overlap and each fades
-    // into the one before: no line shows between them
-    const w = el.width, h = el.height, edge = Math.floor(Math.min(w, h) / 6), dx = w - 2 * edge, dy = h - 2 * edge;
-    piece.width = w; piece.height = h;
-    const fadeIn = (x: number, y: number): void => {
-      const g = pen.createLinearGradient(0, 0, x, y); g.addColorStop(0, 'transparent'); g.addColorStop(1, '#000');
-      pen.globalCompositeOperation = 'destination-in'; pen.fillStyle = g; pen.fillRect(0, 0, w, h);
-    };
-    try {
-      for (let y = 0; y < out.height; y += dy) for (let x = 0; x < out.width; x += dx) {
-        camera.setViewOffset(out.width, out.height, x - edge, y - edge, w, h);
-        composer.render();
-        pen.globalCompositeOperation = 'copy'; pen.drawImage(el, 0, 0);
-        if (x && ao.enabled) fadeIn(2 * edge, 0);
-        if (y && ao.enabled) fadeIn(0, 2 * edge);
-        ctx.drawImage(piece, x - edge, y - edge);
-      }
-    } finally {
-      camera.clearViewOffset(); camera.aspect = width / height; camera.updateProjectionMatrix();
-      // before the browser shows the canvas again
-      composer.render();
-    }
-    return out;
+    return drawPicture(el, camera, () => composer.render(), ao.enabled);
   }
 
   /** The scene for „Рендер“; its lights, and its ceilings from outside, are made there. */
@@ -465,7 +382,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     const all = [solids, bulbs, apart, arcs, floors, ...(eye ? [ceilings] : [])].flatMap((g) => g.children as THREE.Mesh[]);
     return {
       scene: shown!, meshes: all.filter((m) => m.material !== unseen), shades: shown!.shades.length ? all.filter((m) => m.material === unseen) : [],
-      background, sun: SUN, lampLight: (colour) => (colour === null ? new THREE.Color(LAMP.color) : ofColour(colour).light), lamp: LAMP,
+      background, lampLight: (colour) => (colour === null ? new THREE.Color(LAMP.color) : ofColour(colour).light),
     };
   }
   function stopRender(): void { if (!rendering) return; rendering = false; render?.stop(); invalidate(); }
@@ -486,11 +403,11 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       render.changed();
     },
     async picture() {
-      const out = (rendering && render?.picture()) || drawPicture();
+      const out = (rendering && render?.picture()) || picture();
       return new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error('the picture is too big for the browser'))), 'image/png'));
     },
     show(next) {
-      size = next.size; shown = next; lookFrom(next.eye);
+      size = next.size; shown = next; moveTo(next.eye);
       for (const m of [...floors.children, ...ceilings.children]) (m as THREE.Mesh).geometry.dispose();
       solids.clear(); apart.clear(); floors.clear(); ceilings.clear();
       for (const b of next.blocks) (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(blockMesh(b));
@@ -500,7 +417,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       for (const b of next.shades) apart.add(shadeMesh(b));
       aimSun();
       for (const p of pool) p.shadow.needsUpdate = true;
-      light(next);
+      light(next.light);
     },
     orbit(dAz, dPol) {
       if (eye) { inside.turn(dAz, -dPol); return; }

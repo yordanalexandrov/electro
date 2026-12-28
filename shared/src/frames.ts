@@ -119,6 +119,25 @@ export function setKeys(m: Module, n: 1 | 2): void {
   m.keys = Array.from({ length: n }, (_, i) => m.keys[i] ?? { group: null });
 }
 
+/** From the middle of one place of a Рамка to the next, m. */
+const PITCH = 0.071;
+/**
+ * Where the Модули of a Рамка are in it: how far the middle of each is to the right and up from its middle, m. They go from
+ * the left, or from the top of a вертикална one.
+ */
+export function modulePlaces(f: Pick<Frame, 'slots' | 'orient' | 'modules'>): { m: Module; module: number; u: number; v: number }[] {
+  let slot = 0;
+  return f.modules.map((m, module) => {
+    const c = (slot + (m.size - 1) / 2 - (f.slots - 1) / 2) * PITCH; slot += m.size;
+    return f.orient === 'v' ? { m, module, u: 0, v: -c } : { m, module, u: c, v: 0 };
+  });
+}
+/** The width and the height, m, of what is `one` wide and high over one place of a Рамка, over `places` of them. */
+export function overPlaces(f: Pick<Frame, 'orient'>, places: number, one: number): [number, number] {
+  const long = one + (places - 1) * PITCH;
+  return f.orient === 'v' ? [one, long] : [long, one];
+}
+
 /** Whether a Рамка has a LAN розетка. */
 export const hasLan = (f: Pick<Frame, 'modules'>): boolean => f.modules.some((m) => m.kind === 'lan');
 /** Whether a device is to have a Кабел 230 V (Л15): every one, but a Рамка that holds LAN розетки and nothing else. */

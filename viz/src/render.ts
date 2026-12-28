@@ -6,7 +6,8 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DenoiseMaterial, GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { inPoly } from '@electro/shared/util.ts';
-import { CUT, type VizScene } from '@electro/shared/visualization.ts';
+import { CUT, type VizLight, type VizScene } from '@electro/shared/visualization.ts';
+import { GROUND, LAMP, OWN, SUN, SUN_COLOUR, TIMES } from './light.ts';
 
 /** What is rendered: the scene as it is drawn live, without its lights and what is not seen. */
 export interface Subject {
@@ -15,12 +16,8 @@ export interface Subject {
   /** what is not seen but stops the light of the лампи */
   shades: THREE.Mesh[];
   background: THREE.Color;
-  /** where the sun is seen from anywhere in the flat */
-  sun: THREE.Vector3;
   /** the colour of the light of a лампа, by that of its група */
   lampLight(colour: string | null): THREE.Color;
-  /** how strong the light of a лампа is for 1 W, and how far it goes, m */
-  lamp: { power: number; reach: number };
 }
 /** How far it is. */
 export interface RenderProgress {
@@ -58,13 +55,13 @@ const SOFT = 0.09;
 /** The sun is seen this wide, as a part of its distance: more than it is, for its shadows to be soft too. */
 const SUN_WIDTH = 0.012;
 /**
- * The light by day, in the evening and in „Нощна схема“: that of the sky from every side, over and under, that of the
- * sun, and of the лампи against the live view, where it does not go on from the walls. Inside, by day, all is stronger, as there.
+ * How strong the light is by day, in the evening and in „Нощна схема“: that of the sky from every side, in the colours of
+ * `TIMES`, that of the sun, and of the лампи against the live view, where it does not go on from the walls. Inside, by day, all is stronger, as there.
  */
-const LIGHT: Record<VizScene['time'], Record<'outside' | 'inside', { sky: string; under: string; power: number; sun: number; lamps: number }>> = {
-  day: { outside: { sky: '#f5f8ff', under: '#e9e3da', power: 0.75, sun: 2.3, lamps: 0.1 }, inside: { sky: '#f5f8ff', under: '#e9e3da', power: 12, sun: 30, lamps: 0.1 } },
-  evening: { outside: { sky: '#ccd2e2', under: '#b8aa9c', power: 0.2, sun: 0, lamps: 0.5 }, inside: { sky: '#ccd2e2', under: '#b8aa9c', power: 0.8, sun: 0, lamps: 0.5 } },
-  night: { outside: { sky: '#8796c4', under: '#30374a', power: 0.4, sun: 0, lamps: 1.6 }, inside: { sky: '#8796c4', under: '#30374a', power: 0.4, sun: 0, lamps: 1.6 } },
+const LIGHT: Record<VizLight['time'], Record<'outside' | 'inside', { power: number; sun: number; lamps: number }>> = {
+  day: { outside: { power: 0.75, sun: 2.3, lamps: 0.1 }, inside: { power: 12, sun: 30, lamps: 0.1 } },
+  evening: { outside: { power: 0.2, sun: 0, lamps: 0.5 }, inside: { power: 0.8, sun: 0, lamps: 0.5 } },
+  night: { outside: { power: 0.4, sun: 0, lamps: 1.6 }, inside: { power: 0.4, sun: 0, lamps: 1.6 } },
 };
 
 /**
@@ -149,7 +146,7 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
   }
   function add(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh { made.push(geometry); const m = new THREE.Mesh(geometry, material); traced.add(m); return m; }
   function build(): void {
-    const { scene, meshes, shades, background, sun, lampLight, lamp } = subject(), inside = !!scene.eye, t = LIGHT[scene.time][inside ? 'inside' : 'outside'];
+    const { scene, meshes, shades, background, lampLight } = subject(), { time, lamps } = scene.light, inside = !!scene.eye, t = LIGHT[time][inside ? 'inside' : 'outside'];
     for (const g of made) g.dispose();
     sky?.dispose(); made = []; windows = []; traced = new THREE.Scene();
     const materials = new Map<THREE.Material, THREE.Material>();
@@ -169,15 +166,15 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
     // таван the wall there is not lit by the лампа under it
     if (!inside) for (const c of scene.ceilings) {
       const seen = camera.position.y < c.z; if (!seen && c.z === c.top) continue;
-      add(new THREE.ShapeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y)))).rotateX(Math.PI / 2), seen ? new THREE.MeshStandardMaterial({ color: '#f6f4f0', roughness: 0.9 }) : shade).position.y = c.z;
+      add(new THREE.ShapeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y)))).rotateX(Math.PI / 2), seen ? new THREE.MeshStandardMaterial({ color: OWN.white, roughness: 0.9 }) : shade).position.y = c.z;
     }
 
     sky = new GradientEquirectTexture(64); sky.exponent = 1;
-    sky.topColor.set(t.sky).multiplyScalar(t.power); sky.bottomColor.set(t.under).multiplyScalar(t.power); sky.update();
+    sky.topColor.set(TIMES[time].sky).multiplyScalar(t.power); sky.bottomColor.set(TIMES[time].under).multiplyScalar(t.power); sky.update();
     traced.background = background.clone();
 
-    lights = scene.lamps.filter((l) => l.lit).map((s) => {
-      const light = new THREE.PointLight(lampLight(s.colour), s.watts * lamp.power * t.lamps, lamp.reach);
+    lights = lamps.filter((l) => l.lit).map((s) => {
+      const light = new THREE.PointLight(lampLight(s.colour), s.watts * LAMP.power * t.lamps, LAMP.reach);
       return { light, at: new THREE.Vector3(s.x, s.z, s.y), soft: SOFT };
     });
     if (!inside) traced.environment = sky;
@@ -191,12 +188,12 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
       traced.add(light); windows.push(light);
     }
     if (t.sun) {
-      const light = new THREE.DirectionalLight('#fff4e6', t.sun); traced.add(light.target);
-      lights.push({ light, at: sun, soft: SUN_WIDTH });
+      const light = new THREE.DirectionalLight(SUN_COLOUR, t.sun); traced.add(light.target);
+      lights.push({ light, at: SUN, soft: SUN_WIDTH });
       // the ground is as bright as what is around it, but for the shadow of the flat; a matt surface gives back 7/8 of what it is lit with here
-      const lit = sky.bottomColor.clone().lerp(sky.topColor, 5 / 6).multiplyScalar(inside ? 0 : 1).add(light.color.clone().multiplyScalar(t.sun * sun.y / Math.PI)).multiplyScalar(7 / 8), c = background;
+      const lit = sky.bottomColor.clone().lerp(sky.topColor, 5 / 6).multiplyScalar(inside ? 0 : 1).add(light.color.clone().multiplyScalar(t.sun * SUN.y / Math.PI)).multiplyScalar(7 / 8), c = background;
       const ground = add(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: new THREE.Color(c.r / lit.r, c.g / lit.g, c.b / lit.b), roughness: 1, specularIntensity: 0 }));
-      ground.position.y = -0.01;
+      ground.position.y = -GROUND;
     }
     for (const l of lights) traced.add(l.light);
     move();

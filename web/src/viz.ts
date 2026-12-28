@@ -1,6 +1,7 @@
 // „Визуализация“ on the page (spec #161). Its scene is a package of its own (viz/) with a newer three.js, loaded when
 // the view is first opened; here it is given the description of the Project to draw.
-import { describeLight, describeScene, LAMP_LIMIT, lampsNote, opening, pressed, pressedAll, standing, withLook, type Look, type Press, type Pressed, type VizLight, type VizRoom, type VizRow, type VizState } from '@electro/shared/visualization.ts';
+import { describeLight, describeScene, LAMP_LIMIT, opening, withLook, type Look, type VizLight, type VizRoom, type VizState } from '@electro/shared/visualization.ts';
+import { lampsNote, pressed, pressedAll, standing, type Press, type Pressed, type VizRow } from '@electro/shared/vizPresses.ts';
 import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { RenderProgress, Viz } from '@electro/viz';
 import { savePref } from './model.ts';
@@ -35,7 +36,7 @@ async function load(): Promise<string | null> {
   if (viz) return null;
   let createViz;
   try { ({ createViz } = await import('@electro/viz')); } catch { return '„Визуализация“ не се зареди: няма връзка със сървъра'; }
-  try { viz = createViz($('stage'), $('labels'), app.phone, { press: pressInScene, stand, look: lookFrom, zone, render: rendered }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
+  try { viz = createViz($('stage'), $('labels'), app.phone, { press: pressInScene, stand, look: lightNearest, zone, render: rendered }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
   return null;
 }
 
@@ -48,12 +49,12 @@ export function drawViz(): void {
   if (isEmptyProject(app.S)) stopRender();
   if (unfitted) app.viz.eye = opening(app.S, app.viz.look);
   app.viz.limit = app.phone ? LAMP_LIMIT.phone : LAMP_LIMIT.computer;
-  const { time, lamps, most, arcs, rows, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
-  light = { time, lamps, most, arcs, rows }; rooms = still.rooms; room = still.eye?.room ?? null; inside = !!still.eye;
+  const { light: next, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
+  light = next; rooms = still.rooms; room = still.eye?.room ?? null; inside = !!still.eye;
   // before the scene is drawn: the canvas is smaller beside the list
-  showList(rows);
-  const lightKey = JSON.stringify(light);
-  if (key !== drawn) viz.show({ ...still, ...light }); else if (lightKey !== lightDrawn) viz.light(light);
+  showList(next.rows);
+  const lightKey = JSON.stringify(next);
+  if (key !== drawn) viz.show({ ...still, light: next }); else if (lightKey !== lightDrawn) viz.light(next);
   drawn = key; lightDrawn = lightKey;
   showNote();
   // who was inside in the Project before looks the way they did there
@@ -81,7 +82,7 @@ function showList(rows: readonly VizRow[]): void {
   });
 }
 /** Another place is looked at: the лампи nearest to it light, when not all that shine can. */
-function lookFrom(from: NonNullable<VizState['from']>): void {
+function lightNearest(from: NonNullable<VizState['from']>): void {
   app.viz.from = from;
   if (!viz || !light?.lamps.some((l) => l.lit && !l.lights)) return;
   const next = describeLight(app.S, app.viz), key = JSON.stringify(next);

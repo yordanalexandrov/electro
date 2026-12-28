@@ -7,8 +7,8 @@ import type { Block, Finish } from './visualization.ts';
  * A part of a мебел: from and to along its width from the left, along its depth from its back, and up from the floor, m.
  * A piece of Sweet Home 3D faces +y at angle 0, so its back is −y, turned by `a`.
  */
-interface Part { finish: Finish; x: [number, number]; y: [number, number]; z: [number, number]; round?: Block['round'] }
-type Shape = (w: number, d: number, h: number) => Part[];
+interface FurniturePart { finish: Finish; x: [number, number]; y: [number, number]; z: [number, number]; round?: Block['round'] }
+type Shape = (w: number, d: number, h: number) => FurniturePart[];
 
 /** The parts of a мебел, or null when its name is not known or it is too small for a shape. */
 export function furnitureParts(f: Furniture): Block[] | null {
@@ -20,12 +20,12 @@ export function furnitureParts(f: Furniture): Block[] | null {
   }) ?? null;
 }
 
-const part = (finish: Finish, x: [number, number], y: [number, number], z: [number, number], round?: Block['round']): Part => ({ finish, x, y, z, ...(round ? { round } : {}) });
+const part = (finish: Finish, x: [number, number], y: [number, number], z: [number, number], round?: Block['round']): FurniturePart => ({ finish, x, y, z, ...(round ? { round } : {}) });
 /** `n` equal places from `from` to `to`, with a gap of `gap` between them. */
 const places = (n: number, from: number, to: number, gap: number): [number, number][] =>
   Array.from({ length: n }, (_, i) => { const each = (to - from) / n; return [from + i * each + (i ? gap / 2 : 0), from + (i + 1) * each - (i < n - 1 ? gap / 2 : 0)]; });
 /** Four legs of a side `t` in the corners, up to `h`. */
-const legs = (finish: Finish, w: number, d: number, t: number, h: number): Part[] =>
+const legs = (finish: Finish, w: number, d: number, t: number, h: number): FurniturePart[] =>
   [[0, t], [w - t, w]].flatMap((x) => [[0, t], [d - t, d]].map((y) => part(finish, x as [number, number], y as [number, number], [0, h])));
 
 const sofa: Shape = (w, d, h) => {
