@@ -1,0 +1,166 @@
+// The scene of „Визуализация“ (spec #161): its own canvas and a newer three.js than the working 3D (web/src/view3d.ts),
+// loaded when the view is first opened. It draws the description of `describeScene` and knows nothing of the Project.
+// It draws only when something changed: a new description, a turn of the camera, another size.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import type { Block, Finish, Floor, VizScene } from '@electro/shared/visualization.ts';
+
+export interface Viz {
+  /** its canvas, for the page to show and hide */
+  readonly el: HTMLCanvasElement;
+  /** Draws `scene` in place of the one before; the camera stays. */
+  show(scene: VizScene): void;
+  /** Takes the whole flat in, from outside. */
+  fit(): void;
+  /** Turns the camera around the middle of the view, by radians. */
+  orbit(dAz: number, dPol: number): void;
+  /** Comes `f` times nearer. */
+  zoom(f: number): void;
+  /** On a phone the corners are not darkened: it is too much for it. */
+  setPhone(on: boolean): void;
+}
+
+const MATERIALS: Record<Finish, () => THREE.Material> = {
+  white: () => new THREE.MeshStandardMaterial({ color: '#f6f4f0', roughness: 0.9 }),
+  frame: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
+  furniture: () => new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.85 }),
+  floor: () => new THREE.MeshStandardMaterial({ color: '#cdae86', roughness: 0.8 }),
+  glass: () => new THREE.MeshStandardMaterial({ color: '#a9cbe0', roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false }),
+};
+const BACKGROUND = '#eef0f3';
+/** The ground around the flat is this much under its floors, m, so that they do not flicker into each other. */
+const GROUND = 0.01;
+/** The part of the picture „Побери“ fills. */
+const FIT = 0.86;
+/** Where the sun comes from: an ordinary direction, not that of the flat. */
+const SUN = new THREE.Vector3(-0.75, 1.25, 0.5).normalize();
+
+/** Makes the scene in `stage`, before `before`; throws when the browser has no WebGL 2. */
+export function createViz(stage: HTMLElement, before: Element | null, phone: boolean): Viz {
+  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
+  // on an ordinary screen a little more than its pixels, for even edges
+  renderer.setPixelRatio(Math.max(1.5, Math.min(2, window.devicePixelRatio || 1)));
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
+  // the shadows change with the scene, not with the camera
+  renderer.shadowMap.autoUpdate = false;
+  const el = renderer.domElement; el.id = 'cvViz';
+  stage.insertBefore(el, before);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(BACKGROUND);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 300);
+  const materials = Object.fromEntries(Object.entries(MATERIALS).map(([k, make]) => [k, make()])) as Record<Finish, THREE.Material>;
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  /** what is drawn of the description: the glass apart, since it does not darken the corners behind it */
+  const solids = new THREE.Group(), glass = new THREE.Group(), floors = new THREE.Group();
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.22 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -GROUND; ground.receiveShadow = true;
+  // the sky, stronger from one side, so that two walls in the shade are told apart
+  const sky = new THREE.HemisphereLight('#f5f8ff', '#e9e3da', 2.3), side = new THREE.DirectionalLight('#eaf1ff', 0.55); side.position.set(0.9, 0.5, 0.35);
+  const sun = new THREE.DirectionalLight('#fff4e6', 2.3); sun.castShadow = true; sun.shadow.blurSamples = 25; sun.shadow.normalBias = 0.02; sun.shadow.bias = -0.0004;
+  scene.add(solids, glass, floors, ground, sky, side, sun, sun.target);
+
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+  const ao = new GTAOPass(scene, camera, 4, 4);
+  ao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1, thickness: 0.6, scale: 1.1, samples: 24 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 12, rings: 3, samples: 24 });
+  const renderAo = ao.render.bind(ao);
+  ao.render = (...args) => { glass.visible = false; renderAo(...args); glass.visible = true; };
+  composer.addPass(new RenderPass(scene, camera)); composer.addPass(ao); composer.addPass(new OutputPass());
+
+  const controls = new OrbitControls(camera, el);
+  controls.enableDamping = true; controls.dampingFactor = 0.14; controls.maxPolarAngle = Math.PI * 0.49; controls.minDistance = 1; controls.maxDistance = 80;
+  controls.addEventListener('change', () => invalidate());
+
+  let onPhone: boolean | null = null;
+  let frame = 0, width = 0, height = 0, size: VizScene['size'] = { minx: 0, miny: 0, maxx: 6, maxy: 4, H: 2.6 };
+  /** Draws in the next frame, once for whatever changed until then. */
+  function invalidate(): void { if (!frame) frame = requestAnimationFrame(draw); }
+  function draw(): void {
+    cancelAnimationFrame(frame); frame = 0;
+    if (!el.clientWidth || !el.clientHeight) return;
+    // while the camera glides to a stop it asks for the next frame itself
+    controls.update();
+    composer.render();
+  }
+  /** Goes by the size of the canvas now; false while it is hidden. */
+  function measure(): boolean {
+    const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return false;
+    if (W === width && H === height) return true;
+    width = W; height = H;
+    renderer.setSize(W, H, false); composer.setSize(W, H);
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    return true;
+  }
+  // at once: a canvas of a new size is blank
+  new ResizeObserver(() => { if (measure()) draw(); }).observe(el);
+  el.addEventListener('webglcontextrestored', () => { renderer.shadowMap.needsUpdate = true; invalidate(); });
+
+  function blockMesh(b: Block): THREE.Mesh {
+    const m = new THREE.Mesh(box, materials[b.finish]);
+    m.scale.set(b.w, b.z1 - b.z0, b.d); m.position.set(b.x, (b.z0 + b.z1) / 2, b.y); m.rotation.y = -b.a;
+    m.castShadow = b.finish !== 'glass'; m.receiveShadow = true;
+    return m;
+  }
+  function floorMesh(f: Floor): THREE.Mesh {
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(f.pts.map(([x, y]) => new THREE.Vector2(x, -y)))).rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, materials[f.finish]); m.receiveShadow = true;
+    return m;
+  }
+  /** The sun over the whole flat, with its shadow map no bigger than it. */
+  function aimSun(): void {
+    const r = Math.hypot(size.maxx - size.minx, size.maxy - size.miny, size.H) / 2 + 0.5, s = sun.shadow;
+    sun.target.position.set((size.minx + size.maxx) / 2, size.H / 2, (size.miny + size.maxy) / 2);
+    sun.position.copy(sun.target.position).addScaledVector(SUN, 2 * r);
+    Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.5, far: r * 4 }); s.camera.updateProjectionMatrix();
+  }
+  function setPhone(on: boolean): void {
+    if (on === onPhone) return;
+    onPhone = on; ao.enabled = !on;
+    const n = on ? 2048 : 4096;
+    if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.radius = n / 300; renderer.shadowMap.needsUpdate = true; }
+    invalidate();
+  }
+  /** Puts the camera at `off` from the middle of the view. */
+  function place(off: THREE.Vector3): void { camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
+
+  setPhone(phone);
+  return {
+    el, setPhone,
+    show(next) {
+      for (const m of floors.children) (m as THREE.Mesh).geometry.dispose();
+      solids.clear(); glass.clear(); floors.clear();
+      for (const b of next.blocks) (b.finish === 'glass' ? glass : solids).add(blockMesh(b));
+      for (const f of next.floors) floors.add(floorMesh(f));
+      size = next.size; aimSun();
+      renderer.shadowMap.needsUpdate = true; invalidate();
+    },
+    fit() {
+      measure();
+      controls.target.set((size.minx + size.maxx) / 2, size.H / 3, (size.miny + size.maxy) / 2);
+      const out = new THREE.Vector3().setFromSpherical(new THREE.Spherical(1, 0.72, 0.35));
+      // as near as every corner of the flat stays in the picture, seen from there
+      const right = new THREE.Vector3(0, 1, 0).cross(out).normalize(), up = out.clone().cross(right), t = Math.tan(camera.fov * Math.PI / 360) * FIT;
+      let dist = controls.minDistance;
+      for (const x of [size.minx, size.maxx]) for (const y of [0, size.H]) for (const z of [size.miny, size.maxy]) {
+        const p = new THREE.Vector3(x, y, z).sub(controls.target);
+        dist = Math.max(dist, p.dot(out) + Math.max(Math.abs(p.dot(up)) / t, Math.abs(p.dot(right)) / t / camera.aspect));
+      }
+      place(out.multiplyScalar(dist));
+    },
+    orbit(dAz, dPol) {
+      const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+      s.theta += dAz; s.phi = Math.min(controls.maxPolarAngle, Math.max(0.02, s.phi + dPol));
+      place(new THREE.Vector3().setFromSpherical(s));
+    },
+    zoom(f) {
+      const off = camera.position.clone().sub(controls.target);
+      place(off.setLength(Math.min(controls.maxDistance, Math.max(controls.minDistance, off.length() / f))));
+    },
+  };
+}

@@ -10,6 +10,7 @@ import type { Draft, Snap as DrawnSnap } from '@electro/shared/drawing.ts';
 import type { Face } from '@electro/shared/elevation.ts';
 import type { CableLevel } from '@electro/shared/belts.ts';
 import type { Mode } from '@electro/shared/structure.ts';
+import { lookOf, type VizState } from '@electro/shared/visualization.ts';
 import type { KeyRef } from '@electro/shared/lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 import type { BomBy } from '@electro/shared/bom.ts';
@@ -17,10 +18,12 @@ import type { SheetHeight } from './phone.ts';
 
 export type { Selection };
 
-/** „3D | План | Разгъвка | Отпред“ (§9 т. 2, §6 т. 7): `front` is the Изглед отпред of the Табла */
-export type ViewMode = '3d' | '2d' | 'elev' | 'front';
-/** the views drawn as a 2D sheet: all but 3D */
-export type SheetMode = Exclude<ViewMode, '3d'>;
+/** „3D | План | Разгъвка | Отпред | Визуализация“ (§9 т. 2, §6 т. 7, #161): `front` is the Изглед отпред of the Табла, `viz` is „Визуализация“ */
+export type ViewMode = '3d' | '2d' | 'elev' | 'front' | 'viz';
+/** the views the Project is worked in: all but „Визуализация“ */
+export type WorkMode = Exclude<ViewMode, 'viz'>;
+/** the views drawn as a 2D sheet: all but 3D and „Визуализация“ */
+export type SheetMode = Exclude<WorkMode, '3d'>;
 
 export type { Draft };
 
@@ -42,6 +45,10 @@ export const app = {
   view: { s: 80, ox: 60, oy: 60 }, // 2D plan: px per metre and offsets
   /** the view on the stage; with „3D + 2D“ the one of the two last worked in: the keys, the zoom buttons and the hint go by it */
   viewMode: '3d' as ViewMode,
+  /** the view „Визуализация“ was opened from, to go back to */
+  viewBack: '3d' as WorkMode,
+  /** „Визуализация“ as it is looked at: not in the Project, its Версии or the history */
+  viz: { look: lookOf(null) } as VizState,
   /** „3D + 2D“: 3D and a sheet side by side, one Project, selection and draft in both */
   split: false,
   /** the sheet beside 3D: the last one opened */
@@ -109,14 +116,22 @@ export const app = {
   sheet: 'min' as SheetHeight,
 };
 
-/** 3D and a sheet are side by side; a phone has no room for both. */
-export const splitOn = (): boolean => app.split && !app.phone;
+/** „Визуализация“ is on the stage: always alone, and the Project is only looked at in it. */
+export const showsViz = (): boolean => app.viewMode === 'viz';
+/** 3D and a sheet are side by side; a phone has no room for both, and „Визуализация“ takes the whole stage. */
+export const splitOn = (): boolean => app.split && !app.phone && !showsViz();
 /** 3D is on the stage, alone or beside a sheet. */
 export const shows3 = (): boolean => app.viewMode === '3d' || splitOn();
 /** A 2D sheet is on the stage, alone or beside 3D. */
-export const showsSheet = (): boolean => app.viewMode !== '3d' || splitOn();
+export const showsSheet = (): boolean => (app.viewMode !== '3d' && !showsViz()) || splitOn();
 /** The sheet on the stage, or the one that would be beside 3D. */
-export const sheetMode = (): SheetMode => (app.viewMode === '3d' ? app.sheetMode : app.viewMode);
+export const sheetMode = (): SheetMode => (app.viewMode === '3d' || app.viewMode === 'viz' ? app.sheetMode : app.viewMode);
+/** Makes `mode` the view on the stage. „Визуализация“ remembers where it was opened from and leaves „3D + 2D“ as it is. */
+export function putView(mode: ViewMode): void {
+  if (mode === 'viz') { if (app.viewMode !== 'viz') app.viewBack = app.viewMode; }
+  else if (mode !== '3d') app.sheetMode = mode;
+  app.viewMode = mode;
+}
 
 /** The zones of the last pointer, px (§16 т. 3). */
 export const zone = (): Zone => ZONES[app.pointer];

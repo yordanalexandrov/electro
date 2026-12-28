@@ -5,7 +5,7 @@ import type { CablePoint, CableSegment, Device } from '@electro/shared';
 import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
 import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
+  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
@@ -164,14 +164,8 @@ export function rebuild3D(): void {
   const columns = S.columns.map((c) => columnSolid(c, H)), beams = S.beams.map((b) => beamSolid(b, H)), solids = [...columns, ...beams];
   for (const w of S.layout.walls) {
     const L = wallLen(w); if (L < 0.02) continue; const th = w.th || WALL_T; const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
-    // split the wall into solid pieces around the openings (a lintel stays above each, and the wall under a window)
-    const ops = S.layout.doors.filter((o) => o.wallId === w.id).map((o) => ({ a: o.t * L - o.w / 2, b: o.t * L + o.w / 2, z: Math.min(o.z, H), h: Math.min(o.z + o.h, H) })).sort((p, q) => p.a - q.a);
-    const pieces: [number, number, number, number][] = []; let cur = -th / 2;
-    for (const o of ops) { if (o.a > cur) pieces.push([cur, o.a, 0, H]); pieces.push([Math.max(cur, o.a), o.b, o.h, H]); if (o.z > 0) pieces.push([Math.max(cur, o.a), o.b, 0, o.z]); cur = Math.max(cur, o.b); }
-    if (cur < L + th / 2) pieces.push([cur, L + th / 2, 0, H]);
     const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, rot = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
-    for (const [a, b, z0, z1] of pieces) {
-      if (b - a < 0.005 || z1 - z0 < 0.005) continue;
+    for (const { a, b, z0, z1 } of wallPieces(S, w)) {
       const geo = new THREE.BoxGeometry(b - a, z1 - z0, th); T3.disp.push(geo); const mid = (a + b) / 2;
       const m = new THREE.Mesh(geo, isSel ? wallSel : wallMats[w.material]); m.position.set(w.x1 + ux * mid, (z0 + z1) / 2, w.y1 + uy * mid); m.rotation.y = rot;
       m.userData = { kind: 'wall', id: w.id }; T3.gWalls.add(m);

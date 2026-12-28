@@ -8,9 +8,11 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
+COPY viz/package.json viz/
 COPY web/package.json web/
 RUN pnpm install --frozen-lockfile
 COPY shared shared
+COPY viz viz
 COPY web web
 # the Ръководство is built into the bundle from these (web/vite.config.ts)
 COPY docs/guide docs/guide
@@ -24,6 +26,7 @@ ENV NODE_ENV=production
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY shared/package.json shared/
 COPY server/package.json server/
+COPY viz/package.json viz/
 COPY web/package.json web/
 RUN pnpm install --frozen-lockfile --prod --filter @electro/server...
 COPY shared/src shared/src
