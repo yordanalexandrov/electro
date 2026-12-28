@@ -346,9 +346,21 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     }
     camera.updateProjectionMatrix(); invalidate();
   }
+  /**
+   * While „Рендер“ goes on, a finger only keeps the screen awake: what is not a drag neither turns the view nor presses
+   * anything, as either would begin the picture anew. Caught before whatever turns the view.
+   */
+  const fingers = new Map<number, { x: number; y: number }>(); let byFinger = false;
+  el.addEventListener('pointerdown', (e) => { byFinger = e.pointerType === 'touch'; if (byFinger) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); }, true);
+  el.addEventListener('pointermove', (e) => {
+    const from = fingers.get(e.pointerId); if (!from) return;
+    if (rendering && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= on.zone().move) e.stopImmediatePropagation(); else fingers.delete(e.pointerId);
+  }, true);
+  for (const over of ['pointerup', 'pointercancel'] as const) el.addEventListener(over, (e) => { fingers.delete(e.pointerId); }, true);
   /** whether the last tap pressed something */
   let didPress = false;
   onTap(el, () => on.zone(), (x, y, second) => {
+    if (rendering && byFinger) { didPress = false; return; }
     const floor = second ? floorAt(x, y, on.zone().move) : null;
     if (floor && on.stand(floor.x, floor.y, didPress)) return;
     const what = pressAt(x, y, on.zone().grab); didPress = !!what;

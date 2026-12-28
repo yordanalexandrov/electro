@@ -31,18 +31,20 @@ export interface VizState {
   from: { x: number; y: number; z: number } | null;
   /** how many лампи light what is around them, with shadows: more is too much for the device (`LAMP_LIMIT`) */
   limit: number;
+  /** the лампи that shine only as a bulb since a група went off: they do not take its place until something else is looked at, for one Стая not to light up when another goes dark */
+  bulbs: readonly string[];
 }
 /** The most лампи that light with shadows. Measured on a computer, a guess for a phone. */
-export const LAMP_LIMIT = { computer: 8, phone: 3 };
+export const LAMP_LIMIT = { computer: 12, phone: 8 };
 /** „Визуализация“ as a Project opens in it: in the evening, with every група on. */
-export const freshViz = (look: Look): VizState => ({ look, eye: null, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer });
+export const freshViz = (look: Look): VizState => ({ look, eye: null, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer, bulbs: [] });
 /** Where a начин на показване opens: „Отвътре“ in the biggest Стая; from outside when there is none, and in the others. */
 export function opening(P: Project, look: Look): VizState['eye'] {
   const rooms = look === 'inside' ? drawnRooms(P) : [];
   return rooms.length ? { room: rooms.reduce((a, b) => (roomArea(b) > roomArea(a) ? b : a)).id } : null;
 }
 /** Another начин на показване. The light and the групи stay; who is inside stays there in „Отвътре“, and goes out for the others. */
-export const withLook = (P: Project, state: VizState, look: Look): VizState => ({ ...state, look, eye: (look === 'inside' && state.eye) || opening(P, look) });
+export const withLook = (P: Project, state: VizState, look: Look): VizState => ({ ...state, look, bulbs: [], eye: (look === 'inside' && state.eye) || opening(P, look) });
 /** The Стаи that have a floor. */
 export const drawnRooms = (P: Project): Room[] => P.layout.rooms.filter((r) => r.pts.length > 2);
 
@@ -196,7 +198,9 @@ export function describeLight(P: Project, state: VizState): VizLight {
   });
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
-  for (const l of lamps.filter((l) => l.lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
+  const lit = lamps.filter((l) => l.lit), free = lit.filter((l) => !state.bulbs.includes(l.id));
+  // with nothing else on, a лампа that waited lights after all
+  for (const l of (free.length ? free : lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
   return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? groupRows(P, on) : [] };
 }
 /** From every Клавиш to every лампа of its група. */

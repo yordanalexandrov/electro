@@ -4,7 +4,7 @@ import type { LightingGroup, Project } from './index.ts';
 import { applianceById } from './appliances.ts';
 import type { XY } from './geometry.ts';
 import { controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, keyAt } from './lighting.ts';
-import type { Lamp, VizKey, VizState } from './visualization.ts';
+import { describeLight, type Lamp, type VizKey, type VizState } from './visualization.ts';
 
 /** How many лампи shine, and how many of them only as a bulb, in words. */
 export function lampsNote(lamps: readonly Lamp[]): string {
@@ -33,7 +33,10 @@ function switched(P: Project, state: VizState, g: LightingGroup): Pressed {
   const name = groupLabel(g), members = groupMembers(P, g.id), outlets = members.filter((d) => d.type === 'outlet');
   if (!groupKeys(P, g.id).length) return { state, message: `${name} няма Клавиш, затова не светва` };
   if (!members.length) return { state, message: `${name} е без лампи, затова нищо не светва` };
-  const on = state.off.includes(g.id), next = { ...state, off: on ? state.off.filter((id) => id !== g.id) : [...state.off, g.id] };
+  const on = state.off.includes(g.id), ids = members.map((d) => d.id);
+  const next: VizState = on
+    ? { ...state, off: state.off.filter((id) => id !== g.id), bulbs: state.bulbs.filter((id) => !ids.includes(id)) }
+    : { ...state, off: [...state.off, g.id], bulbs: describeLight(P, state).lamps.filter((l) => l.lit && !l.lights && !ids.includes(l.id)).map((l) => l.id) };
   if (outlets.length < members.length) return { state: next, message: `${name}: ${on ? 'включена' : 'изключена'}` };
   const fed = outlets.map((d) => { const a = applianceById(P, d.appliance); return d.name + (a ? ` (${a.name})` : ''); }).join(', ');
   const verb = outlets.length === 1 ? (on ? 'включен е Извод' : 'изключен е Извод') : (on ? 'включени са Изводи' : 'изключени са Изводи');
@@ -43,11 +46,11 @@ function switched(P: Project, state: VizState, g: LightingGroup): Pressed {
  * A double press on the floor: who looks stands there. Its first press may have switched a лампа nearby, and `before` is
  * the state before it, for the групи to be as they were. Null in „Нощна схема“, where nobody stands.
  */
-export const standing = (state: VizState, eye: XY, before: VizState | null): VizState | null => (state.look === 'scheme' ? null : { ...state, eye, off: (before ?? state).off });
+export const standing = (state: VizState, eye: XY, before: VizState | null): VizState | null => (state.look === 'scheme' ? null : { ...state, eye, off: (before ?? state).off, bulbs: [] });
 /** „Включи всички“ and „Изгаси всички“. */
 export function pressedAll(P: Project, state: VizState, on: boolean): Pressed {
   if (!P.groups.some((g) => groupKeys(P, g.id).length)) return { state, message: 'Няма Осветителна група с Клавиш, затова нищо не светва' };
-  return { state: { ...state, off: on ? [] : P.groups.map((g) => g.id) }, message: `Всички групи са ${on ? 'включени' : 'изключени'}` };
+  return { state: { ...state, off: on ? [] : P.groups.map((g) => g.id), bulbs: [] }, message: `Всички групи са ${on ? 'включени' : 'изключени'}` };
 }
 
 /** A row of the list of „Нощна схема“: a група, or a лампа in none. */

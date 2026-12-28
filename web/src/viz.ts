@@ -81,9 +81,14 @@ function showList(rows: readonly VizRow[]): void {
     b.onclick = () => press(pressed(app.S, app.viz, r.press));
   });
 }
+/** How far what is looked at goes before it counts as another place, m. */
+const MOVED = 0.5;
 /** Another place is looked at: the лампи nearest to it light, when not all that shine can. */
 function lightNearest(from: NonNullable<VizState['from']>): void {
-  app.viz.from = from;
+  // called before every frame: what a press left dark waits for a real move
+  const was = app.viz.from;
+  if (app.viz.bulbs.length && was && Math.hypot(from.x - was.x, from.y - was.y, from.z - was.z) < MOVED) return;
+  app.viz.from = from; app.viz.bulbs = [];
   if (!viz || !light?.lamps.some((l) => l.lit && !l.lights)) return;
   const next = describeLight(app.S, app.viz), key = JSON.stringify(next);
   if (key !== lightDrawn) { light = next; lightDrawn = key; viz.light(next); }
@@ -132,8 +137,17 @@ function rendered(progress: RenderProgress | null): void {
   render = progress; showRender();
   if (!progress) toast('Рендерът не е наличен на това устройство. Изгледът на живо остава.', undefined, 5000);
 }
+/** Keeps the screen on while „Рендер“ goes on, where the browser can: only over https. It is let go when the page is hidden. */
+let awake: Promise<WakeLockSentinel | null> | null = null;
+function stayAwake(on: boolean): void {
+  if (on && !awake && !document.hidden) awake = navigator.wakeLock?.request('screen').catch(() => null) ?? null;
+  else if (!on && awake) { void awake.then((lock) => lock?.release()); awake = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stayAwake(false); else if (isRendering()) stayAwake(true); });
+const isRendering = (): boolean => !!render && render.samples < render.of;
 /** The buttons and the progress of „Рендер“. */
 export function showRender(): void {
+  stayAwake(isRendering());
   const shown = app.viewMode === 'viz', done = !!render && render.samples >= render.of, start = $('btnRender'), info = $('renderInfo'), save = $<HTMLButtonElement>('btnPicture');
   start.hidden = !shown || isEmptyProject(app.S); start.textContent = !render ? 'Рендер' : done ? 'Към изгледа на живо' : 'Спри';
   start.title = render ? 'Връща изгледа на живо' : 'Изчислява погледа с raytracing: истински отражения и меки сенки';

@@ -307,10 +307,25 @@ describe('Визуализация: Клавиши и лампи', () => {
     for (const d of P.devices) if (d.type === 'light' && d.id === '1') d.group = 'masa';
     expect(ids(P, { ...freshViz('model'), off: ['masa'], limit: 3, from: { x: 0, y: 1, z: 1.6 } })).toEqual(['2', '3', '4']);
   });
-  it('lights with 8 лампи on a computer and 3 on a phone', () => {
-    expect(LAMP_LIMIT).toEqual({ computer: 8, phone: 3 });
-    const P = row(...Array.from({ length: 10 }, () => 10));
-    expect(ids(P, freshViz('model'))).toHaveLength(8);
+  it('lights no other лампа when a група goes off, until something else is looked at', () => {
+    const P = row(10, 10, 10, 10, 10), at: VizState = { ...freshViz('model'), limit: 3, from: { x: 0, y: 1, z: 1.6 } };
+    for (const d of P.devices) if (d.type === 'light' && (d.id === '1' || d.id === '2')) d.group = 'masa';
+    const off = pressed(P, at, { lamp: '1' }).state;
+    expect(ids(P, at)).toEqual(['1', '2', '3']);
+    expect(ids(P, off)).toEqual(['3']);
+    expect(ids(P, pressed(P, off, { lamp: '1' }).state)).toEqual(['1', '2', '3']);
+    expect(ids(P, { ...off, bulbs: [] })).toEqual(['3', '4', '5']);
+  });
+  it('lights the last лампи on also when they were only a bulb', () => {
+    const P = row(10, 10, 10);
+    for (const d of P.devices) if (d.type === 'light' && d.id !== '3') d.group = 'masa';
+    const off = pressed(P, { ...freshViz('model'), limit: 2, from: { x: 0, y: 1, z: 1.6 } }, { lamp: '1' }).state;
+    expect(ids(P, off)).toEqual(['3']);
+  });
+  it('lights with 12 лампи on a computer and 8 on a phone', () => {
+    expect(LAMP_LIMIT).toEqual({ computer: 12, phone: 8 });
+    const P = row(...Array.from({ length: 14 }, () => 10));
+    expect(ids(P, freshViz('model'))).toHaveLength(12);
   });
   it('tells „Рендер“, which has no limit, every лампа that shines', () => {
     const P = row(5, 10, 0, 10, 10), state: VizState = { ...freshViz('inside'), limit: 3 }, s = describeScene(P, state);
@@ -320,7 +335,7 @@ describe('Визуализация: Клавиши и лампи', () => {
   });
   it('says how many лампи shine', () => {
     const says = (n: number, off: string[] = []) => lampsNote(describeScene(row(...Array.from({ length: n }, () => 10)), { ...freshViz('model'), off }).light.lamps);
-    expect([says(1), says(2), says(9), says(2, ['hol']), says(0)]).toEqual(['Свети 1 лампа', 'Светят 2 лампи', 'Светят 9 лампи: 8 осветяват, 1 е само крушка', 'Не свети нито една лампа', 'В Проекта няма лампи']);
+    expect([says(1), says(2), says(13), says(2, ['hol']), says(0)]).toEqual(['Свети 1 лампа', 'Светят 2 лампи', 'Светят 13 лампи: 12 осветяват, 1 е само крушка', 'Не свети нито една лампа', 'В Проекта няма лампи']);
   });
 
   it('stands where the floor is double clicked, with the групи as they were before the first of the two presses', () => {
