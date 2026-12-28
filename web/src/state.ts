@@ -10,7 +10,7 @@ import type { Draft, Snap as DrawnSnap } from '@electro/shared/drawing.ts';
 import type { Face } from '@electro/shared/elevation.ts';
 import type { CableLevel } from '@electro/shared/belts.ts';
 import type { Mode } from '@electro/shared/structure.ts';
-import { lookOf, type VizState } from '@electro/shared/visualization.ts';
+import { freshViz, lookOf, type VizState } from '@electro/shared/visualization.ts';
 import type { KeyRef } from '@electro/shared/lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 import type { BomBy } from '@electro/shared/bom.ts';
@@ -48,7 +48,7 @@ export const app = {
   /** the view „Визуализация“ was opened from, to go back to */
   viewBack: '3d' as WorkMode,
   /** „Визуализация“ as it is looked at: not in the Project, its Версии or the history */
-  viz: { look: lookOf(null), eye: null } as VizState,
+  viz: freshViz(lookOf(null)),
   /** „3D + 2D“: 3D and a sheet side by side, one Project, selection and draft in both */
   split: false,
   /** the sheet beside 3D: the last one opened */
@@ -132,6 +132,9 @@ export function putView(mode: ViewMode): void {
   else if (mode !== '3d') app.sheetMode = mode;
   app.viewMode = mode;
 }
+
+/** Another Project is opened: „Визуализация“ starts as at first, in the same начин на показване. */
+export function resetViz(): void { app.viz = freshViz(app.viz.look); }
 
 /** The zones of the last pointer, px (§16 т. 3). */
 export const zone = (): Zone => ZONES[app.pointer];

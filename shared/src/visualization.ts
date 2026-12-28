@@ -1,10 +1,12 @@
 // „Визуализация“ (spec #161): the Project and the state of the view turned into a description of what is drawn. The
 // scene (viz/) only reads it: what is shown, where and of what finish is decided here. Pure functions of the Project.
-import type { Device, Door, Frame, Lining, Project, Wall } from './index.ts';
+import type { Device, Door, Frame, LightingGroup, Lining, Project, Wall } from './index.ts';
+import { applianceById } from './appliances.ts';
 import { BOARD, liningAt } from './cavity.ts';
 import { boxInCavity } from './cavityChecks.ts';
 import { CEIL_EPS, WALL_T } from './constants.ts';
 import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds, type XY } from './geometry.ts';
+import { groupById, groupKeys, groupLabel, groupMembers, keyAt } from './lighting.ts';
 import { beamSolid, columnSolid, type Solid } from './structure.ts';
 import { inPoly } from './util.ts';
 
@@ -19,7 +21,18 @@ export interface VizState {
   look: Look;
   /** where in the plan the one who looks stands; null from outside */
   eye: XY | null;
+  time: 'day' | 'evening';
+  /** the ids of the групи switched off: a new група starts on */
+  off: readonly string[];
+  /** what is looked at, in the plan with z up: the лампи nearest to it light first; null for the middle of the flat */
+  from: { x: number; y: number; z: number } | null;
+  /** how many лампи light what is around them, with shadows: more is too much for the device (`LAMP_LIMIT`) */
+  limit: number;
 }
+/** The most лампи that light with shadows. Measured on a computer, a guess for a phone. */
+export const LAMP_LIMIT = { computer: 8, phone: 3 };
+/** „Визуализация“ as a Project opens in it: in the evening, with every група on. */
+export const freshViz = (look: Look): VizState => ({ look, eye: null, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer });
 
 /** What something is seen to be made of; how each looks is up to the scene. */
 export type Finish = 'white' | 'frame' | 'glass' | 'furniture' | 'floor' | 'plate' | 'recess' | 'dark';
@@ -32,7 +45,15 @@ export interface Block extends Solid {
   round?: 'z' | 'd';
 }
 /** The bulb of a Лампа, a globe: the id of the device, its centre and its radius. What it hangs on is in the blocks. */
-export interface Lamp { id: string; x: number; y: number; z: number; r: number }
+export interface Lamp {
+  id: string; x: number; y: number; z: number; r: number;
+  /** its група is on */
+  lit: boolean;
+  /** it lights what is around it; one that is `lit` and does not is over the limit, and only its bulb shines */
+  lights: boolean;
+  /** how strong it is, W */
+  watts: number;
+}
 /** A Клавиш as it is seen: the id of its Рамка, which of its Модули it is in and which Клавиш of the ключ it is, from 0. */
 export interface VizKey extends Block { device: string; module: number; key: number }
 /** A floor: its outline in the plan, on the ground. */
@@ -48,7 +69,14 @@ export interface VizCeiling { pts: [number, number][]; z: number; top: number; f
  * any way will do. From then on the way is of who looks.
  */
 export interface Eye { x: number; y: number; z: number; towards: XY | null }
-export interface VizScene { blocks: Block[]; keys: VizKey[]; lamps: Lamp[]; floors: Floor[]; ceilings: VizCeiling[]; size: Bounds & { H: number }; eye: Eye | null }
+/** The light of the scene: what changes with a press and with „Ден | Вечер“, while the rest stays. */
+export interface VizLight {
+  time: VizState['time'];
+  lamps: Lamp[];
+  /** how many of the lamps can light at once, whichever are on */
+  most: number;
+}
+export interface VizScene extends VizLight { blocks: Block[]; keys: VizKey[]; floors: Floor[]; ceilings: VizCeiling[]; size: Bounds & { H: number }; eye: Eye | null }
 
 /** The profile of the frame of a прозорец as it is seen, how deep it is, and its glass, m. */
 const FRAME = 0.05, FRAME_DEPTH = 0.07, GLASS = 0.01;
@@ -58,6 +86,8 @@ const TWO_WINGS = 0.9;
 const LAMP_DROP = 0.38, BULB = 0.095;
 /** A Рамка as it is made: from one place to the next, its plate around one place, and a Модул in it, m. */
 const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
+/** The мощност taken for a лампа with none, W. */
+const LAMP_WATTS = 10;
 /** The eyes of who stands on the floor, and how far from them the walls and the tall furniture are, m. */
 const EYES = 1.6, STEP = 0.25;
 
@@ -77,10 +107,10 @@ export function describeScene(P: Project, state: VizState): VizScene {
   return {
     blocks, floors,
     keys: devices.flatMap((d) => (d.type === 'frame' ? frameKeys(P, d) : [])),
-    lamps: lights.map((d) => { const { x, y, z } = devPos(P, d); return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB }; }),
     ceilings: [...rooms.map((pts) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white', stopsSun: !!state.eye })),
     size: { ...bounds(P), H },
     eye: state.eye && eyeAt(state.eye, blocks, floors, rooms),
+    ...describeLight(P, state),
   };
 }
 function eyeAt(p: XY, blocks: Block[], floors: Floor[], rooms: [number, number][][]): Eye {
@@ -109,6 +139,56 @@ function fromBlock(b: Block, p: XY): number {
   const dx = p.x - b.x, dy = p.y - b.y, c = Math.cos(b.a), n = Math.sin(b.a);
   return Math.hypot(Math.max(0, Math.abs(dx * c + dy * n) - b.w / 2), Math.max(0, Math.abs(dy * c - dx * n) - b.d / 2));
 }
+/** The light of the scene on its own, for when only the state changed. */
+export function describeLight(P: Project, state: VizState): VizLight {
+  const on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
+  const lamps = P.devices.filter((d) => d.type === 'light').map((d): Lamp => {
+    const { x, y, z } = devPos(P, d);
+    return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB, lit: d.group !== null && on.has(d.group), lights: false, watts: d.power || LAMP_WATTS };
+  });
+  const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
+  const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
+  for (const l of lamps.filter((l) => l.lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
+  return { time: state.time, lamps, most: Math.min(state.limit, lamps.length) };
+}
+/** How many лампи shine, and how many of them only as a bulb, in words. */
+export function lampsNote(lamps: readonly Lamp[]): string {
+  if (!lamps.length) return 'В Проекта няма лампи';
+  const lit = lamps.filter((l) => l.lit).length, light = lamps.filter((l) => l.lights).length, bulbs = lit - light;
+  if (!lit) return 'Не свети нито една лампа';
+  return `${lit === 1 ? 'Свети 1 лампа' : `Светят ${lit} лампи`}${bulbs ? `: ${light} ${light === 1 ? 'осветява' : 'осветяват'}, ${bulbs} ${bulbs === 1 ? 'е' : 'са'} само крушка` : ''}`;
+}
+
+/** What is pressed: a лампа by its id, or a Клавиш as it is in the scene. */
+export type Press = { lamp: string } | { key: Pick<VizKey, 'device' | 'module' | 'key'> };
+/** What a press gives: the state after it, the same one when nothing is switched, and what to tell. */
+export interface Pressed { state: VizState; message: string }
+
+/** A press of a Клавиш or a лампа: its whole група goes on or off, or the message says why nothing does. */
+export function pressed(P: Project, state: VizState, press: Press): Pressed {
+  if ('lamp' in press) {
+    const d = P.devices.find((x) => x.type === 'light' && x.id === press.lamp), g = d?.type === 'light' ? groupById(P, d.group) : undefined;
+    return g ? switched(P, state, g) : { state, message: `${d?.name || 'Лампата'} не е в Осветителна група, затова не светва` };
+  }
+  const k = keyAt(P, { frameId: press.key.device, module: press.key.module, key: press.key.key }), g = groupById(P, k?.key.group);
+  return g ? switched(P, state, g) : { state, message: `${k ? `Клавиш ${k.number} на ${k.frame.name}` : 'Клавишът'} не управлява Осветителна група, затова нищо не светва` };
+}
+function switched(P: Project, state: VizState, g: LightingGroup): Pressed {
+  const name = groupLabel(g), members = groupMembers(P, g.id), outlets = members.filter((d) => d.type === 'outlet');
+  if (!groupKeys(P, g.id).length) return { state, message: `${name} няма Клавиш, затова не светва` };
+  if (!members.length) return { state, message: `${name} е без лампи, затова нищо не светва` };
+  const on = state.off.includes(g.id), next = { ...state, off: on ? state.off.filter((id) => id !== g.id) : [...state.off, g.id] };
+  if (outlets.length < members.length) return { state: next, message: `${name}: ${on ? 'включена' : 'изключена'}` };
+  const fed = outlets.map((d) => { const a = applianceById(P, d.appliance); return d.name + (a ? ` (${a.name})` : ''); }).join(', ');
+  const verb = outlets.length === 1 ? (on ? 'включен е Извод' : 'изключен е Извод') : (on ? 'включени са Изводи' : 'изключени са Изводи');
+  return { state: next, message: `${name}: ${verb} ${fed}. В групата няма лампи.` };
+}
+/** „Включи всички“ and „Изгаси всички“. */
+export function pressedAll(P: Project, state: VizState, on: boolean): Pressed {
+  if (!P.groups.some((g) => groupKeys(P, g.id).length)) return { state, message: 'Няма Осветителна група с Клавиш, затова нищо не светва' };
+  return { state: { ...state, off: on ? [] : P.groups.map((g) => g.id) }, message: `Всички групи са ${on ? 'включени' : 'изключени'}` };
+}
+
 /** The floor under the врати of a wall: a Стая ends at its face. */
 function thresholds(P: Project, w: Wall): [number, number][][] {
   const L = wallLen(w), n = wallN(w), k = (w.th || WALL_T) / 2;

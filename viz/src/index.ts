@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import type { Block, Eye, Finish, Floor, Lamp, VizCeiling, VizScene } from '@electro/shared/visualization.ts';
+import type { Block, Eye, Finish, Floor, Lamp, Press, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
 import { onDoubleTap } from './doubleTap.ts';
 import { lookInside } from './inside.ts';
 
@@ -19,6 +19,8 @@ export interface Viz {
    * there, looking the same way when it was inside, and back outside it is as it was left.
    */
   show(scene: VizScene): void;
+  /** Draws only its light anew: the лампи, the day or the evening. */
+  light(light: VizLight): void;
   /** Takes the whole flat in, from outside; inside it does nothing. */
   fit(): void;
   /** Turns the camera around the middle of the view, by radians; inside, the head to the same side. */
@@ -30,8 +32,19 @@ export interface Viz {
   /** The view as it is now, as a PNG of twice the pixels of the screen each way; rejects when it cannot be made. */
   picture(): Promise<Blob>;
 }
+/** What the scene tells the page. */
+export interface VizEvents {
+  /** A Клавиш or a лампа was pressed: a click or a tap with no drag, on it or by it. */
+  press(what: Press): void;
+  /** A double click or a double tap on the floor, at this place in the plan. */
+  stand(x: number, y: number): void;
+  /** What is looked at, before every frame: the eye inside the flat, else the middle of the view. In the plan, z up. */
+  look(from: NonNullable<VizState['from']>): void;
+  /** How near a press has to be, and how far it goes before it is a drag, px: by the mouse, the pen or the finger. */
+  zone(): { grab: number; move: number };
+}
 
-const MATERIALS: Record<Finish, () => THREE.Material> = {
+const MATERIALS: Record<Finish, () => THREE.MeshStandardMaterial> = {
   white: () => new THREE.MeshStandardMaterial({ color: '#f6f4f0', roughness: 0.9 }),
   frame: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
   furniture: () => new THREE.MeshStandardMaterial({ color: '#d6d0c6', roughness: 0.85 }),
@@ -43,7 +56,16 @@ const MATERIALS: Record<Finish, () => THREE.Material> = {
 };
 /** The glass, and what is too small for the shadow map: around its shadow there would be a ring of light. */
 const NO_SHADOW: ReadonlySet<Block['of']> = new Set(['glass', 'lamp', 'device', 'key']);
-const BACKGROUND = '#eef0f3';
+/**
+ * The light of the day and of the evening: what is around the flat, the sky over and under it, the sun, and the glass. Inside,
+ * where the ceilings stop the sun, the sky and the sun are stronger by day: the eye gets used to less light.
+ */
+const TIMES: Record<VizLight['time'], { background: string; sky: string; under: string; skyPower: number; skyInside: number; side: number; sun: number; sunInside: number; lamps: number; glass: string; glassOpacity: number }> = {
+  day: { background: '#eef0f3', sky: '#f5f8ff', under: '#e9e3da', skyPower: 2.3, skyInside: 3.1, side: 0.55, sun: 2.3, sunInside: 5, lamps: 0.15, glass: '#a9cbe0', glassOpacity: 0.22 },
+  evening: { background: '#3b3f49', sky: '#ccd2e2', under: '#b8aa9c', skyPower: 0.62, skyInside: 0.62, side: 0.12, sun: 0, sunInside: 0, lamps: 1, glass: '#5b7391', glassOpacity: 0.3 },
+};
+/** A лампа: its colour, how strong its light is for 1 W, and how far it goes, m. */
+const LAMP = { color: '#ffe0bd', power: 0.75, reach: 14 };
 /** The ground around the flat is this much under its floors, m, so that they do not flicker into each other. */
 const GROUND = 0.01;
 /** How much is seen up and down from outside, degrees. */
@@ -52,8 +74,6 @@ const FOV = 36;
 const FIT = 0.86;
 /** The picture to save has this many pixels for one of the screen, each way. */
 const PICTURE = 2;
-/** How strong the sky and the sun are: inside, where the ceilings stop the sun, the eye gets used to less light. */
-const DAYLIGHT = { outside: { sky: 2.3, sun: 2.3 }, inside: { sky: 3.1, sun: 5 } };
 /**
  * Inside, the ceilings and the walls go on this much over the flat, m, where it is not seen. The shadow of what is only a
  * few centimetres away lets light through, and there would be a line of sun along the top of the walls.
@@ -62,11 +82,8 @@ const ROOF = 0.3;
 /** Where the sun comes from: an ordinary direction, not that of the flat. */
 const SUN = new THREE.Vector3(-0.75, 1.25, 0.5).normalize();
 
-/**
- * Makes the scene in `stage`, before `before`; throws when the browser has no WebGL 2. `stand` is called with the place
- * in the plan of a double click or a double tap on the floor.
- */
-export function createViz(stage: HTMLElement, before: Element | null, phone: boolean, stand: (x: number, y: number) => void): Viz {
+/** Makes the scene in `stage`, before `before`; throws when the browser has no WebGL 2. */
+export function createViz(stage: HTMLElement, before: Element | null, phone: boolean, on: VizEvents): Viz {
   const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   // on an ordinary screen a little more than its pixels, for even edges
   renderer.setPixelRatio(Math.max(1.5, Math.min(2, window.devicePixelRatio || 1)));
@@ -78,23 +95,27 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   stage.insertBefore(el, before);
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(BACKGROUND);
+  const scene = new THREE.Scene(), background = new THREE.Color(); scene.background = background;
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 300);
-  const materials = Object.fromEntries(Object.entries(MATERIALS).map(([k, make]) => [k, make()])) as Record<Finish, THREE.Material>;
-  const bulb = new THREE.MeshStandardMaterial({ color: '#fdf6e8', roughness: 0.4 });
+  const materials = Object.fromEntries(Object.entries(MATERIALS).map(([k, make]) => [k, make()])) as Record<Finish, THREE.MeshStandardMaterial>;
+  const bulb = { off: new THREE.MeshStandardMaterial({ color: '#fdf6e8', roughness: 0.4 }), lit: new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff0d6').multiplyScalar(6) }) };
   const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20);
   /** cylinders that fill the unit box, with the axis up and across it */
   const round = { z: new THREE.CylinderGeometry(0.5, 0.5, 1, 32), d: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateX(Math.PI / 2) };
   /** in the shadow map of what throws no shadow: with VSM whatever takes shadows is drawn there, `castShadow` or not */
   const noShadow = new THREE.MeshDepthMaterial({ colorWrite: false, depthWrite: false });
+  /** of what is not seen but stops the light of the лампи */
+  const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
-  const solids = new THREE.Group(), apart = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
+  const solids = new THREE.Group(), bulbs = new THREE.Group(), apart = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.22 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -GROUND; ground.receiveShadow = true;
+  // the ground is darker only in the shadow of the sun: where a лампа does not reach it would be too
+  ground.material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmask_pars_fragment>', THREE.ShaderChunk.shadowmask_pars_fragment.replaceAll('NUM_POINT_LIGHT_SHADOWS', '0')); };
   // the sky, stronger from one side, so that two walls in the shade are told apart
-  const sky = new THREE.HemisphereLight('#f5f8ff', '#e9e3da'), side = new THREE.DirectionalLight('#eaf1ff', 0.55); side.position.set(0.9, 0.5, 0.35);
+  const sky = new THREE.HemisphereLight(), side = new THREE.DirectionalLight('#eaf1ff'); side.position.set(0.9, 0.5, 0.35);
   const sun = new THREE.DirectionalLight('#fff4e6'); sun.castShadow = true; sun.shadow.blurSamples = 25; sun.shadow.normalBias = 0.02; sun.shadow.bias = -0.0004;
-  scene.add(solids, apart, floors, ceilings, ground, sky, side, sun, sun.target);
+  scene.add(solids, bulbs, apart, floors, ceilings, ground, sky, side, sun, sun.target);
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
   const ao = new GTAOPass(scene, camera, 4, 4);
@@ -112,6 +133,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   let eye: Eye | null = null;
   const outside = { position: new THREE.Vector3(), target: new THREE.Vector3() };
 
+  /** the lights of the лампи: as many as can be on at once, on or not, as another number of them compiles every material anew */
+  let pool: THREE.PointLight[] = [];
   let onPhone: boolean | null = null;
   let frame = 0, width = 0, height = 0, size: VizScene['size'] = { minx: 0, miny: 0, maxx: 6, maxy: 4, H: 2.6 };
   /** Draws in the next frame, once for whatever changed until then. */
@@ -121,6 +144,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     if (!el.clientWidth || !el.clientHeight) return;
     // while the camera glides to a stop it asks for the next frame itself
     if (!eye) controls.update();
+    on.look(lookedAt());
     // a ceiling is seen only from under it
     for (const m of ceilings.children) m.visible = camera.position.y < m.userData.z;
     composer.render();
@@ -136,14 +160,14 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   }
   // at once: a canvas of a new size is blank
   new ResizeObserver(() => { if (measure()) draw(); }).observe(el);
-  el.addEventListener('webglcontextrestored', () => { renderer.shadowMap.needsUpdate = true; invalidate(); });
+  el.addEventListener('webglcontextrestored', () => { for (const p of pool) p.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; invalidate(); });
 
   function blockMesh(b: Block): THREE.Mesh {
     const m = new THREE.Mesh(b.round ? round[b.round] : box, materials[b.finish]);
     const top = b.z1 + (eye && b.of === 'wall' && b.z1 > size.H - 0.01 ? ROOF : 0);
     m.scale.set(b.w, top - b.z0, b.d); m.position.set(b.x, (b.z0 + top) / 2, b.y); m.rotation.y = -b.a;
     m.receiveShadow = true;
-    if (NO_SHADOW.has(b.of)) m.customDepthMaterial = noShadow; else m.castShadow = true;
+    if (NO_SHADOW.has(b.of)) m.customDepthMaterial = m.customDistanceMaterial = noShadow; else m.castShadow = true;
     return m;
   }
   function floorMesh(f: Floor): THREE.Mesh {
@@ -152,16 +176,52 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return m;
   }
   function lampMesh(l: Lamp): THREE.Mesh {
-    const m = new THREE.Mesh(ball, bulb); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
-    m.receiveShadow = true; m.customDepthMaterial = noShadow;
+    const m = new THREE.Mesh(ball, l.lit ? bulb.lit : bulb.off); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
+    m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.press = { lamp: l.id } satisfies Press;
     return m;
   }
   function ceilingMesh(c: VizCeiling): THREE.Mesh {
     const top = c.top + (c.stopsSun ? ROOF : 0);
     const geo = new THREE.ExtrudeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: top - c.z, bevelEnabled: false }).rotateX(Math.PI / 2);
-    const m = new THREE.Mesh(geo, materials[c.finish]); m.position.y = top; m.userData.z = c.z; m.receiveShadow = true;
+    const m = new THREE.Mesh(geo, materials[c.finish]); m.position.y = top; m.userData.z = c.z; m.receiveShadow = true; m.customDistanceMaterial = noShadow;
     if (c.stopsSun) m.castShadow = true; else m.customDepthMaterial = noShadow;
     return m;
+  }
+  /** An Окачен таван stops the light of the лампи beside it from above too, where it is not seen; it takes the geometry of its ceiling. */
+  function ceilingBlocker(of: THREE.Mesh): THREE.Mesh {
+    const m = new THREE.Mesh(of.geometry, unseen); m.position.copy(of.position); m.castShadow = true; m.customDepthMaterial = noShadow;
+    return m;
+  }
+  /** Gives the лампи that light a light each; one that had it keeps it, with its shadows. */
+  function lightLamps({ time, lamps, most }: VizLight): void {
+    if (pool.length !== most) {
+      for (const p of pool) { scene.remove(p); p.dispose(); }
+      pool = Array.from({ length: most }, () => {
+        const p = new THREE.PointLight(LAMP.color, 0, LAMP.reach), s = p.shadow, n = onPhone ? 256 : 512;
+        p.castShadow = true; s.autoUpdate = false; s.mapSize.set(n, n); s.camera.near = 0.05; s.camera.far = LAMP.reach; s.radius = 2.5; s.bias = -0.0015; s.normalBias = 0.02;
+        scene.add(p); return p;
+      });
+    }
+    const lights = lamps.filter((l) => l.lights), at = (l: Lamp) => `${l.id} ${l.x} ${l.y} ${l.z}`, kept = new Set(lights.map(at));
+    const free = pool.filter((p) => !kept.has(p.name)), has = new Map(pool.map((p) => [p.name, p]));
+    for (const p of free) { p.intensity = 0; p.name = ''; }
+    for (const l of lights) {
+      let p = has.get(at(l));
+      if (!p) { p = free.pop(); if (!p) break; p.name = at(l); p.position.set(l.x, l.z, l.y); p.shadow.needsUpdate = true; }
+      p.intensity = l.watts * LAMP.power * TIMES[time].lamps;
+    }
+  }
+  function light(next: VizLight): void {
+    const t = TIMES[next.time];
+    background.set(t.background); sky.color.set(t.sky); sky.groundColor.set(t.under); sky.intensity = eye ? t.skyInside : t.skyPower; side.intensity = t.side;
+    // in the evening there is no sun: its shadows wait for the day
+    sun.intensity = eye ? t.sunInside : t.sun; sun.shadow.autoUpdate = ground.visible = t.sun > 0;
+    materials.glass.color.set(t.glass); materials.glass.opacity = t.glassOpacity;
+    lightLamps(next);
+    bulbs.clear(); for (const l of next.lamps) bulbs.add(lampMesh(l));
+    // a second click may come before the next frame
+    bulbs.updateMatrixWorld();
+    renderer.shadowMap.needsUpdate = true; invalidate();
   }
   /** The sun over the whole flat, with its shadow map no bigger than it. */
   function aimSun(): void {
@@ -170,16 +230,68 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     sun.position.copy(sun.target.position).addScaledVector(SUN, 2 * r);
     Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.5, far: r * 4 }); s.camera.updateProjectionMatrix();
   }
-  function setPhone(on: boolean): void {
-    if (on === onPhone) return;
-    onPhone = on; ao.enabled = !on;
-    const n = on ? 2048 : 4096;
+  function setPhone(phone: boolean): void {
+    if (phone === onPhone) return;
+    onPhone = phone; ao.enabled = !phone;
+    const n = phone ? 2048 : 4096;
     if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.radius = n / 300; renderer.shadowMap.needsUpdate = true; }
     invalidate();
   }
+  /** What is looked at: the eye while it is in the flat, else the middle of the view. */
+  function lookedAt(): NonNullable<VizState['from']> {
+    const { x, y, z } = camera.position, within = y < size.H && x > size.minx && x < size.maxx && z > size.miny && z < size.maxy;
+    const p = eye || within ? camera.position : controls.target;
+    return { x: p.x, y: p.z, z: p.y };
+  }
+
+  const ray = new THREE.Raycaster(), spot = new THREE.Vector3(), corner = new THREE.Vector3();
+  /** The first thing a ray from the camera meets through the point (x, y) of the picture, -1..1; the glass and the cords do not stop it. */
+  function met(x: number, y: number): THREE.Intersection | undefined {
+    ray.setFromCamera(new THREE.Vector2(x, y), camera);
+    return ray.intersectObjects([...solids.children, ...bulbs.children, ...floors.children, ...ceilings.children.filter((m) => m.visible)], false)[0];
+  }
+  /**
+   * The Клавиш or the лампа at a point of the page, or the nearest one seen within `grab` px of it: from outside a
+   * Клавиш is a few pixels big. Null when there is none.
+   */
+  function pressAt(clientX: number, clientY: number, grab: number): Press | null {
+    const r = el.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top;
+    const direct = met((px / r.width) * 2 - 1, 1 - (py / r.height) * 2)?.object.userData.press as Press | undefined;
+    if (direct) return direct;
+    const near = [...solids.children, ...bulbs.children].filter((m) => m.userData.press).flatMap((m) => {
+      const middle = spot.copy(m.position).project(camera), at = { x: middle.x, y: middle.y };
+      if (Math.abs(middle.z) > 1) return [];
+      // from the edge of it as it is seen, not from its middle: near by it is bigger than `grab`
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const k = m.userData.press.lamp ? 1 : 0.5;
+      for (const a of [-k, k]) for (const b of [-k, k]) for (const c of [-k, k]) {
+        corner.set(a, b, c).applyMatrix4(m.matrixWorld).project(camera); const x = (corner.x + 1) / 2 * r.width, y = (1 - corner.y) / 2 * r.height;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      const gap = Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(y0 - py, 0, py - y1));
+      return gap <= grab ? [{ m, at, gap, off: Math.hypot((at.x + 1) / 2 * r.width - px, (1 - at.y) / 2 * r.height - py) }] : [];
+    }).sort((a, b) => a.gap - b.gap || a.off - b.off);
+    // one behind a wall is not pressed through it
+    return near.find(({ m, at }) => met(at.x, at.y)?.object === m)?.m.userData.press ?? null;
+  }
+  /** the pointer that may still be a press: where it went down; null once it is a drag or there is another finger */
+  let down: { id: number; x: number; y: number } | null = null;
+  const pointers = new Set<number>();
+  el.addEventListener('pointerdown', (e) => { pointers.add(e.pointerId); down = pointers.size === 1 && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; });
+  el.addEventListener('pointermove', (e) => {
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > on.zone().move) down = null;
+    // the hand shows what can be pressed
+    if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = pressAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : '';
+  });
+  el.addEventListener('pointerup', (e) => {
+    const was = down; pointers.delete(e.pointerId); down = null;
+    const what = was?.id === e.pointerId ? pressAt(e.clientX, e.clientY, on.zone().grab) : null;
+    if (what) on.press(what);
+  });
+  el.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; });
+
   /** Looks from `next`, or from outside. */
   function lookFrom(next: Eye | null): void {
-    const was = eye, light = DAYLIGHT[next ? 'inside' : 'outside']; eye = next; sky.intensity = light.sky; sun.intensity = light.sun;
+    const was = eye; eye = next;
     if (next) {
       if (!was) {
         // the turn it still glides with is not for inside
@@ -194,14 +306,11 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     }
     camera.updateProjectionMatrix(); invalidate();
   }
-  const ray = new THREE.Raycaster();
-  onDoubleTap(el, (x, y) => {
-    const r = el.getBoundingClientRect(); camera.updateMatrixWorld();
-    ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), camera);
-    // what is not drawn is not in the way, nor is the glass: the floor is seen through it
-    const seen = [solids, apart, floors, ceilings].flatMap((g) => g.children).filter((m) => m.visible && (m as THREE.Mesh).material !== materials.glass);
-    const hit = ray.intersectObjects(seen, false)[0];
-    if (hit?.object.parent === floors) stand(hit.point.x, hit.point.z);
+  onDoubleTap(el, () => on.zone(), (x, y) => {
+    const r = el.getBoundingClientRect(), hit = met((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2);
+    // right by a лампа it was meant for it; farther the floor counts, though both clicks reach the лампа: on, off, as it was.
+    // On a phone there is hardly any floor out of reach of every лампа
+    if (hit?.object.parent === floors && !pressAt(x, y, on.zone().move)) on.stand(hit.point.x, hit.point.z);
   });
   /** Puts the camera at `off` from the middle of the view. */
   function place(off: THREE.Vector3): void { camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
@@ -242,7 +351,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
 
   setPhone(phone);
   return {
-    el, setPhone,
+    el, setPhone, light,
     async picture() {
       const out = drawPicture();
       return new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error('the picture is too big for the browser'))), 'image/png'));
@@ -251,11 +360,13 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       size = next.size; lookFrom(next.eye);
       for (const m of [...floors.children, ...ceilings.children]) (m as THREE.Mesh).geometry.dispose();
       solids.clear(); apart.clear(); floors.clear(); ceilings.clear();
-      for (const b of [...next.blocks, ...next.keys]) (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(blockMesh(b));
+      for (const b of next.blocks) (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(blockMesh(b));
+      for (const k of next.keys) { const m = blockMesh(k); m.userData.press = { key: { device: k.device, module: k.module, key: k.key } } satisfies Press; solids.add(m); }
       for (const f of next.floors) floors.add(floorMesh(f));
-      for (const l of next.lamps) solids.add(lampMesh(l));
-      for (const c of next.ceilings) ceilings.add(ceilingMesh(c));
-      aimSun(); renderer.shadowMap.needsUpdate = true; invalidate();
+      for (const c of next.ceilings) { const m = ceilingMesh(c); ceilings.add(m); if (c.z < c.top) apart.add(ceilingBlocker(m)); }
+      aimSun();
+      for (const p of pool) p.shadow.needsUpdate = true;
+      light(next);
     },
     fit() {
       measure(); if (eye) return;
