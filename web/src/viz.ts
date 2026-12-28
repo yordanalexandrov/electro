@@ -1,8 +1,9 @@
 // „Визуализация“ on the page (spec #161). Its scene is a package of its own (viz/) with a newer three.js, loaded when
 // the view is first opened; here it is given the description of the Project to draw.
-import { describeLight, describeScene, LAMP_LIMIT, lampsNote, pressed, pressedAll, type Pressed, type VizLight, type VizRow, type VizState } from '@electro/shared/visualization.ts';
+import { describeLight, describeScene, LAMP_LIMIT, lampsNote, pressed, pressedAll, type Look, type Pressed, type VizLight, type VizRow, type VizState } from '@electro/shared/visualization.ts';
 import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { Viz } from '@electro/viz';
+import { savePref } from './model.ts';
 import { app, zone } from './state.ts';
 import { toast, updateUI } from './ui.ts';
 import { $, downloadFile, esc, pictureFileName, swatch } from './util.ts';
@@ -26,7 +27,7 @@ async function load(): Promise<string | null> {
   if (viz) return null;
   let createViz;
   try { ({ createViz } = await import('@electro/viz')); } catch { return '„Визуализация“ не се зареди: няма връзка със сървъра'; }
-  try { viz = createViz($('stage'), $('labels'), app.phone, { press: (what) => press(pressed(app.S, app.viz, what)), look: lookFrom, zone }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
+  try { viz = createViz($('stage'), $('labels'), app.phone, { press: (what) => press(pressed(app.S, app.viz, what)), stand: (x, y) => standViz({ x, y }), look: lookFrom, zone }); viz.el.hidden = true; } catch { return '„Визуализация“ не е налична в този браузър'; }
   return null;
 }
 
@@ -78,12 +79,16 @@ function lookFrom(from: NonNullable<VizState['from']>): void {
 /** Goes on with the state after a press, and tells what it did. Nothing of it is in the Project. */
 function press(p: Pressed): void { app.viz = p.state; drawViz(); toast(p.message, undefined, Math.max(1800, p.message.length * 60)); }
 export function pressAllViz(on: boolean): void { press(pressedAll(app.S, app.viz, on)); }
+/** Stands at a place of the plan and looks from there; without one, goes back outside. */
+export function standViz(eye: VizState['eye']): void { if (eye && app.viz.look === 'scheme') return; app.viz = { ...app.viz, eye }; drawViz(); updateUI(); }
+/** Another начин на показване; „Нощна схема“ is only from outside. */
+export function setVizLook(look: Look): void { app.viz = { ...app.viz, look, eye: look === 'scheme' ? null : app.viz.eye }; savePref(); drawViz(); updateUI(); }
 export function setVizTime(time: VizState['time']): void { app.viz = { ...app.viz, time }; drawViz(); updateUI(); }
 /** What shines now, and that it is only roughly so. */
 export const vizNote = (): string => `${light ? lampsNote(light.lamps) + '. ' : ''}Светлината е ориентировъчна.`;
 function showNote(): void { const n = document.getElementById('vizNote'); if (n && n.textContent !== vizNote()) n.textContent = vizNote(); }
-/** Takes the whole flat in: now, or when the view is next opened. */
-export function fitViz(now: boolean): void { if (now && viz) { unfitted = false; viz.fit(); } else unfitted = true; }
+/** Takes the whole flat in from outside: now, or when the view is next opened. */
+export function fitViz(now: boolean): void { app.viz = { ...app.viz, eye: null }; unfitted = true; if (now) drawViz(); }
 export function orbitViz(dAz: number, dPol: number): void { viz?.orbit(dAz, dPol); }
 export function zoomViz(f: number): void { viz?.zoom(f); }
 

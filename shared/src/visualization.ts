@@ -5,9 +5,10 @@ import { applianceById } from './appliances.ts';
 import { BOARD, liningAt } from './cavity.ts';
 import { boxInCavity } from './cavityChecks.ts';
 import { CEIL_EPS, WALL_T } from './constants.ts';
-import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds } from './geometry.ts';
+import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds, type XY } from './geometry.ts';
 import { controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, hasKeys, keyAt } from './lighting.ts';
 import { beamSolid, columnSolid, type Solid } from './structure.ts';
+import { inPoly } from './util.ts';
 
 /** Начините на показване, in the order they are offered. */
 export const LOOKS = [{ id: 'model', label: 'Бял макет' }, { id: 'scheme', label: 'Нощна схема' }] as const;
@@ -18,6 +19,8 @@ export const lookOf = (kept: unknown): Look => LOOKS.find((l) => l.id === kept)?
 /** The state of the view. It is not in the Project, its Версии or the history. */
 export interface VizState {
   look: Look;
+  /** where in the plan the one who looks stands; null from outside */
+  eye: XY | null;
   time: 'day' | 'evening';
   /** the ids of the групи switched off: a new група starts on */
   off: readonly string[];
@@ -29,7 +32,7 @@ export interface VizState {
 /** The most лампи that light with shadows. Measured on a computer, a guess for a phone. */
 export const LAMP_LIMIT = { computer: 8, phone: 3 };
 /** „Визуализация“ as a Project opens in it: in the evening, with every група on. */
-export const freshViz = (look: Look): VizState => ({ look, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer });
+export const freshViz = (look: Look): VizState => ({ look, eye: null, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer });
 
 /** What something is seen to be made of; how each looks is up to the scene. */
 export type Finish = 'white' | 'frame' | 'glass' | 'furniture' | 'floor' | 'plate' | 'recess' | 'dark';
@@ -59,9 +62,10 @@ export interface VizKey extends Block { device: string; module: number; key: num
 export interface Floor { pts: [number, number][]; finish: Finish }
 /**
  * A ceiling: its outline in the plan, its height, and how high its edge goes on, up to the slab over an Окачен таван.
- * It is solid from below and is not seen from above.
+ * It is solid from below and is not seen from above. It stops the sun only for who looks from inside: from outside the
+ * light comes in from above.
  */
-export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish }
+export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish; stopsSun: boolean }
 type Point = { x: number; y: number; z: number };
 /** A дъга of „Нощна схема“: from a Клавиш to the bulb of a лампа it switches, in the colour of their група. */
 export interface Arc { from: Point; to: Point; colour: string; /** the група is on */ on: boolean }
@@ -77,6 +81,11 @@ export interface VizRow {
   /** `dead` is what cannot be switched on: the press says why */
   state: 'on' | 'off' | 'dead';
 }
+/**
+ * Where it is looked from, inside, at the height of the eyes, and the point in the plan to face on coming in: null when
+ * any way will do. From then on the way is of who looks.
+ */
+export interface Eye { x: number; y: number; z: number; towards: XY | null }
 /** The light of the scene: what changes with a press and with „Ден | Вечер“, while the rest stays. */
 export interface VizLight {
   /** `night` is that of „Нощна схема“, which has no day */
@@ -94,6 +103,8 @@ export interface VizScene extends VizLight {
   /** what is not seen but stops the light of the лампи: the walls of „Нощна схема“ as high as they are */
   shades: Block[];
   size: Bounds & { H: number };
+  /** null from outside, as „Нощна схема“ always is: its walls are lower than the eyes */
+  eye: Eye | null;
 }
 
 /** The profile of the frame of a прозорец as it is seen, how deep it is, and its glass, m. */
@@ -108,6 +119,8 @@ const PITCH = 0.071, PLATE = 0.081, MODULE = 0.056;
 const CUT = 1.15;
 /** The мощност taken for a лампа with none, W. */
 const LAMP_WATTS = 10;
+/** The eyes of who stands on the floor, and how far from them the walls and the tall furniture are, m. */
+const EYES = 1.6, STEP = 0.25;
 
 export function describeScene(P: Project, state: VizState): VizScene {
   const H = ceilH(P), rooms = P.layout.rooms.filter((r) => r.pts.length > 2).map((r) => r.pts), lights = P.devices.filter((d) => d.type === 'light');
@@ -120,20 +133,48 @@ export function describeScene(P: Project, state: VizState): VizScene {
     ...P.columns.map((c): Block => ({ of: 'column', finish: 'white', ...columnSolid(c, H) })),
     ...P.linings.flatMap((l) => liningBlocks(P, l)),
   ];
+  const blocks: Block[] = [
+    ...(scheme ? built.filter((b) => b.z0 < CUT).map((b) => ({ ...b, z1: Math.min(b.z1, CUT) })) : built),
+    ...P.layout.furniture.map((f): Block => ({ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h })),
+    ...(scheme ? [] : lights.flatMap((d) => lampBlocks(P, d))),
+    ...devices.flatMap((d) => deviceBlocks(P, d)),
+  ];
+  const floors: Floor[] = [...rooms, ...P.layout.walls.flatMap((w) => thresholds(P, w))].map((pts) => ({ pts, finish: 'floor' }));
   return {
-    blocks: [
-      ...(scheme ? built.filter((b) => b.z0 < CUT).map((b) => ({ ...b, z1: Math.min(b.z1, CUT) })) : built),
-      ...P.layout.furniture.map((f): Block => ({ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h })),
-      ...(scheme ? [] : lights.flatMap((d) => lampBlocks(P, d))),
-      ...devices.flatMap((d) => deviceBlocks(P, d)),
-    ],
-    shades: scheme ? built.filter((b) => b.z1 > CUT && b.of !== 'glass' && b.of !== 'frame') : [],
+    blocks, floors,
     keys: devices.flatMap((d) => (d.type === 'frame' ? frameKeys(P, d) : [])),
-    floors: [...rooms, ...P.layout.walls.flatMap((w) => thresholds(P, w))].map((pts) => ({ pts, finish: 'floor' })),
-    ceilings: scheme ? [] : [...rooms.map((pts) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white' })),
+    shades: scheme ? built.filter((b) => b.z1 > CUT && b.of !== 'glass' && b.of !== 'frame') : [],
+    ceilings: scheme ? [] : [...rooms.map((pts) => ({ pts, z: H })), ...P.ceilings.map((c) => ({ pts: c.pts, z: Math.min(c.h, H) }))].map((c) => ({ ...c, top: H, finish: 'white', stopsSun: !!state.eye })),
     size: { ...bounds(P), H },
+    eye: scheme || !state.eye ? null : eyeAt(state.eye, blocks, floors, rooms),
     ...describeLight(P, state),
   };
+}
+function eyeAt(p: XY, blocks: Block[], floors: Floor[], rooms: [number, number][][]): Eye {
+  const at = standingAt(p, blocks, floors), far = (c: [number, number]): number => Math.hypot(c[0] - at.x, c[1] - at.y);
+  // over the longest part of the Стая, not against the wall nearby
+  const corner = rooms.find((r) => inPoly(r, at.x, at.y))?.reduce((a, b) => (far(b) > far(a) ? b : a));
+  return { ...at, z: EYES, towards: corner ? { x: corner[0], y: corner[1] } : null };
+}
+/**
+ * Where who looks stands for the place `p` of the floor: there, or the nearest place on the same floor that is a step
+ * away from what is as high as the eyes. Where there is none, as between two шкафа, it is `p` itself.
+ */
+function standingAt(p: XY, blocks: Block[], floors: Floor[]): XY {
+  const tall = blocks.filter((b) => b.of !== 'lamp' && b.z0 < EYES && b.z1 > EYES), floor = floors.find((f) => inPoly(f.pts, p.x, p.y));
+  const free = (q: XY): boolean => tall.every((b) => fromBlock(b, q) >= STEP);
+  if (!floor || free(p)) return p;
+  // in a corner it is a step from both walls
+  for (let r = 0.02; r <= STEP * 1.5; r += 0.02) for (let i = 0; i < 32; i++) {
+    const a = i * Math.PI / 16, q = { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r };
+    if (inPoly(floor.pts, q.x, q.y) && free(q)) return q;
+  }
+  return p;
+}
+/** How far the point is from a box in the plan; 0 in it. */
+function fromBlock(b: Block, p: XY): number {
+  const dx = p.x - b.x, dy = p.y - b.y, c = Math.cos(b.a), n = Math.sin(b.a);
+  return Math.hypot(Math.max(0, Math.abs(dx * c + dy * n) - b.w / 2), Math.max(0, Math.abs(dy * c - dx * n) - b.d / 2));
 }
 /** The light of the scene on its own, for when only the state changed. */
 export function describeLight(P: Project, state: VizState): VizLight {

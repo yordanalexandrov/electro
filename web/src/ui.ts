@@ -24,7 +24,7 @@ import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { drawViz, fitViz, loadViz, orbitViz, pressAllViz, saveVizPicture, setVizTime, showViz, vizNote, vizReady, zoomViz } from './viz.ts';
+import { drawViz, fitViz, loadViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showViz, standViz, vizNote, vizReady, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -82,7 +82,7 @@ export function updateUI(): void {
   split.classList.toggle('on', splitOn()); split.setAttribute('aria-pressed', String(splitOn())); split.disabled = !T3.ok; split.hidden = app.phone;
   const viz = showsViz(); $('vmV').classList.toggle('on', viz); $('vmV').setAttribute('aria-pressed', String(viz));
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
-  $('btnTop').hidden = !shows3(); $('btnXray').hidden = !shows3();
+  $('btnTop').hidden = !shows3() && !(viz && app.viz.eye); $('btnTop').title = viz ? 'Поглед отвън (Shift+F)' : 'Поглед отгоре (Shift+F)'; $('btnXray').hidden = !shows3();
   // what is of the drawing is not in „Визуализация“
   for (const id of ['btnLbl', 'btnBelts', 'btnZones']) $(id).hidden = viz;
   $('btnPicture').hidden = !viz;
@@ -163,7 +163,7 @@ function renderLooks(): void {
         <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button>`) + `<div class="opt" id="vizNote" role="status">${vizNote()}</div>`);
   h.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((b) => b.onclick = () => setVizTime(b.dataset.time === 'day' ? 'day' : 'evening'));
   if (!isEmptyProject(app.S) && app.viz.look !== 'scheme') { $('vizAllOn').onclick = () => pressAllViz(true); $('vizAllOff').onclick = () => pressAllViz(false); }
-  h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => { app.viz.look = lookOf(b.dataset.look); savePref(); rebuild(); updateUI(); });
+  h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => setVizLook(lookOf(b.dataset.look)));
 }
 function renderHud(): void {
   if (showsViz()) { renderLooks(); return; }
@@ -232,7 +232,12 @@ function renderHud(): void {
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
 }
 function setHint(): void {
-  if (showsViz()) { $('coords').textContent = ''; $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата. Влачене върти, десен бутон мести, колелце приближава.'; return; }
+  if (showsViz()) {
+    $('coords').textContent = '';
+    $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата. ' + (app.viz.eye ? 'Влачене оглежда, двоен клик на пода мести, колелце приближава. „Отгоре“ връща погледа отвън.'
+      : (app.viz.look === 'scheme' ? '' : 'Двоен клик на пода влиза вътре. ') + 'Влачене върти, десен бутон мести, колелце приближава.');
+    return;
+  }
   const is3 = app.viewMode === '3d', isE = app.viewMode === 'elev', draft = app.draft;
   const H: Partial<Record<ToolId, string>> = {
     select: isE ? 'Клик маркира. Влачене мести елемент или точка по стената. Влачене по празно мести изгледа.' : is3 ? 'Клик маркира. Влачене върти камерата, десен бутон мести, колелце приближава. Маркиран елемент или точка се влачи.' : 'Клик маркира. Влачене мести елемент или точка. Влачене по празно мести плана.',
@@ -409,13 +414,13 @@ export function focusSel(): void {
 
 export function zoomBtn(f: number): void { if (showsViz()) zoomViz(f); else if (app.viewMode === '3d' && T3.ok) dolly3(f); else zoomAt(f, planEl.clientWidth / 2, planEl.clientHeight / 2); }
 export function fitBtn(top: boolean): void {
-  if (showsViz()) { fitViz(true); return; }
+  if (showsViz()) { if (top && app.viz.eye) standViz(null); else { fitViz(true); updateUI(); } return; }
   if (T3.ok && (app.viewMode === '3d' || (top && shows3()))) { fit3D(top); return; }
   fitSheet();
 }
 /** Fits every pane on the stage: another Project is shown. */
 export function fitAll(): void {
-  fitViz(showsViz());
+  fitViz(showsViz()); if (showsViz()) updateUI();
   // the views under „Визуализация“ are fitted too, for when it is closed
   if (showsViz()) { fitted2 = false; fittedE = null; fittedF = false; }
   if ((shows3() || showsViz()) && T3.ok) fit3D(false); if (showsSheet()) fitSheet();
@@ -451,7 +456,7 @@ function vizKey(e: KeyboardEvent): void {
   if (by) { e.preventDefault(); orbitViz(...by); }
   else if (e.key === '+' || e.key === '=') zoomBtn(1.2);
   else if (e.key === '-' || e.key === '_') zoomBtn(1 / 1.2);
-  else if (e.key.toUpperCase() === 'F') fitBtn(false);
+  else if (e.key.toUpperCase() === 'F') fitBtn(e.shiftKey);
 }
 function bindKeyboard(): void {
   window.addEventListener('keydown', (e) => {
