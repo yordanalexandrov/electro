@@ -1,0 +1,20 @@
+{
+  "name": "@electro/viz",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@electro/shared": "workspace:*",
+    "three": "0.170.0",
+    "three-gpu-pathtracer": "0.0.23",
+    "three-mesh-bvh": "0.7.8"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0"
+  }
+}

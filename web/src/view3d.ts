@@ -5,12 +5,13 @@ import type { CablePoint, CableSegment, Device } from '@electro/shared';
 import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
 import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
+  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
 import { closeWhich, offerWhich } from './which.ts';
 import { cablePath, cablePt } from '@electro/shared/cablePath.ts';
+import { modulePlaces, overPlaces } from '@electro/shared/frames.ts';
 import { BOARD, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
 import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThrough, outsideSolids, selectableIn, type Solid } from '@electro/shared/structure.ts';
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
@@ -164,14 +165,8 @@ export function rebuild3D(): void {
   const columns = S.columns.map((c) => columnSolid(c, H)), beams = S.beams.map((b) => beamSolid(b, H)), solids = [...columns, ...beams];
   for (const w of S.layout.walls) {
     const L = wallLen(w); if (L < 0.02) continue; const th = w.th || WALL_T; const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
-    // split the wall into solid pieces around the openings (a lintel stays above each, and the wall under a window)
-    const ops = S.layout.doors.filter((o) => o.wallId === w.id).map((o) => ({ a: o.t * L - o.w / 2, b: o.t * L + o.w / 2, z: Math.min(o.z, H), h: Math.min(o.z + o.h, H) })).sort((p, q) => p.a - q.a);
-    const pieces: [number, number, number, number][] = []; let cur = -th / 2;
-    for (const o of ops) { if (o.a > cur) pieces.push([cur, o.a, 0, H]); pieces.push([Math.max(cur, o.a), o.b, o.h, H]); if (o.z > 0) pieces.push([Math.max(cur, o.a), o.b, 0, o.z]); cur = Math.max(cur, o.b); }
-    if (cur < L + th / 2) pieces.push([cur, L + th / 2, 0, H]);
     const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, rot = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
-    for (const [a, b, z0, z1] of pieces) {
-      if (b - a < 0.005 || z1 - z0 < 0.005) continue;
+    for (const { a, b, z0, z1 } of wallPieces(S, w)) {
       const geo = new THREE.BoxGeometry(b - a, z1 - z0, th); T3.disp.push(geo); const mid = (a + b) / 2;
       const m = new THREE.Mesh(geo, isSel ? wallSel : wallMats[w.material]); m.position.set(w.x1 + ux * mid, (z0 + z1) / 2, w.y1 + uy * mid); m.rotation.y = rot;
       m.userData = { kind: 'wall', id: w.id }; T3.gWalls.add(m);
@@ -286,17 +281,13 @@ export function rebuild3D(): void {
     if (d.type === 'panel') { B(0.34, 0.46, 0.1, 0.05, '#3b434e'); B(0.27, 0.36, 0.012, 0.104, '#68727f'); B(0.2, 0.04, 0.01, 0.112, '#f08a24'); }
     else if (d.type === 'frame') {
       // the plate with a place per slot, along the wall or up it, and each Модул on its places
-      const P = 0.071, n = d.slots, vert = d.orient === 'v';
-      const along = (len: number, across: number) => (vert ? [across, len] : [len, across]) as [number, number];
-      const at = (m: THREE.Mesh, c: number) => { if (vert) m.position.y = -c; else m.position.x = c; return m; };
-      B(...along(0.13 + (n - 1) * P, 0.13), 0.008, 0.004, '#3b434e');
-      let slot = 0;
-      for (const m of d.modules) {
-        const c = (slot + (m.size - 1) / 2 - (n - 1) / 2) * P; slot += m.size;
-        at(B(...along(0.11 + (m.size - 1) * P, 0.11), 0.014, 0.012, '#f7f8fa'), c);
-        if (m.kind === 'socket') at(Cy(0.04, 0.012, 0.024, '#2f7fd9'), c);
-        else if (m.kind === 'lan') at(B(0.045, 0.032, 0.012, 0.024, '#2f9e63'), c); // the port of a LAN розетка
-        else m.keys.forEach((_, k) => { const key = at(B(0.05 / m.keys.length, 0.075, 0.012, 0.025, '#d98a2b'), c); key.position.x += (k - (m.keys.length - 1) / 2) * 0.027; });
+      B(...overPlaces(d, d.slots, 0.13), 0.008, 0.004, '#3b434e');
+      for (const { m, u, v } of modulePlaces(d)) {
+        const at = (x: THREE.Mesh, off = 0) => { x.position.x = u + off; x.position.y = v; };
+        at(B(...overPlaces(d, m.size, 0.11), 0.014, 0.012, '#f7f8fa'));
+        if (m.kind === 'socket') at(Cy(0.04, 0.012, 0.024, '#2f7fd9'));
+        else if (m.kind === 'lan') at(B(0.045, 0.032, 0.012, 0.024, '#2f9e63')); // the port of a LAN розетка
+        else m.keys.forEach((_, k) => at(B(0.05 / m.keys.length, 0.075, 0.012, 0.025, '#d98a2b'), (k - (m.keys.length - 1) / 2) * 0.027));
       }
     }
     else if (d.type === 'box') { Cy(0.05, 0.04, 0.02, '#8d96a2'); Cy(0.052, 0.006, 0.042, '#aab2bc'); }

@@ -1,6 +1,6 @@
 import { resolveObjectURL } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dataUrlToBlob, debounce, downloadFile } from './util.ts';
+import { dataUrlToBlob, debounce, downloadFile, pictureFileName } from './util.ts';
 
 /** A `document` stand-in that records what happens to the `<a>` it hands out. */
 function fakeDocument(log: string[]) {
@@ -26,6 +26,14 @@ describe('downloadFile', () => {
     expect(await resolveObjectURL(a.href)!.text()).toBe('{"a":1}');
     vi.runAllTimers();
     expect(resolveObjectURL(a.href)).toBeUndefined();
+  });
+});
+
+describe('pictureFileName', () => {
+  it('names the picture of „Визуализация“ after the Project, without what a file name cannot have', () => {
+    expect(pictureFileName('Рила')).toBe('Рила – Визуализация.png');
+    expect(pictureFileName('А/Б: "В"?')).toBe('АБ В – Визуализация.png');
+    expect(pictureFileName(' ')).toBe('Проект – Визуализация.png');
   });
 });
 

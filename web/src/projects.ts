@@ -17,7 +17,7 @@ import { renderSide } from './panel.ts';
 import { showPocOffer } from './pocOffer.ts';
 import { initProposal, leave, noteProposal, proposalMark, renderProposalBar, reviewMoved } from './proposal.ts';
 import { askSh3d, initSh3d } from './sh3dDialog.ts';
-import { app } from './state.ts';
+import { app, resetViz } from './state.ts';
 import { createSync, type SyncStatus } from './sync.ts';
 import { askJson, closeModal, fitAll, isViewTool, openModal, rebuild, setTool, toast, updateUI } from './ui.ts';
 import { $, esc } from './util.ts';
@@ -187,6 +187,7 @@ async function openProject(id: string): Promise<void> {
  * is only read, and so is its Предложена промяна `review`, shown in its place.
  */
 function load(p: { id: string; data: Project; rev: number; deletedAt?: string | null; proposal?: ProposalMeta | null }, review: Proposal | null = null): void {
+  if (p.id !== app.projectId) resetViz();
   app.projectId = p.id;
   mineShown = false;
   app.review = review;

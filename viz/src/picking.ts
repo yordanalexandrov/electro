@@ -1,0 +1,52 @@
+// What is under a point of the canvas: a Клавиш or a лампа to press, or the floor to stand on.
+import { Raycaster, Vector2, Vector3, type Group, type Intersection, type PerspectiveCamera } from 'three';
+import type { Press } from '@electro/shared/vizPresses.ts';
+
+/** What is drawn and stops the look; a mesh that can be pressed has its `Press` in `userData.press`. */
+interface Drawn { solids: Group; bulbs: Group; floors: Group; ceilings: Group }
+export interface Picking {
+  pressAt(clientX: number, clientY: number, grab: number): Press | null;
+  floorAt(clientX: number, clientY: number, near: number): { x: number; y: number } | null;
+}
+
+export function choosing(el: HTMLElement, camera: PerspectiveCamera, { solids, bulbs, floors, ceilings }: Drawn): Picking {
+  const ray = new Raycaster(), spot = new Vector3(), corner = new Vector3();
+  /** The first thing a ray from the camera meets through the point (x, y) of the picture, -1..1; the glass and the cords do not stop it. */
+  function met(x: number, y: number): Intersection | undefined {
+    ray.setFromCamera(new Vector2(x, y), camera);
+    return ray.intersectObjects([...solids.children, ...bulbs.children, ...floors.children, ...ceilings.children.filter((m) => m.visible)], false)[0];
+  }
+  /**
+   * The Клавиш or the лампа at a point of the page, or the nearest one seen within `grab` px of it: from outside a
+   * Клавиш is a few pixels big. Null when there is none.
+   */
+  function pressAt(clientX: number, clientY: number, grab: number): Press | null {
+    const r = el.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top;
+    const direct = met((px / r.width) * 2 - 1, 1 - (py / r.height) * 2)?.object.userData.press as Press | undefined;
+    if (direct) return direct;
+    const near = [...solids.children, ...bulbs.children].filter((m) => m.userData.press).flatMap((m) => {
+      const middle = spot.copy(m.position).project(camera), at = { x: middle.x, y: middle.y };
+      if (Math.abs(middle.z) > 1) return [];
+      // from the edge of it as it is seen, not from its middle: near by it is bigger than `grab`
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const k = m.userData.press.lamp ? 1 : 0.5;
+      for (const a of [-k, k]) for (const b of [-k, k]) for (const c of [-k, k]) {
+        corner.set(a, b, c).applyMatrix4(m.matrixWorld).project(camera); const x = (corner.x + 1) / 2 * r.width, y = (1 - corner.y) / 2 * r.height;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      const gap = Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(y0 - py, 0, py - y1));
+      return gap <= grab ? [{ m, at, gap, off: Math.hypot((at.x + 1) / 2 * r.width - px, (1 - at.y) / 2 * r.height - py) }] : [];
+    }).sort((a, b) => a.gap - b.gap || a.off - b.off);
+    // one behind a wall is not pressed through it
+    return near.find(({ m, at }) => met(at.x, at.y)?.object === m)?.m.userData.press ?? null;
+  }
+  /**
+   * The place in the plan of the floor at a point of the page, for a double tap; null when there is something else. Within `near` px of a
+   * лампа it was meant for it; farther the floor counts, though a single tap reaches the лампа: on a phone there is hardly any
+   * floor out of reach of every лампа.
+   */
+  function floorAt(x: number, y: number, near: number): { x: number; y: number } | null {
+    const r = el.getBoundingClientRect(), hit = met((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2);
+    return hit?.object.parent === floors && !pressAt(x, y, near) ? { x: hit.point.x, y: hit.point.z } : null;
+  }
+  return { pressAt, floorAt };
+}

@@ -1,5 +1,6 @@
 packages:
   - shared
+  - viz
   - web
   - server
 allowBuilds:

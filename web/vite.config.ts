@@ -40,6 +40,9 @@ export default defineConfig({
   plugins: [guide()],
   // the API runs separately in dev: `pnpm start` (PORT, 18097 by default)
   server: { host: true, proxy: { '/api': `http://127.0.0.1:${process.env.PORT || 18097}` } },
+  // two three.js: 0.128 here and a newer one in viz/. Pre-bundled for dev they would be told apart by name only and
+  // become one, so they, and whatever imports them, are left as they are; the build has no such step
+  optimizeDeps: { exclude: ['three', 'three-gpu-pathtracer', 'three-mesh-bvh'] },
   build: {
     // three.js alone is ~600 kB minified; one chunk is fine for a single-page tool.
     chunkSizeWarningLimit: 800,

@@ -21,6 +21,11 @@ export function downloadFile(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 40_000);
 }
 
+/** `s` without what a file name cannot have. */
+export const inFileName = (s: string): string => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
+/** The file of a picture of „Визуализация“ of the Project named `project`. */
+export const pictureFileName = (project: string): string => `${inFileName(project) || 'Проект'} – Визуализация.png`;
+
 /** A base64 `data:` URL (from `canvas.toDataURL`) as a Blob, for `downloadFile`. */
 export function dataUrlToBlob(dataUrl: string): Blob {
   const [head = '', b64 = ''] = dataUrl.split(',', 2);

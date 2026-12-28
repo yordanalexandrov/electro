@@ -30,6 +30,24 @@ export function wallOff(w: Wall, t: number, side: number | undefined, extra: num
   const p = wallPt(w, t), n = wallN(w), k = (side || 1) * ((w.th || WALL_T) / 2 + extra);
   return { x: p.x + n.x * k, y: p.y + n.y * k };
 }
+/** A solid piece of a wall: from `a` to `b` along it and from `z0` to `z1` in height, m. */
+export interface WallPiece { a: number; b: number; z0: number; z1: number }
+/**
+ * The wall as solid pieces around its openings: a lintel stays over each, and the wall under a window. It goes on by
+ * half its thickness past its ends, so that two walls close the corner.
+ */
+export function wallPieces(P: Project, w: Wall): WallPiece[] {
+  const L = wallLen(w), H = ceilH(P), th = w.th || WALL_T; if (L < 0.02) return [];
+  const ops = P.layout.doors.filter((o) => o.wallId === w.id).map((o) => ({ a: o.t * L - o.w / 2, b: o.t * L + o.w / 2, z: Math.min(o.z, H), top: Math.min(o.z + o.h, H) })).sort((p, q) => p.a - q.a);
+  const out: WallPiece[] = []; let cur = -th / 2;
+  for (const o of ops) {
+    const a = Math.max(cur, o.a);
+    out.push({ a: cur, b: o.a, z0: 0, z1: H }, { a, b: o.b, z0: o.top, z1: H }, { a, b: o.b, z0: 0, z1: o.z });
+    cur = Math.max(cur, o.b);
+  }
+  out.push({ a: cur, b: L + th / 2, z0: 0, z1: H });
+  return out.filter((p) => p.b - p.a >= 0.005 && p.z1 - p.z0 >= 0.005);
+}
 export interface WallProjection { t: number; x: number; y: number; d: number }
 export function projWall(w: Wall, x: number, y: number): WallProjection {
   const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L2 = dx * dx + dy * dy;
