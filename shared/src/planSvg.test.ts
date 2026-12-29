@@ -180,6 +180,14 @@ describe('Планът като SVG', () => {
       expect(renderPlan(scene(lit(), { mode: 'route' }))).not.toContain('<g opacity="0.2">');
     });
 
+    it('fades what „Покажи“ is not on, in „Трасе“ too, and does not draw it with „Скрий другите“', () => {
+      const cable = 'stroke="#cab"', focus = new Set(['l1']);
+      expect(renderPlan(scene(lit(), { mode: 'route', focus }))).toMatch(/<g opacity="0.2">.*stroke="#cab"/);
+      const hidden = renderPlan(scene(lit(), { mode: 'route', focus, hideOthers: true }));
+      expect([hidden.includes(cable), hidden.includes('Л1'), hidden.includes('Л2')]).toEqual([false, true, false]);
+      expect(renderPlan(scene(lit(), { mode: 'route', focus: null, hideOthers: true }))).toContain(cable);
+    });
+
     it('keeps the Кабели of an осветителна Верига', () => {
       const p = lit();
       p.devices.push({ id: 'T', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.1, side: 1, z: 1.5 });

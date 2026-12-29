@@ -9,6 +9,7 @@ import type { CheckReport, Selection } from '@electro/shared/validate.ts';
 import type { Draft, Snap as DrawnSnap } from '@electro/shared/drawing.ts';
 import type { Face } from '@electro/shared/elevation.ts';
 import type { CableLevel } from '@electro/shared/belts.ts';
+import { focusIds, showExists, type Show } from '@electro/shared/focus.ts';
 import type { Mode } from '@electro/shared/structure.ts';
 import { freshViz, lookOf, type VizState } from '@electro/shared/visualization.ts';
 import type { KeyRef } from '@electro/shared/lighting.ts';
@@ -57,6 +58,10 @@ export const app = {
   elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
   /** „Конструкция | Трасе | Осветление“ (§8 т. 2): changed only by the user */
   mode: 'route' as Mode,
+  /** „Покажи“: what stays on the drawing while the rest fades */
+  show: 'all' as Show,
+  /** „Скрий другите“: the rest is not drawn at all */
+  hideOthers: false,
   /** the Клавиш being linked with lamps in „Осветление“: a click on a lamp puts it in its група or takes it out (§7 т. 4) */
   litKey: null as KeyRef | null,
   tool: 'select' as ToolId,
@@ -115,6 +120,21 @@ export const app = {
   /** the height of the bottom sheet in Телефонна подредба */
   sheet: 'min' as SheetHeight,
 };
+
+/** What „Покажи“ is on now: its own choice, else the lighting in „Осветление“. */
+export const showNow = (): Show => (app.show !== 'all' && showExists(app.S, app.show) ? app.show : app.mode === 'lighting' ? 'lighting' : 'all');
+/** The objects it leaves as they are, null for all. The selected one always stays: it may be picked from a list. */
+export function focusNow(): Set<string> | null {
+  const ids = focusIds(app.S, showNow()); if (ids && app.sel) ids.add(app.sel.id);
+  return ids;
+}
+/** Whether an object is on the drawing, to be clicked or snapped to: with „Скрий другите“ what „Покажи“ is not on is not. */
+export function onStage(): (id: string) => boolean {
+  const ids = app.hideOthers ? focusNow() : null;
+  return (id) => !ids || ids.has(id);
+}
+/** What the Plan and the Разгъвка are told of it. */
+export const focusScene = () => { const s = showNow(); return { focus: focusNow(), hideOthers: app.hideOthers, onlyGroup: s.startsWith('g:') ? s.slice(2) : null }; };
 
 /** „Визуализация“ is on the stage: always alone, and the Project is only looked at in it. */
 export const showsViz = (): boolean => app.viewMode === 'viz';

@@ -18,6 +18,7 @@ import { acceptSuggestion, declineSuggestion } from './suggest.ts';
 import { askReimport, detachSh3d, undoImport } from './sh3dDialog.ts';
 import { app, geometryOff } from './state.ts';
 import { noteSelection, setSheet } from './layout.ts';
+import { unfoldSide } from './sideWidth.ts';
 import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
 import { focusSel, openElevation, rebuild, render, setMode, setView, toast, updateUI } from './ui.ts';
@@ -529,8 +530,8 @@ export function showTab(name: string): void {
 }
 /** The tab the side panel shows now. */
 export const currentTab = (): string => document.querySelector<HTMLElement>('.tabs button.on')?.dataset.tab ?? 'props';
-/** Opens the side panel: the bottom sheet on a narrow screen, at least to half in Телефонна подредба (§16 т. 8). */
-export function openSide(): void { $('side').classList.add('open'); if (app.phone && app.sheet === 'min') setSheet('half'); }
+/** Opens the side panel: from its edge when it is folded, the bottom sheet on a narrow screen, at least to half in Телефонна подредба (§16 т. 8). */
+export function openSide(): void { unfoldSide(); $('side').classList.add('open'); if (app.phone && app.sheet === 'min') setSheet('half'); }
 /** Folds the side panel away, to its grip in Телефонна подредба. */
 export function closeSide(): void { $('side').classList.remove('open'); if (app.phone) setSheet('min'); }
 export function initPanel(): void {

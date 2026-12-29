@@ -194,6 +194,8 @@ function load(p: { id: string; data: Project; rev: number; deletedAt?: string | 
   app.proposal = p.proposal ?? null;
   app.S = review?.data ?? p.data;
   app.sel = null; app.draft = null; app.lit = null;
+  // a Верига or a група in „Покажи“ is of the Project it was picked in
+  if (/^[cg]:/.test(app.show)) app.show = 'all';
   undoStack.length = 0; redoStack.length = 0;
   lastJson = JSON.stringify(app.S);
   sent = null;

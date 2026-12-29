@@ -16,6 +16,10 @@ export const sideShown = (kept: number | null, window: number): number => (kept 
 
 function load(): number | null { try { const v = localStorage.getItem(LS_SIDE); return v === null ? null : Number(v); } catch { return null; } }
 
+let unfold = (): void => {};
+/** Opens the panel to the width it had when it is folded to its edge; else nothing. */
+export const unfoldSide = (): void => unfold();
+
 /** Binds the edge of the panel: a drag, the arrows, and a double click or Enter to fold it or open it. `changed` redraws what goes by its width. */
 export function initSideWidth(changed: () => void): void {
   const edge = $('sideEdge'), root = $('app');
@@ -34,6 +38,8 @@ export function initSideWidth(changed: () => void): void {
     changed();
   }
   const toggle = (): void => { set(shown() ? 0 : open); done(); };
+
+  unfold = () => { if (!shown()) toggle(); };
 
   /** the pointer that drags, and how far from the edge it took hold of it */
   let drag: { id: number; x: number; off: number; from: number | null; moved: boolean } | null = null;
