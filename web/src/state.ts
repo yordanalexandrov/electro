@@ -58,6 +58,8 @@ export const app = {
   sheetMode: '2d' as SheetMode,
   /** Разгъвка: the wall and the face of it on the stage, and its own px per metre and offsets */
   elev: { wallId: null as string | null, side: 1 as Face, view: { s: 80, ox: 40, oy: 40 } },
+  /** the wall last turned in the small Разгъвка of its properties, and its face shown there: the big one opens on it */
+  smallElev: null as { wallId: string; side: Face } | null,
   /** „Конструкция | Трасе | Осветление“ (§8 т. 2): changed only by the user */
   mode: 'route' as Mode,
   /** „Покажи“: what stays on the drawing while the rest fades */

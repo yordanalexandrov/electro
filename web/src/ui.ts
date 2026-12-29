@@ -7,7 +7,7 @@ import { ApplianceTemplateSchema, WallMaterialSchema } from '@electro/shared';
 import { templatesOf } from '@electro/shared/appliances.ts';
 import { holePos, selectableIn, type Mode } from '@electro/shared/structure.ts';
 import { liningCorners, zoneCorners } from '@electro/shared/cavity.ts';
-import { faceLabel, faceOfPoint, goToOnFace, turnedView, type Face } from '@electro/shared/elevation.ts';
+import { faceLabel, faceOfPoint, goToOnFace, otherFace, turnedView, type Face } from '@electro/shared/elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from '@electro/shared/geometry.ts';
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
@@ -237,8 +237,8 @@ function renderHud(): void {
   if (showsSheet() && sheetMode() === 'elev') {
     const f = elevFrame();
     const elev = `<div class="opt">${f ? `<label>Стена <select id="elevWall" aria-label="Стена на Разгъвката">${S.layout.walls.map((w) => `<option value="${esc(w.id)}" ${w.id === f.wall.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
-      <button id="elevFlip" title="Завърти стената и я виж от другото ѝ лице (Shift+E)">⟲ Завърти</button><span id="elevFace">${esc(faceLabel(S, f))}</span>
-      <button id="elevBack" class="${app.showBack ? 'on' : ''}" aria-pressed="${app.showBack}" title="Показва бледо контактите, ключовете и Кабелите от другото лице на стената">Отзад</button>` : 'Няма стени. Начертайте ги в Плана или в 3D.'}</div>`;
+      <button id="elevFlip" title="Завърти стената и я виж от другото ѝ Лице (Shift+E)">⟲ Завърти</button><span id="elevFace">${esc(faceLabel(S, f))}</span>
+      <button id="elevBack" class="${app.showBack ? 'on' : ''}" aria-pressed="${app.showBack}" title="Показва бледо устройствата и Кабелите от другото Лице на стената">Отзад</button>` : 'Няма стени. Начертайте ги в Плана или в 3D.'}</div>`;
     // beside 3D the choice of the wall is over its own pane; the options of the tool are of both
     if (splitOn()) { own.innerHTML = elev; own.hidden = false; } else html = elev + html;
   }
@@ -341,7 +341,7 @@ export function setView(mode: ViewMode): void {
   if (shows3()) resize3D();
   rebuild(); if (app.sel !== sel) renderSide(); updateUI();
 }
-/** Fits the sheet on the stage the first time it shows, and the Разгъвка for every other face; else its view stays. */
+/** Fits the sheet on the stage the first time it shows, and the Разгъвка for every other face it is opened on; else, and when the wall is turned, its view stays. */
 function fitSheetOnce(): void {
   const m = sheetMode();
   if (m === '2d') { if (!fitted2) { fit2D(); fitted2 = true; } }
@@ -400,7 +400,7 @@ function enterPane(e: PointerEvent): void {
 
 /** The big Разгъвка of a wall, on the whole stage (§9 т. 2) or beside 3D, on `side` or else the face shown. A Cable being drawn goes on in it. */
 export function openElevation(wallId: string, side?: Face): void {
-  if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = 1; }
+  if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = app.smallElev?.wallId === wallId ? app.smallElev.side : 1; }
   if (side) app.elev.side = side;
   fittedE = null; setView('elev');
   if (app.sel?.kind === 'wall') renderSide();
@@ -408,9 +408,9 @@ export function openElevation(wallId: string, side?: Face): void {
 /** „Завърти“: the wall of the Разгъвка from its other Лице, as near as before and at the same place. */
 export function turnWall(): void {
   const f = elevFrame(); if (!f) return;
-  const shown = showsSheet() && sheetMode() === 'elev', side: Face = f.side > 0 ? -1 : 1;
+  const shown = showsSheet() && sheetMode() === 'elev', side = otherFace(f.side);
   app.elev.side = side;
-  if (shown) { app.elev.view = turnedView(app.elev.view, f.L, planEl.clientWidth); fittedE = f.wall.id + side; setView('elev'); } else fittedE = null;
+  if (shown) { app.elev.view = turnedView(app.elev.view, f.L, planEl.clientWidth); fittedE = f.wall.id + side; app.hover = null; clearPointer(); render(); updateUI(); } else fittedE = null;
   if (app.sel?.kind === 'wall') renderSide();
 }
 /**

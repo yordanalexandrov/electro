@@ -229,6 +229,15 @@ describe('другото лице на стената', () => {
     expect([runs('faint'), runs('hidden')]).toEqual([3, 2]);
   });
 
+  it('hides the way of a Cable on the other face from the Отвор it went through', () => {
+    const S = cabled();
+    S.holes.push({ id: 'h1', name: 'О1', host: 'wall', hostId: 'w1', t: 0.5, z: 1, dia: 0.03, status: 'permitted' } as Project['holes'][number]);
+    S.cables[0]!.points = [{ kind: 'wall', wallId: 'w1', t: 0.25, z: 1, side: 1 }, { kind: 'hole', holeId: 'h1' }, { kind: 'wall', wallId: 'w1', t: 0.9, z: 1, side: -1 }];
+    const lines = (back: 'faint' | 'hidden') => tags(renderElevation(scene(S, { back })), 'polyline').filter((l) => l.stroke === '#cab').map((l) => l['stroke-opacity']);
+    expect([lines('faint'), lines('hidden')]).toEqual([['0.25', undefined], [undefined]]);
+    expect(hitFaceAll(S, face(S), 3, 1, 0.1, 'route', { hideBack: true })).toEqual([]);
+  });
+
   it('keeps the selected object on the drawing, faint, when the other face is hidden', () => {
     const back = renderElevation(scene(cabled(), { side: -1, back: 'hidden', sel: { kind: 'device', id: 'd1' } }));
     expect(texts(back)).toContain('К1');

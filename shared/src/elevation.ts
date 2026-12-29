@@ -25,7 +25,9 @@ import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn
 export type Face = 1 | -1;
 export interface UZ { u: number; z: number }
 /** A point on the wall, and whether it is on the other face (`back`): seen through the wall, not edited from here. */
-export interface FacePt extends UZ { back: boolean }
+export interface FacePt extends UZ { back: boolean; /** in an Отвор through the wall: on both faces */ through?: true }
+/** The other face of the same wall. */
+export const otherFace = (side: Face): Face => (side > 0 ? -1 : 1);
 const isBack = (f: Frame, side: number | undefined): boolean => (side || 1) !== f.side;
 /** A face of a wall as the Разгъвка lays it out. */
 export interface Frame { wall: Wall; side: Face; /** length, m */ L: number; /** ceiling height, m */ H: number }
@@ -45,7 +47,7 @@ export function onFace(S: Project, f: Frame, p: CablePoint): FacePt | null {
   if (p.kind === 'wall') return p.wallId === f.wall.id ? { u: uOf(f, p.t), z: Math.min(p.z, f.H), back: isBack(f, p.side) } : null;
   if (p.kind === 'device') { const d = devById(S, p.deviceId); return d && d.wallId === f.wall.id ? { u: uOf(f, d.t!), z: devPos(S, d).z, back: isBack(f, d.side) } : null; }
   // a point in an Отвор of this wall is in it, at the Отвор (§9 т. 5)
-  if (p.kind === 'hole') { const o = S.holes.find((x) => x.id === p.holeId); return o?.host === 'wall' && o.hostId === f.wall.id ? { u: uOf(f, o.t), z: o.z, back: false } : null; }
+  if (p.kind === 'hole') { const o = S.holes.find((x) => x.id === p.holeId); return o?.host === 'wall' && o.hostId === f.wall.id ? { u: uOf(f, o.t), z: o.z, back: false, through: true } : null; }
   return null;
 }
 /** The devices mounted on this wall, on either face. */
@@ -56,7 +58,7 @@ export function faceDevices(S: Project, f: Frame): (FacePt & { d: Device })[] {
  * A Трасе as it shows on the wall: `runs` between neighbouring points on the wall (with
  * the corner where the height changes), dashed `stubs` where it leaves the wall (up to the
  * ceiling, or along the wall towards another wall), and a `mark` on each point. A run or
- * stub is `back` when it lies wholly on the other face.
+ * stub is `back` when it lies wholly on the other face, also from the Отвор it came through.
  */
 export interface FaceLine { pts: UZ[]; back: boolean }
 export interface FaceCable { runs: FaceLine[]; stubs: FaceLine[]; marks: (FacePt & { i: number })[] }
@@ -68,7 +70,7 @@ export function faceCable(S: Project, f: Frame, pts: CablePoint[]): FaceCable {
     for (const j of [i - 1, i + 1]) {
       if (j < 0 || j >= pts.length) continue;
       const b = at[j];
-      if (b) { if (j > i) out.runs.push({ pts: Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b], back: a.back && b.back }); continue; }
+      if (b) { if (j > i) out.runs.push({ pts: Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b], back: (a.back || b.back) && (a.back || !!a.through) && (b.back || !!b.through) }); continue; }
       const q = ptPos(S, pts[j]!);
       if (pts[j]!.kind === 'floor') out.stubs.push({ pts: [a, { u: a.u, z: 0 }], back: a.back });
       else if (q.z > a.z + CEIL_EPS || isCeil(S, q.z)) out.stubs.push({ pts: [a, { u: a.u, z: f.H }], back: a.back });
@@ -163,7 +165,7 @@ export function roomWalls(S: Project, r: Room): RoomWall[] {
 export function faceLabel(S: Project, f: Frame): string {
   const names = (side: Face) => S.layout.rooms.filter((r) => roomWalls(S, r).some((x) => x.f.wall.id === f.wall.id && x.f.side === side)).map((r) => roomName(S, r)).join(', ');
   const here = names(f.side), nr = f.side > 0 ? 'лице 1' : 'лице 2';
-  return !here ? nr : `откъм ${here}` + (here === names(f.side > 0 ? -1 : 1) ? `, ${nr}` : '');
+  return !here ? nr : `откъм ${here}` + (here === names(otherFace(f.side)) ? `, ${nr}` : '');
 }
 /** The view of a face of `L` m in `W` px after the wall is turned: as near as before, with the same place of the wall in the middle. */
 export const turnedView = (v: PlanView, L: number, W: number): PlanView => ({ s: v.s, ox: W - v.ox - L * v.s, oy: v.oy });
@@ -572,7 +574,7 @@ export function renderElevation(sc: ElevScene): string {
     }
     for (const r of fc.runs.filter(now)) {
       const faint = r.back ? backOpacity : undefined;
-      if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': 0.4 }));
+      if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': r.back && sc.back ? 0.15 : 0.4 }));
       if (isSel) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
       out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': dashed ? '5 4' : r.back ? BACK_DASH : undefined }));
     }

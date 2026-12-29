@@ -108,7 +108,8 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 @media (orientation:portrait){
   .stage.split #hud,.stage.split .corner{max-width:calc(100% - 20px)}
   .stage.split .sheettop{left:10px;top:calc(50% + 10px)}
-  .stage.split .corner3{right:10px;bottom:calc(50% + 10px)}
+  /* over the rule that lifts the corner above the Лента с команди: here that is in the other pane */
+  main.stage.split #corner3.corner{right:10px;bottom:calc(50% + 10px)}
   .stage.split #cv3,.stage.split #labels{width:100%;bottom:auto;height:50%}
   .stage.split #plan{left:0;width:100%;top:50%;height:50%;border-left:0;border-top:1px solid var(--line)}
   .stage.split::after{left:0;width:100%;top:50%}
