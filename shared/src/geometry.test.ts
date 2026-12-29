@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Cable, type Project } from './index.ts';
-import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
+import { cableLength, ceilingOnRay, devMount, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
 
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
@@ -157,5 +157,41 @@ describe('Стаи', () => {
   it('names a Стая without a name by its place', () => {
     const p = flat();
     expect(p.layout.rooms.map((r) => roomName(p, r))).toEqual(['Баня', 'Стая 2']);
+  });
+});
+
+describe('Устройство на тавана в 3D', () => {
+  // the slab at 2.6 m, an Окачен таван at 2.4 m over x = 0…2
+  const low = (): Project => { const p = room(); p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 4], [0, 4]], h: 2.4, insulation: false }); return p; };
+  const lamp = (x: number, z: number | null = null) => ({ id: 'l', type: 'light', name: 'Л1', wallId: null, x, y: 1, z, power: 15, ip: 'IP20', group: null }) as const;
+
+  it('is fixed to the Окачен таван over it, to the slab where there is none, and at its own height when it has one', () => {
+    expect(devMount(low(), lamp(1))).toEqual({ pos: { x: 1, y: 1, z: 2.4 }, out: { x: 0, y: 0, z: -1 }, wall: false });
+    expect(devMount(low(), lamp(3)).pos.z).toBe(2.6);
+    expect(devMount(low(), lamp(3, 2.2)).pos.z).toBe(2.2);
+  });
+
+  it('on a wall is fixed to the face it is on', () => {
+    const { pos, out, wall } = devMount(low(), { id: 'b', type: 'box', name: 'РК1', wallId: 'w1', t: 0.5, side: -1, z: 2.5 });
+    expect(wall).toBe(true);
+    expect(pos.x).toBeCloseTo(2); expect(pos.y).toBeCloseTo(-0.06); expect(pos.z).toBe(2.5);
+    expect(out.y).toBeCloseTo(-1);
+  });
+
+  // a camera 5 m high that looks down at 45° along x: at 2.6 m it is 2.4 m on, at 2.4 m it is 2.6 m on
+  const from = (x: number) => ({ x, y: 1, z: 5 }), down = { x: 1, y: 0, z: -1 };
+  it('is pointed at on the ceiling it is on: the Окачен таван, or the slab where there is none', () => {
+    expect(ceilingOnRay(low(), from(-1.6), down)!.x).toBeCloseTo(1); // the lamp at x = 1 on the gypsum board
+    expect(ceilingOnRay(low(), from(0.6), down)!.x).toBeCloseTo(3);  // the lamp at x = 3 on the slab
+  });
+
+  it('is pointed at through the step between the two as on the slab', () => {
+    expect(ceilingOnRay(low(), from(-0.5), down)!.x).toBeCloseTo(1.9);
+  });
+
+  it('is pointed at on its own height when it has one, and not at all when the ray does not reach the ceiling', () => {
+    expect(ceilingOnRay(low(), from(0.2), down, 2.2)!.x).toBeCloseTo(3);
+    expect(ceilingOnRay(low(), from(1), { x: 1, y: 0, z: 0.5 })).toBeNull();
+    expect(ceilingOnRay(low(), from(1), { x: 1, y: 0, z: 0 })).toBeNull();
   });
 });
