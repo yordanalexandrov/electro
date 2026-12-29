@@ -17,7 +17,7 @@ import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThr
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
-import { beltPoint, ceilingPoint, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
 import { app, beltsShown, focusNow, onStage, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
@@ -589,13 +589,13 @@ function pickDrag3(): Drag | null {
   if (sel.kind === 'wall' && u.kind === 'wall' && u.id === sel.id && !S.sh3d) { const w = wallById(S, u.id); const f = floorPt(); if (w && f) return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, start: f }; }
   return null;
 }
-function applyDrag3(d: Drag): void {
+function applyDrag3(d: Drag, keep: boolean): void {
   const S = app.S;
   if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
-    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) }); }
-    else { const c = ceilPt(); if (c) moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dragDevice(d, keep, () => moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) })); }
+    else { const c = ceilPt(); if (c) dragDevice(d, keep, () => moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z })); }
     return;
   }
   if (d.kind === 'cablePt') {
@@ -711,7 +711,7 @@ function bindPointer3(el: HTMLCanvasElement): void {
     if (right && Math.hypot(e.clientX - right.x, e.clientY - right.y) > ZONES.mouse.move) right = null;
     if (p3 && p3.id === e.pointerId) {
       if (p3.track.move(e.clientX - p3.x, e.clientY - p3.y)) { clearTimeout(p3.long); closeWhich(); }
-      if (p3.drag && p3.track.hasMoved) { cast3(e); p3.mark ??= pushHistoryMark(); applyDrag3(p3.drag); rebuild(); }
+      if (p3.drag && p3.track.hasMoved) { cast3(e); p3.mark ??= pushHistoryMark(); applyDrag3(p3.drag, keepsCables(e)); rebuild(); }
       return;
     }
     if (e.pointerType === 'touch') return;

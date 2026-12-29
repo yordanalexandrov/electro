@@ -161,6 +161,17 @@ describe('Планът като лист', () => {
       expect(app.sel).toEqual({ kind: 'device', id: 'd1' });
     });
 
+    it('takes the Кабели of a device along, or with `keep` only their point in it', () => {
+      const corner = { kind: 'ceiling', x: 3, y: 2 } as const;
+      app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'NYM', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: 'd2' }, { ...corner }, { kind: 'ceiling', x: 3, y: 4 }] } as Project['cables'][number]);
+      const d = planSheet.pickDrag({ x: 2, y: 2 })!;
+      planSheet.drag(d, { x: 2, y: 3 }, { x: 2, y: 2 });
+      expect(app.S.cables[0]!.points[1]).toEqual({ kind: 'ceiling', x: 3, y: 3 });
+      planSheet.drag(d, { x: 2, y: 3 }, { x: 2, y: 2 }, true);
+      expect(app.S.devices[1]).toMatchObject({ x: 2, y: 3 });
+      expect(app.S.cables[0]!.points[1]).toEqual(corner);
+    });
+
     it('picks an end of the selected wall and moves it on the grid', () => {
       app.sel = { kind: 'wall', id: 'w1' };
       const d = planSheet.pickDrag({ x: 4.05, y: 0 })!;

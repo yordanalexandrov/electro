@@ -114,7 +114,7 @@ export const planSheet: Sheet<Drag> = {
   },
   // a click on the floor selects its Стая, under everything else
   background: (s) => s.kind === 'room',
-  drag: (d, w, start) => applyDrag2(d, w.x, w.y, start),
+  drag: (d, w, start, keep) => applyDrag2(d, w.x, w.y, start, keep),
   render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey, lit: app.lit, ...focusScene() }),
 };
 

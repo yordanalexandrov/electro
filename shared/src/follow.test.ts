@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import type { CablePoint, Project } from './index.ts';
+import { emptyProject } from './index.ts';
+import { addCable } from './cables.ts';
+import { followDevice, grabDevice } from './follow.ts';
+import { ptPos } from './geometry.ts';
+import { sampleProject } from './sample.ts';
+
+const H = 2.5;
+const dev = (deviceId: string): CablePoint => ({ kind: 'device', deviceId });
+const ceil = (x: number, y: number): CablePoint => ({ kind: 'ceiling', x, y });
+const wall = (u: number, z: number): CablePoint => ({ kind: 'wall', wallId: 'w1', t: u / 10, z, side: 1 });
+
+// A 10 m wall along x; the кутия „b“ and the lamp „l“ on the ceiling, the кутия „wb“ on the wall at 2 m, the кутия „s“ under it.
+function scene(...points: CablePoint[]): Project {
+  const P = emptyProject();
+  P.layout.H = H;
+  P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 10, y2: 0, th: 0.12, material: 'brick' });
+  P.devices.push(
+    { id: 'b', type: 'box', name: 'РК1', wallId: null, x: 2, y: 2, z: null },
+    { id: 'l', type: 'box', name: 'РК2', wallId: null, x: 6, y: 2, z: null },
+    { id: 'wb', type: 'box', name: 'РК3', wallId: 'w1', t: 0.2, side: 1, x: 2, y: 0, z: 2 },
+    { id: 's', type: 'box', name: 'РК4', wallId: 'w1', t: 0.2, side: 1, x: 2, y: 0, z: 0.3 },
+  );
+  addCable(P, { points, circuitId: null, cores: 3, section: 1.5 });
+  return P;
+}
+const trace = (P: Project, i = 0) => P.cables[i]!.points.map((p) => { const q = ptPos(P, p); return [q.x, q.y, q.z].map((v) => Math.round(v * 1000) / 1000 + 0); });
+function move(P: Project, id: string, to: { x?: number; y?: number; t?: number; z?: number; side?: number }, keep = false) {
+  const g = grabDevice(P, id); Object.assign(P.devices.find((d) => d.id === id)!, to); followDevice(P, g, keep); return g;
+}
+
+describe('Кабелите следват устройството', () => {
+  it('slides the corner beside a кутия on the ceiling, and only lengthens the run after it', () => {
+    const P = scene(dev('b'), ceil(4, 2), ceil(4, 5), ceil(8, 5));
+    move(P, 'b', { x: 1, y: 3 });
+    expect(trace(P)).toEqual([[1, 3, H], [4, 3, H], [4, 5, H], [8, 5, H]]);
+  });
+
+  it('does the same from the other end of the Кабел, and on both sides of a кутия in the middle', () => {
+    const P = scene(ceil(0, 5), ceil(1, 5), ceil(1, 2), dev('b'), ceil(4, 2), ceil(4, 5));
+    move(P, 'b', { y: 3 });
+    expect(trace(P)).toEqual([[0, 5, H], [1, 5, H], [1, 3, H], [2, 3, H], [4, 3, H], [4, 5, H]]);
+  });
+
+  it('takes along a point in the middle of a straight run', () => {
+    const P = scene(dev('b'), ceil(3, 2), ceil(4, 2), ceil(4, 5));
+    move(P, 'b', { y: 1 });
+    expect(trace(P)).toEqual([[2, 1, H], [3, 1, H], [4, 1, H], [4, 5, H]]);
+  });
+
+  it('keeps a run that goes straight to another device, with a corner at the кутия', () => {
+    const P = scene(dev('b'), dev('l'));
+    P.cables[0]!.segments = [{ place: 'cavity', conduit: false }];
+    move(P, 'b', { x: 1, y: 3 });
+    expect(trace(P)).toEqual([[1, 3, H], [1, 2, H], [6, 2, H]]);
+    expect(P.cables[0]!.segments).toEqual([{ place: 'cavity', conduit: false }, { place: 'cavity', conduit: false }]);
+  });
+
+  it('leaves the point where the Кабел goes down the wall', () => {
+    const P = scene(dev('b'), wall(2, H), dev('s'));
+    move(P, 'b', { x: 3 });
+    expect(trace(P)).toEqual([[3, 2, H], [2, 2, H], [2, 0, H], [2, 0, 0.3]]);
+  });
+
+  it('takes the upright over a кутия on a wall along, and the run on the ceiling after it', () => {
+    const P = scene(dev('wb'), wall(2, H), ceil(2, 3), ceil(5, 3));
+    move(P, 'wb', { t: 0.3, z: 1.8 });
+    expect(trace(P)).toEqual([[3, 0, 1.8], [3, 0, H], [3, 3, H], [5, 3, H]]);
+  });
+
+  it('keeps the upright over a device under a кутия on a wall', () => {
+    const P = scene(dev('wb'), dev('s'));
+    move(P, 'wb', { t: 0.4 });
+    expect(trace(P)).toEqual([[4, 0, 2], [2, 0, 2], [2, 0, 0.3]]);
+    expect(P.cables[0]!.points[1]).toMatchObject({ kind: 'wall', wallId: 'w1', side: 1 });
+  });
+
+  it('drops a corner that came onto the point beside it', () => {
+    const P = scene(dev('b'), ceil(2, 3), ceil(6, 3), dev('l'));
+    move(P, 'b', { y: 3 });
+    expect(trace(P)).toEqual([[2, 3, H], [6, 3, H], [6, 2, H]]);
+    expect(P.cables[0]!.segments).toHaveLength(2);
+  });
+
+  it('leaves the other points with `keep`, also when the key is pressed in the middle, and goes back without a trace', () => {
+    const P = scene(dev('b'), ceil(4, 2), ceil(4, 5)), was = structuredClone(P.cables);
+    const g = move(P, 'b', { y: 3 });
+    followDevice(P, g, true);
+    expect(P.cables).toEqual(was);
+    followDevice(P, g);
+    expect(trace(P)[1]).toEqual([4, 3, H]);
+    P.devices[0]!.y = 2; followDevice(P, g);
+    expect(P.cables).toEqual(was);
+  });
+
+  it('leaves the other points when the device goes to the other face', () => {
+    const P = scene(dev('wb'), wall(2, H), ceil(2, 3));
+    move(P, 'wb', { t: 0.3, side: -1 });
+    expect(trace(P)).toEqual([[3, 0, 2], [2, 0, H], [2, 3, H]]);
+  });
+
+  it('keeps every Участък with its points in the sample flat, whichever device moves', () => {
+    for (const { id } of sampleProject().devices) {
+      const P = sampleProject(), d = P.devices.find((x) => x.id === id)!;
+      move(P, id, d.wallId ? { t: d.t! + 0.02, z: d.z! + 0.1 } : { x: d.x! + 0.3, y: d.y! + 0.2 });
+      for (const c of P.cables) {
+        expect(c.segments).toHaveLength(c.points.length - 1);
+        for (const p of trace(P, P.cables.indexOf(c)).flat()) expect(Number.isFinite(p)).toBe(true);
+      }
+    }
+  });
+});

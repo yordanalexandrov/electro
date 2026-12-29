@@ -6,7 +6,7 @@ import { dragOnFace, fitFace, frameOf, hitFaceAll, isStructureDrag, pickFaceDrag
 import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
 import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from '@electro/shared/structure.ts';
 import type { Sheet } from './sheet.ts';
-import { lastDraftPt, placeZ } from './snap.ts';
+import { dragDevice, lastDraftPt, placeZ } from './snap.ts';
 import { app, beltsShown, snapOn, zone, type Selection, type Snap, focusScene, onStage } from './state.ts';
 import { cm, fmt } from '@electro/shared/util.ts';
 import { checkMarks } from '@electro/shared/validate.ts';
@@ -107,9 +107,10 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       if (d && !isStructureDrag(d) && !onStage()(d.id)) return null;
       return d && (isStructureDrag(d) ? structureEditableIn(app.mode) : selectableIn(app.mode, d.kind === 'device' ? 'device' : 'cable')) ? d : null;
     },
-    drag(d, w) {
+    drag(d, w, _start, keep = false) {
       if (!f) return;
-      dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
+      const move = () => dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
+      if (d.kind === 'device') dragDevice(d, keep, move); else move();
       if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
     },
     render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, back: backOnSheet(), marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown(), byCircuit: app.planColor === 'circuit', ...focusScene() }) : ''),

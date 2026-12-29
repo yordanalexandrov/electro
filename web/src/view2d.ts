@@ -11,6 +11,7 @@ import type { XY } from '@electro/shared/geometry.ts';
 import { activateKey, addColumn, addDevice, addHole, addRoomCeiling, commit, linkActiveKey, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { roomById, wallById } from '@electro/shared/geometry.ts';
 import { planSheet } from './planSheet.ts';
+import { keepsCables } from './snap.ts';
 import { frontSheet } from './frontSheet.ts';
 import type { Sheet, TapAction } from './sheet.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, type Role } from './input.ts';
@@ -132,7 +133,7 @@ interface Press {
   id: number; mode: 'pan' | 'tool'; role: Role; track: PressTrack; sx: number; sy: number; ox0: number; oy0: number; wx: number; wy: number;
   /** where the history was once the drag began to change the Project, else null */
   mark: HistoryMark | null;
-  drag: ((w: XY, start: XY) => void) | null;
+  drag: ((w: XY, start: XY, keep: boolean) => void) | null;
   /** a right click: „Кое?“ when it does not move */
   right: boolean;
   long: ReturnType<typeof setTimeout> | undefined;
@@ -205,7 +206,7 @@ export function init2D(): void {
     press = p;
     if (pan) return;
     // an Изтрит Проект is only read, and on a phone nothing is moved (§16 т. 9): a drag moves the view, not the element
-    if (app.tool === 'select' && !app.readOnly && !geometryOff()) { const d = sh.pickDrag(w); if (d != null) p.drag = (at, start) => sh.drag(d, at, start); }
+    if (app.tool === 'select' && !app.readOnly && !geometryOff()) { const d = sh.pickDrag(w); if (d != null) p.drag = (at, start, keep) => sh.drag(d, at, start, keep); }
     // „Кое?“ with a long press of a mouse or a pen; the press still drags after it
     if (app.tool === 'select' && kind !== 'touch') p.long = setTimeout(() => { if (press === p && app.tool === 'select' && p.track.longPress()) offer(w, e.clientX, e.clientY); }, LONG_PRESS_MS);
     if (kind !== 'touch') app.hover = { wx: w.x, wy: w.y, snap: sh.snap(w) };
@@ -226,7 +227,7 @@ export function init2D(): void {
     if (p) {
       if (!p.track.move(e.clientX - p.sx, e.clientY - p.sy) && p.mode === 'tool') return;
       clearTimeout(p.long); closeWhich();
-      if (p.drag) { p.mark ??= pushHistoryMark(); p.drag(w, { x: p.wx, y: p.wy }); rebuild(); return; }
+      if (p.drag) { p.mark ??= pushHistoryMark(); p.drag(w, { x: p.wx, y: p.wy }, keepsCables(e)); rebuild(); return; }
       view.ox = p.ox0 + (e.clientX - p.sx); view.oy = p.oy0 + (e.clientY - p.sy); draw2D(); return;
     }
     // the hover preview is for a mouse and a pen; a finger has none (§16 т. 5)

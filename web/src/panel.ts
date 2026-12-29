@@ -159,7 +159,7 @@ function renderProps(): void {
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : `<span class="${needsCable(d) ? 'pill warn' : 'muted'}">няма</span>`}</div>
       <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
-      <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
+      <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват, а с Ctrl (⌘) остават на място.</p>`;
     $('pName').onchange = (e) => { pushHistory(); changeDevice(d, { name: val(e) }); commit(); };
     if (w) {
       $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); changeDevice(d, { z: clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)) }); commit(); };
