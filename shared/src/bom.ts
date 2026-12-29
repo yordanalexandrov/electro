@@ -12,6 +12,7 @@ import { deviceLabel, freeSlots } from './frames.ts';
 import { applianceEndpoint } from './appliances.ts';
 import type { Selection } from './validate.ts';
 import { groupKeys, groupMembers } from './lighting.ts';
+import { lampWatts } from './strips.ts';
 import { unresolvedWordsOf } from './unresolved.ts';
 
 /** The place in the Ръководство for the Количествена сметка. */
@@ -500,7 +501,7 @@ export function bomConsumers(P: Project): ConsumerRow[] {
     const r = d && deviceRoom(P, d), cs = d ? deviceCircuits(P, d).value : [];
     return { room: r ? roomName(P, r) : '—', circuit: cs.length ? cs.map((c) => circuitLabel(P, c)).join(', ') : '—' };
   };
-  const lamps = P.devices.flatMap((d): ConsumerRow[] => (d.type === 'light' ? [{ name: `${deviceLabel(d)} ${d.name}`, ...where(d), power: `${num(d.power, 0)} W`, unresolved: false, ids: [d.id] }] : []));
+  const lamps = P.devices.flatMap((d): ConsumerRow[] => (d.type === 'light' ? [{ name: `${deviceLabel(d)} ${d.name}`, ...where(d), power: `${num(lampWatts(P, d), 0)} W`, unresolved: false, ids: [d.id] }] : []));
   const appliances = P.appliances.map((a): ConsumerRow => {
     const d = devById(P, applianceEndpoint(P, a.id)?.deviceId);
     return { name: a.name, ...where(d), power: powerText(a), unresolved: !!a.unresolved?.power, ids: d ? [d.id] : [] };

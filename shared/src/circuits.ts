@@ -2,8 +2,9 @@
 // devices, its Вид, its Kс and I_B, the ДТЗ above it, the Верига of a device, and
 // the Верига a new Cable takes. Each shown value comes with its derivation (ADR 0001).
 import { BREAKER_KINDS_BG, num, RCD_KINDS, SMALL_APPLIANCE_W, unresolvedOr, unresolvedWords, type Appliance, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from './index.ts';
-import { devById, devPos, roomAt, roomName } from './geometry.ts';
+import { devById, deviceRooms, devPos, isStrip, roomAt, roomName } from './geometry.ts';
 import { deviceEndpoints, endpointAppliance, isLamp } from './appliances.ts';
+import { stripPower } from './strips.ts';
 
 /** Вид на Верига (§6 т. 4): осветителна, контактна или специална. */
 export type CircuitKind = 'lighting' | 'socket' | 'special';
@@ -68,11 +69,15 @@ const EMPTY_OUTLET: Source = { kind: 'calc', label: 'Изводът няма У�
 /** A Уред over 500 W is a big one: on a Извод or a гнездо it makes the Верига специална (§6 т. 4). */
 const isBig = (a: Appliance): boolean => a.power > SMALL_APPLIANCE_W;
 /**
- * The power a device draws (§6 т. 5): a lamp its own; a гнездо the power of its Уред, else the
+ * The power a device draws (§6 т. 5): a lamp its own, a ЛЕД лента by its length; a гнездо the power of its Уред, else the
  * Мощност на гнездо of the Project; a Извод за кабел the power of its Уред, 0 W without one;
  * null for what is not a consumer.
  */
 function consumption(P: Project, d: Device): Consumption | null {
+  if (d.type === 'light' && isStrip(d)) {
+    const p = stripPower(P, d);
+    return { power: p.value, kind: 'lamp', inputs: [{ name: d.name, value: watts(p.value), source: { kind: 'calc', label: `${p.derivation.what} ${d.name}, ${p.derivation.calc}` } }], appliances: [], plain: false };
+  }
   if (d.type === 'light') return { power: d.power, kind: 'lamp', inputs: [{ name: d.name, value: watts(d.power), source: { kind: 'field', label: `Мощност на лампа ${d.name}` } }], appliances: [], plain: false };
   if (d.type === 'outlet') {
     const a = endpointAppliance(P, { deviceId: d.id });
@@ -272,7 +277,7 @@ export function feedCycle(P: Project, panelId: string): string[] | null {
 
 /** The Верига has a consumer in a Стая of Вид баня: a flag, not a Вид (§6 т. 4). */
 export function circuitInBathroom(P: Project, c: Circuit): boolean {
-  return consumers(P, c).some(({ d }) => { const p = devPos(P, d); return roomAt(P, p.x, p.y)?.kind === 'bathroom'; });
+  return consumers(P, c).some(({ d }) => { if (isStrip(d)) return deviceRooms(P, d).some((r) => r.kind === 'bathroom'); const p = devPos(P, d); return roomAt(P, p.x, p.y)?.kind === 'bathroom'; });
 }
 
 /**

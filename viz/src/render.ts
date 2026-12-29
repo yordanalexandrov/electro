@@ -137,7 +137,9 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
   function materialOf(m: THREE.Material): THREE.Material {
     if (m instanceof THREE.MeshBasicMaterial) {
       // what shines in the live view gives light here. A лампа is in the middle of its bulb: a material with one side lets the light out
-      return new THREE.MeshStandardMaterial({ color: '#000000', roughness: 1, emissive: m.color, transparent: m.transparent, opacity: m.opacity });
+      // What is only seen to shine is a little over white: enough to look lit, too little to light the Стая
+      const emissive = m.userData.seenOnly ? m.color.clone().multiplyScalar(0.25) : m.color;
+      return new THREE.MeshStandardMaterial({ color: '#000000', roughness: 1, emissive, transparent: m.transparent, opacity: m.opacity });
     }
     const out = m.clone();
     // with two sides it stops the light from wherever it comes
@@ -175,7 +177,7 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
     sky.topColor.set(TIMES[time].sky).multiplyScalar(t.power); sky.bottomColor.set(TIMES[time].under).multiplyScalar(t.power); sky.update();
     traced.background = background.clone();
 
-    lights = lamps.filter((l) => l.lit).map((s) => {
+    lights = lamps.filter((l) => l.lit && !l.glow).map((s) => {
       const light = new THREE.PointLight(lampLight(s.colour), 0, LAMP.reach), flat = s.kind === 'downlight'; shineAs(light, s, t.lamps);
       return { light, at: new THREE.Vector3(s.x, lightHeight(s), s.y), soft: flat ? s.r : SOFT, flat };
     });

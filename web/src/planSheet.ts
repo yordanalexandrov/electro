@@ -1,12 +1,12 @@
 // The План as a sheet on the stage: the floor seen from above, world point (x, y) in metres.
 import { WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { isDeviceTool, isStructureTool, type StructureTool } from './constants.ts';
-import { bounds, cableById, devRP, distSeg, nearestWall, projWall, roomAt, roomName, sideOf, snapGrid, wallById } from '@electro/shared/geometry.ts';
+import { bounds, cableById, devById, distSeg, distToDevice, isStrip, stripLine, nearestWall, projWall, roomAt, roomName, sideOf, snapGrid, wallById } from '@electro/shared/geometry.ts';
 import { hitCavityAll, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
 import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan } from '@electro/shared/planSvg.ts';
 import type { Sheet } from './sheet.ts';
-import { applyDrag2, snapCable, snapDevicePlace, snapThr, snapWallPoint, thr, type Drag } from './snap.ts';
+import { applyDrag2, snapCable, drawsStrip, snapDevicePlace, snapThr, snapWallPoint, stripPoint, thr, type Drag } from './snap.ts';
 import { app, snapOn, type Selection, type Snap, focusScene, onStage } from './state.ts';
 import { beamEnd, columnCorners, columnPlace, hitStructure, hitStructureAll, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
 import { clamp, fmt } from '@electro/shared/util.ts';
@@ -22,7 +22,7 @@ import { isMember, keyUnder } from '@electro/shared/lighting.ts';
 function hitAll2(wx: number, wy: number): Selection[] {
   const S = app.S, t = thr(), out: Selection[] = [], seen = onStage();
   const nearest = (kind: Selection['kind'], hits: { id: string; d: number }[]) => hits.sort((a, b) => a.d - b.d).forEach((h) => out.push({ kind, id: h.id }));
-  if (selectableIn(app.mode, 'device')) nearest('device', S.devices.filter((d) => seen(d.id)).map((d) => { const p = devRP(S, d); return { id: d.id, d: Math.hypot(p.x - wx, p.y - wy) }; }).filter((h) => h.d <= t));
+  if (selectableIn(app.mode, 'device')) nearest('device', S.devices.filter((d) => seen(d.id)).map((d) => ({ id: d.id, d: distToDevice(S, d, wx, wy) })).filter((h) => h.d <= t));
   if (selectableIn(app.mode, 'cable')) {
     nearest('cable', S.cables.filter((c) => seen(c.id)).flatMap((c) => {
       const P = planPath(S, c.points); let d = Infinity;
@@ -56,6 +56,7 @@ export const planSheet: Sheet<Drag> = {
     if (isStructureTool(tool)) return structureSnap(tool, x, y);
     if (tool === 'wall') return snapWallPoint(x, y);
     if (tool === 'cable') return snapCable(x, y);
+    if (drawsStrip()) return { ...stripPoint(x, y), label: app.draft ? '' : 'начало на ЛЕД лента' };
     if (isDeviceTool(tool)) { const s = snapDevicePlace(tool, x, y); return { x: s.ok ? s.x : x, y: s.ok ? s.y : y, label: s.label }; }
     return null;
   },
@@ -77,6 +78,7 @@ export const planSheet: Sheet<Drag> = {
     if (tool === 'lining') { const at = liningAt(x, y); return at ? { kind: 'liningPt', at } : { kind: 'say', text: 'Кликнете върху стена' }; }
     if (tool === 'zone') return { kind: 'zonePt', at: zoneAt(x, y) };
     if (tool === 'wall') return { kind: 'wallPt', at: snapWallPoint(x, y) };
+    if (drawsStrip()) return { kind: 'stripPt', at: stripPoint(x, y) };
     if (isDeviceTool(tool)) { const s = snapDevicePlace(tool, x, y); return s.ok ? { kind: 'place', tool, at: s } : { kind: 'say', text: s.label }; }
     if (tool === 'cable') return { kind: 'cablePt', at: snapCable(x, y) };
     return null;
@@ -98,10 +100,12 @@ export const planSheet: Sheet<Drag> = {
     // the walls of a Свързан Проект are only read (ADR 0002)
     if (sel && sel.kind === 'wall' && !S.sh3d) { const w = wallById(S, sel.id); if (w) { if (Math.hypot(w.x1 - wx, w.y1 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 1 }; if (Math.hypot(w.x2 - wx, w.y2 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 2 }; } }
     if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) { const P = planPath(S, c.points); for (let i = 0; i < P.length; i++) { if (c.points[i]!.kind === 'device') continue; const q = P[i]!; if (Math.hypot(q.x - wx, q.y - wy) <= t) return { kind: 'cablePt', id: c.id, idx: i }; } } }
+    const strip = sel?.kind === 'device' && selectableIn(app.mode, 'device') ? devById(S, sel.id) : undefined;
+    if (strip && isStrip(strip)) { const i = stripLine(S, strip).findIndex(([x, y]) => Math.hypot(x - wx, y - wy) <= t); if (i >= 0) return { kind: 'stripPt', id: strip.id, i }; }
     // the square of a Клавиш is clicked, not dragged
     if (app.mode === 'lighting' && keyAtPoint(wx, wy)) return null;
     const h = hitAll2(wx, wy)[0];
-    if (h && h.kind === 'device') return { kind: 'device', id: h.id };
+    if (h && h.kind === 'device') { const d = devById(S, h.id); return d && isStrip(d) ? { kind: 'stripMove', id: h.id, line: stripLine(S, d).map(([x, y]) => [x, y]) } : { kind: 'device', id: h.id }; }
     if (h && isStructureKind(h.kind)) return null;
     if (h && h.kind === 'wall' && sel && sel.kind === 'wall' && sel.id === h.id && !S.sh3d) { const w = wallById(S, h.id)!; return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 }; }
     return null;

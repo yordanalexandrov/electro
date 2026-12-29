@@ -402,3 +402,126 @@ describe('видове лампи', () => {
     expect(await failing('Л5')).toContain(id);
   });
 });
+
+describe('ЛЕД лента в Профил', () => {
+  /** changes the Работен Вариант as the app does */
+  async function inApp(change: (P: any) => void) { const { data, rev: baseRev } = await get(); change(data); await t.api('PUT', `/api/projects/${work}`, { data, baseRev }); }
+  const failing = async (check: string) => [...(await t.call('run_checks', { project: work })).text.matchAll(new RegExp(`"${check}:([^"]+)"`, 'g'))].map((m) => m[1]);
+  /** 3 m in the дневна, with a bend: 2 m along the wall and 1 m down */
+  const strip = { type: 'strip', line: [[1, 1], [3, 1], [3, 2]] };
+  const cable = async (change: object) => { const res = await t.call('edit_cables', { project: work, rev: (await get()).rev, ...change }); expect(res.text).not.toMatch(/^Нищо/); expect(res.refused).toBe(false); };
+  const seen = async (name = 'ЛЕД1') => (await t.call('get_objects', { project: work, objects: [name], explain: true })).data.обекти[0];
+
+  it('is drawn by its points, 10 W/m, захранена from the first, and tells its length, мощност and захранен край', async () => {
+    const data = await done({ add: [strip, { type: 'strip', line: [[5, 4], [5, 5]], watts_per_metre: 14.4, fed: 'end', name: 'Огледало' }] });
+    expect((await doc()).devices.slice(-2)).toMatchObject([
+      { name: 'ЛЕД1', type: 'light', kind: 'profile', line: strip.line, wattsPerMetre: 10, fed: 'start', ip: 'IP20', group: null },
+      { name: 'Огледало', wattsPerMetre: 14.4, fed: 'end', ip: 'IP44' },
+    ]);
+    const line = { 'вид лампа': 'ЛЕД лента в Профил', Стая: 'Дневна', 'дължина, m': 3, 'мощност на метър, W/m': 10, 'мощност, W': 30, Профил: 'открит, под тавана', 'захранен край': [1, 1] };
+    expect(data['добавени устройства'][0]).toMatchObject({ ...line, линия: strip.line, x: 1, y: 1 });
+    expect(data['добавени устройства'][1]).toMatchObject({ Стая: 'Баня', 'мощност, W': 14.4, 'захранен край': [5, 5] });
+    expect(data['приети мощности']).toEqual([{ id: expect.any(String), Лампа: 'ЛЕД1', 'мощност, W/m': 10, от: 'настройката „Мощност на ЛЕД лента“' }]);
+    const object = await seen();
+    expect(object).toMatchObject(line);
+    expect(JSON.stringify(object)).toContain('P = 3,00 м × 10 W/m = 30 W');
+    expect((await t.call('get_project', { project: work })).data.устройства.find((d: any) => d.име === 'ЛЕД1')).toMatchObject(line);
+  });
+
+  it('is in the data for routing with its line and its захранен край', async () => {
+    await done({ add: [strip] });
+    let from: number | undefined; const devices: any[] = [];
+    do { const page = (await t.call('get_routing_context', { project: work, ...(from === undefined ? {} : { from }) })).data; devices.push(...(page.устройства ?? [])); from = Number(/from: (\d+)/.exec(page.съкратено?.останалото ?? '')?.[1]) || undefined; } while (from !== undefined);
+    expect(devices.find((d) => d.име === 'ЛЕД1')).toMatchObject({ 'вид лампа': 'ЛЕД лента в Профил', таван: [1, 1], 'захранен край': [1, 1], линия: strip.line, 'дължина, m': 3, 'мощност, W': 30 });
+  });
+
+  it('moves, turns and changes its W/m; „fed“ changes the захранен край and the Кабел follows it, while the line and the Профил stay', async () => {
+    await done({ add: [strip, { type: 'box', name: 'РК лента', place: { ceiling: [1, 2] } }] });
+    await cable({ add: [{ from: 'РК лента', to: 'ЛЕД1', circuit: 'Осветление', section: 1.5, name: 'Към лентата' }] });
+    const length = async () => (await t.call('get_objects', { project: work, objects: ['Към лентата'] })).data.обекти[0]['дължина, m'];
+    expect(await length()).toBeCloseTo(1);
+    const flipped = await done({ change: [{ device: 'ЛЕД1', fed: 'end' }] });
+    expect(flipped['променени устройства'][0]).toMatchObject({ 'захранен край': [3, 2], линия: strip.line, Профил: 'открит, под тавана', 'дължина, m': 3 });
+    expect(flipped['Кабели на преместените'][0]).toMatchObject({ Кабел: 'Към лентата', устройство: 'ЛЕД1' });
+    expect(await length()).toBeCloseTo(2);
+    const changed = await done({ change: [{ device: 'ЛЕД1', line: [[1, 2.5], [3, 2.5]], watts_per_metre: 20 }] });
+    expect(changed['променени устройства'][0]).toMatchObject({ 'дължина, m': 2, 'мощност, W': 40, 'захранен край': [3, 2.5] });
+    // away from the захранен край the Кабел has nothing to follow
+    expect((await done({ change: [{ device: 'ЛЕД1', line: [[2, 2.5], [3, 2.5]] }] }))['Кабели на преместените']).toBeUndefined();
+  });
+
+  it.each([
+    ['one point', { add: [{ type: 'strip', line: [[1, 1]] }] }, /line/],
+    ['a line with no length', { add: [{ type: 'strip', line: [[1, 1], [1, 1]] }] }, /поне две различни точки/],
+    ['a line out of the flat', { add: [{ type: 'strip', line: [[1, 1], [-2, 1]] }] }, /извън стените/],
+    ['a power of its own', { change: [{ device: 'Лента', power: 50 }] }, /watts_per_metre/],
+    ['a place at a point', { change: [{ device: 'Лента', place: { ceiling: [2, 2] } }] }, /дай line/],
+    ['another вид', { change: [{ device: 'Лента', lamp_kind: 'pendant' }] }, /не става Пендел или Луна/],
+    ['a line of a Пендел', { change: [{ device: 'Л дневна', line: strip.line }] }, /не е ЛЕД лента/],
+    ['a Пендел made a лента', { change: [{ device: 'Л дневна', lamp_kind: 'profile' }] }, /lamp_kind/],
+  ])('refuses %s', async (_, change, why) => {
+    await done({ add: [{ ...strip, name: 'Лента' }] });
+    const before = await doc(), res = await run(change);
+    expect(res.refused).toBe(true);
+    expect(res.text).toMatch(why);
+    expect(await doc()).toEqual(before);
+  });
+
+  it('is вграден only when the whole of it is under an Окачен таван, and it is never a Луна without one', async () => {
+    await inApp((P) => P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 3.2], [0, 3.2]], h: 2.4, insulation: false }));
+    await done({ add: [{ type: 'strip', name: 'Под него', line: [[0.5, 1], [1.5, 1]] }, { type: 'strip', name: 'До него', line: [[2.5, 1], [3.5, 1]] }, { type: 'strip', name: 'През него', line: [[1, 2], [3, 2]] }] });
+    expect(await Promise.all(['Под него', 'До него', 'През него'].map(async (n) => (await seen(n)).Профил))).toEqual(['вграден в Окачения таван', 'открит, под тавана', 'открит, под тавана']);
+    expect(await failing('Л22')).toEqual([]);
+    // out and in at the step between 2,40 and 2,60 m
+    expect(await failing('Л23')).toEqual([byName(await doc(), 'През него').id]);
+    expect((await t.call('run_checks', { project: work })).text).toContain('през стъпало между тавани на 2,60 и 2,40 м');
+  });
+
+  it('gives Л23 through a стена and a Греда, and not through a Греда over the Окачен таван it is in, or along the face of a стена', async () => {
+    await inApp((P) => {
+      P.beams.push({ id: 'g1', name: 'Г1', x1: 0, y1: 2, x2: 4.5, y2: 2, w: 0.25, off: 0, depth: 0.2 });
+      P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 3.2], [0, 3.2]], h: 2.3, insulation: false });
+    });
+    const lines: Record<string, number[][]> = { 'През стена': [[4, 1], [5, 1]], 'През Греда': [[3, 1], [3, 3]], 'Под Греда': [[1, 1], [1, 3]], 'Край стена': [[2.5, 0.06], [4, 0.06]] };
+    await done({ add: Object.entries(lines).map(([name, line]) => ({ type: 'strip', name, line })) });
+    const P = await doc();
+    expect(await failing('Л23')).toEqual(['През стена', 'През Греда'].map((n) => byName(P, n).id));
+    const { text } = await t.call('run_checks', { project: work });
+    expect(text).toContain('през стена С5');
+    expect(text).toContain('през Греда Г1');
+  });
+
+  it('is measured for the зони in the баня by its nearest point, not by its захранен край', async () => {
+    // under a ceiling low enough for the zones to reach it; the душ is at the far end of the line
+    await inApp((P) => {
+      P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[4.5, 3.5], [6.3, 3.5], [6.3, 6], [4.5, 6]], h: 2.2, insulation: false });
+      P.layout.furniture.push({ name: 'Душ', x: 5.7, y: 5.5, w: 0.8, d: 0.8, h: 2 });
+    });
+    const line = [[4.7, 3.8], [5.7, 3.8], [5.7, 5.5]];
+    await done({ add: [{ type: 'strip', name: 'До душа', line, ip: 'IP20' }, { type: 'strip', name: 'Далеч', line: line.slice(0, 2), ip: 'IP20' }] });
+    const P = await doc();
+    expect((await failing('Б2')).filter((id) => id === byName(P, 'До душа').id || id === byName(P, 'Далеч').id)).toEqual([byName(P, 'До душа').id]);
+    expect((await seen('До душа'))['Зона в баня']).toBe(1);
+    // the same from the other end
+    await done({ change: [{ device: 'До душа', fed: 'end' }] });
+    expect((await seen('До душа'))['Зона в баня']).toBe(1);
+  });
+
+  it('is a Лампа for the групи, the товар, the Вид на Верига, Л5, Л14 and „лампа след лампа“, and is in „Консуматори“', async () => {
+    await done({ add: [strip, { type: 'strip', line: [[1, 2.6], [3, 2.6]] }] });
+    const ids = ['ЛЕД1', 'ЛЕД2'].map(async (n) => byName(await doc(), n).id), [one, two] = await Promise.all(ids);
+    expect(await failing('Л5')).toEqual(expect.arrayContaining([one, two]));
+    const circuit = async () => JSON.stringify((await t.call('get_objects', { project: work, objects: ['Осветление'], explain: true })).data.обекти);
+    await cable({ add: [{ from: 'Л дневна', to: 'ЛЕД1', via: [], circuit: 'Осветление', section: 1.5, name: 'К1л' }, { from: 'ЛЕД1', to: 'ЛЕД2', via: [], circuit: 'Осветление', section: 1.5, name: 'К2л' }] });
+    const cables = (await doc()).cables.slice(-2).map((c: any) => c.id);
+    expect(await failing('Л14')).toEqual(cables);
+    const group = byName(await doc(), 'Л дневна').group;
+    await inApp((P) => { for (const d of P.devices) if (d.id === one || d.id === two) d.group = group; });
+    expect(await failing('Л14')).toEqual([]);
+    expect((await failing('Л5')).filter((id) => id === one || id === two)).toEqual([]);
+    expect(await circuit()).toContain('осветителна');
+    expect(await circuit()).toContain('Мощност на ЛЕД лента ЛЕД1, P = 3,00 м × 10 W/m = 30 W');
+    const { Консуматори } = (await t.call('get_bom', { project: work, by: 'total' })).data;
+    expect(Консуматори).toContainEqual(expect.objectContaining({ име: 'ЛЕД лента в Профил ЛЕД1', мощност: '30 W', Стая: 'Дневна', Верига: 'Q1 Осветление' }));
+  });
+});

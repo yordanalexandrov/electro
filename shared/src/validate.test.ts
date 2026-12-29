@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkById, emptyProject as newProject, readProject, sampleProject, type Breaker, type Device, type Project } from './index.ts';
+import { checkById, emptyProject as newProject, readProject, sampleProject, type Breaker, type Device, type PointLamp, type Project } from './index.ts';
 import { bomConsumers } from './bom.ts';
 import { makeAppliance } from './appliances.ts';
 import { consumers, deviceCircuits } from './circuits.ts';
@@ -217,7 +217,7 @@ describe('Проверки', () => {
       expect(l6()).toEqual([{ check: 'Л6', sel: { kind: 'device', id: 'i' }, name: 'Извод за кабел И1', detail: 'Аспиратор: 600 W > 500 W' }]);
       P.appliances[0]!.power = 400;
       expect(l6()).toEqual([]);
-      const l = P.devices.find((d) => d.id === 'l1'); if (l?.type === 'light') l.power = 600;
+      const l = P.devices.find((d) => d.id === 'l1'); if (l?.type === 'light' && l.kind !== 'profile') l.power = 600;
       expect(l6()).toEqual([]);
     });
 
@@ -366,11 +366,11 @@ describe('Проверки за банята (Б1–Б6)', () => {
       { id: 'r2', name: 'Коридор', kind: 'corridor', bonding: false, pts: [[0, -2], [3, -2], [3, -0.06], [0, -0.06]] },
     );
     P.layout.furniture.push({ name: 'Вана', x: 1, y: 0.41, w: 1.7, d: 0.7, h: 0.55 });
-    P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'W1', t: 0.5, side: -1, z: 1.5 });
+    P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'W1', t: 0.5, side: -1, z: 1.5 } as Device);
     return P;
   }
   /** A device on W1 in the баня, `x` m from the start of the wall, at the height `z`. */
-  const onW1 = (d: Device, x: number, z: number): Device => ({ ...d, wallId: 'W1', t: x / 3, side: 1, z });
+  const onW1 = (d: Device, x: number, z: number): Device => ({ ...d, wallId: 'W1', t: x / 3, side: 1, z }) as Device;
   const frame = (id: string, tpl: Parameters<typeof frameFromTemplate>[0], ip: string): Device =>
     ({ id, name: id, wallId: null, z: null, type: 'frame', ...frameFromTemplate(tpl, 'bathroom'), ip });
   const bath = (P: Project) => found(P).filter((f) => f.startsWith('Б'));
@@ -477,7 +477,7 @@ describe('Проверки на Трасето', () => {
   function onWall(points: Project['cables'][number]['points']): Project {
     const P = emptyProject();
     P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.1, material: 'brick' });
-    P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'w1', t: 0.25, side: 1, z: 1.5 }, { ...dev('b', 'box', 'РК1'), wallId: 'w1', t: 0.75, side: 1, z: 2.3 });
+    P.devices.push({ ...dev('t', 'panel', 'Т1'), wallId: 'w1', t: 0.25, side: 1, z: 1.5 } as Device, { ...dev('b', 'box', 'РК1'), wallId: 'w1', t: 0.75, side: 1, z: 2.3 } as Device);
     P.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '', circuitId: 'V', points: [{ kind: 'device', deviceId: 't' }, ...points, { kind: 'device', deviceId: 'b' }] });
     return P;
   }
@@ -850,13 +850,13 @@ describe('Подтабла и ДТЗ (Л4, В1, В4–В8, В10а–В10г)', ()
     P.settings.socketPower = 9000;
     expect(at(P, 'В7')).toEqual([]);
     // Л1 at 4 000 W: 17,39 A more through V2
-    (P.devices.find((d) => d.id === 'l') as Extract<Device, { type: 'light' }>).power = 4000;
+    (P.devices.find((d) => d.id === 'l') as PointLamp).power = 4000;
     expect(at(P, 'В7')).toEqual([['Апарат F1', '40,87 A > 25 A']]);
   });
 
   it('leave out of В7 a ДТЗ over 30 mA, which is not there for people', () => {
     const P = sub(); P.settings.socketPower = 9000;
-    (P.devices.find((d) => d.id === 'l') as Extract<Device, { type: 'light' }>).power = 4000;
+    (P.devices.find((d) => d.id === 'l') as PointLamp).power = 4000;
     b(P, 'F1').idn = 300;
     expect(at(P, 'В7')).toEqual([]);
   });

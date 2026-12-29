@@ -3,7 +3,7 @@ import { type ApplianceTemplate, type CablePoint, type CableSegment, type Device
 import { WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { cableType, LS_PREF } from './constants.ts';
 import { nextName } from '@electro/shared/ids.ts';
-import { addAppliance as addApplianceTo, placeDevice, removeDevices } from '@electro/shared/devices.ts';
+import { addAppliance as addApplianceTo, placeDevice, placeStrip, removeDevices } from '@electro/shared/devices.ts';
 import type { Placement } from '@electro/shared/drawing.ts';
 import { devById, type XY } from '@electro/shared/geometry.ts';
 import type { Endpoint } from '@electro/shared/appliances.ts';
@@ -106,6 +106,13 @@ export function addDevice(kind: DeviceType, snap: Placement): Device | null {
   const S = app.S; pushHistory();
   const d = placeDevice(S, toolDevice(kind), snap);
   app.sel = { kind: 'device', id: d.id }; commit(); return d;
+}
+/** A new ЛЕД лента along the points drawn, захранена from the first (#191). */
+export function addStrip(line: [number, number][]): void {
+  if (!editable() || !geometryEditable()) return;
+  pushHistory();
+  const s = placeStrip(app.S, line); if (!s) return;
+  app.sel = { kind: 'device', id: s.id }; commit();
 }
 /** A new Уред from a template, connected with the Крайна точка `ep` (§7 т. 5). */
 export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
