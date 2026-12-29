@@ -6,7 +6,7 @@ import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { RenderProgress, Viz } from '@electro/viz';
 import { setSheet } from './layout.ts';
 import { commit, savePref } from './model.ts';
-import { app, zone } from './state.ts';
+import { app, zone, pickInViz } from './state.ts';
 import { hideToast, toast, updateUI } from './ui.ts';
 import { $, downloadFile, esc, pictureFileName, swatch } from './util.ts';
 
@@ -62,6 +62,11 @@ export function drawViz(): void {
   if (unfitted) { unfitted = false; viz.fit(); viz.face(); }
 }
 const STATES: Record<VizRow['state'], string> = { on: 'включена', off: 'изключена', dead: 'не светва' };
+/** Says the state of a група: in words in `row`, and by the button that switches it, which is not one to press when nothing goes on. */
+function tellState(button: HTMLElement, row: HTMLElement, state: VizRow['state']): void {
+  row.querySelector('.state')!.textContent = STATES[state];
+  if (state === 'dead') button.removeAttribute('aria-pressed'); else button.setAttribute('aria-pressed', String(state === 'on'));
+}
 /** what the list was made of: a press only turns its rows on and off, so that the one pressed keeps the focus */
 let listed = '';
 /** The list of „Нощна схема“ beside the scene, or under it on a phone; hidden in the other looks. */
@@ -77,8 +82,7 @@ function showList(rows: readonly VizRow[]): void {
   el.querySelectorAll<HTMLButtonElement>('[data-all]').forEach((b) => b.onclick = () => pressAllViz(b.dataset.all === 'on'));
   el.querySelectorAll<HTMLButtonElement>('[data-row]').forEach((b, i) => {
     const r = rows[i]!;
-    b.className = r.state; b.querySelector('.state')!.textContent = STATES[r.state];
-    if (r.state === 'dead') b.removeAttribute('aria-pressed'); else b.setAttribute('aria-pressed', String(r.state === 'on'));
+    b.className = r.state; tellState(b, b, r.state);
     b.onclick = () => press(pressed(app.S, app.viz, r.press));
   });
 }
@@ -112,14 +116,13 @@ function showFrame(): void {
   const rows = el.querySelectorAll('li');
   el.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b, i) => {
     const k = keys[i]!;
-    b.className = rows[i]!.className = k.state; rows[i]!.querySelector('.state')!.textContent = STATES[k.state];
-    if (k.state === 'dead') b.removeAttribute('aria-pressed'); else b.setAttribute('aria-pressed', String(k.state === 'on'));
+    b.className = rows[i]!.className = k.state; tellState(b, rows[i]!, k.state);
     b.onclick = () => press(pressed(app.S, app.viz, k.press));
   });
 }
 /** Puts the picture of the Рамка away: nothing is selected then. */
 export function closeFrame(): void { if (!$('vizFrame').hidden) select(null); }
-function select(sel: typeof app.sel): void { if (sel?.kind === app.sel?.kind && sel?.id === app.sel?.id) return; app.sel = sel; app.litKey = null; commit(); }
+function select(sel: typeof app.sel): void { if (sel?.kind === app.sel?.kind && sel?.id === app.sel?.id) return; pickInViz(sel); commit(); }
 /** How far what is looked at goes before it counts as another place, m. */
 const MOVED = 0.5;
 /** Another place is looked at: the лампи nearest to it light, when not all that shine can. */
