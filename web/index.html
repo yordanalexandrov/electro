@@ -15,6 +15,9 @@
     <div class="seg" role="group" aria-label="Режим">
       <button data-mode="construction" title="Греди, Колони, Окачени тавани, Обшивки, Забранени зони, Отвори и Материал на стена">Конструкция</button><button data-mode="route" title="Табла, елементи и Кабели">Трасе</button><button data-mode="lighting" title="Лампи и Рамки">Осветление</button>
     </div>
+    <div class="show" role="group" aria-label="Покажи">
+      <select id="selShow" aria-label="Покажи" title="Покажи само осветлението, контактите, една Верига или една Осветителна група; останалото избледнява"></select><button id="btnHide" title="Скрий изцяло останалите, вместо да избледняват" aria-pressed="false">Скрий другите</button>
+    </div>
     <input type="text" id="projName" aria-label="Име на проекта" placeholder="Име на проекта">
     <span id="syncState" class="sync" role="status" aria-live="polite"></span>
     <button id="btnProposal" class="proposal" title="Claude е подготвил промяна в този Проект. Прегледайте я и я приложете или отхвърлете." hidden>Предложена промяна</button>

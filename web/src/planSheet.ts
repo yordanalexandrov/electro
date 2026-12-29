@@ -7,7 +7,7 @@ import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan } from '@electro/shared/planSvg.ts';
 import type { Sheet } from './sheet.ts';
 import { applyDrag2, snapCable, snapDevicePlace, snapThr, snapWallPoint, thr, type Drag } from './snap.ts';
-import { app, snapOn, type Selection, type Snap } from './state.ts';
+import { app, snapOn, type Selection, type Snap, focusScene, onStage } from './state.ts';
 import { beamEnd, columnCorners, columnPlace, hitStructure, hitStructureAll, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
 import { clamp, fmt } from '@electro/shared/util.ts';
 import { checkMarks } from '@electro/shared/validate.ts';
@@ -20,11 +20,11 @@ import { isMember, keyUnder } from '@electro/shared/lighting.ts';
  * the devices and the Cables are not selected (§8 т. 2). „Кое?“ offers them all (§16 т. 3).
  */
 function hitAll2(wx: number, wy: number): Selection[] {
-  const S = app.S, t = thr(), out: Selection[] = [];
+  const S = app.S, t = thr(), out: Selection[] = [], seen = onStage();
   const nearest = (kind: Selection['kind'], hits: { id: string; d: number }[]) => hits.sort((a, b) => a.d - b.d).forEach((h) => out.push({ kind, id: h.id }));
-  if (selectableIn(app.mode, 'device')) nearest('device', S.devices.map((d) => { const p = devRP(S, d); return { id: d.id, d: Math.hypot(p.x - wx, p.y - wy) }; }).filter((h) => h.d <= t));
+  if (selectableIn(app.mode, 'device')) nearest('device', S.devices.filter((d) => seen(d.id)).map((d) => { const p = devRP(S, d); return { id: d.id, d: Math.hypot(p.x - wx, p.y - wy) }; }).filter((h) => h.d <= t));
   if (selectableIn(app.mode, 'cable')) {
-    nearest('cable', S.cables.flatMap((c) => {
+    nearest('cable', S.cables.filter((c) => seen(c.id)).flatMap((c) => {
       const P = planPath(S, c.points); let d = Infinity;
       for (let i = 1; i < P.length; i++) d = Math.min(d, distSeg(wx, wy, P[i - 1]!.x, P[i - 1]!.y, P[i]!.x, P[i]!.y));
       return d <= t ? [{ id: c.id, d }] : [];
@@ -38,6 +38,9 @@ function hitAll2(wx: number, wy: number): Selection[] {
   const r = roomAt(S, wx, wy); if (r) out.push({ kind: 'room', id: r.id });
   return out;
 }
+
+/** The square of a Клавиш under (x, y), when its Рамка is on the drawing. */
+const keyAtPoint = (x: number, y: number) => { const k = keyUnder(app.S, app.view.s, x, y); return k && onStage()(k.frame.id) ? k : undefined; };
 
 export const planSheet: Sheet<Drag> = {
   get view() { return app.view; },
@@ -60,7 +63,7 @@ export const planSheet: Sheet<Drag> = {
     const tool = app.tool;
     if (tool === 'select' && app.mode === 'lighting') {
       // „Осветление“ (§7 т. 4): a click on a Клавиш, then on the lamps and Изводи it switches
-      const k = keyUnder(app.S, app.view.s, x, y); if (k) return { kind: 'key', ref: k.ref };
+      const k = keyAtPoint(x, y); if (k) return { kind: 'key', ref: k.ref };
     }
     if (tool === 'select') return planSheet.choose(hitAll2(x, y)[0] ?? null);
     if (tool === 'beam') { const s = structureSnap('beam', x, y); return { kind: 'beamPt', at: { x: s.x!, y: s.y! } }; }
@@ -96,7 +99,7 @@ export const planSheet: Sheet<Drag> = {
     if (sel && sel.kind === 'wall' && !S.sh3d) { const w = wallById(S, sel.id); if (w) { if (Math.hypot(w.x1 - wx, w.y1 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 1 }; if (Math.hypot(w.x2 - wx, w.y2 - wy) <= t) return { kind: 'wallEnd', id: w.id, end: 2 }; } }
     if (sel && sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) { const P = planPath(S, c.points); for (let i = 0; i < P.length; i++) { if (c.points[i]!.kind === 'device') continue; const q = P[i]!; if (Math.hypot(q.x - wx, q.y - wy) <= t) return { kind: 'cablePt', id: c.id, idx: i }; } } }
     // the square of a Клавиш is clicked, not dragged
-    if (app.mode === 'lighting' && keyUnder(S, app.view.s, wx, wy)) return null;
+    if (app.mode === 'lighting' && keyAtPoint(wx, wy)) return null;
     const h = hitAll2(wx, wy)[0];
     if (h && h.kind === 'device') return { kind: 'device', id: h.id };
     if (h && isStructureKind(h.kind)) return null;
@@ -112,7 +115,7 @@ export const planSheet: Sheet<Drag> = {
   // a click on the floor selects its Стая, under everything else
   background: (s) => s.kind === 'room',
   drag: (d, w, start) => applyDrag2(d, w.x, w.y, start),
-  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey, lit: app.lit }),
+  render: (sc) => renderPlan({ ...sc, S: app.S, view: app.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), colorBy: app.planColor, bathZones: app.showBathZones, litKey: app.litKey, lit: app.lit, ...focusScene() }),
 };
 
 /** What an Отвор clicked at (x, y) goes into: a Колона or a Греда under the pointer, else a стоманобетонна стена by it. */

@@ -6,7 +6,7 @@ import { TYPES, ZSTEP } from '@electro/shared/constants.ts';
 import { defaultHeight, moveDevice, type NewDevice } from '@electro/shared/devices.ts';
 import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
 import type { PlaceSnap } from '@electro/shared/drawing.ts';
-import { app, snapOn, zone, type Snap } from './state.ts';
+import { app, snapOn, zone, type Snap, onStage } from './state.ts';
 import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
 import { dragCeilingCorner } from '@electro/shared/cavity.ts';
 import { clamp, cm } from '@electro/shared/util.ts';
@@ -49,8 +49,8 @@ export function thr(): number { return zone().grab / app.view.s; }
 /** The reach to snap to in the Plan, m: by the last pointer (§16 т. 3). */
 export function snapThr(): number { return zone().snap / app.view.s; }
 export function nearestDevice2(x: number, y: number, max: number) {
-  let best: { dev: Device; d: number } | null = null;
-  for (const d of app.S.devices) { const p = devRP(app.S, d); const dd = Math.hypot(p.x - x, p.y - y); if (dd <= max && (!best || dd < best.d)) best = { dev: d, d: dd }; }
+  let best: { dev: Device; d: number } | null = null; const seen = onStage();
+  for (const d of app.S.devices) { if (!seen(d.id)) continue; const p = devRP(app.S, d); const dd = Math.hypot(p.x - x, p.y - y); if (dd <= max && (!best || dd < best.d)) best = { dev: d, d: dd }; }
   return best;
 }
 export function snapWallPoint(wx: number, wy: number): Snap {

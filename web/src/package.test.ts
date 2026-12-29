@@ -548,7 +548,7 @@ function withPermittedHole(): Project {
   return P;
 }
 /** The texts of the badges of the marks on a drawing: „Е1“, „Н1“. */
-const badges = (html: string) => [...html.matchAll(/<g data-badge="">.*?<text[^>]*>([^<]*)<\/text><\/g>/g)].map((m) => m[1]);
+const badges = (html: string) => [...html.matchAll(/<g data-badge="[^"]*">.*?<text[^>]*>([^<]*)<\/text><\/g>/g)].map((m) => m[1]);
 const notesSheet = (S: Project, over: Partial<PackageInput> = {}) => packageSheets(input(S, { sections: only('notes'), ...over }));
 
 describe('Пакет за изпълнение: отклонения, нерешени грешки и стойности за уточняване', () => {

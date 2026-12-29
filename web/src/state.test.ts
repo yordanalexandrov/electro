@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { app, putView, resetViz, sheetMode, shows3, showsSheet, showsViz, splitOn } from './state.ts';
+import { app, focusNow, onStage, showNow, putView, resetViz, sheetMode, shows3, showsSheet, showsViz, splitOn } from './state.ts';
 
 afterEach(() => { Object.assign(app, { viewMode: '3d', viewBack: '3d', split: false, sheetMode: '2d', phone: false }); });
 
@@ -18,6 +18,26 @@ describe('„3D + 2D“', () => {
   it('has no room on a phone', () => {
     Object.assign(app, { split: true, viewMode: '2d', phone: true });
     expect([splitOn(), shows3(), showsSheet()]).toEqual([false, false, true]);
+  });
+});
+
+describe('„Покажи“', () => {
+  afterEach(() => { Object.assign(app, { show: 'all', hideOthers: false, mode: 'route', sel: null }); });
+  it('is the lighting in „Осветление“ until something else is picked', () => {
+    app.mode = 'lighting';
+    expect(showNow()).toBe('lighting');
+    app.show = 'socket';
+    expect(showNow()).toBe('socket');
+  });
+  it('is everything when its група is not in the Project', () => {
+    app.show = 'g:няма';
+    expect([showNow(), focusNow()]).toEqual(['all', null]);
+  });
+  it('takes what is hidden off the drawing, but never the selected object', () => {
+    Object.assign(app, { show: 'socket', sel: { kind: 'cable', id: 'c1' } });
+    expect(onStage()('c2')).toBe(true);
+    app.hideOthers = true;
+    expect([onStage()('c1'), onStage()('c2')]).toEqual([true, false]);
   });
 });
 

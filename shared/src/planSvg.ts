@@ -15,7 +15,8 @@ import { partitionCrossings } from './obstacles.ts';
 import { clamp, cm, fmt } from './util.ts';
 import { MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
 import { cableCircuitColour } from './circuits.ts';
-import { groupById, groupColour, groupMembers, hasKeys, lightingCable, lightingDevice, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from './lighting.ts';
+import { focusIds } from './focus.ts';
+import { groupById, groupColour, groupMembers, hasKeys, KEY_PX, keyId, keySquares, sameKey, shownGroups, type KeyRef } from './lighting.ts';
 
 export interface PlanScene {
   S: Project;
@@ -53,6 +54,12 @@ export interface PlanScene {
   mode?: Mode;
   /** the Клавиш being linked with lamps in „Осветление“ (§7 т. 4) */
   litKey?: KeyRef | null;
+  /** what „Покажи“ leaves as it is (`focusIds`), null for all; absent, the lighting in „Осветление“ */
+  focus?: Set<string> | null;
+  /** „Скрий другите“: what is not in `focus` is not drawn, instead of faded */
+  hideOthers?: boolean;
+  /** the one Осветителна група „Покажи“ is on: only its dashes are drawn */
+  onlyGroup?: string | null;
   /** the objects a row of „Сметка“ lights: the other Кабели and устройства fade (§12 т. 9); absent or null for none */
   lit?: Set<string> | null;
   /** the drawing is only looked at, as a picture for Claude: the Кабели and all else are named, clear of each other (`tags.ts`) */
@@ -69,8 +76,8 @@ const wallWidth = (th: number, s: number): number => Math.max(3, (th || WALL_T) 
 /** A plus sign of half-size `h` on (x, y). */
 const cross = (x: number, y: number, h: number): string => `M${num(x - h)} ${num(y)}H${num(x + h)}M${num(x)} ${num(y - h)}V${num(y + h)}`;
 
-/** How a mark of the Проверки is drawn: its colour and the sign in its badge. */
-interface Mark { colour: string; text: string }
+/** How a mark of the Проверки is drawn: the id of its object, its colour and the sign in its badge. */
+interface Mark { id: string; colour: string; text: string }
 
 export function renderPlan(sc: PlanScene): string {
   const { S, view, colors: C, sel } = sc, hs = sc.handle ?? 8;
@@ -84,11 +91,11 @@ export function renderPlan(sc: PlanScene): string {
   };
   /** The name of what has the outline `pts`: at (x, y), or with `tags` where there is room in it. */
   const areaLabel = (pts: XY[], x: number, y: number, str: string, t: TextStyle, mark?: Mark) => {
-    if (tags) tags.areas.push({ name: str, colour: t.fill, pts: pts.map((p) => toScreen(p.x, p.y)), badge: mark && ((bx, by) => badgeSvg(bx, by, mark.colour, mark.text, C)) });
+    if (tags) tags.areas.push({ name: str, colour: t.fill, pts: pts.map((p) => toScreen(p.x, p.y)), badge: mark && ((bx, by) => badgeSvg(bx, by, mark.id, mark.colour, mark.text, C)) });
     else label(x, y, str, t);
   };
   if (sc.showGrid) grid();
-  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { colour: markColour(m, C), text: sc.markLabels?.get(id) ?? MARK_SIGN[m] }; };
+  const markOf = (id: string): Mark | undefined => { const m = sc.marks?.get(id); return m && { id, colour: markColour(m, C), text: sc.markLabels?.get(id) ?? MARK_SIGN[m] }; };
   for (const r of S.layout.rooms) {
     const isSel = !!sel && sel.kind === 'room' && sel.id === r.id, mark = markOf(r.id);
     const outline = isSel ? { stroke: C.acc, 'stroke-width': 3 } : mark ? { stroke: mark.colour, 'stroke-width': 2.5 } : {};
@@ -149,14 +156,17 @@ export function renderPlan(sc: PlanScene): string {
   const onShown = new Set(shown === null ? [] : S.cables.filter((c) => c.circuitId === shown).flatMap((c) => c.points.flatMap((p) => (p.kind === 'device' ? [p.deviceId] : []))));
   const unlit = (id: string) => !!sc.lit && !sc.lit.has(id);
   const faded = (fade: boolean, draw: () => void) => { if (fade) out.push('<g opacity="0.2">'); draw(); if (fade) out.push('</g>'); };
-  // in „Осветление“ what is not a lamp or a ключ fades (§7 т. 4)
+  // in „Осветление“ what is not lighting fades (§7 т. 4), and what „Покажи“ is not on
   const lighting = sc.mode === 'lighting';
+  const focus = sc.focus !== undefined ? sc.focus : lighting ? focusIds(S, 'lighting') : null;
+  const outside = (id: string) => !!focus && !focus.has(id), hidden = (id: string) => !!sc.hideOthers && outside(id);
   for (const c of S.cables) {
+    if (hidden(c.id)) continue;
     const color = byCircuit ? cableCircuitColour(S, c, C.muted) : sc.colorBy === 'section' ? sectionColour(c.section) : c.color;
-    faded((lighting && !lightingCable(S, c)) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
+    faded(outside(c.id) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
     tags?.lines.push({ name: c.name || c.id, colour: color, lines: [planPath(S, c.points).map((q) => toScreen(q.x, q.y))] });
   }
-  for (const d of S.devices) faded((lighting && !lightingDevice(d)) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  for (const d of S.devices) if (!hidden(d.id)) faded(outside(d.id) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   groups();
   if (fade) out.push('</g>');
   if (tags) out.push(tags.render(sc.W, sc.H, C));
@@ -173,12 +183,13 @@ export function renderPlan(sc: PlanScene): string {
    * shown; in „Осветление“ also the Клавиши as numbered squares out of their Рамка.
    */
   function groups(): void {
-    const show = shownGroups(S, sel, lighting), squares = keySquares(S, view.s);
+    const show = sc.onlyGroup ? new Set([sc.onlyGroup]) : shownGroups(S, sel, lighting), squares = keySquares(S, view.s).filter((k) => !hidden(k.frame.id));
     for (const k of squares) {
       const g = k.key.group !== null && show.has(k.key.group) ? groupById(S, k.key.group) : undefined; if (!g) continue;
       // from the square of the Клавиш in „Осветление“, else from its Рамка, as the squares are not drawn there
       const from = lighting ? k : devRP(S, k.frame), a = toScreen(from.x, from.y);
       for (const lamp of groupMembers(S, g.id)) {
+        if (hidden(lamp.id)) continue;
         const p = devRP(S, lamp), b = toScreen(p.x, p.y);
         out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: groupColour(g), 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'data-link': `${keyId(k.ref)}-${lamp.id}` }));
       }
@@ -302,7 +313,7 @@ export function renderPlan(sc: PlanScene): string {
   }
 
   /** The badge of a Проверка: a dot in its colour with „!“, or „✓“ when accepted. */
-  function badge(x: number, y: number, m: Mark): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, m.colour, m.text, C)); }
+  function badge(x: number, y: number, m: Mark): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, m.id, m.colour, m.text, C)); }
 
   /** A device as its symbol; wall devices are turned to face out of their wall. */
   function device(d: Device, isSel: boolean, mark?: Mark): void {

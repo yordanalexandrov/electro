@@ -18,7 +18,7 @@ import { markColour, type Ink } from './ink.ts';
 import { clamp, cm, fmt, inPoly } from './util.ts';
 import { MARK_SIGN, type CheckMark, type Selection } from './validate.ts';
 import { cableCircuitColour } from './circuits.ts';
-import { lightingCable, lightingDevice } from './lighting.ts';
+import { focusIds } from './focus.ts';
 import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn, type Mode, type HoleAt } from './structure.ts';
 
 /** Which face of the wall: the side its normal points to (1) or the other one (−1), as `Device.side`. */
@@ -437,6 +437,10 @@ export interface ElevScene {
   measures?: boolean;
   /** the drawing is only looked at, as a picture for Claude: the Кабели are named, clear of the rest (`tags.ts`) */
   tags?: boolean;
+  /** what „Покажи“ leaves as it is (`focusIds`), null for all; absent, the lighting in „Осветление“ */
+  focus?: Set<string> | null;
+  /** „Скрий другите“: what is not in `focus` is not drawn, instead of faded */
+  hideOthers?: boolean;
   /** in „Конструкция“ the Кабели and the устройства fade (§8 т. 2), in „Осветление“ what is not lighting (§7 т. 4) */
   mode?: Mode;
 }
@@ -508,11 +512,12 @@ export function renderElevation(sc: ElevScene): string {
   const markOf = (id: string) => sc.marks?.get(id);
   const fade = sc.mode === 'construction';
   if (fade) out.push('<g opacity="0.3">');
-  // in „Осветление“ what is not lighting fades (§7 т. 4)
-  const faded = (dim: boolean, draw: () => void) => { const on = sc.mode === 'lighting' && dim; if (on) out.push('<g opacity="0.3">'); draw(); if (on) out.push('</g>'); };
-  for (const c of S.cables) faded(!lightingCable(S, c), () => cable(c.id, sc.byCircuit ? cableCircuitColour(S, c, C.muted) : c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
+  // in „Осветление“ what is not lighting fades (§7 т. 4), and what „Покажи“ is not on
+  const focus = sc.focus !== undefined ? sc.focus : sc.mode === 'lighting' ? focusIds(S, 'lighting') : null;
+  const faded = (id: string, draw: () => void) => { const on = !!focus && !focus.has(id); if (on && sc.hideOthers) return; if (on) out.push('<g opacity="0.3">'); draw(); if (on) out.push('</g>'); };
+  for (const c of S.cables) faded(c.id, () => cable(c.id, sc.byCircuit ? cableCircuitColour(S, c, C.muted) : c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
   // what is on the other face shows faintly, as seen through the wall
-  for (const o of faceDevices(S, f)) faded(!lightingDevice(o.d), () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
+  for (const o of faceDevices(S, f)) faded(o.d.id, () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
   if (fade) out.push('</g>');
   if (tags) out.push(tags.render(sc.W, sc.H, C));
   if (sc.draft?.type === 'beam' && sc.snap?.x != null) {
@@ -536,7 +541,7 @@ export function renderElevation(sc: ElevScene): string {
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
-  function badge(x: number, y: number, m: CheckMark, id: string): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, markColour(m, C), sc.markLabels?.get(id) ?? MARK_SIGN[m], C)); }
+  function badge(x: number, y: number, m: CheckMark, id: string): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, id, markColour(m, C), sc.markLabels?.get(id) ?? MARK_SIGN[m], C)); }
   function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark, dashed = false): void {
     const fc = faceCable(S, f!, pts);
     if (tags && id) {

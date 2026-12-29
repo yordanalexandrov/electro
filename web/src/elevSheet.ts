@@ -2,12 +2,12 @@
 // u along the face and z the height from the floor (see elevation.ts).
 import type { DeviceType, Project } from '@electro/shared';
 import { isDeviceTool } from './constants.ts';
-import { dragOnFace, fitFace, frameOf, hitFace, hitFaceAll, isStructureDrag, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapHeight, snapU, tOf, type Face, type FaceDrag, type Frame, type SnapOpts } from '@electro/shared/elevation.ts';
+import { dragOnFace, fitFace, frameOf, hitFaceAll, isStructureDrag, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, inFrontOfFace, holeOnFace, snapHeight, snapU, tOf, type Face, type FaceDrag, type Frame, type SnapOpts } from '@electro/shared/elevation.ts';
 import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
 import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from '@electro/shared/structure.ts';
 import type { Sheet } from './sheet.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, beltsShown, snapOn, zone, type Selection, type Snap } from './state.ts';
+import { app, beltsShown, snapOn, zone, type Selection, type Snap, focusScene, onStage } from './state.ts';
 import { cm, fmt } from '@electro/shared/util.ts';
 import { checkMarks } from '@electro/shared/validate.ts';
 import { unresolvedDots } from '@electro/shared/unresolved.ts';
@@ -64,6 +64,9 @@ function snap(f: Frame, u: number, z: number): Snap | null {
   return null;
 }
 
+/** What a click at (u, z) may select, of what is on the drawing. */
+const hits = (f: Frame, u: number, z: number) => { const seen = onStage(); return hitFaceAll(app.S, f, u, z, reach(), app.mode).filter((s) => (s.kind !== 'device' && s.kind !== 'cable') || seen(s.id)); };
+
 /** The Разгъвка of face `f`; with no face (no walls), an empty sheet that still pans and zooms. */
 export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
   return {
@@ -74,7 +77,7 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
     tap(w) {
       if (!f) return null;
       const tool = app.tool, u = w.x, z = f.H - w.y;
-      if (tool === 'select') return { kind: 'select', sel: hitFace(app.S, f, u, z, reach(), app.mode) ?? { kind: 'wall', id: f.wall.id } };
+      if (tool === 'select') return { kind: 'select', sel: hits(f, u, z)[0] ?? { kind: 'wall', id: f.wall.id } };
       // a Колона stands close up to the face, a Греда runs along it under the ceiling (§8 т. 3)
       if (tool === 'column') { const p = inFrontOfFace(f, snapU(f, u), COLUMN_SIZE / 2); return { kind: 'column', at: columnPlace(app.S, p.x, p.y, snapReach()) }; }
       if (tool === 'beam') return { kind: 'beamPt', at: inFrontOfFace(f, snapU(f, u), BEAM_W / 2) };
@@ -92,13 +95,14 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       return null;
     },
     // the wall itself is under everything on its face
-    pickAll: (w) => (f ? [...hitFaceAll(app.S, f, w.x, f.H - w.y, reach(), app.mode), { kind: 'wall', id: f.wall.id }] : []),
+    pickAll: (w) => (f ? [...hits(f, w.x, f.H - w.y), { kind: 'wall', id: f.wall.id }] : []),
     choose: (sel) => ({ kind: 'select', sel }),
     background: (s) => !!f && s.kind === 'wall' && s.id === f.wall.id,
     pickDrag(w) {
       if (!f) return null;
       const d = pickFaceDrag(app.S, f, app.sel, w.x, f.H - w.y, reach());
       // the Конструкция moves only in „Конструкция“, the installation only outside it (§8 т. 2)
+      if (d && !isStructureDrag(d) && !onStage()(d.id)) return null;
       return d && (isStructureDrag(d) ? structureEditableIn(app.mode) : selectableIn(app.mode, d.kind === 'device' ? 'device' : 'cable')) ? d : null;
     },
     drag(d, w) {
@@ -106,6 +110,6 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
       if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
     },
-    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown(), byCircuit: app.planColor === 'circuit' }) : ''),
+    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown(), byCircuit: app.planColor === 'circuit', ...focusScene() }) : ''),
   };
 }
