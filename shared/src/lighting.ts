@@ -6,7 +6,7 @@ import { SMALL_APPLIANCE_W, type Cable, type Derived, type DerivationInput, type
 import { circuitById, circuitKind, circuitLabel, CIRCUIT_PALETTE, deviceCircuits } from './circuits.ts';
 import { devRP, wallById, wallN } from './geometry.ts';
 import { freshId } from './ids.ts';
-import { applianceById } from './appliances.ts';
+import { applianceById, isLamp } from './appliances.ts';
 import type { Selection } from './validate.ts';
 
 const GUIDE = 'osvetlenie';
@@ -48,12 +48,13 @@ export const hasKeys = (d: Device): d is Frame => d.type === 'frame' && d.module
 /**
  * May a Кабел go straight between `a` and `b`, with no Табло or кутия at either end (Л14): from a ключ to a lamp that
  * one of its Клавиши switches, or between two lamps of one група. The wires are joined in the конзола behind the ключ
- * or on the terminals of the lamp. A Извод of the група does not count: it has no such terminals.
+ * or on the terminals of the lamp. A Извод with ЛЕД осветление
+ * counts as a lamp; any other does not.
  */
 export function joinsInGroup(P: Project, a: Device, b: Device): boolean {
-  const lamp = a.type === 'light' ? a : b, other = lamp === a ? b : a;
-  if (lamp.type !== 'light' || lamp.group === null) return false;
-  if (other.type === 'light') return other.group === lamp.group;
+  const [lamp, other] = isLamp(P, a) ? [a, b] : [b, a];
+  if (!isLamp(P, lamp) || lamp.group === null) return false;
+  if (isLamp(P, other)) return other.group === lamp.group;
   return groupKeys(P, lamp.group).some((k) => k.frame.id === other.id);
 }
 
@@ -240,8 +241,8 @@ export interface LightingFinding { check: 'Л3' | 'Л5' | 'Л6' | 'Л21'; kind: 
 export function lightingFindings(P: Project): LightingFinding[] {
   const out: LightingFinding[] = [];
   for (const d of P.devices) {
-    if (d.type === 'light' && d.group === null) out.push({ check: 'Л5', kind: 'device', id: d.id });
-    // a Извод outside every група is not a problem: its Уред is fed on its own
+    if (isLamp(P, d) && d.group === null) out.push({ check: 'Л5', kind: 'device', id: d.id });
+    // any other Извод outside every група is not a problem: its Уред is fed on its own
     const a = d.type === 'outlet' && d.group !== null ? applianceById(P, d.appliance) : undefined;
     if (a && a.power > SMALL_APPLIANCE_W) out.push({ check: 'Л6', kind: 'device', id: d.id, detail: `${a.name}: ${a.power} W > ${SMALL_APPLIANCE_W} W` });
   }

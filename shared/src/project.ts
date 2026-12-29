@@ -1,4 +1,4 @@
-// Project document, schema v22. Plan coordinates in metres:
+// Project document, schema v23. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 22;
+export const SCHEMA_VERSION = 23;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -216,8 +216,8 @@ export type Device = z.infer<typeof DeviceSchema>;
 export type Frame = Extract<Device, { type: 'frame' }>;
 export type Outlet = Extract<Device, { type: 'outlet' }>;
 
-/** Шаблон на Уред (§7 т. 5): котлон, фурна, бойлер, климатик, пералня, съдомиялна, подово отопление. */
-export const ApplianceTemplateSchema = z.enum(['hob', 'oven', 'boiler', 'ac', 'washer', 'dishwasher', 'floorHeating']);
+/** Шаблон на Уред (§7 т. 5): котлон, фурна, бойлер, климатик, пералня, съдомиялна, подово отопление, ЛЕД осветление, вентилатор. */
+export const ApplianceTemplateSchema = z.enum(['hob', 'oven', 'boiler', 'ac', 'washer', 'dishwasher', 'floorHeating', 'led', 'fan']);
 export type ApplianceTemplate = z.infer<typeof ApplianceTemplateSchema>;
 
 /** How a Уред is fed (§7 т. 5): директно, from a Извод за кабел, or on its own контакт, from a гнездо. */
@@ -225,6 +225,7 @@ export type Connection = 'direct' | 'socket';
 /** The connection of each template, from the table of §7 т. 5. */
 export const APPLIANCE_CONNECTION: Record<ApplianceTemplate, Connection> = {
   hob: 'direct', oven: 'direct', boiler: 'direct', ac: 'direct', washer: 'socket', dishwasher: 'socket', floorHeating: 'direct',
+  led: 'direct', fan: 'direct',
 };
 
 /**

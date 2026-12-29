@@ -32,6 +32,8 @@ describe('Шаблони на Уреди', () => {
       ['Пералня', 2200, 'socket', 1.1, 'IP44'],
       ['Съдомиялна', 2000, 'socket', 0.3, 'IP20'],
       ['Подово отопление', 0, 'direct', 1.1, 'IP20'],
+      ['ЛЕД осветление', 50, 'direct', 2, 'IP20'],
+      ['Вентилатор', 20, 'direct', 2.2, 'IP44'],
     ]);
   });
 
@@ -51,6 +53,7 @@ describe('Шаблони на Уреди', () => {
     expect(outletDefaults(P, out, null)).toEqual({ z: 1.1, ip: 'IP20' });
     expect(outletDefaults(P, bath, 'ac')).toEqual({ z: 2.2, ip: 'IP44' });
     expect(outletDefaults(P, bath, null)).toEqual({ z: 1.1, ip: 'IP44' });
+    expect(outletDefaults(P, bath, 'led')).toEqual({ z: 2, ip: 'IP44' });
   });
 });
 
