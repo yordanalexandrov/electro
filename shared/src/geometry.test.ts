@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Cable, type Project } from './index.ts';
-import { cableLength, ceilingOnRay, devMount, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
+import { cableLength, ceilingOnRay, deviceRoom, devMount, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
 
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
@@ -149,6 +149,11 @@ describe('Стаи', () => {
     return p;
   };
 
+  it('takes a ЛЕД лента to be in the Стая of its захранен край, and with that край in no Стая, in the one most of it is in', () => {
+    const p = flat();
+    const at = (x: number, fed: 'start' | 'end') => deviceRoom(p, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[x, 1], [4.5, 1]], wattsPerMetre: 10, fed, ip: 'IP20', group: null })?.id;
+    expect([at(1.5, 'start'), at(1.5, 'end'), at(-0.05, 'start')]).toEqual(['r1', 'r2', 'r2']);
+  });
   it('finds the Стая a point is in', () => {
     const p = flat();
     expect([roomAt(p, 1, 1)?.id, roomAt(p, 4, 1)?.id, roomAt(p, 3, 2.5)?.id, roomAt(p, 6, 1)?.id]).toEqual(['r1', 'r2', 'r2', undefined]);

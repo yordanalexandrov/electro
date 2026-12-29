@@ -244,9 +244,9 @@ export function placeFace(P: Project, p: Place, out = 0): XY {
   const w = wallById(P, p.wallId);
   return w ? wallOff(w, p.t ?? 0, p.side, out) : { x: p.x ?? 0, y: p.y ?? 0 };
 }
-/** The Стая of a device or of a new one (§5): on a wall, the one in front of the face it is on; on the ceiling, the one under it. A ЛЕД лента is in the one most of its line is in. */
+/** The Стая of a device or of a new one (§5): on a wall, the one in front of the face it is on; on the ceiling, the one under it. A ЛЕД лента is in the one of its захранен край, or, when that is in a wall, in the one most of its line is in. */
 export function deviceRoom(P: Project, d: Place): Room | undefined {
-  if (isStrip(d)) return lineRooms(P, stripLine(P, d))[0];
+  if (isStrip(d)) { const p = fedPoint(P, d); return roomAt(P, p.x, p.y) ?? lineRooms(P, stripLine(P, d))[0]; }
   const p = placeFace(P, d, 0.05);
   return roomAt(P, p.x, p.y);
 }
