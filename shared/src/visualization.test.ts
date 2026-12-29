@@ -154,17 +154,63 @@ describe('Визуализация: инсталацията и таваните
       expect([low > 2.345, low < 2.35]).toEqual([true, true]);
     });
 
-    it('goes on and off with its група, but does not light the Стая yet: it takes no place among the лампи that do', () => {
-      const P = withStrip(), state = { ...freshViz('model'), limit: 1, from: { x: 1, y: 1, z: 2.6 } }, on = describeScene(P, state).light;
-      expect(on.lamps.map((l) => [l.id, l.lit, l.lights])).toEqual([['p', true, true], ['s', true, false]]);
-      expect(on.most).toBe(1);
-      expect(on.lamps.find((l) => l.id === 's')!.watts).toBeCloseTo(30);
-      expect(lampsNote(on.lamps)).toBe('Светят 2 лампи: 1 осветява, 1 ЛЕД лента само се вижда');
-      // „Рендер“ has no limit, but the лента lights nothing there either
-      expect(lampsNote(on.lamps, true)).toBe('Светят 2 лампи: 1 осветява, 1 ЛЕД лента само се вижда');
+    const strip = (s: VizScene) => s.light.lamps.find((l) => l.id === 's')!;
+    const spots = (s: VizScene) => strip(s).points.map((p) => [p.x, p.y].map((v) => Math.round(v * 1000) / 1000));
+    /** The flat with the лента straight along y = 1, from x = 0 to `x` m, and the Пендел at (3, 2,5). */
+    const straight = (x: number): Project => { const P = withStrip(); for (const d of P.devices) if (d.type === 'light' && d.kind === 'profile') d.line = [[0, 1], [x, 1]]; return P; };
+
+    it('lights from a point for every metre begun, in the middle of its share of the line, round the bend too', () => {
+      expect(spots(scene(withStrip()))).toEqual([[1.5, 1], [2.5, 1], [3, 1.5]]);
+      // from two points even when it is short, and from no more than four
+      expect(spots(scene(straight(0.8)))).toEqual([[0.2, 1], [0.6, 1]]);
+      expect(spots(scene(straight(12)))).toEqual([[1.5, 1], [4.5, 1], [7.5, 1], [10.5, 1]]);
+      // a Пендел lights from one, its bulb
+      const [p] = scene(withStrip()).light.lamps;
+      expect(p!.points).toEqual([{ x: p!.x, y: p!.y, z: p!.z }]);
+    });
+
+    it('lights from right under its Профил, at the ceiling each point is on', () => {
+      const P = withStrip();
+      P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0], [4, 0], [4, 3], [2, 3]], h: 2.35, insulation: false });
+      const z = strip(scene(P)).points.map((p) => p.z);
+      expect([z[0]! < 2.585, z[0]! > 2.55, z[1]! < 2.347, z[1]! > 2.32, z[2]]).toEqual([true, true, true, true, z[1]]);
+    });
+
+    it('is the stronger the longer it is, with the same W/m', () => {
+      expect([1, 3, 12].map((x) => Math.round(strip(scene(straight(x))).watts))).toEqual([10, 30, 120]);
+    });
+
+    it('counts with every point of it in „Осветяват най-много“, and as one лампа in what is said', () => {
+      const light = (limit: number) => describeScene(withStrip(), { ...freshViz('model'), limit, from: { x: 1, y: 1, z: 2.6 } }).light;
+      const on = (limit: number) => light(limit).lamps.filter((l) => l.lights).map((l) => l.id);
+      expect([on(4), light(4).most, lampsNote(light(4).lamps)]).toEqual([['p', 's'], 4, 'Светят 2 лампи']);
+      // the Пендел has no place left by the three of the лента, which is nearer
+      expect([on(3), light(3).most, lampsNote(light(3).lamps)]).toEqual([['s'], 3, 'Светят 2 лампи: 1 осветява, 1 е само крушка']);
+      // with all its points or with none: then it is only a line, and what is farther takes the places
+      expect([on(2), light(2).most, lampsNote(light(2).lamps)]).toEqual([['p'], 2, 'Светят 2 лампи: 1 осветява, 1 е само линия']);
+      expect(light(2).lamps.every((l) => l.lit)).toBe(true);
+      // „Рендер“ has no limit
+      expect(lampsNote(light(2).lamps, true)).toBe('Светят 2 лампи');
+    });
+
+    it('is as near as the nearest point of it, not as its middle', () => {
+      const P = straight(12), s = describeScene(P, { ...freshViz('model'), limit: 4, from: { x: 1.5, y: 1, z: 2.6 } });
+      expect(s.light.lamps.filter((l) => l.lights).map((l) => l.id)).toEqual(['s']);
+    });
+
+    it('goes on and off with its група, and one that was only a line does not light up when another група goes off', () => {
+      const P = withStrip(), state: VizState = { ...freshViz('model'), limit: 3, from: { x: 3, y: 2.5, z: 2.2 } }, lights = (st: VizState) => describeScene(P, st).light.lamps.map((l) => [l.id, l.lit, l.lights]);
       const off = pressed(P, state, { lamp: 's' });
       expect(off.message).toBe('Група Хол: изключена');
-      expect(describeScene(P, off.state).light.lamps.map((l) => l.lit)).toEqual([false, false]);
+      expect(lights(off.state).map((l) => l[1])).toEqual([false, false]);
+      // another лампа in the place of the third point
+      P.groups.push({ id: 'masa', name: 'Маса' });
+      const f = P.devices.find((d) => d.type === 'frame')!; if (f.type === 'frame' && f.modules[0]!.kind === 'switch') f.modules[0]!.keys.push({ group: 'masa' });
+      for (const id of ['m1', 'm2']) P.devices.push({ ...lamp(3, 2.6), id, group: 'masa' } as Device);
+      expect(lights(state).map((l) => l[2])).toEqual([true, false, true, true]);
+      const dark = pressed(P, state, { group: 'masa' }).state;
+      expect(lights(dark).map((l) => l[2])).toEqual([true, false, false, false]);
+      expect(lights({ ...dark, limit: 4, bulbs: [] }).map((l) => l[2])).toEqual([true, true, false, false]);
     });
 
     it('has its дъга in „Нощна схема“ from the middle of its line, in the colour of its група', () => {
