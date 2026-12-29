@@ -113,6 +113,11 @@ describe('render_view', () => {
     await differs('Отвор', (P) => { P.holes.push({ id: 'o1', name: 'О1', host: 'beam', hostId: 'b1', t: 0.5, z: 2.45, dia: 0.05, status: 'existing', reason: '' }); });
     await differs('Забранена зона', (P) => { P.zones.push({ id: 'z1', name: 'ЗЗ1', reason: '', on: 'wall', wallId: 'w1', side: 1, t1: 0.2, t2: 0.3, z1: 0.8, z2: 1.6 }); });
     await differs('Окачен таван', (P) => { P.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[1, 1], [3, 1], [3, 3], [1, 3]], h: 2.4, insulation: false }); }, false);
+    const led = { type: 'light', wallId: null, z: null, wattsPerMetre: 10, fed: 'start', driverPlace: '', ip: 'IP20', group: null } as const;
+    await differs('ЛЕД лента в Профил', (P) => { P.devices.push({ ...led, id: 'led1', name: 'ЛЕД1', kind: 'profile', line: [[1.5, 2], [2.5, 2]] }); }, false);
+    await differs('другият ѝ захранен край', (P) => { const d = P.devices.at(-1)!; if (d.type === 'light' && d.kind === 'profile') d.fed = 'end'; }, false);
+    await differs('таван до стена', (P) => { P.ceilings.push({ id: 't2', name: 'ОТ2', pts: [[0.06, 0.06], [4.44, 0.06], [4.44, 0.9], [0.06, 0.9]], h: 2.4, insulation: false }); }, false);
+    await differs('ЛЕД лента в Ниша', (P) => { P.devices.push({ ...led, id: 'led2', name: 'ЛЕД2', kind: 'niche', ceilingId: 't2', edge: 0, corners: 4, from: 0, to: 1, gap: 0.1 }); }, false);
     // a сечение too small for a контакт is a Грешка (В1), and nothing else on the drawing changes
     await differs('Грешка', (P) => { P.cables.find((c) => c.id === 'c10')!.section = 1.5; });
   });

@@ -74,7 +74,7 @@ const HD = 'БДС HD 60364-7-701:2007';
  * The Проверки the app runs today: the logical checks of the POC, Л1–Л7, those of the Изглед отпред (Л8–Л10), the Откачен обект of the Повторен внос and a Рамка or a кутия in an opening (Л11–Л12), those of the
  * Вериги (В1–В9, В10а–В10г), the Проверки за разположение (Р1–Р6), the Проверки of the Трасе (Т1–Т4), those of the баня (Б1–Б6)
  * and those of the Конструкция (К1–К7).
- * Л13–Л17 are the POC's own; Л18–Л20 are those of the Уреди (#46) Л21 that of the Осветителни групи (#45) and Л22 that of the Луни (#190), Л23–Л24 those of the ЛЕД ленти (#191, #192), not in the catalog of the spec.
+ * Л13–Л17 are the POC's own; Л18–Л20 are those of the Уреди (#46), Л21 that of the Осветителни групи (#45) and Л22 that of the Луни (#190), Л23–Л24 those of the ЛЕД ленти (#191, #192), not in the catalog of the spec.
  */
 export const CHECKS: readonly CheckDef[] = [
   {
