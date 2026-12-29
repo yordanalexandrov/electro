@@ -6,7 +6,7 @@ import { circuitLabel, circuitName } from '@electro/shared/circuits.ts';
 import { ceilH, devPos, deviceRoom, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
 import { z } from 'zod';
-import { faceSpan, holeValues, metres as m, round } from '../describe.ts';
+import { faceSpan, holeValues, lampKind, metres as m, round } from '../describe.ts';
 import { fromInput, page } from '../page.ts';
 import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
@@ -82,7 +82,7 @@ const nameOfRoom = (P: Project, id: string) => roomName(P, P.layout.rooms.find((
 function device(P: Project, d: Device) {
   const p = devPos(P, d), w = wallById(P, d.wallId), r = deviceRoom(P, d);
   return {
-    id: d.id, име: d.name, вид: TYPES[d.type].label, Стая: r ? roomName(P, r) : null,
+    id: d.id, име: d.name, вид: TYPES[d.type].label, ...lampKind(d), Стая: r ? roomName(P, r) : null,
     ...(w ? { стена: w.name, лице: d.side ?? 1, 'по стената': m(d.t! * wallLen(w)) } : { таван: [m(p.x), m(p.y)] }), височина: m(p.z),
   };
 }

@@ -325,7 +325,7 @@ function devicesTable(S: Project, devices: Device[], circuits: readonly PrintCir
     const z = devPos(S, d).z, cables = deviceCables(S, d);
     const names = cables.map((c) => `<span class="nobr">${swatch(c.color)}${esc(c.name)}</span>`).join(' ');
     const circuitNames = circuits.filter((v) => cables.some((c) => v.cableIds.includes(c.id))).map((v) => esc(v.name)).join(', ');
-    return `<tr><td>${esc(d.name)}</td><td>${esc(deviceLabel(d))}</td><td>${w ? `стена ${esc(w.name)}` : isCeil(S, z) ? 'таван' : 'под'}</td><td>${isCeil(S, z) ? 'таван' : `${cm(z)} см`}</td><td>${names || '—'}</td>${circuits.length ? `<td>${circuitNames || '—'}</td>` : ''}</tr>`;
+    return `<tr><td>${esc(d.name)}</td><td>${esc(deviceLabel(d))}</td><td>${w ? `стена ${esc(w.name)}` : 'таван'}</td><td>${isCeil(S, z) ? 'таван' : `${cm(z)} см`}</td><td>${names || '—'}</td>${circuits.length ? `<td>${circuitNames || '—'}</td>` : ''}</tr>`;
   }).join('');
   const cols = circuits.length ? 6 : 5;
   return `<table class="devices"><tr><th>Устройство</th><th>Вид</th><th>Място</th><th>Височина</th><th>Кабели</th>${circuits.length ? '<th>Верига</th>' : ''}</tr>${rows || `<tr><td colspan="${cols}" class="muted">Няма устройства</td></tr>`}</table>`;

@@ -63,10 +63,11 @@ export function snapWallPoint(wx: number, wy: number): Snap {
   if (app.ortho && draft && draft.type === 'wall' && draft.pts.length) { const p = draft.pts[draft.pts.length - 1]!; if (Math.abs(wx - p.x) > Math.abs(wy - p.y)) y = p.y; else x = p.x; }
   return { x: snapGrid(x), y: snapGrid(y), label: '' };
 }
-/** What the tool of `kind` places: a Рамка and a Извод за кабел from the template chosen in the HUD. */
+/** What the tool of `kind` places: a Рамка and a Извод за кабел from the template, and a Лампа of the вид chosen in the HUD. */
 export function toolDevice(kind: DeviceType): NewDevice {
   if (kind === 'frame') return { type: kind, template: app.frameTpl };
   if (kind === 'outlet') return { type: kind, template: app.outletTpl === 'none' ? null : app.outletTpl };
+  if (kind === 'light') return { type: kind, kind: app.lampKind };
   return { type: kind };
 }
 /** The height of a new device on a wall: the one set in the HUD, else its default (§7 т. 2). */

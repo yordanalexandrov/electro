@@ -10,7 +10,7 @@ import { acceptDeviation, checkMarks, checkReport, setWarningOff, validate } fro
 function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 'switch1' = 'socket1'): Device {
   const at = { id, name, wallId: null, x: 0, y: 0, z: null };
   if (type === 'frame') return { ...at, z: 0.3, type, ...frameFromTemplate(tpl, null) };
-  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20', group: null };
+  if (type === 'light') return { ...at, type, kind: 'pendant', power: 15, ip: 'IP20', group: null };
   if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
 }
@@ -308,7 +308,7 @@ describe('Проверки', () => {
     expect(validate(P)).toEqual([]);
     expect(deviceCircuits(P, l).value.map((c) => c.id)).toEqual(['V']);
     expect(consumers(P, P.circuits[0]!).map((k) => [k.d.id, k.power])).toEqual([['l', 15]]);
-    expect(bomConsumers(P).map((r) => [r.name, r.power])).toEqual([['Лампа Л1', '15 W']]);
+    expect(bomConsumers(P).map((r) => [r.name, r.power])).toEqual([['Пендел Л1', '15 W']]);
   });
 
   it('report unconnected devices, a box with a single cable and a panel without outgoing cables', () => {
@@ -375,7 +375,7 @@ describe('Проверки за банята (Б1–Б6)', () => {
     ({ id, name: id, wallId: null, z: null, type: 'frame', ...frameFromTemplate(tpl, 'bathroom'), ip });
   const bath = (P: Project) => found(P).filter((f) => f.startsWith('Б'));
   /** A лампа on the ceiling at (x, y). */
-  const lamp = (id: string, x: number, y: number, ip = 'IP20'): Device => ({ id, name: id, wallId: null, x, y, z: null, type: 'light', power: 15, ip, group: null });
+  const lamp = (id: string, x: number, y: number, ip = 'IP20'): Device => ({ id, name: id, wallId: null, x, y, z: null, type: 'light', kind: 'pendant', power: 15, ip, group: null });
 
   it('pass a баня with the bonding and nothing in its zones', () => {
     expect(bath(bathroom())).toEqual([]);

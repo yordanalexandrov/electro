@@ -1,6 +1,6 @@
 // The light of „Визуализация“ and the colours it falls on, one for the live view and for „Рендер“.
-import { Vector3 } from 'three';
-import type { VizLight } from '@electro/shared/visualization.ts';
+import { ShaderChunk, Vector3, type PointLight } from 'three';
+import type { Lamp, VizLight } from '@electro/shared/visualization.ts';
 
 /** The colours of what the лампи light most, as it is made; in „Нощна схема“ they are greys, for the light to keep the colour of its група. */
 export const OWN = { white: '#f6f4f0', furniture: '#d6d0c6', floor: '#cdae86' };
@@ -17,6 +17,30 @@ export const TIMES: Record<VizLight['time'], { background: string; sky: string; 
 };
 /** A лампа: its colour, how strong its light is for 1 W, and how far it goes, m. */
 export const LAMP = { color: '#ffe0bd', power: 0.75, reach: 14 };
+/**
+ * A Луна lights in a cone down. Its light is a `PointLight` too, for all лампи to share one set of lights: with another
+ * number of one kind of them every material is compiled anew. A decay under 0 tells the shaders, of the live view and of
+ * „Рендер“, that it is one. The light goes out between the angles with these cosines, and is `power` times stronger
+ * than all round, as it is gathered; it comes from `under` the disc, m.
+ */
+const CONE = { edge: 0.42, full: 0.87, power: 3, under: 0.012 };
+/** How much of the light of a лампа goes where the cosine of the angle to straight down is `cos`, in GLSL. */
+export const coneOf = (decay: string, cos: string): string => `( ${decay} < 0.0 ? smoothstep( ${CONE.edge}, ${CONE.full}, ${cos} ) : 1.0 )`;
+/** Where the light of a лампа comes from, up from the floor, m. */
+export const lightHeight = (l: Lamp): number => (l.kind === 'downlight' ? l.z - l.h / 2 - CONE.under : l.z);
+/** Makes `p` the light of the лампа `l`, `strength` times that of `LAMP`. */
+export function shineAs(p: PointLight, l: Lamp, strength: number): void {
+  const down = l.kind === 'downlight';
+  p.decay = down ? -2 : 2; p.intensity = l.watts * LAMP.power * strength * (down ? CONE.power : 1);
+}
+/** Puts the cone in the shader of three.js, before any material is compiled. */
+export function lightInCones(): void {
+  const was = 'getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay )', chunk = ShaderChunk.lights_pars_begin;
+  if (chunk.includes('pointLight.decay < 0.0')) return;
+  if (!chunk.includes(was)) throw new Error('the shader of three.js has no light of a point');
+  const up = 'dot( light.direction, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) )';
+  ShaderChunk.lights_pars_begin = chunk.replace(was, `getDistanceAttenuation( lightDistance, pointLight.distance, abs( pointLight.decay ) ) * ${coneOf('pointLight.decay', up)}`);
+}
 /** The ground around the flat is this much under its floors, m, so that they do not flicker into each other. */
 export const GROUND = 0.01;
 /** Where the sun comes from: an ordinary direction, not that of the flat. */

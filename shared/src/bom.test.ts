@@ -145,7 +145,7 @@ describe('the гофре in the сметка', () => {
   it('is негоримо in the cavity of an Окачен таван', () => {
     const P = flat();
     P.ceilings.push({ id: 'oc', name: 'ОТ1', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], h: 2.4, insulation: false });
-    P.devices.push({ id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null });
+    P.devices.push({ id: 'L', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null });
     cable(P, 'Каб1', [at('T'), wall(1, 2.6), { kind: 'ceiling', x: 1, y: 1.5 }, at('L')]);
     expect(lines(P).filter((l) => l.startsWith('conduit:')).map((l) => l.split(':').slice(0, 2).join(':'))).toContain('conduit:fr');
   });
@@ -245,7 +245,7 @@ describe('the Модули by Верига', () => {
     const P = flat();
     board(P);
     P.groups.push({ id: 'g1', name: 'Хол' });
-    P.devices.push({ id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: 'g1' });
+    P.devices.push({ id: 'L', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: 'g1' });
     frame(P, 'К1', 2, { slots: 2, modules: [{ kind: 'socket', size: 1, socket: 'schuko' }, { kind: 'switch', size: 1, keys: [{ group: 'g1' }] }] });
     // the first Кабел of К1 is the one to the lamp, on the осветителна Верига; the гнездо is fed by Каб2 on V1
     cable(P, 'Каб1', [at('К1'), at('L')], { circuitId: 'V3', segments: [{ place: 'plaster', conduit: false }] });
@@ -374,14 +374,14 @@ describe('the list „Консуматори“', () => {
     const P = flat();
     board(P);
     P.devices.push(
-      { id: 'L', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
+      { id: 'L', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
       { id: 'I', type: 'outlet', name: 'И1', wallId: 'w1', t: 6 / 8, side: 1, z: 1.8, ip: 'IP44', appliance: 'a1', group: null },
     );
     P.appliances.push({ id: 'a1', name: 'Бойлер', template: 'boiler', power: 3000, unresolved: { power: { options: [2000, 3000], note: '' } } });
     cable(P, 'Каб1', [at('T'), at('L')], { circuitId: 'V3' });
     cable(P, 'Каб2', [at('T'), at('I')], { circuitId: 'V2' });
     expect(bomConsumers(P).map((r) => [r.name, r.room, r.power, r.circuit, r.unresolved])).toEqual([
-      ['Лампа Л1', 'Хол', '15 W', 'Q3 Осветление', false],
+      ['Пендел Л1', 'Хол', '15 W', 'Q3 Осветление', false],
       ['Бойлер', 'Кухня', `${num(2000, 0)} W | ${num(3000, 0)} W`, 'Q2 Кухня', true],
     ]);
   });

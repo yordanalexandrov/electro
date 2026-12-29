@@ -351,9 +351,11 @@ export function renderPlan(sc: PlanScene): string {
       out.push(el('rect', { x: -r * 0.8, y: -r * 0.8, width: r * 1.6, height: r * 1.6, ...sym }));
       out.push(el('path', { d: `M0 ${num(r * 0.4)}V${num(-r * 1.6)}M${num(-r * 0.4)} ${num(-r * 1.2)}L0 ${num(-r * 1.6)}L${num(r * 0.4)} ${num(-r * 1.2)}`, ...line }));
     } else if (d.type === 'light') {
+      // a Пендел is a circle with a cross, a Луна one circle in another
       const k = r * 0.6;
       out.push(el('circle', { r: r * 0.85, ...sym }));
-      out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
+      if (d.kind === 'downlight') out.push(el('circle', { r: r * 0.4, fill: C.fg }));
+      else out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
     }
     out.push('</g>');
     if (mark) {

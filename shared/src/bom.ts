@@ -8,7 +8,7 @@ import { boxInCavity, effectiveSegments } from './cavityChecks.ts';
 import { circuitById, circuitLabel, deviceCircuits, powerText } from './circuits.ts';
 import { cableLength, devById, deviceRoom, ptPos, roomAt, roomName, segmentRuns, wallById } from './geometry.ts';
 import { enclosureOf, placesIn } from './front.ts';
-import { freeSlots } from './frames.ts';
+import { deviceLabel, freeSlots } from './frames.ts';
 import { applianceEndpoint } from './appliances.ts';
 import type { Selection } from './validate.ts';
 import { groupKeys, groupMembers } from './lighting.ts';
@@ -491,7 +491,7 @@ export function bom(P: Project, by: BomBy = 'room'): BomGroup[] {
     .filter((g) => g.lines.length);
 }
 
-/** A row of the list „Консуматори“ (§12 т. 7): a lamp or a Уред, its Стая, its мощност and its Верига. */
+/** A row of the list „Консуматори“ (§12 т. 7): a lamp, by its вид, or a Уред, its Стая, its мощност and its Верига. */
 export interface ConsumerRow { name: string; room: string; power: string; circuit: string; unresolved: boolean; ids: string[] }
 
 /** The lamps and the Уреди of the Project, for information at the end of the сметка: they are not Позиции. */
@@ -500,7 +500,7 @@ export function bomConsumers(P: Project): ConsumerRow[] {
     const r = d && deviceRoom(P, d), cs = d ? deviceCircuits(P, d).value : [];
     return { room: r ? roomName(P, r) : '—', circuit: cs.length ? cs.map((c) => circuitLabel(P, c)).join(', ') : '—' };
   };
-  const lamps = P.devices.flatMap((d): ConsumerRow[] => (d.type === 'light' ? [{ name: `Лампа ${d.name}`, ...where(d), power: `${num(d.power, 0)} W`, unresolved: false, ids: [d.id] }] : []));
+  const lamps = P.devices.flatMap((d): ConsumerRow[] => (d.type === 'light' ? [{ name: `${deviceLabel(d)} ${d.name}`, ...where(d), power: `${num(d.power, 0)} W`, unresolved: false, ids: [d.id] }] : []));
   const appliances = P.appliances.map((a): ConsumerRow => {
     const d = devById(P, applianceEndpoint(P, a.id)?.deviceId);
     return { name: a.name, ...where(d), power: powerText(a), unresolved: !!a.unresolved?.power, ids: d ? [d.id] : [] };

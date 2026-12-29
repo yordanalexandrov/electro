@@ -198,11 +198,19 @@ const SETTINGS: Setting[] = [{
 }, {
   id: 'lampPower',
   label: 'Мощност на лампа',
-  what: 'Мощността, с която се слага нова лампа. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
+  what: 'Мощността, с която се слага нов Пендел. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
   byDefault: '15 W: типична LED лампа за жилище.',
   source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията).',
-  affects: 'Мощността на новите лампи и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят.',
-  guide: 'tabla-i-verigi#i_b',
+  affects: 'Мощността на новите Пендели и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят. Луна, сменена на Пендел, взема тази мощност, ако е била с „Мощност на луна“.',
+  guide: 'osvetlenie#видове-лампи',
+}, {
+  id: 'downlightPower',
+  label: 'Мощност на луна',
+  what: 'Мощността, с която се слага нова Луна. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
+  byDefault: '7 W: типична LED луна за жилище. Луните в Стая обикновено са няколко.',
+  source: 'Решението за видовете лампи (спецификация #188).',
+  affects: 'Мощността на новите Луни и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят. Пендел, сменен на Луна, взема тази мощност, ако е бил с „Мощност на лампа“.',
+  guide: 'osvetlenie#видове-лампи',
 }, {
   id: 'socketPower',
   label: 'Мощност на гнездо',
@@ -305,15 +313,16 @@ export function openSettings(): void {
     <h2>Настройки на Проекта</h2>
     ${settingHtml(SETTINGS[1]!, `<div class="setlist">${PROFILES.map((p) => `<label><input type="radio" name="beltProfile" value="${p.id}"${p.id === profile ? ' checked' : ''}${ro}> ${esc(p.label)}</label>`).join('<br>')}</div>`)}
     ${settingHtml(SETTINGS[2]!, numIn('lampPower', set.lampPower, 'W', 1))}
-    ${settingHtml(SETTINGS[3]!, numIn('socketPower', set.socketPower, 'W', 10))}
-    ${settingHtml(SETTINGS[4]!, `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
-    ${settingHtml(SETTINGS[5]!, `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
-    ${settingHtml(SETTINGS[6]!, `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
-    ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
-    ${settingHtml(SETTINGS[8]!, `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
-    ${settingHtml(SETTINGS[9]!, `<div class="setlist"><label><input type="number" id="setSpare" min="0" max="100" step="5" inputmode="numeric" value="${Math.round(set.spareShare * 100)}"${ro}> %</label></div>`)}
-    ${settingHtml(SETTINGS[10]!, `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm на всеки край без Табло</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
-    ${settingHtml(SETTINGS[11]!, `<div class="setlist"><label><input type="number" id="setMargin" min="0" max="100" step="1" inputmode="numeric" value="${Math.round(set.margin * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml(SETTINGS[3]!, numIn('downlightPower', set.downlightPower, 'W', 1))}
+    ${settingHtml(SETTINGS[4]!, numIn('socketPower', set.socketPower, 'W', 10))}
+    ${settingHtml(SETTINGS[5]!, `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
+    ${settingHtml(SETTINGS[6]!, `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
+    ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
+    ${settingHtml(SETTINGS[8]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
+    ${settingHtml(SETTINGS[9]!, `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml(SETTINGS[10]!, `<div class="setlist"><label><input type="number" id="setSpare" min="0" max="100" step="5" inputmode="numeric" value="${Math.round(set.spareShare * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml(SETTINGS[11]!, `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm на всеки край без Табло</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
+    ${settingHtml(SETTINGS[12]!, `<div class="setlist"><label><input type="number" id="setMargin" min="0" max="100" step="1" inputmode="numeric" value="${Math.round(set.margin * 100)}"${ro}> %</label></div>`)}
     ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
@@ -336,7 +345,7 @@ export function openSettings(): void {
     if (!editable() || !Number.isFinite(v) || v < 0) { openSettings(); return; }
     pushHistory();
     const key = inp.dataset.set!;
-    if (key === 'lampPower' || key === 'socketPower') set[key] = v;
+    if (key === 'lampPower' || key === 'downlightPower' || key === 'socketPower') set[key] = v;
     else { const k = key.slice(3) as keyof typeof set.kc; set.kc[k] = Math.min(1, v); }
     commit();
   });

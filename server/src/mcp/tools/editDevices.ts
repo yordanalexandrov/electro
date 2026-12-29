@@ -1,12 +1,12 @@
-import { ApplianceTemplateSchema, FRAME_SLOTS_MAX, SocketKindSchema, type Appliance, type ApplianceTemplate, type Device, type Frame, type Module, type Project } from '@electro/shared';
+import { ApplianceTemplateSchema, FRAME_SLOTS_MAX, LampKindSchema, SocketKindSchema, type Appliance, type ApplianceTemplate, type Device, type Frame, type LampKind, type Module, type Project } from '@electro/shared';
 import {
   APPLIANCE_TEMPLATES, applianceById, applianceEndpoint, applianceTemplate, connectAppliance, connectionOf, deviceEndpoints, endpointAppliance, endpointLabel,
   removeAppliance, templatesOf, type Endpoint,
 } from '@electro/shared/appliances.ts';
 import { circuitName, powerText } from '@electro/shared/circuits.ts';
-import { IP_CHOICES, TYPES } from '@electro/shared/constants.ts';
+import { IP_CHOICES, LAMP_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { cableObstacles } from '@electro/shared/detour.ts';
-import { addAppliance, canPlace, changeAppliance, changeDevice, defaultHeight, moveDevice, placeDevice, removeDevices, type NewDevice } from '@electro/shared/devices.ts';
+import { addAppliance, canPlace, changeAppliance, changeDevice, defaultHeight, moveDevice, placeDevice, removeDevices, setLampKind, type NewDevice } from '@electro/shared/devices.ts';
 import { addModule, FRAME_TEMPLATES, freeSlots, MODULE_KINDS, removeModule, setKeys, setSlots, usedSlots, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { ceilH, deviceCables } from '@electro/shared/geometry.ts';
 import { groupLabel, pruneGroups } from '@electro/shared/lighting.ts';
@@ -28,6 +28,7 @@ const applianceRef = z.string().describe('Уред: id или единствен
 const moduleNumber = z.int().min(1).max(FRAME_SLOTS_MAX);
 const ip = z.enum(IP_CHOICES).optional().describe('IP на самото устройство; гнездо IP44 в Рамка се задава отделно, със socket: schuko-ip44');
 const watts = z.number().min(0);
+const lampKind = LampKindSchema.optional();
 
 const powerInput = {
   power: watts.optional().describe('мощност, W, когато е известна. Без нея се приема тази от шаблона'),
@@ -59,7 +60,11 @@ const add = z.discriminatedUnion('type', [
     template: z.enum(FRAME_TEMPLATES.map((t) => t.id) as [FrameTemplateId, ...FrameTemplateId[]]).describe(FRAME_TEMPLATES.map((t) => `${t.id} (${t.label})`).join('; ')),
     appliance: newAppliance.optional().describe('нов Уред на първото гнездо. Шаблоните за пералня и съдомиялна идват с Уреда си и без това'),
   }),
-  z.strictObject({ type: z.literal('light'), name: name.optional(), place: devicePlaceInput, ip, power: watts.optional().describe('W; без нея е „Мощност на лампа“ от Настройките') }),
+  z.strictObject({ 
+    type: z.literal('light'), name: name.optional(), place: devicePlaceInput, ip,
+    lamp_kind: lampKind.describe('вид: pendant (Пендел, виси под тавана) или downlight (Луна, вградена в Окачен таван, свети надолу). Без него е Пендел'),
+    power: watts.optional().describe('W; без нея е тази за вида от Настройките: „Мощност на лампа“ за Пендел, „Мощност на луна“ за Луна'),
+  }),
   z.strictObject({ type: z.literal('outlet'), name: name.optional(), place: devicePlaceInput, ip, appliance: newAppliance.optional().describe('новият Уред на Извода; височината и IP са по шаблона му') }),
 ]);
 type Add = z.output<typeof add>;
@@ -71,6 +76,7 @@ const change = z.strictObject({
   height: z.number().min(0).optional().describe('само нова височина на същото място по стената, метри от готовия под'),
   ip: ip.describe('за Рамка, Лампа и Извод за кабел; гнездо IP44 се задава отделно, в set_modules'),
   power: watts.optional().describe('на Лампа, W. Мощността на Уред е в change_appliances'),
+  lamp_kind: lampKind.describe('нов вид на Лампа: pendant (Пендел) или downlight (Луна). Кабелите и групата остават; мощност, която е била подразбиращата се, става тази на новия вид'),
   access: z.boolean().optional().describe('кутия с ревизионен отвор'),
   ...frameInput,
   set_modules: z.array(z.strictObject({ module: moduleNumber, ...socketModule, ...switchModule })).max(FRAME_SLOTS_MAX).optional().describe('промяна на Модули по номер'),
@@ -105,6 +111,7 @@ export const editDevices = defineTool({
   title: 'Устройства и Уреди',
   description: 'Добавя, променя и маха Табла, Разклонителни кутии, Рамки с Модули, Лампи и Изводи за кабел и Уредите, свързани с тях. '
     + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана; за осветление на стена и за ЛЕД лента сложи Извод с Уред led. '
+    + 'Луна слагай само под Окачен таван (иначе е Предупреждение Л22), обикновено няколко в Стая; Пендел – където няма Окачен таван или лампата трябва да виси, например над маса. '
     + 'LAN розетка е слаботоков Модул: не е контакт и не носи Уред, а до Рамка само с LAN не се прекарва Кабел 230 V. '
     + 'Изпълнява се в реда remove_appliances, remove, add, change, add_appliances, change_appliances и се записва всичко или нищо. '
     + 'При местене Кабелите остават закачени, но другите точки на Трасетата им не се местят. Кабел, чието Трасе вече не е наред, е отбелязан в „Кабели на преместените“: прекарай го веднага с edit_cables. '
@@ -128,7 +135,7 @@ export const editDevices = defineTool({
     refusals.each('add', x.add, (d) => `${TYPES[d.type].label}${d.name ? ` ${d.name}` : ''}`, (item) => {
       const d = addDevice(P, item), wanted = 'appliance' in item ? item.appliance : undefined;
       made.push(d.id);
-      if (d.type === 'light' && item.type === 'light' && item.power === undefined) assumed.set(d.id, 'настройката „Мощност на лампа“');
+      if (d.type === 'light' && item.type === 'light' && item.power === undefined) assumed.set(d.id, powerSetting(d.kind));
       const ep = deviceEndpoints(d)[0], own = ep && endpointAppliance(P, ep);
       if (own && wanted && wanted.template !== own.template) throw new ToolRefusal(`Рамката е за Уред „${applianceTemplate(own.template).label}“, а appliance е с друг шаблон.`);
       if (own) settle(own, wanted ?? {});
@@ -136,9 +143,11 @@ export const editDevices = defineTool({
     });
     refusals.each('change', x.change, (c) => c.device, (c) => {
       const d = findDevice(P, c.device);
+      const power = d.type === 'light' ? d.power : null;
       editDevice(P, d, c);
       changed.add(d.id);
       if (c.power !== undefined) assumed.delete(d.id);
+      else if (d.type === 'light' && d.power !== power) assumed.set(d.id, powerSetting(d.kind));
     });
     refusals.each('add_appliances', x.add_appliances, (a) => a.name ?? applianceTemplate(a.template).label, (a) => settle(connectNew(P, findEndpoint(P, a.to), a.template), a));
     refusals.each('change_appliances', x.change_appliances, (a) => a.appliance, (c) => {
@@ -178,6 +187,9 @@ export const editDevices = defineTool({
 
 /** Only the keys with something under them. */
 const some = (o: Record<string, object>) => Object.fromEntries(Object.entries(o).filter(([, v]) => (Array.isArray(v) ? v.length : Object.keys(v).length)));
+
+/** Where the power of a Лампа comes from when nothing is said of it. */
+const powerSetting = (kind: LampKind): string => `настройката „${LAMP_KINDS[kind].setting}“`;
 
 const findDevice = (P: Project, ref: string): Device =>
   resolve(P.devices, ref, { one: 'устройство', hint: 'get_routing_context и get_project показват устройствата.', describe: (d) => ({ вид: TYPES[d.type].label }) });
@@ -220,7 +232,7 @@ function checkPlace(type: Device['type'], place: DevicePlace): void {
 function addDevice(P: Project, x: Add): Device {
   checkName(P, x.name);
   checkPlace(x.type, x.place);
-  const what: NewDevice = x.type === 'frame' ? { type: x.type, template: x.template } : x.type === 'outlet' ? { type: x.type, template: x.appliance?.template ?? null } : { type: x.type };
+  const what: NewDevice = x.type === 'frame' ? { type: x.type, template: x.template } : x.type === 'outlet' ? { type: x.type, template: x.appliance?.template ?? null } : x.type === 'light' ? { type: x.type, kind: x.lamp_kind ?? 'pendant' } : { type: x.type };
   if (x.type === 'outlet' && x.appliance && applianceTemplate(x.appliance.template).connection !== 'direct') {
     throw new ToolRefusal(`Уред „${applianceTemplate(x.appliance.template).label}“ е на гнездо, а не на Извод за кабел: сложи Рамка с template ${x.appliance.template}.`);
   }
@@ -233,7 +245,7 @@ function addDevice(P: Project, x: Add): Device {
 
 /** The fields of `change` only some kinds of device have. */
 const FIELDS_OF_KIND: Partial<Record<keyof ChangeDevice, Device['type'][]>> = {
-  ip: ['frame', 'light', 'outlet'], power: ['light'], access: ['box'],
+  ip: ['frame', 'light', 'outlet'], power: ['light'], lamp_kind: ['light'], access: ['box'],
   slots: ['frame'], orient: ['frame'], add_modules: ['frame'], set_modules: ['frame'], remove_modules: ['frame'], order_modules: ['frame'],
 };
 
@@ -247,13 +259,14 @@ function editDevice(P: Project, d: Device, x: ChangeDevice): void {
   if (x.place) {
     checkPlace(d.type, x.place);
     // one that comes down from the ceiling has no height of its own yet
-    const what: NewDevice | null = d.type === 'frame' ? null : d.type === 'outlet' ? { type: d.type, template: applianceById(P, d.appliance)?.template ?? null } : { type: d.type };
+    const what: NewDevice | null = d.type === 'frame' ? null : d.type === 'outlet' ? { type: d.type, template: applianceById(P, d.appliance)?.template ?? null } : d.type === 'light' ? { type: d.type, kind: d.kind } : { type: d.type };
     moveDevice(d, devicePlacement(P, x.place, d.wallId && d.z !== null ? d.z : what ? defaultHeight(P, what) : 0));
   }
   if (x.height !== undefined) {
     if (!d.wallId) throw new ToolRefusal(`${d.name} е на тавана и няма височина: дай place на стена.`);
     if (x.height > ceilH(P) + 1e-6) throw new ToolRefusal(`Височина ${x.height} m е над тавана (${ceilH(P)} m).`);
   }
+  if (x.lamp_kind && d.type === 'light') setLampKind(P, d, x.lamp_kind);
   changeDevice(d, { name: x.name, z: x.height, ip: x.ip, power: x.power, access: x.access, orient: x.orient });
   if (d.type === 'frame') { changeFrame(d, x); pruneGroups(P); }
 }

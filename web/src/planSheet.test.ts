@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyProject, type CablePoint, type Project } from '@electro/shared';
 import { planSheet } from './planSheet.ts';
-import type { Drag } from './snap.ts';
+import { toolDevice, type Drag } from './snap.ts';
+import { placeDevice } from '@electro/shared/devices.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
 import { app } from './state.ts';
 
@@ -11,13 +12,13 @@ function room(): Project {
   p.layout.H = 2.5;
   p.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
   p.devices.push({ id: 'd1', type: 'frame', name: 'К1', wallId: 'w1', t: 0.25, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) });
-  p.devices.push({ id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15, ip: 'IP20', group: null });
+  p.devices.push({ id: 'd2', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 2, y: 2, z: null, power: 15, ip: 'IP20', group: null });
   return p;
 }
 
 beforeEach(() => {
   // 100 px per metre: a mouse grabs at 8 cm and snaps at 10 cm (§16 т. 3)
-  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1', mode: 'route', litKey: null, pointer: 'mouse' });
+  Object.assign(app, { S: room(), view: { s: 100, ox: 0, oy: 0 }, viewMode: '2d', tool: 'select', sel: null, draft: null, ortho: true, boxPlace: 'ceiling', cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'socket1', lampKind: 'pendant', mode: 'route', litKey: null, pointer: 'mouse' });
 });
 
 describe('Планът като лист', () => {
@@ -53,6 +54,17 @@ describe('Планът като лист', () => {
       app.tool = 'frame';
       expect(planSheet.tap({ x: 3, y: 0.05 })).toMatchObject({ kind: 'place', tool: 'frame', at: { wallId: 'w1', x: 3, y: 0, z: 0.3 } });
       expect(planSheet.tap({ x: 3, y: 1 })).toEqual({ kind: 'say', text: 'Поставете върху стена' });
+    });
+
+    it('with „Лампа“ places the вид chosen, one after another, on the ceiling', () => {
+      app.tool = 'light'; app.lampKind = 'downlight';
+      for (const x of [1, 3]) {
+        const a = planSheet.tap({ x, y: 1 });
+        if (a?.kind !== 'place') throw new Error('nothing is placed');
+        expect(placeDevice(app.S, toolDevice(a.tool), a.at)).toMatchObject({ type: 'light', kind: 'downlight', power: 7, wallId: null, x, y: 1, z: null });
+      }
+      app.lampKind = 'pendant';
+      expect(placeDevice(app.S, toolDevice('light'), { wallId: null, x: 2, y: 1, z: null })).toMatchObject({ kind: 'pendant', power: 15 });
     });
 
     it('with „Кабел“ starts at the device under it', () => {

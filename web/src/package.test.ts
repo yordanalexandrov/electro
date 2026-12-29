@@ -20,7 +20,7 @@ function flat(): Project {
   P.devices.push(
     { id: 't', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
     { id: 'k', type: 'frame', name: 'К1', wallId: 'w1', t: 0.75, side: 1, z: 0.3, ...frameFromTemplate('socket1', null) },
-    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
+    { id: 'l', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
   );
   // главен прекъсвач Q0 with a SPD and a ДТЗ 30 mA, the автомати under it (В4, В5, В10)
   const at = (id: string, kind: 'main' | 'spd' | 'rcd' | 'mcb', parentId: string | null) => ({ id, panelId: 't', parentId, kind, name: id, In: kind === 'mcb' ? 16 : 40, curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 });
@@ -112,7 +112,7 @@ describe('Пакет за изпълнение: листовете', () => {
 
   it('has a legend beside the plan with the line types and the Cables', () => {
     const [, routes] = packageSheets(input(flat()));
-    for (const t of ['Кабел по стена', 'Кабел по таван', '3×2,5 mm²', '3×1,5 mm²', 'Табло', 'Рамка · гнездо', 'Лампа']) expect(routes!.html).toContain(t);
+    for (const t of ['Кабел по стена', 'Кабел по таван', '3×2,5 mm²', '3×1,5 mm²', 'Табло', 'Рамка · гнездо', 'Пендел']) expect(routes!.html).toContain(t);
   });
 
   it('gives every kind of Рамка its own row in the legend, once', () => {
@@ -296,13 +296,27 @@ describe('Пакет за изпълнение: листове по Стаи', (
     expect(c1).not.toContain('opacity="0.4"');
   });
 
+  it('gives a Пендел and a Луна a row each in the legend, with another symbol, and names them in the tables', () => {
+    const P = closed();
+    P.devices.push({ id: 'l2', type: 'light', kind: 'downlight', name: 'Л2', wallId: null, x: 3, y: 1.5, z: null, power: 7, ip: 'IP20', group: null });
+    P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], h: 2.4, insulation: false });
+    const html = packageSheets(input(P, { sections: only('plans') })).map((s) => s.html).find((h) => h.includes('class="legend"'))!;
+    const symbol = (label: string) => new RegExp(`<div class="legend-row">(<svg.*?</svg>)<span>${label}</span>`, 's').exec(html)?.[1];
+    expect(symbol('Пендел')).toBeTruthy();
+    expect(symbol('Луна')).toBeTruthy();
+    expect(symbol('Луна')).not.toBe(symbol('Пендел'));
+    const table = packageSheets(input(P, { sections: only('rooms') }))[0]!.html.split('class="devices"')[1]!.split('</table>')[0]!;
+    expect(table).toMatch(/Л2<\/td><td>Луна<\/td><td>таван<\/td>/);
+    expect(table).not.toContain('<td>под</td>');
+  });
+
   it('lists the devices of the Стая with their place, height and Cables', () => {
     const P = closed();
     P.layout.rooms.push({ id: 'r2', name: 'Баня', kind: 'bathroom', bonding: false, pts: [[0, 3], [4, 3], [4, 5], [0, 5]] });
-    P.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15, ip: 'IP20', group: null });
+    P.devices.push({ id: 'l2', type: 'light', kind: 'pendant', name: 'Л2', wallId: null, x: 2, y: 4, z: null, power: 15, ip: 'IP20', group: null });
     const [hol, banya] = packageSheets(input(P, { sections: only('rooms') }));
     const table = hol!.html.split('class="devices"')[1]!;
-    for (const t of ['Т1', 'Табло', 'К1', 'Рамка · гнездо', 'Л1', 'Лампа', 'стена С1', 'таван', '30 см', '150 см', 'Каб1', 'Каб2']) expect(table).toContain(t);
+    for (const t of ['Т1', 'Табло', 'К1', 'Рамка · гнездо', 'Л1', 'Пендел', 'стена С1', 'таван', '30 см', '150 см', 'Каб1', 'Каб2']) expect(table).toContain(t);
     expect(table).not.toContain('Л2');
     expect(banya!.title).toBe('Стая Баня');
     expect(banya!.html.split('class="devices"')[1]).toContain('Л2');
@@ -520,7 +534,7 @@ describe('Пакет за изпълнение: Количествена сме�
   it('ends with the list „Консуматори“, for information', () => {
     const [sheet] = packageSheets(input(flat(), { sections: only('bom') }));
     expect(sheet!.html).toContain('Консуматори');
-    expect(sheet!.html).toContain('Лампа Л1');
+    expect(sheet!.html).toContain('Пендел Л1');
   });
 
   it('goes on to the next sheet when it does not fit on one, with the head of the table on each', () => {
