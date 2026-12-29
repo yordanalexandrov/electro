@@ -49,6 +49,7 @@
     <div id="plan"><svg xmlns="http://www.w3.org/2000/svg" aria-label="План"></svg></div>
     <div id="labels"><div id="tip3" hidden></div></div>
     <div class="hud" id="hud"></div>
+    <div class="sheettop" id="sheetTop"><div class="hud" id="hudSheet" hidden></div></div>
     <div id="deletedBar" class="banner" role="status" hidden>Проектът е изтрит и е само за четене. <button id="btnRestoreDeleted" class="primary">Възстанови</button></div>
     <div id="proposalBar" class="banner" role="status" hidden><span id="proposalText"></span><span class="acts"><button id="btnProposalApply" class="primary">Приложи</button><button id="btnProposalReject" class="danger">Отхвърли</button><button id="btnProposalWhat" title="Какво променя и кои Грешки са нови">Обобщение</button><button id="btnProposalClose" title="Към Проекта, без да се решава">Затвори</button></span></div>
     <div class="draftbar" id="draftbar" hidden>
@@ -59,7 +60,8 @@
     <div class="cmdbar" id="cmdbar" role="toolbar" aria-label="Лента с команди" hidden></div>
     <section id="vizList" aria-label="Осветителни групи" hidden></section>
     <section id="vizFrame" aria-label="Рамка с ключ" hidden></section>
-    <div class="corner">
+    <div class="corner corner3" id="corner3" role="group" aria-label="3D" hidden></div>
+    <div class="corner" id="corner">
       <span id="renderInfo" hidden></span>
       <button id="btnRender" hidden>Рендер</button>
       <button id="btnPicture" title="Сваля погледа като PNG с двойна резолюция" hidden>Запази като картинка</button>

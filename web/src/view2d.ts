@@ -35,6 +35,8 @@ let svg: SVGSVGElement;
  */
 export function elevFrame(): Frame | null {
   const e = app.elev, w = elevWall(app.S, e, app.sel);
+  // opened for the first time on a wall turned in the small Разгъвка: on the face shown there
+  if (e.wallId === null && app.smallElev?.wallId === w.wallId) w.side = app.smallElev!.side;
   e.wallId = w.wallId; e.side = w.side;
   if (w.notice) toast(w.notice);
   return frameOf(app.S, e.wallId, e.side);
