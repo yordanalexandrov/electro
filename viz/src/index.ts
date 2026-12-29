@@ -153,11 +153,13 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
    * write, so the shadows of what is no longer there would stay in it.
    */
   const noShadow = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' });
-  /** of what is not seen but stops the light of the лампи */
   // what shines of a ЛЕД лента: in „Рендер“ it is only seen, as its light comes from its points
   const glowing = bulb.lit.clone(); glowing.userData.seenOnly = true;
+  /** of what is not seen but stops the light of the лампи */
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
+  /** the mouths of the Ниши: they are not in the scene, only a press finds them */
+  const mouths = new THREE.Group();
   const solids = new THREE.Group(), bulbs = new THREE.Group(), apart = new THREE.Group(), arcs = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.22 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -GROUND; ground.receiveShadow = true;
@@ -215,6 +217,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     if (plain.length && shown && camera.position.distanceTo(sharedFrom) > SHADOWS_MOVE) { lightLamps(shown.light); renderer.shadowMap.needsUpdate = true; }
     // a ceiling is seen only from under it
     for (const m of ceilings.children) m.visible = camera.position.y < m.userData.z;
+    // and so is what shines in a Ниша: it is over the board
+    for (const m of bulbs.children) m.visible = !(camera.position.y > m.userData.under);
     composer.render();
     if (rendering) render?.changed();
   }
@@ -250,11 +254,12 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return m;
   }
   function lampMeshes(l: Lamp): THREE.Mesh[] { return l.glow ? l.glow.map((s) => glowMesh(l, s)) : [lampMesh(l)]; }
-  /** A straight part of a ЛЕД лента: it is seen to shine, and is pressed anywhere along it. */
+  /** A straight part of a ЛЕД лента, or the процеп of its Ниша: it is seen to shine, and is pressed anywhere along it. */
   function glowMesh(l: Lamp, s: NonNullable<Lamp['glow']>[number]): THREE.Mesh {
     const m = new THREE.Mesh(box, (l.colour === null ? { ...bulb, lit: glowing } : ofColour(l.colour))[l.lit ? 'lit' : 'off']);
     m.scale.set(s.w, s.z1 - s.z0, s.d); m.position.set(s.x, (s.z0 + s.z1) / 2, s.y); m.rotation.y = -s.a;
     m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
+    if (l.mouth) m.userData.under = s.z0;
     return m;
   }
   function lampMesh(l: Lamp): THREE.Mesh {
@@ -331,10 +336,10 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     materials.glass.color.set(t.glass); materials.glass.opacity = t.glassOpacity;
     for (const f of ['white', 'furniture', 'floor'] as const) materials[f].color.set(t.colours[f]);
     lightLamps(next);
-    bulbs.clear(); for (const l of next.lamps) bulbs.add(...lampMeshes(l));
+    bulbs.clear(); mouths.clear(); for (const l of next.lamps) { bulbs.add(...lampMeshes(l)); if (l.mouth) mouths.add(glowMesh(l, l.mouth)); }
     drawArcs(next.arcs);
     // a second click may come before the next frame
-    bulbs.updateMatrixWorld();
+    bulbs.updateMatrixWorld(); mouths.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true; invalidate();
   }
   /** The sun over the whole flat, with its shadow map no bigger than it. */
@@ -358,7 +363,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return { x: p.x, y: p.z, z: p.y };
   }
 
-  const { aimedAt, floorAt } = choosing(el, camera, { solids, bulbs, floors, ceilings });
+  const { aimedAt, floorAt } = choosing(el, camera, { solids, bulbs, mouths, floors, ceilings });
   // the hand shows what can be pressed or chosen
   el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = aimedAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : ''; });
 
@@ -429,7 +434,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   function subject(): Subject {
     const all = [solids, bulbs, apart, arcs, floors, ...(eye ? [ceilings] : [])].flatMap((g) => g.children as THREE.Mesh[]);
     return {
-      scene: shown!, meshes: all.filter((m) => m.material !== unseen), shades: shown!.shades.length ? all.filter((m) => m.material === unseen) : [],
+      scene: shown!, meshes: all.filter((m) => m.material !== unseen && !(camera.position.y > m.userData.under)), shades: shown!.shades.length ? all.filter((m) => m.material === unseen) : [],
       background, lampLight: (colour) => (colour === null ? new THREE.Color(LAMP.color) : ofColour(colour).light),
     };
   }

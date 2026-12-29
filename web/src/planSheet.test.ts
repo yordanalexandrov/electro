@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { emptyProject, type CablePoint, type Project, type Strip } from '@electro/shared';
+import { emptyProject, type CablePoint, type NicheStrip, type ProfileStrip, type Project } from '@electro/shared';
 import { planSheet } from './planSheet.ts';
 import { toolDevice, type Drag } from './snap.ts';
-import { placeDevice, placeStrip } from '@electro/shared/devices.ts';
+import { placeDevice, placeNiche, placeStrip, removeStructure } from '@electro/shared/devices.ts';
 import { LIGHT_INK } from '@electro/shared/ink.ts';
 import { flipStrip } from '@electro/shared/strips.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
@@ -199,7 +199,7 @@ describe('Планът като лист', () => {
       }
       return app.draft?.type === 'strip' ? app.draft.pts.map((p) => [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]) : [];
     };
-    const strip = (...line: [number, number][]) => { app.sel = { kind: 'device', id: placeStrip(app.S, line)!.id }; return app.S.devices.at(-1) as Strip; };
+    const strip = (...line: [number, number][]) => { app.sel = { kind: 'device', id: placeStrip(app.S, line)!.id }; return app.S.devices.at(-1) as ProfileStrip; };
 
     it('is drawn with a click for every point, on the grid and at 0, 45 or 90° to the wall', () => {
       app.tool = 'light'; app.lampKind = 'profile';
@@ -265,6 +265,103 @@ describe('Планът като лист', () => {
       expect(mount()).toBe('surface');
       app.S.ceilings.push({ id: 't', name: 'ОТ1', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], h: 2.3, insulation: false });
       expect(mount()).toBe('recessed');
+    });
+  });
+
+  describe('ЛЕД лента в Ниша (#194)', () => {
+    const sc = { W: 400, H: 300, colors: LIGHT_INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: true, byFinger: false, draftColor: '' };
+    /** ОТ1 from the face of С1, 4 × 2,44 m: only its край 1 is by a wall */
+    beforeEach(() => { app.S.ceilings.push({ id: 't', name: 'ОТ1', pts: [[0, 0.06], [4, 0.06], [4, 2.5], [0, 2.5]], h: 2.3, insulation: false }); });
+    const draw = () => { app.tool = 'light'; app.lampKind = 'niche'; };
+    /** draws with two clicks as the stage does; the text it is refused with, or null */
+    const click = (...at: [number, number][]): string | null => {
+      for (const [x, y] of at) {
+        const a = planSheet.tap({ x, y });
+        if (a?.kind === 'say') return a.text;
+        if (a?.kind !== 'nichePt') throw new Error('no place on a край');
+        const first = app.draft?.type === 'niche' ? app.draft.pts[0]! : null;
+        if (!first) { app.draft = { type: 'niche', pts: [a.at] }; continue; }
+        app.draft = null;
+        app.sel = { kind: 'device', id: placeNiche(app.S, app.S.ceilings[0]!, first.edge, first.along, a.at.along).id };
+      }
+      return null;
+    };
+    const strip = () => app.S.devices.at(-1) as NicheStrip;
+    const line = () => { const s = planSheet.render(sc), m = /data-strip="niche"[^>]*>|points="[^"]*"[^>]*data-strip="niche"/.exec(s)![0]; return /points="([^"]*)"/.exec(m)?.[1] ?? /points="([^"]*)"[^>]*data-strip="niche"/.exec(s)![1]; };
+    const span = () => [strip().from * 4, strip().to * 4].map((v) => Math.round(v * 100) / 100);
+
+    it('is drawn with two clicks along one край, захранена from the first; near an ъгъл it goes to it, for the whole край', () => {
+      draw();
+      expect(click([3.95, 0.1], [0.04, 0.6])).toBeNull();
+      expect(strip()).toMatchObject({ kind: 'niche', ceilingId: 't', edge: 0, corners: 4, from: 0, to: 1, gap: 0.1, fed: 'end', driverPlace: 'в нишата, до захранения край' });
+      expect(click([1.03, 0.08], [2.52, 0.02])).toBeNull();
+      expect([span(), strip().fed]).toEqual([[1, 2.5], 'start']);
+      // with Shift to the centimetre
+      app.shiftDown = true;
+      try { expect(click([1.03, 0.08], [2.52, 0.02])).toBeNull(); } finally { app.shiftDown = false; }
+      expect(span()).toEqual([1.03, 2.52]);
+    });
+
+    it('says why it cannot be there: by no край, by a край with no wall, too short, with no таван', () => {
+      draw();
+      expect(click([2, 1.2])).toBe('Кликнете върху край на Окачен таван до стена');
+      expect(click([2, 2.48])).toMatch(/^Край 3 на ОТ1 не става за Ниша: до него няма успоредна стена\. Ниша става по край, който е до 5 см от лице на стена/);
+      expect(click([2, 0.06], [2.02, 0.06])).toMatch(/поне 10 см/);
+      app.draft = null; app.S.ceilings = [];
+      expect(click([2, 0.06])).toMatch(/Няма Окачен таван/);
+    });
+
+    it('shows its length and its мощност while it is drawn', () => {
+      draw(); click([0.02, 0.06]);
+      expect(planSheet.render({ ...sc, draft: app.draft, snap: planSheet.snap({ x: 2.52, y: 0.1 }) })).toContain('2,50 м · 25 W');
+    });
+
+    it('is drawn as its процеп by the wall, and is selected by its line', () => {
+      draw(); click([1, 0.06], [3, 0.06]);
+      expect(line()).toBe('100,6 300,6 300,16 100,16');
+      strip().gap = 0.2;
+      expect(line()).toBe('100,6 300,6 300,26 100,26');
+      app.tool = 'select';
+      expect(planSheet.tap({ x: 2, y: 0.28 })).toEqual({ kind: 'select', sel: { kind: 'device', id: strip().id } });
+    });
+
+    it('has a handle at each край, which goes along the край of the таван and not past its end, nor past the other handle', () => {
+      draw(); click([1, 0.06], [3, 0.06]); app.tool = 'select';
+      expect(planSheet.render({ ...sc, sel: app.sel }).match(/class="handle"/g)).toHaveLength(2);
+      const end = planSheet.pickDrag({ x: 3, y: 0.16 })!;
+      expect(end).toEqual<Drag>({ kind: 'stripPt', id: strip().id, i: 1 });
+      const to = (x: number, y = 1) => { planSheet.drag(end, { x, y }, { x: 3, y: 0.16 }); return span(); };
+      expect([to(2.52), to(3.95), to(9), to(0)]).toEqual([[1, 2.5], [1, 4], [1, 4], [1, 1.1]]);
+    });
+
+    it('moves as a whole along its край, and does not go where there is no wall', () => {
+      draw(); click([1, 0.06], [2, 0.06]); app.tool = 'select';
+      const d = planSheet.pickDrag({ x: 1.5, y: 0.16 })!, by = (x: number) => { planSheet.drag(d, { x: 1.5 + x, y: 0.5 }, { x: 1.5, y: 0.16 }); return span(); };
+      expect([by(0.72), by(-5), by(9)]).toEqual([[1.7, 2.7], [0, 1], [3, 4]]);
+      app.S.layout.walls[0]!.x2 = 2.5; by(0);
+      expect(by(2)).toEqual([1, 2]);
+    });
+
+    it('follows a dragged ъгъл of its таван, with its Кабел', () => {
+      draw(); click([4, 0.06], [2, 0.06]);
+      app.S.cables.push({ id: 'c', name: 'Каб1', cores: 3, section: 1.5, core: 'solid', shielded: false, color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: 'd2' }, { kind: 'device', deviceId: strip().id }], segments: [] } as never);
+      app.tool = 'select'; app.mode = 'construction'; app.sel = { kind: 'ceiling', id: 't' };
+      const fed = () => /data-fed="([^"]+)"/.exec(planSheet.render(sc))![1];
+      expect(fed()).toBe('400,16');
+      planSheet.drag(planSheet.pickDrag({ x: 4, y: 0.06 })!, { x: 3, y: 0.06 }, { x: 4, y: 0.06 });
+      expect(app.S.ceilings[0]!.pts[1]![0]).toBeCloseTo(3);
+      expect(fed()).toMatch(/^(299\.\d+|300),1\d/);
+      expect(planSheet.render(sc)).toMatch(/L(299\.\d+|300)[, ]1\d|(299\.\d+|300),1\d/);
+    });
+
+    it('goes with its таван when it is deleted, and the Луни stay', () => {
+      draw(); click([0, 0.06], [4, 0.06]);
+      const { id } = strip(), luna = placeDevice(app.S, { type: 'light', kind: 'downlight' }, { wallId: null, x: 2, y: 1, z: null })!;
+      app.S.cables.push({ id: 'c', name: 'Каб1', color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: 'd2' }, { kind: 'ceiling', x: 2, y: 1 }, { kind: 'device', deviceId: id }], segments: [{}, {}] } as never);
+      removeStructure(app.S, { kind: 'ceiling', id: 't' });
+      expect(app.S.ceilings).toEqual([]);
+      expect(app.S.devices.map((d) => d.id)).toEqual(['d1', 'd2', luna.id]);
+      expect(app.S.cables.flatMap((c) => c.points)).not.toContainEqual({ kind: 'device', deviceId: id });
     });
   });
 });

@@ -221,6 +221,76 @@ describe('Визуализация: инсталацията и таваните
     });
   });
 
+  describe('ЛЕД лента в Ниша (#194)', () => {
+    /** The flat with a таван at 2,35 m all over it, from the face of W1 at y = 0,1, and a лента along it from x = 1 to x = 3, in the група of a Клавиш. */
+    function withNiche(): Project {
+      const P = flat();
+      P.groups.push({ id: 'hol', name: 'Хол' });
+      P.devices.push({ id: 'f', name: 'Кл1', type: 'frame', wallId: 'W1', t: 0.5, side: 1, z: 1, slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'switch', size: 1, keys: [{ group: 'hol' }] }] });
+      P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[0, 0.1], [4, 0.1], [4, 3], [0, 3]], h: 2.35, insulation: false });
+      P.devices.push({ id: 's', name: 'ЛЕД1', type: 'light', kind: 'niche', wallId: null, z: null, ceilingId: 'c', edge: 0, corners: 4, from: 0.25, to: 0.75, gap: 0.1, wattsPerMetre: 10, fed: 'start', driverPlace: '', ip: 'IP20', group: 'hol' });
+      return P;
+    }
+    const low = (s: VizScene, x: number, y: number) => s.ceilings.filter((c) => c.z < 2.5 && inPoly(c.pts, x, y)).length;
+    const strip = (s: VizScene) => s.light.lamps.find((l) => l.id === 's')!;
+
+    it('has its процеп open in the board, 10 cm from the wall and only along the лента; the outline of the таван stays', () => {
+      const P = withNiche(), pts = structuredClone(P.ceilings[0]!.pts), s = scene(P);
+      expect([low(s, 2, 0.15), low(s, 1.05, 0.19), low(s, 2, 0.21), low(s, 0.95, 0.15), low(s, 3.05, 0.15), low(s, 2, 2)]).toEqual([0, 0, 1, 1, 1, 1]);
+      expect(P.ceilings[0]!.pts).toEqual(pts);
+      const d = P.devices.at(-1)!; if (d.type === 'light' && d.kind === 'niche') d.gap = 0.3;
+      expect([low(scene(P), 2, 0.35), low(scene(P), 2, 0.45)]).toEqual([0, 1]);
+    });
+
+    it('has a процеп along each of two краища that meet, and in a таван that is not convex', () => {
+      const P = withNiche(), d = P.devices.at(-1)!;
+      // Г-образен: the край 4 → 5 is out in the Стая
+      P.ceilings[0]!.pts = [[0, 0.1], [4, 0.1], [4, 3], [2, 3], [2, 1.5], [0, 1.5]];
+      P.layout.walls.push({ id: 'W9', name: 'С9', x1: -0.1, y1: 0, x2: -0.1, y2: 3, th: 0.2, material: 'brick' });
+      Object.assign(d, { corners: 6, from: 0, to: 1 });
+      P.devices.push({ ...structuredClone(d), id: 's2', edge: 5 } as Device);
+      const s = scene(P);
+      expect([low(s, 2, 0.15), low(s, 0.05, 1), low(s, 0.05, 0.15), low(s, 0.5, 0.5), low(s, 3, 2.5), low(s, 1, 2)]).toEqual([0, 0, 0, 1, 1, 0]);
+    });
+
+    it('lights the wall from over the edge of the board and is not seen itself: only the bottom of the процеп shines', () => {
+      const s = scene(withNiche()), l = strip(s);
+      expect(l.wall!.y).toBeCloseTo(-1);
+      expect(l.points.map((p) => [Math.round(p.x * 100) / 100, p.y > 0.17 && p.y < 0.2, p.z > 2.36 && p.z < 2.5])).toEqual([[1.5, true, true], [2.5, true, true]]);
+      expect([l.line![0]!.a.x, l.line![0]!.b.x]).toEqual([1, 3]);
+      // up at the slab, over the board, and no Профил
+      expect(l.glow!.map((b) => [b.x, b.w, b.z0 > 2.55, b.z1 <= 2.6])).toEqual([[2, 2, true, true]]);
+      expect(at(s, 2, 0.2, 2.34)).toEqual([]);
+      expect(l.watts).toBe(20);
+    });
+
+    it('goes on and off by a press on its процеп, whose mouth is at the board', () => {
+      const P = withNiche(), l = strip(scene(P));
+      expect([l.mouth!.x, l.mouth!.w, l.mouth!.z0 < 2.35, l.mouth!.z1 > 2.35]).toEqual([2, 2, true, true]);
+      expect([l.mouth!.y, l.mouth!.d].map((v) => Math.round(v * 1000) / 1000)).toEqual([0.15, 0.1]);
+      const off = pressed(P, freshViz('model'), { lamp: 's' });
+      expect(off.message).toBe('Група Хол: изключена');
+      expect(strip(describeScene(P, off.state)).lit).toBe(false);
+    });
+
+    it('follows the height of its таван, and without a група nothing lights it', () => {
+      const P = withNiche(); P.ceilings[0]!.h = 2.1;
+      const d = P.devices.at(-1)!; if (d.type === 'light') d.group = null;
+      expect(strip(scene(P)).points.every((p) => p.z > 2.1 && p.z < 2.2)).toBe(true);
+      expect(strip(scene(P)).lit).toBe(false);
+    });
+
+    it('takes a place in „Осветяват най-много“ for each of its points', () => {
+      const lights = (limit: number) => strip(describeScene(withNiche(), { ...freshViz('model'), limit })).lights;
+      expect([lights(2), lights(1)]).toEqual([true, false]);
+    });
+
+    it('is a line in „Нощна схема“, where the тавани are not drawn', () => {
+      const l = strip(describeScene(withNiche(), freshViz('scheme')));
+      expect(l.glow!.map((b) => [b.x, Math.round(b.w * 10) / 10, b.z1 < 2.45])).toEqual([[2, 2, true]]);
+    });
+  });
+
   it('has a ceiling over every Стая, and an Окачен таван at its height with its edge up to the slab', () => {
     const P = flat();
     P.layout.rooms.push({ id: 'r', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0.1], [4, 0.1], [4, 3], [0, 3]] });

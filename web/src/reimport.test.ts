@@ -7,6 +7,7 @@ import { pruneGoneWalls } from '@electro/shared/detached.ts';
 import { mostWallsUnmatched, reimportSh3d } from './reimport.ts';
 import { validate } from '@electro/shared/validate.ts';
 import { acceptSuggestion, applianceOf, declineSuggestion } from './suggest.ts';
+import { placeNiche } from '@electro/shared/devices.ts';
 import { devPos } from '@electro/shared/geometry.ts';
 
 /** A .sh3d as Sweet Home 3D writes it: a ZIP with `Home.xml` in it. */
@@ -55,6 +56,18 @@ describe('reimportSh3d', () => {
     expect(r.project.layout.walls[1]).toMatchObject({ id: 'w2', x1: 4, y1: 0, x2: 4, y2: 3 });
     expect(r.project.devices[0]).toMatchObject({ wallId: 'w1', t: 0.6 });
     expect(r.project.report!.rows).toEqual([]);
+  });
+
+  it('leaves a ЛЕД лента in a Ниша by its таван, with Л23 when the wall by it moved away (#194)', () => {
+    const P = first(A + B + C + D + ROOM, (p) => {
+      p.ceilings.push({ id: 't', name: 'ОТ1', pts: [[0, 0.05], [4, 0.05], [4, 2.95], [0, 2.95]], h: 2.3, insulation: false });
+      placeNiche(p, p.ceilings[0]!, 0, 1, 3);
+    });
+    const lost = (p: Project) => validate(p).filter((e) => e.check === 'Л23').map((e) => e.detail);
+    expect(lost(reimport(P, A + B + C + D + ROOM).project)).toEqual([]);
+    const r = reimport(P, wall('wall-a', 100, 170, 500, 170) + B + C + D + ROOM);
+    expect(r.project.devices).toEqual(P.devices);
+    expect(lost(r.project)).toEqual(['край 1 на ОТ1: лицето на стена С1 е на 30 см от него']);
   });
 
   it('puts a device the shorter wall no longer reaches at its end, as a row of the Доклад', () => {

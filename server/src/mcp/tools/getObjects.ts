@@ -17,7 +17,7 @@ import { checkReport } from '@electro/shared/validate.ts';
 import { z } from 'zod';
 import {
   byId, circuitRef, describeCable, describeHole, describeRoom, deviceDetails, faceSpan, groupMakeup, groupRef,
-  metres as m, onWall, ref, refs, round, some,
+  metres as m, nicheEdges, onWall, ref, refs, round, some,
 } from '../describe.ts';
 import { explanationAnswer } from '../explain.ts';
 import { findObject, objectsOf, type ObjectRef } from '../objects.ts';
@@ -75,7 +75,7 @@ function details(P: Project, { id, name }: ObjectRef): object {
   if (column) return { ...base, център: [m(column.x), m(column.y)], 'ширина, m': m(column.w), 'дълбочина, m': m(column.d), 'завъртане, °': round(column.a * 180 / Math.PI, 1), Отвори: refs(P.holes.filter((h) => h.hostId === id)) };
   const hole = byId(P.holes, id); if (hole) return { ...base, ...describeHole(P, hole) };
   const ceiling = byId(P.ceilings, id);
-  if (ceiling) return { ...base, 'височина, m': m(ceiling.h), 'кухина до плочата, m': m(P.layout.H - ceiling.h), 'площ, m²': round(ceilingArea(ceiling), 2), топлоизолация: ceiling.insulation, ъгли: corners(ceiling.pts) };
+  if (ceiling) return { ...base, 'височина, m': m(ceiling.h), 'кухина до плочата, m': m(P.layout.H - ceiling.h), 'площ, m²': round(ceilingArea(ceiling), 2), топлоизолация: ceiling.insulation, ъгли: corners(ceiling.pts), ...nicheEdges(P, ceiling) };
   const l = byId(P.linings, id);
   if (l) return { ...base, ...span(P, l.wallId, l.side, l.t1, l.t2), 'кухина, m': m(l.depth), топлоизолация: l.insulation };
   return { ...base, ...zoneDetails(P, byId(P.zones, id)!) };

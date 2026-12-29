@@ -1,11 +1,12 @@
 // Drawing actions shared by 2D and 3D: walls and cables are drafted point by point.
 import type { CablePoint, CableSegment } from '@electro/shared';
 import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
+import type { NicheAt } from '@electro/shared/niche.ts';
 import type { XY } from '@electro/shared/geometry.ts';
 import { cornerPoints } from '@electro/shared/belts.ts';
 import { askCableCircuit } from './boardsPanel.ts';
 import { newCableCircuit } from '@electro/shared/circuits.ts';
-import { addBeam, addCable, addCeiling, addLining, addStrip, addWalls, addZone, commit, editable, layoutEditable, pushHistory, undo } from './model.ts';
+import { addBeam, addCable, addCeiling, addLining, addNiche, addStrip, addWalls, addZone, commit, editable, layoutEditable, pushHistory, undo } from './model.ts';
 import { cancelChoice, chooseCrossings, choiceOpen, type ChoiceHost } from './choice.ts';
 import { cableById } from '@electro/shared/geometry.ts';
 import { routeProblems, segmentCrossings, type Route } from '@electro/shared/obstacles.ts';
@@ -113,6 +114,13 @@ export function stripTap(p: XY): void {
   if (Math.hypot(last.x - p.x, last.y - p.y) < 1e-6) { finishDraft(); return; }
   draft.pts.push({ x: p.x, y: p.y }); updateUI(); render();
 }
+/** „ЛЕД в ниша“: the first click on a край of an Окачен таван is the захранен край, the second on the same one the other end. */
+export function nicheTap(at: NicheAt): void {
+  if (!editable()) return;
+  const draft = app.draft;
+  if (!draft || draft.type !== 'niche') { app.draft = { type: 'niche', pts: [at] }; updateUI(); render(); return; }
+  const a = draft.pts[0]!; app.draft = null; addNiche(a, at.along); updateUI(); render();
+}
 /** „Обшивка“: the first click on a wall starts it, the second on the same wall ends it (§8 т. 3). */
 export function liningTap(at: LiningAt): void {
   if (!editable()) return;
@@ -129,7 +137,7 @@ export function zoneTap(at: ZoneAt): void {
 }
 export function finishDraft(): void {
   const draft = app.draft; if (!draft) return;
-  if (draft.type === 'beam' || draft.type === 'lining' || draft.type === 'zone') { cancelDraft(); return; }
+  if (draft.type === 'beam' || draft.type === 'lining' || draft.type === 'zone' || draft.type === 'niche') { cancelDraft(); return; }
   if (draft.type === 'ceiling') { app.draft = null; addCeiling(draft.pts.map((p) => [p.x, p.y])); updateUI(); render(); return; }
   if (draft.type === 'strip') {
     if (draft.pts.length < 2) { toast('Лентата има поне две точки: кликнете и другия ѝ край'); return; }

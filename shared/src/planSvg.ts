@@ -4,10 +4,11 @@ import type { CablePoint, Device, Project, Strip } from './index.ts';
 import { CEIL_EPS, GRID, sectionColour, WALL_T } from './constants.ts';
 import { cleanPt, type Draft, type PlanView, type Snap } from './drawing.ts';
 import { markColour, type Ink } from './ink.ts';
-import { devRP, fedPoint, isCeil, isStrip, polyCentroid, ptPos, ptRP, roomArea, roomName, stripLine, wallById, wallLen, wallPt, type XY } from './geometry.ts';
+import { devRP, fedPoint, isCeil, isNiche, isStrip, polyCentroid, ptPos, ptRP, roomArea, roomName, stripLine, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
+import { edgePart, nicheSlot } from './niche.ts';
 import { planPath } from './planPath.ts';
 import { attrs, badge as badgeSvg, el, lanMark, num, text, unresolvedDot, type TextStyle } from './svg.ts';
 import { lineLength, lineText, stripMiddle, stripMount } from './strips.ts';
@@ -269,6 +270,13 @@ export function renderPlan(sc: PlanScene): string {
       if (a) { const m = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2); out.push(text(m.x, m.y - 12, lineText(lineLength(pts.map((p) => [p.x, p.y])), S.settings.stripPower), { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' })); }
       return;
     }
+    if (dr.type === 'niche') {
+      const a = dr.pts[0]!, c = S.ceilings.find((o) => o.id === a.ceilingId), part = c && edgePart(c, a.edge, a.along, a.along); if (!part) return;
+      const b = at ?? part[0], p = toScreen(part[0].x, part[0].y), q = toScreen(b.x, b.y);
+      out.push(el('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, stroke: C.acc, 'stroke-width': 5 }), el('circle', { cx: p.x, cy: p.y, r: 4, fill: C.acc }));
+      if (at) out.push(text((p.x + q.x) / 2, (p.y + q.y) / 2 - 12, lineText(Math.hypot(b.x - part[0].x, b.y - part[0].y), S.settings.stripPower), { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' }));
+      return;
+    }
     if (dr.type === 'zone') {
       const a = dr.pts[0]!;
       if (a.on !== 'wall' && at) out.push(el('polygon', { points: points([{ x: a.x, y: a.y }, { x: at.x, y: a.y }, at, { x: a.x, y: at.y }]), fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
@@ -379,11 +387,12 @@ export function renderPlan(sc: PlanScene): string {
   }
 
   /**
-   * A ЛЕД лента: the two edges of its Профил, with a dashed line between them when it is вграден in an Окачен таван, and a
+   * A ЛЕД лента: the two edges of its Профил, with a dashed line between them when it is вграден in an Окачен таван; in a Ниша
+   * its процеп by the wall and a dashed line along the edge of the board, over which it is hidden. Either has a
    * square at its захранен край, where its Кабел ends. The selected one has a handle at every point.
    */
   function strip(d: Strip, isSel: boolean, mark?: Mark): void {
-    const line = stripLine(S, d).map(([x, y]) => ({ x, y })), pts = points(line), mount = stripMount(S, d), w = Math.max(5, Math.min(9, 0.05 * view.s));
+    const line = stripLine(S, d).map(([x, y]) => ({ x, y })), pts = points(line), niche = isNiche(d), mount = niche ? 'niche' : stripMount(S, d), w = Math.max(5, Math.min(9, 0.05 * view.s));
     const run = (stroke: string, width: number, more: Record<string, string | number> = {}) => out.push(el('polyline', { points: pts, fill: 'none', stroke, 'stroke-width': width, 'stroke-linejoin': 'miter', ...more }));
     if (tags) line.slice(1).forEach((b, i) => {
       const p = toScreen(line[i]!.x, line[i]!.y), q = toScreen(b.x, b.y), n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 16));
@@ -391,8 +400,10 @@ export function renderPlan(sc: PlanScene): string {
     });
     if (isSel) run(C.acc, w + 10, { 'stroke-opacity': 0.3 });
     if (mark) run(mark.colour, w + 6, { 'stroke-opacity': 0.6 });
-    run(C.fg, w, { 'data-strip': mount });
-    run(C.dev, w - 3);
+    if (niche) {
+      out.push(el('polygon', { points: points(nicheSlot(S, d)), fill: C.dev, stroke: C.fg, 'stroke-width': 1, 'data-strip': mount }));
+      run(C.fg, 3, { 'stroke-dasharray': '7 3', 'stroke-linecap': 'butt' });
+    } else { run(C.fg, w, { 'data-strip': mount }); run(C.dev, w - 3); }
     if (mount === 'recessed') run(C.fg, 1, { 'stroke-dasharray': '5 4' });
     const f = fedPoint(S, d), s = toScreen(f.x, f.y), r = Math.max(5, Math.min(8, 0.06 * view.s));
     out.push(el('rect', { x: s.x - r, y: s.y - r, width: 2 * r, height: 2 * r, fill: C.fg, stroke: C.dev, 'stroke-width': 1.5, 'data-fed': `${num(s.x)},${num(s.y)}` }));

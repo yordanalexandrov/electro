@@ -1,4 +1,4 @@
-// Project document, schema v26. Plan coordinates in metres:
+// Project document, schema v27. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -36,8 +36,8 @@ export type DeviceType = z.infer<typeof DeviceTypeSchema>;
 /** Вид на Лампа at one point (#188): Пендел, which hangs under the ceiling, or Луна, set in an Окачен таван. */
 export const PointLampKindSchema = z.enum(['pendant', 'downlight']);
 export type PointLampKind = z.infer<typeof PointLampKindSchema>;
-/** Вид на Лампа (#188): one at a point, or a ЛЕД лента in a Профил, which is a line (ADR 0006). */
-export const LampKindSchema = z.enum([...PointLampKindSchema.options, 'profile']);
+/** Вид на Лампа (#188): one at a point, or a ЛЕД лента in a Профил or in a Ниша, which is a line (ADR 0006). */
+export const LampKindSchema = z.enum([...PointLampKindSchema.options, 'profile', 'niche']);
 export type LampKind = z.infer<typeof LampKindSchema>;
 
 /** Материал на стена (spec #27, §5): тухла, гипсокартон или стоманобетон. Тухла по подразбиране. */
@@ -230,6 +230,30 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     driverPlace: z.string().default(''),
     ip: z.string().default('IP20'), group: z.string().nullable().default(null),
   }),
+  /**
+   * ЛЕД лента в Ниша (#194, ADR 0006): a Лампа that is a line along a край of an Окачен таван by a wall, hidden in the процеп between
+   * them. Its place is never kept: it comes from the таван (shared/src/niche.ts). Read its line with `stripLine`.
+   */
+  PlacedSchema.extend({
+    type: z.literal('light'), kind: z.literal('niche'), wallId: z.null(), z: z.null(),
+    t: z.undefined().optional(), side: z.undefined().optional(), x: z.undefined().optional(), y: z.undefined().optional(),
+    ceilingId: z.string(),
+    /** the край: from corner `edge` of the таван to the next one */
+    edge: z.int().nonnegative(),
+    /** how many ъгли the таван had when the край was chosen: with another number it may no longer be the same край (Л23) */
+    corners: z.int().min(3),
+    /** where along the край the лента begins and ends, as a share of it */
+    from: z.number().min(0).max(1), to: z.number().min(0).max(1),
+    /** the процеп between the wall and the board, m */
+    gap: z.number().positive().default(0.1),
+    /** мощност на метър, W/m */
+    wattsPerMetre: z.number().nonnegative(),
+    /** захраненият край на лентата: at `from`, or at `to` */
+    fed: z.enum(['start', 'end']).default('start'),
+    /** „Място на драйвера“ in words */
+    driverPlace: z.string().default('в нишата, до захранения край'),
+    ip: z.string().default('IP20'), group: z.string().nullable().default(null),
+  }),
   ]),
   /**
    * Извод за кабел (§5, §7 т. 5): the Крайна точка on a wall or the ceiling a Cable feeds a Уред
@@ -243,6 +267,8 @@ export type Frame = Extract<Device, { type: 'frame' }>;
 export type Lamp = Extract<Device, { type: 'light' }>;
 /** ЛЕД лента: a Лампа that is a line, with its power by the metre. */
 export type Strip = Exclude<Lamp, { kind: PointLampKind }>;
+export type ProfileStrip = Extract<Lamp, { kind: 'profile' }>;
+export type NicheStrip = Extract<Lamp, { kind: 'niche' }>;
 /** A Лампа at one point, with a power of its own: Пендел or Луна. */
 export type PointLamp = Extract<Lamp, { kind: PointLampKind }>;
 export type Outlet = Extract<Device, { type: 'outlet' }>;
@@ -919,9 +945,15 @@ export const ProjectSchema = z.object({
       if (o.y1 === o.y2) empty(['zones', i, 'y2'], 'Забранената зона няма дълбочина.');
     }
   });
-  // a device on a wall sits at `t` along it; one on the ceiling at (x, y), or along its line
+  // a device on a wall sits at `t` along it; one on the ceiling at (x, y), along its line, or along a край of an Окачен таван
   p.devices.forEach((d, i) => {
     if ('line' in d) return;
+    if ('ceilingId' in d) {
+      requireRef(new Set(p.ceilings.map((c) => c.id)), 'Окачен таван', d.ceilingId, ['devices', i, 'ceilingId']);
+      if (d.edge >= d.corners) empty(['devices', i, 'edge'], 'Окаченият таван няма такъв край.');
+      if (d.to <= d.from) empty(['devices', i, 'to'], 'Лентата в Нишата свършва преди началото си.');
+      return;
+    }
     const needed = d.wallId !== null ? (['t'] as const) : (['x', 'y'] as const);
     for (const k of needed) {
       if (d[k] === undefined) ctx.addIssue({ code: 'custom', path: ['devices', i, k], message: 'Липсва задължително поле.' });

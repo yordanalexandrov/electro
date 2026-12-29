@@ -7,7 +7,7 @@ import { ceilH, devPos, deviceRoom, isStrip, roomAt, roomName, wallById, wallLen
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
 import { lampWatts } from '@electro/shared/strips.ts';
 import { z } from 'zod';
-import { describeStrip, faceSpan, holeValues, lampKind, stripPoints, metres as m, round } from '../describe.ts';
+import { describeStrip, faceSpan, holeValues, lampKind, nicheEdges, stripPoints, metres as m, round } from '../describe.ts';
 import { fromInput, page } from '../page.ts';
 import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
@@ -58,7 +58,7 @@ function rowsOf(P: Project): { group: string; row: object }[] {
       const v = holeValues(P, o);
       return { id: o.id, име: o.name, в: v.host, на: [v.x, v.y], височина: v.z, 'диаметър, mm': v.dia, състояние: v.status, Кабели: v.cables.map((c) => c.name) };
     })),
-    ...of('Окачени тавани', P.ceilings.map((c) => ({ id: c.id, име: c.name, височина: m(c.h), ъгли: c.pts.map(([x, y]) => [m(x), m(y)]) }))),
+    ...of('Окачени тавани', P.ceilings.map((c) => ({ id: c.id, име: c.name, височина: m(c.h), ъгли: c.pts.map(([x, y]) => [m(x), m(y)]), ...nicheEdges(P, c) }))),
     ...of('Предстенни обшивки', P.linings.map((l) => ({ id: l.id, име: l.name, ...span(l.wallId, l.side, l.t1, l.t2), кухина: m(l.depth) }))),
     ...of('Забранени зони', P.zones.map((o) => ({
       id: o.id, име: o.name, причина: o.reason,

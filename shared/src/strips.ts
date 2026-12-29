@@ -2,8 +2,9 @@
 // (`stripLine`, `fedPoint`): its length, its мощност, its Драйвер (#192), the ceiling each part of it is on, how its Профил is mounted, and what it
 // goes through (Л23). None of it is kept in the Project, so a changed Окачен таван changes it. Pure functions of the Project, but
 // for the last ones, which change the лента they are given.
-import { num, type Derived, type Lamp, type Project, type Strip } from './index.ts';
-import { ceilH, ceilingAt, cutPath, fedPoint, isStrip, stripLine, wallLen, wallPieces, type XY, type XYZ } from './geometry.ts';
+import { num, type Derived, type Lamp, type ProfileStrip, type Project, type Strip } from './index.ts';
+import { ceilH, ceilingAt, cutPath, fedPoint, isNiche, isStrip, stripLine, wallLen, wallPieces, type XY, type XYZ } from './geometry.ts';
+import { nicheCeiling, nicheLost } from './niche.ts';
 import { clipBox, clipColumn, INSIDE } from './obstacles.ts';
 import { beamSolid } from './structure.ts';
 
@@ -98,6 +99,11 @@ const partLen = (p: StripPart): number => Math.hypot(p.b.x - p.a.x, p.b.y - p.a.
 
 /** A ЛЕД лента cut where the ceiling over it changes, in order along it: one part or more for every отсечка of its line. */
 export function stripParts(P: Project, s: Strip): StripPart[] {
+  if (isNiche(s)) {
+    // all of it is over the board of its own таван, whatever else is by its край
+    const [a, b] = stripLine(P, s).map(([x, y]) => ({ x, y })) as [XY, XY], c = nicheCeiling(P, s);
+    return [{ a, b, z: Math.min(c?.h ?? ceilH(P), ceilH(P)), ceilingId: s.ceilingId }];
+  }
   const out: StripPart[] = [];
   for (const [a, b] of cutPath(stripLine(P, s), P.ceilings.map((c) => c.pts))) {
     const c = ceilingAt(P, (a.x + b.x) / 2, (a.y + b.y) / 2), ceilingId = c?.id ?? null, last = out[out.length - 1];
@@ -121,12 +127,14 @@ export function stripAt(P: Project, s: Strip, share: number): XYZ {
 export const stripMiddle = (P: Project, s: Strip): XYZ => stripAt(P, s, 0.5);
 
 /** How a Профил is mounted: вграден in the gypsum board, when the whole of it is under an Окачен таван, else открит under the ceiling. */
-export const stripMount = (P: Project, s: Strip): 'recessed' | 'surface' =>
+export const stripMount = (P: Project, s: ProfileStrip): 'recessed' | 'surface' =>
   stripParts(P, s).some((p) => p.ceilingId === null && partLen(p) > INSIDE) ? 'surface' : 'recessed';
 export const STRIP_MOUNTS: Record<ReturnType<typeof stripMount>, string> = { recessed: 'вграден в Окачения таван', surface: 'открит, под тавана' };
 
-/** What a Профил goes through (Л23): стени, Греди and стъпала between ceilings of different heights, as the finding says it; null for none. */
-export function stripThrough(P: Project, s: Strip): string | null {
+/** Why a ЛЕД лента does not go by its ceiling (Л23), as the finding says it: what its Профил goes through, or what became of its Ниша; null when it does. */
+export const stripOff = (P: Project, s: Strip): string | null => (isNiche(s) ? nicheLost(P, s) : stripThrough(P, s));
+/** What a Профил goes through: стени, Греди and стъпала between ceilings of different heights, as the finding says it; null for none. */
+function stripThrough(P: Project, s: ProfileStrip): string | null {
   const parts = stripParts(P, s).filter((p) => partLen(p) > INSIDE), found = new Set<string>();
   const inside = (clip: [number, number] | null, p: StripPart) => !!clip && (clip[1] - clip[0]) * partLen(p) > INSIDE;
   for (const p of parts) {
@@ -148,13 +156,13 @@ export function stripThrough(P: Project, s: Strip): string | null {
 export function flipStrip(s: Strip): void { s.fed = s.fed === 'start' ? 'end' : 'start'; }
 
 const mm = (v: number): number => Math.round(v * 1000) / 1000;
-/** Moves the whole of a ЛЕД лента. */
-export function shiftStrip(s: Strip, dx: number, dy: number): void { s.line = s.line.map(([x, y]) => [mm(x + dx), mm(y + dy)]); }
+/** Moves the whole of a ЛЕД лента in a Профил; one in a Ниша goes with its таван (niche.ts). */
+export function shiftStrip(s: ProfileStrip, dx: number, dy: number): void { s.line = s.line.map(([x, y]) => [mm(x + dx), mm(y + dy)]); }
 /**
  * Moves point `i` of a ЛЕД лента to `to`; a край goes where `turned` puts it from the point beside it, for its отсечка to stay at
  * 0, 45 or 90°. It does not go onto the point beside it, for the лента to keep its length.
  */
-export function dragStripPoint(P: Project, s: Strip, i: number, to: XY, turned: ((from: XY) => XY) | null): void {
+export function dragStripPoint(P: Project, s: ProfileStrip, i: number, to: XY, turned: ((from: XY) => XY) | null): void {
   const line = stripLine(P, s), last = line.length - 1, beside = [line[i - 1], line[i + 1]].filter((p) => p !== undefined);
   const p = turned && (i === 0 || i === last) ? turned({ x: beside[0]![0], y: beside[0]![1] }) : to;
   if (beside.some((q) => lineLength([q, [p.x, p.y]]) <= INSIDE)) return;
@@ -165,4 +173,4 @@ export function tidyLine(line: Line): [number, number][] {
   return line.map(([x, y]): [number, number] => [mm(x), mm(y)]).filter((p, i, all) => !i || lineLength([all[i - 1]!, p]) > INSIDE);
 }
 /** Moves a ЛЕД лента as a whole, its захранен край to (x, y). */
-export function moveStripTo(P: Project, s: Strip, to: XY): void { const p = fedPoint(P, s); shiftStrip(s, to.x - p.x, to.y - p.y); }
+export function moveStripTo(P: Project, s: ProfileStrip, to: XY): void { const p = fedPoint(P, s); shiftStrip(s, to.x - p.x, to.y - p.y); }

@@ -1,11 +1,12 @@
 // Snapping shared by 2D and 3D, plus 2D dragging of walls, devices and cable points.
-import type { CablePoint, Device, DeviceType, Hole, Wall } from '@electro/shared';
+import type { CablePoint, Device, DeviceType, Hole, Strip, Wall } from '@electro/shared';
 import { holeNear } from '@electro/shared/obstacles.ts';
 import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from '@electro/shared/belts.ts';
 import { TYPES, ZSTEP } from '@electro/shared/constants.ts';
 import { defaultHeight, moveDevice, type NewDevice } from '@electro/shared/devices.ts';
-import { cableById, devById, devRP, isStrip, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
+import { cableById, devById, devRP, isNiche, isStrip, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
 import type { PlaceSnap } from '@electro/shared/drawing.ts';
+import { alongEdge, dragNicheEnd, edgeName, edgePart, edgeWalls, nearestEdge, nicheProblem, slideNiche, type NicheAt } from '@electro/shared/niche.ts';
 import { app, snapOn, zone, type Snap, onStage } from './state.ts';
 import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
 import { dragCeilingCorner } from '@electro/shared/cavity.ts';
@@ -68,11 +69,13 @@ export function snapWallPoint(wx: number, wy: number): Snap {
 export function toolDevice(kind: DeviceType): NewDevice {
   if (kind === 'frame') return { type: kind, template: app.frameTpl };
   if (kind === 'outlet') return { type: kind, template: app.outletTpl === 'none' ? null : app.outletTpl };
-  if (kind === 'light') return { type: kind, kind: app.lampKind === 'profile' ? 'pendant' : app.lampKind };
+  if (kind === 'light') return { type: kind, kind: app.lampKind === 'downlight' ? 'downlight' : 'pendant' };
   return { type: kind };
 }
 /** Whether „Лампа“ draws a ЛЕД лента, point by point, and does not place a Лампа. */
-export const drawsStrip = (): boolean => app.tool === 'light' && app.lampKind === 'profile';
+export const drawsStrip = (): boolean => app.tool === 'light' && (app.lampKind === 'profile' || app.lampKind === 'niche');
+/** Whether that лента is in a Ниша: two places on one край of an Окачен таван. */
+export const drawsNiche = (): boolean => app.tool === 'light' && app.lampKind === 'niche';
 /** What a view in which no ЛЕД лента is drawn says. */
 export const STRIP_IN_PLAN = 'ЛЕД лентата се чертае в Плана.';
 /** The next point of a ЛЕД лента at (x, y): on the grid, and at 0/45/90° to the walls from the last one (with „Орто“); without snapping, where the pointer is. */
@@ -80,6 +83,21 @@ export function stripPoint(x: number, y: number): { x: number; y: number } {
   const d = app.draft, last = d?.type === 'strip' ? d.pts[d.pts.length - 1] : undefined;
   if (!snapOn()) return { x: toCm(x), y: toCm(y) };
   return app.ortho && last ? snapCeilingAngle(app.S, last, x, y) : { x: snapGrid(x), y: snapGrid(y) };
+}
+/** How near an end of a край a лента in a Ниша goes to it, m; null without snapping. */
+const nicheSnap = (): number | null => (snapOn() ? snapThr() : null);
+/**
+ * Where a лента in a Ниша begins or ends at (x, y): on the край of an Окачен таван nearest to it, then on that same край. With `why`
+ * when no Ниша can be there.
+ */
+export function nichePoint(x: number, y: number): { at: NicheAt; x: number; y: number; label: string } | { why: string } {
+  const S = app.S, d = app.draft, first = d?.type === 'niche' ? d.pts[0] : undefined;
+  const e = first ?? nearestEdge(S, x, y, snapThr()), c = e && S.ceilings.find((o) => o.id === e.ceilingId);
+  if (!e || !c) return { why: S.ceilings.length ? 'Кликнете върху край на Окачен таван до стена' : 'Няма Окачен таван: първо го начертайте в режим „Конструкция“' };
+  const along = alongEdge(c, e.edge, x, y, nicheSnap()), at = { ceilingId: c.id, edge: e.edge, along }, p = edgePart(c, e.edge, along, along)![0];
+  if (!first && !edgeWalls(S, c, e.edge).some((w) => along >= w.from - 0.05 && along <= w.to + 0.05)) return { why: nicheProblem(S, c, e.edge) ?? 'Тук до края няма стена' };
+  if (first) { const why = nicheProblem(S, c, e.edge, Math.min(first.along, along), Math.max(first.along, along)); if (why) return { why }; }
+  return { at, x: p.x, y: p.y, label: first ? 'край на лентата' : `Ниша по ${edgeName(c, e.edge)}` };
 }
 /** The height of a new device on a wall: the one set in the HUD, else its default (§7 т. 2). */
 export function placeZ(kind: DeviceType): number {
@@ -145,7 +163,11 @@ export type Drag =
   | { kind: 'ceilingCorner'; id: string; i: number }
   /** a point of a ЛЕД лента, or the whole of it, from the line it had */
   | { kind: 'stripPt'; id: string; i: number }
-  | { kind: 'stripMove'; id: string; line: [number, number][] };
+  | { kind: 'stripMove'; id: string; line: [number, number][] }
+  /** the whole of a ЛЕД лента in a Ниша along its край, from the part of it it had */
+  | { kind: 'nicheMove'; id: string; from: number; to: number };
+/** What pulls the whole of a ЛЕД лента by its line. */
+export const stripDrag = (s: Strip): Drag => (isNiche(s) ? { kind: 'nicheMove', id: s.id, from: s.from, to: s.to } : { kind: 'stripMove', id: s.id, line: s.line.map(([x, y]) => [x, y]) });
 
 export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y: number }): void {
   const S = app.S; const w = wallById(S, d.id); if (!w) return;
@@ -159,10 +181,13 @@ export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y
 export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; y: number }): void {
   const S = app.S;
   if (d.kind === 'device') { const dev = devById(S, d.id); if (dev) moveDevice2(dev, wx, wy); app.sel = { kind: 'device', id: d.id }; }
-  else if (d.kind === 'stripPt' || d.kind === 'stripMove') {
+  else if (d.kind === 'stripPt' || d.kind === 'stripMove' || d.kind === 'nicheMove') {
     const s = devById(S, d.id); if (!s || !isStrip(s)) return;
-    if (d.kind === 'stripPt') dragStripPoint(S, s, d.i, snapOn() ? { x: snapGrid(wx), y: snapGrid(wy) } : { x: toCm(wx), y: toCm(wy) }, snapOn() && app.ortho ? (from) => snapCeilingAngle(S, from, wx, wy) : null);
-    else { const dx = snapGrid(wx - start.x), dy = snapGrid(wy - start.y); s.line = tidyLine(d.line.map(([x, y]) => [x + dx, y + dy])); }
+    if (isNiche(s)) {
+      if (d.kind === 'stripPt') dragNicheEnd(S, s, d.i ? 'to' : 'from', wx, wy, nicheSnap());
+      else if (d.kind === 'nicheMove') slideNiche(S, s, d, wx - start.x, wy - start.y, snapOn());
+    } else if (d.kind === 'stripPt') dragStripPoint(S, s, d.i, snapOn() ? { x: snapGrid(wx), y: snapGrid(wy) } : { x: toCm(wx), y: toCm(wy) }, snapOn() && app.ortho ? (from) => snapCeilingAngle(S, from, wx, wy) : null);
+    else if (d.kind === 'stripMove') { const dx = snapGrid(wx - start.x), dy = snapGrid(wy - start.y); s.line = tidyLine(d.line.map(([x, y]) => [x + dx, y + dy])); }
     app.sel = { kind: 'device', id: d.id };
   }
   else if (d.kind === 'wallEnd' || d.kind === 'wallMove') dragWall(d, wx, wy, start);

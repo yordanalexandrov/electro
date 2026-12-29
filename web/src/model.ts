@@ -3,7 +3,7 @@ import { type ApplianceTemplate, type CablePoint, type CableSegment, type Device
 import { WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { cableType, LS_PREF } from './constants.ts';
 import { nextName } from '@electro/shared/ids.ts';
-import { addAppliance as addApplianceTo, placeDevice, placeStrip, removeDevices } from '@electro/shared/devices.ts';
+import { addAppliance as addApplianceTo, nicheStrips, placeDevice, placeNiche, placeStrip, removeDevices, removeStructure } from '@electro/shared/devices.ts';
 import type { Placement } from '@electro/shared/drawing.ts';
 import { devById, type XY } from '@electro/shared/geometry.ts';
 import type { Endpoint } from '@electro/shared/appliances.ts';
@@ -17,7 +17,8 @@ import { app, geometryOff, sheetMode, showsSheet } from './state.ts';
 import { onDrawing } from './phone.ts';
 import { pruneGoneWalls } from '@electro/shared/detached.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
-import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
+import { nicheProblem, type NicheAt } from '@electro/shared/niche.ts';
+import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
 import { lampChoiceOf, lookOf } from '@electro/shared/visualization.ts';
 import { renderSide } from './panel.ts';
 import { toolDevice } from './snap.ts';
@@ -113,6 +114,14 @@ export function addStrip(line: [number, number][]): void {
   pushHistory();
   const s = placeStrip(app.S, line); if (!s) return;
   app.sel = { kind: 'device', id: s.id }; commit();
+}
+/** A ЛЕД лента in a Ниша drawn with „ЛЕД в ниша“ on the край of `at`, from there to `to` m along it; its захранен край is the first one clicked. */
+export function addNiche(at: NicheAt, to: number): void {
+  if (!editable() || !geometryEditable()) return;
+  const c = app.S.ceilings.find((o) => o.id === at.ceilingId); if (!c) return;
+  const why = nicheProblem(app.S, c, at.edge, Math.min(at.along, to), Math.max(at.along, to)); if (why) { toast(why); return; }
+  pushHistory();
+  app.sel = { kind: 'device', id: placeNiche(app.S, c, at.edge, at.along, to).id }; commit();
 }
 /** A new Уред from a template, connected with the Крайна точка `ep` (§7 т. 5). */
 export function addAppliance(ep: Endpoint, tpl: ApplianceTemplate): void {
@@ -242,7 +251,7 @@ export function deleteSelected(): void {
   const isStructure = STRUCTURE_KINDS.includes(sel.kind);
   if (isStructure && !structureEditable()) return;
   if (sel.kind === 'wall' && !layoutEditable()) return;
-  pushHistory(); const S = app.S, holes = [...S.holes];
+  pushHistory(); const S = app.S, holes = [...S.holes], strips = sel.kind === 'ceiling' ? nicheStrips(S, sel.id).map((d) => d.name) : [];
   if (isStructure) removeStructure(S, sel);
   else if (sel.kind === 'wall') {
     dropOnWall(S, sel.id);
@@ -261,7 +270,7 @@ export function deleteSelected(): void {
   pruneGroups(S); if (app.litKey && !keyAt(S, app.litKey)) app.litKey = null;
   app.sel = null;
   // the wall on the Разгъвка deleted from it: the Разгъвка moves on and says so with the „Изтрито“
-  let said = 'Изтрито';
+  let said = !strips.length ? 'Изтрито' : `Изтрит е таванът заедно с ${strips.length === 1 ? 'ЛЕД лентата в Нишата' : 'ЛЕД лентите в Нишите'} му: ${strips.join(', ')}`;
   if (showsSheet() && sheetMode() === 'elev' && sel.kind === 'wall' && sel.id === app.elev.wallId) {
     const w = elevWall(S, app.elev, null, true); app.elev.wallId = w.wallId; app.elev.side = w.side; said = w.notice ?? said;
   }

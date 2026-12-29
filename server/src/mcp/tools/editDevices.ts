@@ -1,4 +1,4 @@
-import { ApplianceTemplateSchema, FRAME_SLOTS_MAX, PointLampKindSchema, SocketKindSchema, type Appliance, type ApplianceTemplate, type Device, type Frame, type Lamp, type LampKind, type Module, type Project, type Strip } from '@electro/shared';
+import { ApplianceTemplateSchema, FRAME_SLOTS_MAX, PointLampKindSchema, SocketKindSchema, type Appliance, type ApplianceTemplate, type Device, type Frame, type Lamp, type LampKind, type Module, type NicheStrip, type Project, type Strip } from '@electro/shared';
 import {
   APPLIANCE_TEMPLATES, applianceById, applianceEndpoint, applianceTemplate, connectAppliance, connectionOf, deviceEndpoints, endpointAppliance, endpointLabel,
   removeAppliance, templatesOf, type Endpoint,
@@ -6,13 +6,15 @@ import {
 import { circuitName, powerText } from '@electro/shared/circuits.ts';
 import { IP_CHOICES, LAMP_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { cableObstacles } from '@electro/shared/detour.ts';
-import { addAppliance, canPlace, changeAppliance, changeDevice, defaultHeight, moveDevice, placeDevice, placeStrip, removeDevices, setLampKind, type NewDevice } from '@electro/shared/devices.ts';
+import { addAppliance, canPlace, changeAppliance, changeDevice, defaultHeight, moveDevice, placeDevice, placeNiche, placeStrip, removeDevices, setLampKind, type NewDevice } from '@electro/shared/devices.ts';
 import { addModule, FRAME_TEMPLATES, freeSlots, MODULE_KINDS, removeModule, setKeys, setSlots, usedSlots, type FrameTemplateId } from '@electro/shared/frames.ts';
-import { ceilH, deviceCables, isStrip, placeFace } from '@electro/shared/geometry.ts';
+import { ceilH, deviceCables, isNiche, isStrip, placeFace } from '@electro/shared/geometry.ts';
 import { groupLabel, pruneGroups } from '@electro/shared/lighting.ts';
+import { edgeLength, NICHE_GAP_MAX, NICHE_GAP_MIN, nicheCeiling, nicheOn, nicheProblem } from '@electro/shared/niche.ts';
 import { outlineOf, type Outline } from '@electro/shared/outline.ts';
 import { runProblem } from '@electro/shared/route.ts';
 import { tidyLine } from '@electro/shared/strips.ts';
+import { fmt as metres } from '@electro/shared/util.ts';
 import { z } from 'zod';
 import { changeInput, changeProject } from '../change.ts';
 import { deviceDetails } from '../describe.ts';
@@ -32,8 +34,15 @@ const watts = z.number().min(0);
 const lampKind = PointLampKindSchema.optional();
 const stripInput = {
   watts_per_metre: watts.optional().describe('мощност на метър на ЛЕД лента, W/m; мощността ѝ е дължината × тази. При нова без нея е „Мощност на ЛЕД лента“ от Настройките'),
-  fed: z.enum(['start', 'end']).optional().describe('захранен край на ЛЕД лента, до който стига Кабелът: start (първата точка на line, по подразбиране) или end (последната)'),
+  fed: z.enum(['start', 'end']).optional().describe('захранен край на ЛЕД лента, до който стига Кабелът: start (първата точка на line, а в Ниша краят при from; по подразбиране) или end (другият)'),
   driver_place: z.string().trim().max(500).optional().describe('място на Драйвера на ЛЕД лента с думи: къде е и как се стига до него, например „в шкафа под тавана“. Размерът му се избира от приложението'),
+};
+const ceilingRef = z.string().describe('Окачен таван: id или единствено име');
+const nicheInput = {
+  edge: z.int().min(1).max(1000).describe('номер на края на Окачения таван: край 1 е от първия му ъгъл до втория. Стават само изброените в „краища за Ниша“ от get_routing_context'),
+  from: z.number().min(0).optional().describe('начало на лентата, метри по края от първия му ъгъл; без него е от самия ъгъл'),
+  to: z.number().min(0).optional().describe('край на лентата, метри по края от първия му ъгъл; без него е до другия ъгъл'),
+  gap: z.number().min(NICHE_GAP_MIN).max(NICHE_GAP_MAX).optional().describe('ширина на процепа до стената, m; без нея е 0.10'),
 };
 
 const powerInput = {
@@ -72,6 +81,7 @@ const add = z.discriminatedUnion('type', [
     power: watts.optional().describe('W; без нея е тази за вида от Настройките: „Мощност на лампа“ за Пендел, „Мощност на луна“ за Луна'),
   }),
   z.strictObject({ type: z.literal('strip'), name: name.optional(), line: lineInput.describe('линията на ЛЕД лентата по тавана: [[x, y], …], поне 2 точки, в метри по Плана'), ip, ...stripInput }),
+  z.strictObject({ type: z.literal('niche'), name: name.optional(), ceiling: ceilingRef, ...nicheInput, ip, ...stripInput }),
   z.strictObject({ type: z.literal('outlet'), name: name.optional(), place: devicePlaceInput, ip, appliance: newAppliance.optional().describe('новият Уред на Извода; височината и IP са по шаблона му') }),
 ]);
 type Add = z.output<typeof add>;
@@ -84,7 +94,8 @@ const change = z.strictObject({
   ip: ip.describe('за Рамка, Лампа и Извод за кабел; гнездо IP44 се задава отделно, в set_modules'),
   power: watts.optional().describe('на Пендел или Луна, W. Мощността на Уред е в change_appliances'),
   lamp_kind: lampKind.describe('нов вид на Лампа: pendant (Пендел) или downlight (Луна). Кабелите и групата остават; мощност, която е била подразбиращата се, става тази на новия вид'),
-  line: lineInput.optional().describe('нова линия на ЛЕД лента, всичките ѝ точки: така се мести и удължава'),
+  line: lineInput.optional().describe('нова линия на ЛЕД лента в Профил, всичките ѝ точки: така се мести и удължава'),
+  niche: z.strictObject({ ceiling: ceilingRef.optional(), ...nicheInput, edge: nicheInput.edge.optional() }).optional().describe('ново място на ЛЕД лента в Ниша; което не е дадено, остава, а при нов край без from и to лентата е по целия'),
   ...stripInput,
   access: z.boolean().optional().describe('кутия с ревизионен отвор'),
   ...frameInput,
@@ -121,6 +132,7 @@ export const editDevices = defineTool({
   description: 'Добавя, променя и маха Табла, Разклонителни кутии, Рамки с Модули, Лампи и Изводи за кабел и Уредите, свързани с тях. '
     + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана; за готово осветително тяло на стена или над огледало сложи Извод с Уред led. '
     + 'ЛЕД лента е type strip: Лампа, която е линия в Профил на тавана, вграден под Окачен таван и открит без него. Води я по един таван, успоредно на стените или под 45°: през стена, Греда или стъпало между тавани е Предупреждение Л23. '
+    + 'ЛЕД лента в Ниша е type niche: скрита е в процепа между край на Окачен таван и стената до него и облива стената. Дава се с таван и край, а не с точки, и следва тавана; ъгъл с две страни са две ленти. Край без стена до 5 cm от него се отказва. '
     + 'Драйверът е част от лентата и няма място в чертежа: опиши го в driver_place. При вграден Профил без него е Предупреждение Л24; ако потребителят не е казал къде е, предложи достъпно място и му го кажи накрая. '
     + 'Луна слагай само под Окачен таван (иначе е Предупреждение Л22), обикновено няколко в Стая; Пендел – където няма Окачен таван или лампата трябва да виси, например над маса. '
     + 'LAN розетка е слаботоков Модул: не е контакт и не носи Уред, а до Рамка само с LAN не се прекарва Кабел 230 V. '
@@ -143,10 +155,10 @@ export const editDevices = defineTool({
 
     refusals.each('remove_appliances', x.remove_appliances, String, (ref) => removeAppliance(P, findAppliance(P, ref).id));
     refusals.each('remove', x.remove, String, (ref) => removeDevices(P, new Set([findDevice(P, ref).id])));
-    refusals.each('add', x.add, (d) => `${d.type === 'strip' ? 'ЛЕД лента' : TYPES[d.type].label}${d.name ? ` ${d.name}` : ''}`, (item) => {
+    refusals.each('add', x.add, (d) => `${d.type === 'strip' || d.type === 'niche' ? 'ЛЕД лента' : TYPES[d.type].label}${d.name ? ` ${d.name}` : ''}`, (item) => {
       const d = addDevice(P, item), wanted = 'appliance' in item ? item.appliance : undefined;
       made.push(d.id);
-      if (d.type === 'light' && (item.type === 'light' ? item.power : item.type === 'strip' ? item.watts_per_metre : 0) === undefined) assumed.set(d.id, powerSetting(d.kind));
+      if (d.type === 'light' && (item.type === 'light' ? item.power : item.type === 'strip' || item.type === 'niche' ? item.watts_per_metre : 0) === undefined) assumed.set(d.id, powerSetting(d.kind));
       const ep = deviceEndpoints(d)[0], own = ep && endpointAppliance(P, ep);
       if (own && wanted && wanted.template !== own.template) throw new ToolRefusal(`Рамката е за Уред „${applianceTemplate(own.template).label}“, а appliance е с друг шаблон.`);
       if (own) settle(own, wanted ?? {});
@@ -249,8 +261,32 @@ function addStrip(P: Project, x: Extract<Add, { type: 'strip' }>): Strip {
   return s;
 }
 
+type NichePlace = { ceiling?: string; edge?: number; from?: number; to?: number };
+/** The part of a край of an Окачен таван a Ниша is to be along; refuses one there is not or that has no wall. `s` is the лента that moves: what is not given stays as it is. */
+function nichePlace(P: Project, x: NichePlace, s?: NicheStrip) {
+  const own = s && nicheCeiling(P, s);
+  const c = x.ceiling === undefined && own ? own : resolve(P.ceilings, x.ceiling ?? '', { one: 'Окачен таван', hint: 'get_routing_context показва Окачените тавани.', describe: (o) => ({ 'височина, m': o.h }) });
+  const edge = x.edge === undefined ? s!.edge : x.edge - 1;
+  if (edge >= c.pts.length) throw new ToolRefusal(`${c.name} има ${c.pts.length} края, а edge е ${edge + 1}.`);
+  if (s && x.edge === undefined && (c.id !== s.ceilingId || c.pts.length !== s.corners)) throw new ToolRefusal(`Дай и edge: кой край на ${c.name}.`);
+  const L = edgeLength(c, edge), stays = s && c.id === s.ceilingId && edge === s.edge ? s : null;
+  const from = x.from ?? (stays ? stays.from * L : 0), to = x.to ?? (stays ? stays.to * L : L);
+  if (Math.max(from, to) > L + 0.005) throw new ToolRefusal(`Край ${edge + 1} на ${c.name} е дълъг ${metres(L)} m, а ${from > to ? 'from' : 'to'} е ${metres(Math.max(from, to))}.`);
+  if (from >= to) throw new ToolRefusal('from трябва да е преди to; за захранване от другия край дай fed: end.');
+  const problem = nicheProblem(P, c, edge, from, Math.min(to, L));
+  if (problem) throw new ToolRefusal(problem);
+  return { c, edge, from, to: Math.min(to, L) };
+}
+function addNiche(P: Project, x: Extract<Add, { type: 'niche' }>): Strip {
+  checkName(P, x.name);
+  const { c, edge, from, to } = nichePlace(P, x), s = placeNiche(P, c, edge, from, to);
+  changeDevice(s, { name: x.name, ip: x.ip, wattsPerMetre: x.watts_per_metre, fed: x.fed, driverPlace: x.driver_place, gap: x.gap });
+  return s;
+}
+
 function addDevice(P: Project, x: Add): Device {
   if (x.type === 'strip') return addStrip(P, x);
+  if (x.type === 'niche') return addNiche(P, x);
   checkName(P, x.name);
   checkPlace(x.type, x.place);
   const what: NewDevice = x.type === 'frame' ? { type: x.type, template: x.template } : x.type === 'outlet' ? { type: x.type, template: x.appliance?.template ?? null } : x.type === 'light' ? { type: x.type, kind: x.lamp_kind ?? 'pendant' } : { type: x.type };
@@ -266,7 +302,7 @@ function addDevice(P: Project, x: Add): Device {
 
 /** The fields of `change` only some kinds of device have. */
 const FIELDS_OF_KIND: Partial<Record<keyof ChangeDevice, Device['type'][]>> = {
-  ip: ['frame', 'light', 'outlet'], power: ['light'], lamp_kind: ['light'], line: ['light'], watts_per_metre: ['light'], fed: ['light'], driver_place: ['light'], access: ['box'],
+  ip: ['frame', 'light', 'outlet'], power: ['light'], lamp_kind: ['light'], line: ['light'], niche: ['light'], watts_per_metre: ['light'], fed: ['light'], driver_place: ['light'], access: ['box'],
   slots: ['frame'], orient: ['frame'], add_modules: ['frame'], set_modules: ['frame'], remove_modules: ['frame'], order_modules: ['frame'],
 };
 
@@ -277,15 +313,22 @@ function editDevice(P: Project, d: Device, x: ChangeDevice): void {
   if (wrong.length) throw new ToolRefusal(`${TYPES[d.type].label} няма ${wrong.join(', ')}.${d.type === 'outlet' && x.power !== undefined ? ' Мощността е на Уреда: change_appliances.' : ''}`);
   // what only a ЛЕД лента has, and what it has not: it is a line, and its power comes from its length
   if (isStrip(d)) {
-    if (x.place) throw new ToolRefusal(`${d.name} е ЛЕД лента: за ново място дай line с всичките ѝ точки, а за другия край – fed.`);
+    if (x.line && isNiche(d)) throw new ToolRefusal(`${d.name} е ЛЕД лента в Ниша и няма line: за ново място дай niche. Тя не става лента в Профил: изтрий я и сложи нова, type strip.`);
+    if (x.niche && !isNiche(d)) throw new ToolRefusal(`${d.name} е ЛЕД лента в Профил и няма niche: за ново място дай line. Тя не става лента в Ниша: изтрий я и сложи нова, type niche.`);
+    if (x.place) throw new ToolRefusal(`${d.name} е ЛЕД лента: за ново място дай ${isNiche(d) ? 'niche' : 'line с всичките ѝ точки'}, а за другия край – fed.`);
     if (x.lamp_kind) throw new ToolRefusal(`${d.name} е ЛЕД лента и не става Пендел или Луна: изтрий я и сложи нова Лампа.`);
     if (x.power !== undefined) throw new ToolRefusal(`Мощността на ЛЕД лента ${d.name} се изчислява от дължината: дай watts_per_metre.`);
   } else {
-    const own = given.filter((k) => ['line', 'watts_per_metre', 'fed', 'driver_place'].includes(k));
+    const own = given.filter((k) => ['line', 'niche', 'watts_per_metre', 'fed', 'driver_place'].includes(k));
     if (own.length) throw new ToolRefusal(`${d.name} не е ЛЕД лента и няма ${own.join(', ')}.`);
   }
   checkName(P, x.name, d);
-  if (x.line && isStrip(d)) d.line = tidyLine(stripLineOf(P, x.line));
+  if (x.line && isStrip(d) && !isNiche(d)) d.line = tidyLine(stripLineOf(P, x.line));
+  if (x.niche && isNiche(d)) {
+    const { ceiling, edge, from, to, gap } = x.niche;
+    if ([ceiling, edge, from, to].some((v) => v !== undefined)) { const at = nichePlace(P, x.niche, d); Object.assign(d, nicheOn(at.c, at.edge, at.from, at.to)); }
+    changeDevice(d, { gap });
+  }
   if (x.place && x.height !== undefined) throw new ToolRefusal('Дай или place (височината е в него), или height.');
   if (x.place) {
     checkPlace(d.type, x.place);

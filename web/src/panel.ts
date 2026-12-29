@@ -5,11 +5,12 @@ import { changeDevice, moveDevice, setLampKind } from '@electro/shared/devices.t
 import { addModule, deviceLabel, freeSlots, moduleLabel, moveModule, needsCable, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
-import { cableById, devById, devPos, deviceCables, isStrip, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
+import { cableById, devById, devPos, deviceCables, isNiche, isStrip, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
 import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from '@electro/shared/cavityChecks.ts';
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from '@electro/shared/cavity.ts';
+import { NICHE_GAP_MAX, NICHE_GAP_MIN, nicheCeiling } from '@electro/shared/niche.ts';
 import { flipStrip, STRIP_MOUNTS, stripMount } from '@electro/shared/strips.ts';
 import { stripExplained } from '@electro/shared/explained.ts';
 import { isStructureKind, structureEditableIn } from '@electro/shared/structure.ts';
@@ -154,7 +155,7 @@ function renderProps(): void {
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : `<span class="${needsCable(d) ? 'pill warn' : 'muted'}">няма</span>`}</div>
       <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
-      <p class="small muted">${isStrip(d) ? 'В Плана краищата и чупките на лентата се местят с дръжките, а цялата лента – с влачене по линията. Кабелът следва захранения край.' : 'Маркиран елемент се мести с влачене. Закачените кабели го следват.'}</p>`;
+      <p class="small muted">${isNiche(d) ? 'Лентата е скрита в процепа до стената и следва Окачения таван. В Плана краищата ѝ се местят с дръжките по края на тавана, а цялата лента – с влачене по линията. Кабелът следва захранения край.' : isStrip(d) ? 'В Плана краищата и чупките на лентата се местят с дръжките, а цялата лента – с влачене по линията. Кабелът следва захранения край.' : 'Маркиран елемент се мести с влачене. Закачените кабели го следват.'}</p>`;
     $('pName').onchange = (e) => { pushHistory(); changeDevice(d, { name: val(e) }); commit(); };
     if (w) {
       $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); changeDevice(d, { z: clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)) }); commit(); };
@@ -164,6 +165,7 @@ function renderProps(): void {
     if (d.type === 'light') {
       if (isStrip(d)) {
         $('pFed').onclick = () => { if (!placeEditable('device', 'fed')) return; pushHistory(); flipStrip(d); commit(); };
+        if (isNiche(d)) $('pGap').onchange = (e) => { if (!placeEditable('device', 'gap')) return; const v = numIn(val(e)); if (!(v > 0)) { renderSide(); return; } pushHistory(); changeDevice(d, { gap: v / 100 }); commit(); };
         $('pPerM').onchange = (e) => { pushHistory(); changeDevice(d, { wattsPerMetre: Math.max(0, numIn(val(e)) || 0) }); commit(); };
         $('pDriver').onchange = (e) => { pushHistory(); changeDevice(d, { driverPlace: val(e) }); commit(); };
       } else {
@@ -437,11 +439,15 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
   }
 }
 
-/** What a ЛЕД лента has of its own: its length, мощност and Драйвер with their Обяснения, its W/m, how its Профил is mounted and where the Драйвер is. */
+/** What a ЛЕД лента has of its own: its length, мощност and Драйвер with their Обяснения, its W/m, how its Профил is mounted or its Ниша is, and where the Драйвер is. */
 function stripRows(s: Strip): string {
   const x = stripExplained(app.S, s);
+  const held = isNiche(s)
+    ? `<label>Ниша</label><div>${esc(nicheCeiling(app.S, s)?.name ?? '')}, край ${s.edge + 1}</div>
+      <label for="pGap">Процеп</label><div><input type="number" id="pGap" step="1" min="${cm(NICHE_GAP_MIN)}" max="${cm(NICHE_GAP_MAX)}" value="${cm(s.gap)}" ${placeOff('device', 'gap')}> см до стената</div>`
+    : `<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)]}</div>`;
   return `${explainedRow('striplen:' + s.id, x.length)}<label for="pPerM">На метър</label><div><input type="number" id="pPerM" step="0.1" min="0" value="${s.wattsPerMetre}"> W/m</div>
-      ${explainedRow('strippow:' + s.id, x.power)}<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)]}</div>
+      ${explainedRow('strippow:' + s.id, x.power)}${held}
       ${explainedRow('stripdrv:' + s.id, x.driver)}<label for="pDriver">Място на драйвера</label><input type="text" id="pDriver" value="${esc(s.driverPlace)}" placeholder="например в шкафа под тавана">`;
 }
 /** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */
