@@ -18,7 +18,7 @@ import { onDrawing } from './phone.ts';
 import { pruneGoneWalls } from '@electro/shared/detached.ts';
 import { newCeiling, newLining, newZone, type LiningAt, type ZoneAt } from '@electro/shared/cavity.ts';
 import { BEAM_DEPTH, BEAM_W, COLUMN_SIZE, dropOnWall, markBeam, markColumn, newHole, removeStructure, setWallMaterial, STRUCTURE_KINDS, MODES, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
-import { lookOf } from '@electro/shared/visualization.ts';
+import { lampChoiceOf, lookOf } from '@electro/shared/visualization.ts';
 import { renderSide } from './panel.ts';
 import { toolDevice } from './snap.ts';
 import { groupLabel, groupById, keyAt, linkMember, pruneGroups, removeGroup, sameKey, type KeyRef, type LinkResult } from '@electro/shared/lighting.ts';
@@ -88,10 +88,10 @@ export function commit(): void {
 }
 /** Saves a change the app made itself, with nothing else to redraw: an Прието отклонение whose Проверка now passes. */
 export function saveChange(): void { onCommit(); }
-/** What is kept for the device. „Визуализация“ is not opened by itself: only its начин на показване is kept, and the view before it. */
-export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ mode: app.mode, viewMode: app.viewMode === 'viz' ? app.viewBack : app.viewMode, vizLook: app.viz.look, split: app.split, sheetMode: app.sheetMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, hideOthers: app.hideOthers, show: /^[cg]:/.test(app.show) ? 'all' : app.show, planColor: app.planColor })); } catch { /* ignore */ } }
+/** What is kept for the device. „Визуализация“ is not opened by itself: only its начин на показване and how many лампи light in it are kept, and the view before it. */
+export function savePref(): void { try { localStorage.setItem(LS_PREF, JSON.stringify({ mode: app.mode, viewMode: app.viewMode === 'viz' ? app.viewBack : app.viewMode, vizLook: app.viz.look, vizLamps: app.vizLamps, split: app.split, sheetMode: app.sheetMode, xray: app.xray, showLabels: app.showLabels, showAllWarnings: app.showAllWarnings, showBelts: app.showBelts, showBathZones: app.showBathZones, hideOthers: app.hideOthers, show: /^[cg]:/.test(app.show) ? 'all' : app.show, planColor: app.planColor })); } catch { /* ignore */ } }
 export function loadPref(): void {
-  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.viz.look = lookOf(p.vizLook); app.split = !!p.split; app.sheetMode = p.sheetMode || app.sheetMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.hideOthers = !!p.hideOthers; if (['lighting', 'socket', 'special'].includes(p.show)) app.show = p.show; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'section'; } } catch { /* ignore */ }
+  try { const p = JSON.parse(localStorage.getItem(LS_PREF) || 'null'); if (p) { app.viewMode = p.viewMode || app.viewMode; app.viz.look = lookOf(p.vizLook); app.vizLamps = lampChoiceOf(p.vizLamps); app.split = !!p.split; app.sheetMode = p.sheetMode || app.sheetMode; if (MODES.includes(p.mode)) app.mode = p.mode; app.xray = !!p.xray; app.showLabels = p.showLabels !== false; app.showAllWarnings = !!p.showAllWarnings; app.showBelts = !!p.showBelts; app.showBathZones = !!p.showBathZones; app.hideOthers = !!p.hideOthers; if (['lighting', 'socket', 'special'].includes(p.show)) app.show = p.show; app.planColor = p.planColor === 'circuit' ? 'circuit' : 'section'; } } catch { /* ignore */ }
 }
 
 export function addWalls(pts: XY[]): void {
