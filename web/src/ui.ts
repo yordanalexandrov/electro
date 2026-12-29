@@ -26,8 +26,8 @@ import { groupKeys, groupLabel } from '@electro/shared/lighting.ts';
 import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
-import { drawnRooms, LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { closeFrame, drawViz, fitViz, insideViz, leaveViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showRender, showViz, standInRoom, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
+import { drawnRooms, LAMP_COUNTS, lampChoiceOf, lampLimit, LOOKS, lookOf } from '@electro/shared/visualization.ts';
+import { closeFrame, drawViz, fitViz, insideViz, leaveViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLamps, setVizLook, setVizTime, showRender, showViz, standInRoom, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -177,6 +177,11 @@ function nextLevel(): void {
   const i = LEVELS.findIndex((l) => l.id === app.cableLevel), next = LEVELS[(i + 1) % LEVELS.length]!;
   app.cableLevel = next.id; updateUI(); render(); toast('Ниво: ' + next.label.toLowerCase());
 }
+/** How many лампи light at once: left to the device, a number, or with no limit. */
+function lampChoiceHtml(): string {
+  const option = (value: string | number, label: string) => `<option value="${value}"${app.vizLamps === value ? ' selected' : ''}>${label}</option>`;
+  return `<label class="opt" title="Колко от светналите лампи осветяват около себе си; останалите се виждат само като крушка. Повече лампи забавят изгледа, а светлината на най-далечните може да минава през стените.">Осветяват най-много <select id="vizLamps">${option('auto', `Автоматично (${lampLimit('auto', app.phone)})`)}${LAMP_COUNTS.map((n) => option(n, `${n} лампи`)).join('')}${option('all', 'Без ограничение')}</select></label>`;
+}
 /** „Визуализация“ has no tools: only its начин на показване to choose, „Ден | Вечер“, the групи all at once and, in „Отвътре“, the Стаи to go to. */
 function renderLooks(): void {
   const h = $('hud'), rooms = vizRooms(), scrolled = h.querySelector('.rooms')?.scrollLeft ?? 0;
@@ -185,12 +190,15 @@ function renderLooks(): void {
     + (isEmptyProject(app.S) ? '<div class="opt">Проектът е празен. Стените се чертаят в Плана или в 3D.</div>'
       // „Нощна схема“ has no day, and „Включи всички“ and „Изгаси всички“ are over its list
       : (app.viz.look === 'scheme' ? '' : `<div class="seg" role="group" aria-label="Ден или вечер">${seg('time', 'day', 'Ден', app.viz.time === 'day')}${seg('time', 'evening', 'Вечер', app.viz.time === 'evening')}</div>
-        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button>`) + `<div class="opt" id="vizNote" role="status">${vizNote()}</div>`)
+        <button id="vizAllOn">Включи всички</button><button id="vizAllOff">Изгаси всички</button>`) + `<div class="opt" id="vizNote" role="status">${vizNote()}</div>${lampChoiceHtml()}`)
     + (rooms.length ? `<div class="rooms" role="group" aria-label="Стаи">${rooms.map((r) => seg('stand', esc(r.id), esc(r.name), r.here)).join('')}</div>` : '')
     + (app.viz.look === 'inside' && !rooms.length && !isEmptyProject(app.S) ? '<div class="opt">Няма начертани Стаи, затова жилището се вижда отвън.</div>' : '');
   const row = h.querySelector('.rooms'); if (row) row.scrollLeft = scrolled;
   h.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((b) => b.onclick = () => setVizTime(b.dataset.time === 'day' ? 'day' : 'evening'));
   if (!isEmptyProject(app.S) && app.viz.look !== 'scheme') { $('vizAllOn').onclick = () => pressAllViz(true); $('vizAllOff').onclick = () => pressAllViz(false); }
+  const lamps = h.querySelector<HTMLSelectElement>('#vizLamps');
+  // the menu is made anew without the focus: the arrows turn the scene again
+  if (lamps) lamps.onchange = () => setVizLamps(lampChoiceOf(lamps.value));
   h.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((b) => b.onclick = () => setVizLook(lookOf(b.dataset.look)));
   h.querySelectorAll<HTMLButtonElement>('[data-stand]').forEach((b) => b.onclick = () => standInRoom(b.dataset.stand!));
 }

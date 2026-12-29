@@ -1,6 +1,6 @@
 // „Визуализация“ on the page (spec #161). Its scene is a package of its own (viz/) with a newer three.js, loaded when
 // the view is first opened; here it is given the description of the Project to draw.
-import { describeLight, describeScene, LAMP_LIMIT, opening, withLook, type Look, type VizLight, type VizRoom, type VizState } from '@electro/shared/visualization.ts';
+import { describeLight, describeScene, lampLimit, opening, withLook, type LampChoice, type Look, type VizLight, type VizRoom, type VizState } from '@electro/shared/visualization.ts';
 import { lampsNote, pressed, pressedAll, standing, frameFace, type Aimed, type FaceKey, type FaceModule, type FrameFace, type Pressed, type VizRow } from '@electro/shared/vizPresses.ts';
 import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { RenderProgress, Viz } from '@electro/viz';
@@ -49,7 +49,7 @@ export function drawViz(): void {
   viz.setPhone(app.phone);
   if (isEmptyProject(app.S)) stopRender();
   if (unfitted) app.viz.eye = opening(app.S, app.viz.look);
-  app.viz.limit = app.phone ? LAMP_LIMIT.phone : LAMP_LIMIT.computer;
+  app.viz.limit = Math.min(lampLimit(app.vizLamps, app.phone), viz.canLight);
   const { light: next, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
   light = next; rooms = still.rooms; room = still.eye?.room ?? null; inside = !!still.eye;
   // before the scene is drawn: the canvas is smaller beside the list
@@ -167,6 +167,8 @@ export function standInRoom(id: string): void { standIn({ room: id }); viz?.face
 export const vizRooms = (): (VizRoom & { here: boolean })[] => rooms.map((r) => ({ ...r, here: r.id === room }));
 /** Another начин на показване; the групи and „Ден | Вечер“ stay. */
 export function setVizLook(look: Look): void { app.viz = withLook(app.S, app.viz, look); savePref(); drawViz(); updateUI(); }
+/** Another number of лампи to light at once; those a press left dark light too, when there is place for them. „Рендер“ lights them all anyway: it goes on, and the live view changes after it. */
+export function setVizLamps(choice: LampChoice): void { app.vizLamps = choice; app.viz = { ...app.viz, bulbs: [] }; savePref(); if (!render) drawViz(); updateUI(); }
 export function setVizTime(time: VizState['time']): void { app.viz = { ...app.viz, time }; drawViz(); updateUI(); }
 /** What shines now, and that it is only roughly so; in „Рендер“ whatever shines lights too. */
 export const vizNote = (): string => `${light ? lampsNote(render?.samples ? light.lamps.map((l) => ({ ...l, lights: l.lit })) : light.lamps) + '. ' : ''}Светлината е ориентировъчна.`;
@@ -181,7 +183,7 @@ export function zoomViz(f: number): void { viz?.zoom(f); }
 /** „Рендер“ on, or off, back to the live view. */
 export async function toggleRender(): Promise<void> {
   if (!viz) return;
-  if (render) { stopRender(); return; }
+  if (render) { stopRender(); drawViz(); return; }
   render = { samples: 0, of: 1, seconds: 0 }; showRender();
   try { await viz.render(); } catch { render = null; showRender(); toast('Рендерът не се зареди: няма връзка със сървъра'); }
 }
@@ -190,7 +192,9 @@ function rendered(progress: RenderProgress | null): void {
   // over already, when it was stopped meanwhile
   if (!render) return;
   render = progress; showRender();
-  if (!progress) toast('Рендерът не е наличен на това устройство. Изгледът на живо остава.', undefined, 5000);
+  if (progress) return;
+  drawViz();
+  toast('Рендерът не е наличен на това устройство. Изгледът на живо остава.', undefined, 5000);
 }
 /** Keeps the screen on while „Рендер“ goes on, where the browser can: only over https. It is let go when the page is hidden. */
 let awake: Promise<WakeLockSentinel | null> | null = null;
