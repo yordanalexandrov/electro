@@ -3,6 +3,7 @@
 import type { Device, Door, Frame, Lining, Project, Room, RoomKind, Wall } from './index.ts';
 import { BOARD, liningAt } from './cavity.ts';
 import { boxInCavity } from './cavityChecks.ts';
+import { chain } from './chain.ts';
 import { CEIL_EPS, WALL_T } from './constants.ts';
 import { modulePlaces, overPlaces } from './frames.ts';
 import { furnitureParts } from './furnitureShapes.ts';
@@ -82,7 +83,7 @@ export interface Floor { pts: [number, number][]; z: number; finish: Finish }
  */
 export interface VizCeiling { pts: [number, number][]; z: number; top: number; finish: Finish; stopsSun: boolean }
 type Point = { x: number; y: number; z: number };
-/** A дъга of „Нощна схема“: from a Клавиш to the bulb of a лампа it switches, in the colour of their група. */
+/** A дъга of „Нощна схема“: between two neighbours in the line through a група, Клавиш or bulb, in its colour. */
 export interface Arc { from: Point; to: Point; colour: string; /** the група is on */ on: boolean }
 /**
  * Where it is looked from, inside, at the height of the eyes, and the point in the plan to face on coming in: null when
@@ -203,14 +204,14 @@ export function describeLight(P: Project, state: VizState): VizLight {
   for (const l of (free.length ? free : lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
   return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? groupRows(P, on) : [] };
 }
-/** From every Клавиш to every лампа of its група. */
+/** One line through every група: from Клавиш to лампа to лампа, and to the other Клавиш when it has one. */
 function arcs(P: Project, lamps: readonly Lamp[], on: ReadonlySet<string>): Arc[] {
-  const bulbs = new Map(lamps.map((l) => [l.id, l]));
-  return P.devices.flatMap((d) => (d.type === 'frame' && !inCavity(P, d) ? frameKeys(P, d) : [])).flatMap((k) => {
-    const g = groupById(P, keyAt(P, { frameId: k.device, module: k.module, key: k.key })?.key.group);
-    if (!g) return [];
-    const from = { x: k.x, y: k.y, z: (k.z0 + k.z1) / 2 };
-    return groupMembers(P, g.id).flatMap((m): Arc[] => { const l = bulbs.get(m.id); return l ? [{ from, to: { x: l.x, y: l.y, z: l.z }, colour: groupColour(g), on: on.has(g.id) }] : []; });
+  const bulbs = new Map(lamps.map((l) => [l.id, l])), keys = P.devices.flatMap((d) => (d.type === 'frame' && !inCavity(P, d) ? frameKeys(P, d) : []));
+  return P.groups.flatMap((g) => {
+    const own = keys.filter((k) => keyAt(P, { frameId: k.device, module: k.module, key: k.key })?.key.group === g.id).map((k): Point => ({ x: k.x, y: k.y, z: (k.z0 + k.z1) / 2 }));
+    const lit = groupMembers(P, g.id).flatMap((m): Point[] => { const l = bulbs.get(m.id); return l ? [{ x: l.x, y: l.y, z: l.z }] : []; });
+    const line = chain(own, lit);
+    return line.slice(1).map((to, i): Arc => ({ from: line[i]!, to, colour: groupColour(g), on: on.has(g.id) }));
   });
 }
 /** What the floor of a Стая is of, by its Вид; without one it counts as жилищна. */

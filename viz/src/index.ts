@@ -234,14 +234,13 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.press = { lamp: l.id } satisfies Press;
     return m;
   }
-  /** A дъга over what is between its ends, with a dot on the Клавиш it comes from. */
+  /** A дъга over what is between its ends, with a dot on each: on a Клавиш it is seen, in a bulb it is not. */
   function arcMeshes(a: Arc): THREE.Mesh[] {
     const from = new THREE.Vector3(a.from.x, a.from.z, a.from.y), to = new THREE.Vector3(a.to.x, a.to.z, a.to.y), m = ofColour(a.colour)[a.on ? 'arc' : 'arcOff'];
     // the curve goes half as high as its middle point
     const mid = from.clone().lerp(to, 0.5).setY(2 * (Math.max(from.y, to.y) + ARC.rise) - (from.y + to.y) / 2);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(from, mid, to), 40, ARC.r, 8), m), dot = new THREE.Mesh(ball, m);
-    dot.position.copy(from); dot.scale.setScalar(3 * ARC.r);
-    return [tube, dot];
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(from, mid, to), 40, ARC.r, 8), m), dots = [from, to].map((p) => { const dot = new THREE.Mesh(ball, m); dot.position.copy(p); dot.scale.setScalar(3 * ARC.r); return dot; });
+    return [tube, ...dots];
   }
   function drawArcs(next: readonly Arc[]): void {
     const key = JSON.stringify(next); if (key === arcsDrawn) return;

@@ -410,17 +410,17 @@ describe('Визуализация: „Нощна схема“', () => {
     const P = lit(); P.groups[0]!.color = '#3cb44b';
     const s = night(P), masa = groupColour(P.groups[1]!);
     expect(s.light.lamps.map((l) => l.colour)).toEqual(['#3cb44b', '#3cb44b', masa, groupColour(P.groups[3]!), null]);
-    expect(s.light.arcs.map((a) => a.colour)).toEqual(['#3cb44b', '#3cb44b', masa, '#3cb44b', '#3cb44b']);
+    expect(s.light.arcs.map((a) => a.colour)).toEqual(['#3cb44b', '#3cb44b', '#3cb44b', masa]);
     // elsewhere the light is the ordinary warm one
     expect(scene(P).light.lamps.every((l) => l.colour === null)).toBe(true);
   });
 
-  it('has a дъга from every Клавиш of a група to every лампа of it, from both places of a девиаторна', () => {
-    const P = lit(), s = night(P), near = (p: { x: number; y: number }) => Math.round(p.x * 10) / 10;
+  it('links each група in one line: from a Клавиш through its лампи to the other Клавиш of a девиаторна', () => {
+    const P = lit(), s = night(P), near = (p: { x: number; z: number }) => [Math.round(p.x * 10) / 10, Math.round(p.z * 100) / 100];
     // К1 is at 0,8 m along the wall with „Хол“ and „Маса“, К2 at 1,6 m with „Хол“; the лампи are at 0,5, 1,5 and 2,5 m
-    expect(s.light.arcs.map((a) => [near(a.from), near(a.to)])).toEqual([[0.8, 0.5], [0.8, 1.5], [0.8, 2.5], [1.6, 0.5], [1.6, 1.5]]);
-    for (const a of s.light.arcs) { expect(a.from.z).toBeCloseTo(1); expect(a.to.z).toBeCloseTo(2.22); }
-    expect(night(P, { off: ['hol'] }).light.arcs.map((a) => a.on)).toEqual([false, false, true, false, false]);
+    const k1 = [0.8, 1], k2 = [1.6, 1], l1 = [0.5, 2.22], l2 = [1.5, 2.22], l3 = [2.5, 2.22];
+    expect(s.light.arcs.map((a) => [near(a.from), near(a.to)])).toEqual([[k1, l1], [l1, l2], [l2, k2], [k1, l3]]);
+    expect(night(P, { off: ['hol'] }).light.arcs.map((a) => a.on)).toEqual([false, false, false, true]);
     expect(scene(P).light.arcs).toEqual([]);
   });
 
