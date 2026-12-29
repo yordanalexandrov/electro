@@ -71,6 +71,13 @@ export function devPos(P: Project, d: Device): XYZ {
   const x = d.x || 0, y = d.y || 0, top = ceilingHeightAt(P, x, y);
   return { x, y, z: d.z == null ? top : Math.min(d.z, top) };
 }
+/** Where a device is fixed in 3D: on the face of its wall or on the ceiling over it (`devPos`), and the way out of that surface. */
+export function devMount(P: Project, d: Device): { pos: XYZ; out: XYZ; wall: boolean } {
+  const p = devPos(P, d), w = wallById(P, d.wallId);
+  if (!w) return { pos: p, out: { x: 0, y: 0, z: -1 }, wall: false };
+  const n = wallN(w), s = d.side || 1;
+  return { pos: { ...wallOff(w, d.t!, d.side, 0), z: p.z }, out: { x: n.x * s, y: n.y * s, z: 0 }, wall: true };
+}
 export function ptPos(P: Project, p: CablePoint): XYZ {
   if (p.kind === 'device') { const d = devById(P, p.deviceId); return d ? devPos(P, d) : { x: 0, y: 0, z: 0 }; }
   if (p.kind === 'wall') { const w = wallById(P, p.wallId); if (w) { const q = wallPt(w, p.t); return { x: q.x, y: q.y, z: Math.min(p.z, ceilH(P)) }; } return { x: 0, y: 0, z: 0 }; }
@@ -197,6 +204,22 @@ export function ceilingAt(P: Project, x: number, y: number): Ceiling | undefined
 /** The ceiling over (x, y) (§8 т. 5): the gypsum board of an Окачен таван there, else the slab of the Project. */
 export function ceilingHeightAt(P: Project, x: number, y: number): number {
   return ceilingAt(P, x, y)?.h ?? ceilH(P);
+}
+/**
+ * Where a ray meets the ceiling a device would be on (`devPos`): the nearest of the Окачени тавани and the slab
+ * where there is none, or the height `z` of the device when it has its own. Through the step between two
+ * ceilings it meets neither, and is taken as on the slab. Null when it does not get that high or low.
+ */
+export function ceilingOnRay(P: Project, from: XYZ, dir: XYZ, z: number | null = null): XY | null {
+  const at = (h: number) => {
+    const k = ((z == null ? h : Math.min(z, h)) - from.z) / dir.z;
+    return k > 0 && Number.isFinite(k) ? { k, x: from.x + dir.x * k, y: from.y + dir.y * k } : null;
+  };
+  const slab = at(ceilH(P));
+  let best = slab && !ceilingAt(P, slab.x, slab.y) ? slab : null;
+  for (const c of P.ceilings) { const q = at(c.h); if (q && ceilingAt(P, q.x, q.y) === c && (!best || q.k < best.k)) best = q; }
+  const hit = best ?? slab;
+  return hit && { x: hit.x, y: hit.y };
 }
 /** The Стая a plan point is in (Стаята на устройството, §5); the last one drawn when they overlap. */
 export function roomAt(P: Project, x: number, y: number): Room | undefined {

@@ -5,7 +5,7 @@ import type { CablePoint, CableSegment, Device } from '@electro/shared';
 import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
 import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
+  bounds, cableById, ceilingHeightAt, ceilingOnRay, devById, devMount, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
@@ -133,12 +133,9 @@ function addEdges3(g: THREE.Group, m: THREE.Mesh, mat: THREE.Material, solids: r
   const geo = new THREE.BufferGeometry().setFromPoints(pts); T3.disp.push(geo); g.add(new THREE.LineSegments(geo, mat));
 }
 function clearGroup(g: THREE.Group): void { g.children.slice().forEach((o) => g.remove(o)); }
-function devFrame3(d: Device) {
-  const S = app.S; const p = devPos(S, d);
-  if (d.wallId) { const w = wallById(S, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0); const n = wallN(w), s = d.side || 1; return { pos: V3(o.x, p.z, o.y), n: V3(n.x * s, 0, n.y * s), wall: true }; } }
-  return { pos: V3(p.x, ceilH(S), p.y), n: V3(0, -1, 0), wall: false };
-}
 const toV3 = (q: XYZ): THREE.Vector3 => V3(q.x, q.z, q.y);
+const fromV3 = (v: THREE.Vector3): XYZ => ({ x: v.x, y: v.z, z: v.y });
+function devFrame3(d: Device) { const { pos, out, wall } = devMount(app.S, d); return { pos: toV3(pos), n: toV3(out), wall }; }
 const pt3 = (p: CablePoint): THREE.Vector3 => toV3(cablePt(app.S, p));
 const path3 = (pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] => cablePath(app.S, pts, segs).map(toV3);
 function seg3(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): void {
@@ -305,7 +302,7 @@ export function rebuild3D(): void {
     if (dots.has(d.id)) { const o = new THREE.Mesh(T3.G.sph, dotMat); o.scale.setScalar(0.045); o.position.set(d.type === 'panel' ? -0.2 : -0.09, d.type === 'panel' ? 0.26 : 0.09, 0.08); g.add(o); }
     const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
     T3.gDev.add(g);
-    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(ceilH(S) - (d.type === 'light' ? 0.32 : 0.08)), isSel);
+    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().addScaledVector(f.n, d.type === 'light' ? 0.32 : 0.08), isSel);
   }
   // cables
   for (const c of S.cables) {
@@ -431,6 +428,8 @@ function hits3(groups: THREE.Object3D[]) { return T3.ray.intersectObjects(groups
 function planeHit(y: number): THREE.Vector3 | null { const v = new THREE.Vector3(); const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y); return T3.ray.ray.intersectPlane(pl, v) ? v : null; }
 function floorPt() { const v = planeHit(0); return v ? { x: v.x, y: v.z } : null; }
 function ceilPt() { const v = planeHit(ceilH(app.S)); return v ? { x: v.x, y: v.z, dist: v.distanceTo(T3.ray.ray.origin) } : null; }
+/** The point under the pointer on the ceiling a device is on: an Окачен таван or the slab, or its own height `z`. */
+function deviceCeilPt(z: number | null = null) { const { origin, direction } = T3.ray.ray; return ceilingOnRay(app.S, fromV3(origin), fromV3(direction), z); }
 function wallInfo(h: THREE.Intersection) {
   const S = app.S; const w = wallById(S, h.object.userData.id); if (!w) return null; const pr = projWall(w, h.point.x, h.point.z);
   const raw = sideRaw(w, h.point.x, h.point.z); const th = w.th || WALL_T;
@@ -446,9 +445,9 @@ function snapPlace3(kind: Device['type']) {
     const o = wallOff(wi.wall, wi.t, wi.side, 0.02);
     return { ok: true as const, wallId: wi.wall.id, t: wi.t, side: wi.side, x: wi.x, y: wi.y, z, label: 'стена ' + wi.wall.name + ' · h ' + cm(z) + ' см', pos3: V3(o.x, z, o.y) };
   }
-  const c = ceilPt(); if (!c) return { ok: false as const, label: 'Посочете тавана' };
+  const c = deviceCeilPt(); if (!c) return { ok: false as const, label: 'Посочете тавана' };
   const x = snapGrid(c.x), y = snapGrid(c.y);
-  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, ceilH(S) - 0.02, y) };
+  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, ceilingHeightAt(S, x, y) - 0.02, y) };
 }
 /**
  * The next point of a Cable under the pointer in 3D: a device, a point on the wall at the pointer's
@@ -595,7 +594,7 @@ function applyDrag3(d: Drag): void {
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
     if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) }); }
-    else { const c = ceilPt(); if (c) moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
+    else { const c = deviceCeilPt(dev.z); if (c) moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
     return;
   }
   if (d.kind === 'cablePt') {
