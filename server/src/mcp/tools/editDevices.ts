@@ -33,6 +33,7 @@ const lampKind = PointLampKindSchema.optional();
 const stripInput = {
   watts_per_metre: watts.optional().describe('мощност на метър на ЛЕД лента, W/m; мощността ѝ е дължината × тази. При нова без нея е „Мощност на ЛЕД лента“ от Настройките'),
   fed: z.enum(['start', 'end']).optional().describe('захранен край на ЛЕД лента, до който стига Кабелът: start (първата точка на line, по подразбиране) или end (последната)'),
+  driver_place: z.string().trim().max(500).optional().describe('място на Драйвера на ЛЕД лента с думи: къде е и как се стига до него, например „в шкафа под тавана“. Размерът му се избира от приложението'),
 };
 
 const powerInput = {
@@ -120,6 +121,7 @@ export const editDevices = defineTool({
   description: 'Добавя, променя и маха Табла, Разклонителни кутии, Рамки с Модули, Лампи и Изводи за кабел и Уредите, свързани с тях. '
     + 'Без посочени височина, IP и мощност важат подразбиранията на приложението. Табло и Рамка са на стена, Лампа е на тавана, кутия и Извод са на стена или на тавана; за готово осветително тяло на стена или над огледало сложи Извод с Уред led. '
     + 'ЛЕД лента е type strip: Лампа, която е линия в Профил на тавана, вграден под Окачен таван и открит без него. Води я по един таван, успоредно на стените или под 45°: през стена, Греда или стъпало между тавани е Предупреждение Л23. '
+    + 'Драйверът е част от лентата и няма място в чертежа: опиши го в driver_place. При вграден Профил без него е Предупреждение Л24; ако потребителят не е казал къде е, предложи достъпно място и му го кажи накрая. '
     + 'Луна слагай само под Окачен таван (иначе е Предупреждение Л22), обикновено няколко в Стая; Пендел – където няма Окачен таван или лампата трябва да виси, например над маса. '
     + 'LAN розетка е слаботоков Модул: не е контакт и не носи Уред, а до Рамка само с LAN не се прекарва Кабел 230 V. '
     + 'Изпълнява се в реда remove_appliances, remove, add, change, add_appliances, change_appliances и се записва всичко или нищо. '
@@ -243,7 +245,7 @@ function checkPlace(type: Device['type'], place: DevicePlace): void {
 function addStrip(P: Project, x: Extract<Add, { type: 'strip' }>): Strip {
   checkName(P, x.name);
   const s = placeStrip(P, stripLineOf(P, x.line))!;
-  changeDevice(s, { name: x.name, ip: x.ip, wattsPerMetre: x.watts_per_metre, fed: x.fed });
+  changeDevice(s, { name: x.name, ip: x.ip, wattsPerMetre: x.watts_per_metre, fed: x.fed, driverPlace: x.driver_place });
   return s;
 }
 
@@ -264,7 +266,7 @@ function addDevice(P: Project, x: Add): Device {
 
 /** The fields of `change` only some kinds of device have. */
 const FIELDS_OF_KIND: Partial<Record<keyof ChangeDevice, Device['type'][]>> = {
-  ip: ['frame', 'light', 'outlet'], power: ['light'], lamp_kind: ['light'], line: ['light'], watts_per_metre: ['light'], fed: ['light'], access: ['box'],
+  ip: ['frame', 'light', 'outlet'], power: ['light'], lamp_kind: ['light'], line: ['light'], watts_per_metre: ['light'], fed: ['light'], driver_place: ['light'], access: ['box'],
   slots: ['frame'], orient: ['frame'], add_modules: ['frame'], set_modules: ['frame'], remove_modules: ['frame'], order_modules: ['frame'],
 };
 
@@ -279,7 +281,7 @@ function editDevice(P: Project, d: Device, x: ChangeDevice): void {
     if (x.lamp_kind) throw new ToolRefusal(`${d.name} е ЛЕД лента и не става Пендел или Луна: изтрий я и сложи нова Лампа.`);
     if (x.power !== undefined) throw new ToolRefusal(`Мощността на ЛЕД лента ${d.name} се изчислява от дължината: дай watts_per_metre.`);
   } else {
-    const own = given.filter((k) => ['line', 'watts_per_metre', 'fed'].includes(k));
+    const own = given.filter((k) => ['line', 'watts_per_metre', 'fed', 'driver_place'].includes(k));
     if (own.length) throw new ToolRefusal(`${d.name} не е ЛЕД лента и няма ${own.join(', ')}.`);
   }
   checkName(P, x.name, d);
@@ -296,7 +298,7 @@ function editDevice(P: Project, d: Device, x: ChangeDevice): void {
     if (x.height > ceilH(P) + 1e-6) throw new ToolRefusal(`Височина ${x.height} m е над тавана (${ceilH(P)} m).`);
   }
   if (x.lamp_kind && d.type === 'light' && !isStrip(d)) setLampKind(P, d, x.lamp_kind);
-  changeDevice(d, { name: x.name, z: x.height, ip: x.ip, power: x.power, wattsPerMetre: x.watts_per_metre, fed: x.fed, access: x.access, orient: x.orient });
+  changeDevice(d, { name: x.name, z: x.height, ip: x.ip, power: x.power, wattsPerMetre: x.watts_per_metre, fed: x.fed, driverPlace: x.driver_place, access: x.access, orient: x.orient });
   if (d.type === 'frame') { changeFrame(d, x); pruneGroups(P); }
 }
 

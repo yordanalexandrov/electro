@@ -151,7 +151,7 @@ describe('Стаи', () => {
 
   it('takes a ЛЕД лента to be in the Стая of its захранен край, and with that край in no Стая, in the one most of it is in', () => {
     const p = flat();
-    const at = (x: number, fed: 'start' | 'end') => deviceRoom(p, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[x, 1], [4.5, 1]], wattsPerMetre: 10, fed, ip: 'IP20', group: null } satisfies Strip as Strip)?.id;
+    const at = (x: number, fed: 'start' | 'end') => deviceRoom(p, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[x, 1], [4.5, 1]], wattsPerMetre: 10, fed, driverPlace: '', ip: 'IP20', group: null } satisfies Strip as Strip)?.id;
     expect([at(1.5, 'start'), at(1.5, 'end'), at(-0.05, 'start')]).toEqual(['r1', 'r2', 'r2']);
   });
   it('finds the Стая a point is in', () => {

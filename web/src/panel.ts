@@ -165,6 +165,7 @@ function renderProps(): void {
       if (isStrip(d)) {
         $('pFed').onclick = () => { if (!placeEditable('device', 'fed')) return; pushHistory(); flipStrip(d); commit(); };
         $('pPerM').onchange = (e) => { pushHistory(); changeDevice(d, { wattsPerMetre: Math.max(0, numIn(val(e)) || 0) }); commit(); };
+        $('pDriver').onchange = (e) => { pushHistory(); changeDevice(d, { driverPlace: val(e) }); commit(); };
       } else {
         $('pLamp').onchange = (e) => { pushHistory(); setLampKind(S, d, PointLampKindSchema.parse(val(e))); commit(); };
         $('pPow').onchange = (e) => { pushHistory(); changeDevice(d, { power: Math.max(0, numIn(val(e)) || 0) }); commit(); };
@@ -436,11 +437,12 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
   }
 }
 
-/** What a ЛЕД лента has of its own: its length and мощност with their Обяснения, its W/m, and how its Профил is mounted. */
+/** What a ЛЕД лента has of its own: its length, мощност and Драйвер with their Обяснения, its W/m, how its Профил is mounted and where the Драйвер is. */
 function stripRows(s: Strip): string {
   const x = stripExplained(app.S, s);
   return `${explainedRow('striplen:' + s.id, x.length)}<label for="pPerM">На метър</label><div><input type="number" id="pPerM" step="0.1" min="0" value="${s.wattsPerMetre}"> W/m</div>
-      ${explainedRow('strippow:' + s.id, x.power)}<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)]}</div>`;
+      ${explainedRow('strippow:' + s.id, x.power)}<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)]}</div>
+      ${explainedRow('stripdrv:' + s.id, x.driver)}<label for="pDriver">Място на драйвера</label><input type="text" id="pDriver" value="${esc(s.driverPlace)}" placeholder="например в шкафа под тавана">`;
 }
 /** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */
 function ipSelect(ip: string): string {

@@ -78,7 +78,7 @@ export function placeStrip(P: Project, line: readonly (readonly [number, number]
   const bath = lineRooms(P, pts).some((r) => r.kind === 'bathroom');
   const s: Strip = {
     id: freshId(P, 'deviceId', 'd'), type: 'light', kind: 'profile', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
-    line: pts, wattsPerMetre: lampPower(P, 'profile'), fed: 'start', ip: lampIp(bath ? 'bathroom' : null), group: null,
+    line: pts, wattsPerMetre: lampPower(P, 'profile'), fed: 'start', driverPlace: '', ip: lampIp(bath ? 'bathroom' : null), group: null,
   };
   P.devices.push(s);
   return s;
@@ -123,6 +123,8 @@ export interface DeviceChange {
   wattsPerMetre?: number;
   /** of a ЛЕД лента: which край is the захранен one */
   fed?: Strip['fed'];
+  /** of a ЛЕД лента: „Място на драйвера“, in words */
+  driverPlace?: string;
   /** of a кутия: with a ревизионен отвор */
   access?: boolean;
   /** of a Рамка */
@@ -138,6 +140,7 @@ export function changeDevice(d: Device, x: DeviceChange): void {
   if (x.power !== undefined && d.type === 'light' && !isStrip(d)) d.power = x.power;
   if (x.wattsPerMetre !== undefined && isStrip(d)) d.wattsPerMetre = x.wattsPerMetre;
   if (x.fed !== undefined && isStrip(d)) d.fed = x.fed;
+  if (x.driverPlace !== undefined && isStrip(d)) d.driverPlace = x.driverPlace.trim();
   if (x.access !== undefined && d.type === 'box') d.access = x.access;
   if (x.orient !== undefined && d.type === 'frame') d.orient = x.orient;
 }
