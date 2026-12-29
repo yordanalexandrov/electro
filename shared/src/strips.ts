@@ -82,7 +82,7 @@ export function stripDriver(P: Project, s: Strip): Derived<Driver> {
       calc: `P × ${num(1 + DRIVER_RESERVE, 1)} = ${watts(p.value)} × ${num(1 + DRIVER_RESERVE, 1)} = ${watts(need)}${count > 1 ? ` > ${DRIVER_MAX} W → ${count} × ${watts(share)}` : ''} → ${driverText(value)}`,
       inputs: [
         { name: 'P', value: watts(p.value), source: { kind: 'calc', label: p.derivation.what } },
-        { name: 'Запас', value: `${num(DRIVER_RESERVE * 100, 0)} %`, source: { kind: 'standard', label: 'Правило на приложението: Драйверът да не работи на предела си' } },
+        { name: 'Запас', value: `${num(DRIVER_RESERVE * 100, 0)} %`, source: { kind: 'rule', label: 'Драйверът да не работи на предела си' } },
         { name: 'Размери', value: sizes, source: { kind: 'standard', label: 'Обичайни размери на Драйвер 24 V в каталозите' } },
       ],
       guide: 'osvetlenie#драйвер',

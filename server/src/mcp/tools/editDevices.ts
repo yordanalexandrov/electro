@@ -261,7 +261,7 @@ function addStrip(P: Project, x: Extract<Add, { type: 'strip' }>): Strip {
   return s;
 }
 
-type NichePlace = { ceiling?: string; edge?: number; from?: number; to?: number };
+type NichePlace = { ceiling?: string; edge?: number; from?: number; to?: number; gap?: number };
 /** The part of a край of an Окачен таван a Ниша is to be along; refuses one there is not or that has no wall. `s` is the лента that moves: what is not given stays as it is. */
 function nichePlace(P: Project, x: NichePlace, s?: NicheStrip) {
   const own = s && nicheCeiling(P, s);
@@ -273,7 +273,7 @@ function nichePlace(P: Project, x: NichePlace, s?: NicheStrip) {
   const from = x.from ?? (stays ? stays.from * L : 0), to = x.to ?? (stays ? stays.to * L : L);
   if (Math.max(from, to) > L + 0.005) throw new ToolRefusal(`Край ${edge + 1} на ${c.name} е дълъг ${metres(L)} m, а ${from > to ? 'from' : 'to'} е ${metres(Math.max(from, to))}.`);
   if (from >= to) throw new ToolRefusal('from трябва да е преди to; за захранване от другия край дай fed: end.');
-  const problem = nicheProblem(P, c, edge, from, Math.min(to, L));
+  const problem = nicheProblem(P, c, edge, from, Math.min(to, L), x.gap ?? s?.gap);
   if (problem) throw new ToolRefusal(problem);
   return { c, edge, from, to: Math.min(to, L) };
 }

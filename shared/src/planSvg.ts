@@ -8,7 +8,7 @@ import { devRP, fedPoint, isCeil, isNiche, isStrip, polyCentroid, ptPos, ptRP, r
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
-import { edgePart, nicheSlot } from './niche.ts';
+import { alongEdge, edgePart, nicheLength, nicheSlot } from './niche.ts';
 import { planPath } from './planPath.ts';
 import { attrs, badge as badgeSvg, el, lanMark, num, text, unresolvedDot, type TextStyle } from './svg.ts';
 import { lineLength, lineText, stripMiddle, stripMount } from './strips.ts';
@@ -274,7 +274,8 @@ export function renderPlan(sc: PlanScene): string {
       const a = dr.pts[0]!, c = S.ceilings.find((o) => o.id === a.ceilingId), part = c && edgePart(c, a.edge, a.along, a.along); if (!part) return;
       const b = at ?? part[0], p = toScreen(part[0].x, part[0].y), q = toScreen(b.x, b.y);
       out.push(el('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, stroke: C.acc, 'stroke-width': 5 }), el('circle', { cx: p.x, cy: p.y, r: 4, fill: C.acc }));
-      if (at) out.push(text((p.x + q.x) / 2, (p.y + q.y) / 2 - 12, lineText(Math.hypot(b.x - part[0].x, b.y - part[0].y), S.settings.stripPower), { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' }));
+      const to = alongEdge(c, a.edge, b.x, b.y, null), long = nicheLength(S, c, a.edge, Math.min(a.along, to), Math.max(a.along, to));
+      if (at) out.push(text((p.x + q.x) / 2, (p.y + q.y) / 2 - 12, lineText(long, S.settings.stripPower), { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' }));
       return;
     }
     if (dr.type === 'zone') {

@@ -371,6 +371,20 @@ describe('Планът като лист', () => {
       expect(by(2)).toEqual([1, 2]);
     });
 
+    it('ends inside the таван at an acute ъгъл: the length while it is drawn, the процеп and the handle', () => {
+      app.S.ceilings[0]!.pts = [[0, 0.06], [4, 0.06], [4, 4.06]];
+      draw(); click([3.98, 0.06]);
+      expect(planSheet.render({ ...sc, draft: app.draft, snap: planSheet.snap({ x: 0.02, y: 0.06 }) })).toContain('3,90 м · 39 W');
+      expect(click([0.02, 0.06])).toBeNull();
+      expect(line()).toBe('10,6 400,6 400,16 10,16');
+      app.tool = 'select';
+      // the handle is where the лента ends, and goes back to the whole край by the ъгъл
+      const end = planSheet.pickDrag({ x: 0.1, y: 0.16 })!, to = (x: number) => { planSheet.drag(end, { x, y: 0.16 }, { x: 0.1, y: 0.16 }); return span(); };
+      expect(end).toEqual<Drag>({ kind: 'stripPt', id: strip().id, i: 0 });
+      expect([to(1), to(0.1)]).toEqual([[1, 4], [0, 4]]);
+      expect(line()).toBe('10,6 400,6 400,16 10,16');
+    });
+
     it('follows a dragged ъгъл of its таван, with its Кабел', () => {
       draw(); click([4, 0.06], [2, 0.06]);
       app.S.cables.push({ id: 'c', name: 'Каб1', cores: 3, section: 1.5, core: 'solid', shielded: false, color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: 'd2' }, { kind: 'device', deviceId: strip().id }], segments: [] } as never);
