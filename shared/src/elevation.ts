@@ -9,7 +9,7 @@ import type { Beam, BeltProfile, CablePoint, Column, Device, DeviceType, Hole, L
 import { dragLiningEnd, dragZoneEdge, type ZoneEdge } from './cavity.ts';
 import { deviceLines, snapToBelts, wallZones } from './belts.ts';
 import { CEIL_EPS, GRID, TYPES, WALL_T, ZSTEP } from './constants.ts';
-import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, sideRaw, wallById, wallLen, wallOff, wallPt, wallPtLabel } from './geometry.ts';
+import { ceilH, devById, devPos, distSeg, isCeil, projWall, ptPos, roomName, sideRaw, wallById, wallLen, wallOff, wallPt, wallPtLabel } from './geometry.ts';
 import { cleanPt, type Draft, type PlaceSnap, type PlanView, type Snap } from './drawing.ts';
 import { hasLan } from './frames.ts';
 import { badge as badgeSvg, el, lanMark, num, text, unresolvedDot, type TextStyle } from './svg.ts';
@@ -25,7 +25,9 @@ import { BEAM_DEPTH, beamCorners, columnCorners, moveHole, holePos, selectableIn
 export type Face = 1 | -1;
 export interface UZ { u: number; z: number }
 /** A point on the wall, and whether it is on the other face (`back`): seen through the wall, not edited from here. */
-export interface FacePt extends UZ { back: boolean }
+export interface FacePt extends UZ { back: boolean; /** in an Отвор through the wall: on both faces */ through?: true }
+/** The other face of the same wall. */
+export const otherFace = (side: Face): Face => (side > 0 ? -1 : 1);
 const isBack = (f: Frame, side: number | undefined): boolean => (side || 1) !== f.side;
 /** A face of a wall as the Разгъвка lays it out. */
 export interface Frame { wall: Wall; side: Face; /** length, m */ L: number; /** ceiling height, m */ H: number }
@@ -45,7 +47,7 @@ export function onFace(S: Project, f: Frame, p: CablePoint): FacePt | null {
   if (p.kind === 'wall') return p.wallId === f.wall.id ? { u: uOf(f, p.t), z: Math.min(p.z, f.H), back: isBack(f, p.side) } : null;
   if (p.kind === 'device') { const d = devById(S, p.deviceId); return d && d.wallId === f.wall.id ? { u: uOf(f, d.t!), z: devPos(S, d).z, back: isBack(f, d.side) } : null; }
   // a point in an Отвор of this wall is in it, at the Отвор (§9 т. 5)
-  if (p.kind === 'hole') { const o = S.holes.find((x) => x.id === p.holeId); return o?.host === 'wall' && o.hostId === f.wall.id ? { u: uOf(f, o.t), z: o.z, back: false } : null; }
+  if (p.kind === 'hole') { const o = S.holes.find((x) => x.id === p.holeId); return o?.host === 'wall' && o.hostId === f.wall.id ? { u: uOf(f, o.t), z: o.z, back: false, through: true } : null; }
   return null;
 }
 /** The devices mounted on this wall, on either face. */
@@ -56,7 +58,7 @@ export function faceDevices(S: Project, f: Frame): (FacePt & { d: Device })[] {
  * A Трасе as it shows on the wall: `runs` between neighbouring points on the wall (with
  * the corner where the height changes), dashed `stubs` where it leaves the wall (up to the
  * ceiling, or along the wall towards another wall), and a `mark` on each point. A run or
- * stub is `back` when it lies wholly on the other face.
+ * stub is `back` when it lies wholly on the other face, also from the Отвор it came through.
  */
 export interface FaceLine { pts: UZ[]; back: boolean }
 export interface FaceCable { runs: FaceLine[]; stubs: FaceLine[]; marks: (FacePt & { i: number })[] }
@@ -68,7 +70,7 @@ export function faceCable(S: Project, f: Frame, pts: CablePoint[]): FaceCable {
     for (const j of [i - 1, i + 1]) {
       if (j < 0 || j >= pts.length) continue;
       const b = at[j];
-      if (b) { if (j > i) out.runs.push({ pts: Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b], back: a.back && b.back }); continue; }
+      if (b) { if (j > i) out.runs.push({ pts: Math.abs(b.z - a.z) > CEIL_EPS ? [a, a.z < b.z ? { u: a.u, z: b.z } : { u: b.u, z: a.z }, b] : [a, b], back: (a.back || b.back) && (a.back || !!a.through) && (b.back || !!b.through) }); continue; }
       const q = ptPos(S, pts[j]!);
       if (pts[j]!.kind === 'floor') out.stubs.push({ pts: [a, { u: a.u, z: 0 }], back: a.back });
       else if (q.z > a.z + CEIL_EPS || isCeil(S, q.z)) out.stubs.push({ pts: [a, { u: a.u, z: f.H }], back: a.back });
@@ -158,6 +160,15 @@ export function roomWalls(S: Project, r: Room): RoomWall[] {
   });
   return out;
 }
+
+/** What the user calls the face: „откъм Хол“, by the Стаи before it; its number when there are none, or when both faces have the same. */
+export function faceLabel(S: Project, f: Frame): string {
+  const names = (side: Face) => S.layout.rooms.filter((r) => roomWalls(S, r).some((x) => x.f.wall.id === f.wall.id && x.f.side === side)).map((r) => roomName(S, r)).join(', ');
+  const here = names(f.side), nr = f.side > 0 ? 'лице 1' : 'лице 2';
+  return !here ? nr : `откъм ${here}` + (here === names(otherFace(f.side)) ? `, ${nr}` : '');
+}
+/** The view of a face of `L` m in `W` px after the wall is turned: as near as before, with the same place of the wall in the middle. */
+export const turnedView = (v: PlanView, L: number, W: number): PlanView => ({ s: v.s, ox: W - v.ox - L * v.s, oy: v.oy });
 
 // editing on the face
 
@@ -295,26 +306,31 @@ export function holeOnFace(S: Project, f: Frame, u: number, z: number): { at: Ho
 export function hitFace(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route'): Selection | null {
   return hitFaceAll(S, f, u, z, tol, mode)[0] ?? null;
 }
+/** What is on the other face is hidden (`hideBack`): there only the selected object is to be clicked, as only it is drawn. */
+export interface HitOpts { hideBack?: boolean; sel?: Selection | null }
 /**
- * Every object under (u, z), the one a click selects first: the Отвори, the devices and the Cables,
- * each nearest first, then the Колона and the Греда, the Забранена зона and the Обшивка. What „Кое?“ offers (§16 т. 3).
+ * Every object under (u, z), the one a click selects first: the Отвори, the devices and the Cables of
+ * this face and then those of the other one, each nearest first, then the Колона and the Греда, the
+ * Забранена зона and the Обшивка. What „Кое?“ offers (§16 т. 3).
  */
-export function hitFaceAll(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route'): Selection[] {
+export function hitFaceAll(S: Project, f: Frame, u: number, z: number, tol: number, mode: Mode = 'route', o: HitOpts = {}): Selection[] {
   const out: Selection[] = [];
   const nearest = (kind: Selection['kind'], hits: Map<string, number>) => [...hits].sort((a, b) => a[1] - b[1]).forEach(([id]) => out.push({ kind, id }));
   const near = (hits: Map<string, number>, id: string, dist: number, max: number) => { if (dist <= max && dist < (hits.get(id) ?? Infinity)) hits.set(id, dist); };
   const holes = new Map<string, number>();
   for (const p of allFaceHoles(S, f)) near(holes, p.o.id, Math.hypot(p.u - u, p.z - z), Math.max(tol, p.o.dia / 2));
   nearest('hole', holes);
-  if (selectableIn(mode, 'device')) {
+  if (selectableIn(mode, 'device')) for (const back of [false, true]) {
+    const on = (part: { back: boolean }, kind: Selection['kind'], id: string) => part.back === back && (!back || !o.hideBack || (o.sel?.kind === kind && o.sel.id === id));
     const devices = new Map<string, number>();
-    for (const d of faceDevices(S, f)) near(devices, d.d.id, Math.hypot(d.u - u, d.z - z), tol);
+    for (const d of faceDevices(S, f)) if (on(d, 'device', d.d.id)) near(devices, d.d.id, Math.hypot(d.u - u, d.z - z), tol);
     nearest('device', devices);
     const cables = new Map<string, number>();
     for (const c of S.cables) {
+      if (out.some((x) => x.kind === 'cable' && x.id === c.id)) continue;
       const fc = faceCable(S, f, c.points);
-      for (const { pts: run } of [...fc.runs, ...fc.stubs]) for (let i = 1; i < run.length; i++) { const a = run[i - 1]!, b = run[i]!; near(cables, c.id, distSeg(u, z, a.u, a.z, b.u, b.z), tol); }
-      for (const m of fc.marks) near(cables, c.id, Math.hypot(m.u - u, m.z - z), tol);
+      for (const line of [...fc.runs, ...fc.stubs]) if (on(line, 'cable', c.id)) for (let i = 1; i < line.pts.length; i++) { const a = line.pts[i - 1]!, b = line.pts[i]!; near(cables, c.id, distSeg(u, z, a.u, a.z, b.u, b.z), tol); }
+      for (const m of fc.marks) if (on(m, 'cable', c.id)) near(cables, c.id, Math.hypot(m.u - u, m.z - z), tol);
     }
     nearest('cable', cables);
   }
@@ -334,7 +350,7 @@ export type FaceDrag = { kind: 'device'; id: string } | { kind: 'cablePt'; id: s
 export const isStructureDrag = (d: FaceDrag): boolean => d.kind === 'hole' || d.kind === 'liningEnd' || d.kind === 'zoneEdge';
 /**
  * What a press at (u, z) drags: a point of the selected Cable on this face, or a device on it.
- * What is on the other face is not dragged from here: „Другото лице“ shows it to edit.
+ * What is on the other face is not dragged from here: „Завърти“ shows it to edit.
  */
 export function pickFaceDrag(S: Project, f: Frame, sel: Selection | null, u: number, z: number, tol: number): FaceDrag | null {
   const reach = tol;
@@ -396,8 +412,8 @@ export function dragOnFace(S: Project, f: Frame, d: FaceDrag, u: number, z: numb
 
 // drawing
 
-/** How the other face shows through the wall. */
-const BACK_OPACITY = 0.4, BACK_DASH = '2 2';
+/** How the other face shows through the wall: on paper it must still be read, on the screen it must not be taken for this one. */
+const BACK_ON_PAPER = 0.4, BACK_ON_SCREEN = 0.25, BACK_DASH = '2 2';
 
 export interface ElevScene {
   S: Project;
@@ -431,6 +447,8 @@ export interface ElevScene {
   markLabels?: Map<string, string>;
   /** the objects with a yellow dot: a Нерешена стойност (§11 т. 4) */
   dots?: Set<string>;
+  /** the устройства and the Кабели on the other face: `faint` on the screen, or `hidden` but for the selected one; absent, as on paper */
+  back?: 'faint' | 'hidden';
   /** the belts of the wall, by the Project's profile, and the verticals of its devices (§9 т. 3) */
   belts?: boolean;
   /** the length of the wall under it and the heights of the ceiling and floor beside it; on unless false */
@@ -457,6 +475,7 @@ export function renderElevation(sc: ElevScene): string {
     out.push(tags ? patched(x, y, str, t, C) : text(x, y, str, t));
   };
   const small = { fill: C.muted, size: 10, family: C.mono } as const;
+  const backOpacity = sc.back ? BACK_ON_SCREEN : BACK_ON_PAPER;
   if (sc.showGrid) {
     for (let z = 0.5; z < f.H - 1e-6; z += 0.5) out.push(el('line', { x1: X(0), y1: Y(z), x2: X(f.L), y2: Y(z), stroke: C.gm, 'stroke-width': 1 }));
     for (let u = 0.5; u < f.L - 1e-6; u += 0.5) out.push(el('line', { x1: X(u), y1: Y(0), x2: X(u), y2: Y(f.H), stroke: C.gm, 'stroke-width': 1 }));
@@ -515,9 +534,12 @@ export function renderElevation(sc: ElevScene): string {
   // in „Осветление“ what is not lighting fades (§7 т. 4), and what „Покажи“ is not on
   const focus = sc.focus !== undefined ? sc.focus : sc.mode === 'lighting' ? focusIds(S, 'lighting') : null;
   const faded = (id: string, draw: () => void) => { const on = !!focus && !focus.has(id); if (on && sc.hideOthers) return; if (on) out.push('<g opacity="0.3">'); draw(); if (on) out.push('</g>'); };
-  for (const c of S.cables) faded(c.id, () => cable(c.id, sc.byCircuit ? cableCircuitColour(S, c, C.muted) : c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id)));
-  // what is on the other face shows faintly, as seen through the wall
-  for (const o of faceDevices(S, f)) faded(o.d.id, () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
+  // what is on the other face shows faintly, as seen through the wall, and under what is on this one
+  const devices = faceDevices(S, f);
+  for (const back of [true, false]) {
+    for (const c of S.cables) faded(c.id, () => cable(c.id, sc.byCircuit ? cableCircuitColour(S, c, C.muted) : c.color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, back, markOf(c.id)));
+    for (const o of devices) if (o.back === back) faded(o.d.id, () => device(o.d, o, !!sel && sel.kind === 'device' && sel.id === o.d.id, markOf(o.d.id)));
+  }
   if (fade) out.push('</g>');
   if (tags) out.push(tags.render(sc.W, sc.H, C));
   if (sc.draft?.type === 'beam' && sc.snap?.x != null) {
@@ -536,35 +558,39 @@ export function renderElevation(sc: ElevScene): string {
     const a = dr.pts[0]!;
     if (a.on === 'wall' && a.wallId === f.wall.id) { const au = uOf(f, a.t); out.push(el('rect', { x: X(Math.min(au, sn.u)), y: Y(Math.max(a.z, sn.z)), width: Math.abs(sn.u - au) * view.s, height: Math.abs(sn.z - a.z) * view.s, fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-dasharray': '6 4' })); }
   }
-  if (sc.draft?.type === 'cable') cable('', sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true, undefined, sc.draftDashed);
+  if (sc.draft?.type === 'cable') for (const back of [true, false]) cable('', sc.draftColor, sc.snap?.kind ? [...sc.draft.pts, cleanPt(sc.snap)] : sc.draft.pts, true, back, undefined, sc.draftDashed);
   if (sc.snap?.kind && (!sc.byFinger || sc.draft)) snapMark(sc.snap);
   return `<g stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
 
   /** The badge of a Проверка in the colour of its mark. */
   function badge(x: number, y: number, m: CheckMark, id: string): void { tags?.taken.push(boxAt(x, y, 8)); out.push(badgeSvg(x, y, id, markColour(m, C), sc.markLabels?.get(id) ?? MARK_SIGN[m], C)); }
-  function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, mark?: CheckMark, dashed = false): void {
-    const fc = faceCable(S, f!, pts);
-    if (tags && id) {
+  /** What of a Cable is on the other face (`back`), or on this one with its badge and its name, which are over both. */
+  function cable(id: string, color: string, pts: CablePoint[], isSel: boolean, back: boolean, mark?: CheckMark, dashed = false): void {
+    const all = faceCable(S, f!, pts), shown = (p: { back: boolean }) => !p.back || isSel || sc.back !== 'hidden', now = (p: { back: boolean }) => p.back === back && shown(p);
+    const fc: FaceCable = { runs: all.runs.filter(shown), stubs: all.stubs.filter(shown), marks: all.marks.filter(shown) };
+    if (tags && id && !back) {
       const lines = [...fc.runs, ...fc.stubs];
       tags.lines.push({ name: S.cables.find((c) => c.id === id)?.name || id, colour: color, faint: lines.every((r) => r.back), lines: lines.map((r) => r.pts.map((p) => ({ x: X(p.u), y: Y(p.z) }))) });
     }
-    for (const r of fc.runs) {
-      const faint = r.back ? BACK_OPACITY : undefined;
-      if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': 0.4 }));
+    for (const r of fc.runs.filter(now)) {
+      const faint = r.back ? backOpacity : undefined;
+      if (mark) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: markColour(mark, C), 'stroke-width': 10, 'stroke-opacity': r.back && sc.back ? 0.15 : 0.4 }));
       if (isSel) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: C.acc, 'stroke-width': 7, 'stroke-opacity': 0.35 }));
       out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': isSel ? 3 : 2, 'stroke-opacity': faint, 'stroke-dasharray': dashed ? '5 4' : r.back ? BACK_DASH : undefined }));
     }
-    for (const r of fc.stubs) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-opacity': r.back ? BACK_OPACITY : undefined }));
-    for (const m of fc.marks) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: isSel && !m.back ? Math.max(3, (sc.handle ?? 8) / 2) : 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? BACK_OPACITY : undefined }));
+    for (const r of fc.stubs.filter(now)) out.push(el('polyline', { points: points(r.pts), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-opacity': r.back ? backOpacity : undefined }));
+    for (const m of fc.marks.filter(now)) out.push(el('circle', { cx: X(m.u), cy: Y(m.z), r: isSel && !m.back ? Math.max(3, (sc.handle ?? 8) / 2) : 3, fill: C.dev, stroke: color, 'stroke-width': 2, opacity: m.back ? backOpacity : undefined }));
+    if (back) return;
     // the badge on the middle of the first stretch of its first run on the face, or on its point here when it only touches it
     const run = fc.runs[0]?.pts, at = run ? { u: (run[0]!.u + run[1]!.u) / 2, z: (run[0]!.z + run[1]!.z) / 2 } : fc.marks[0];
     if (mark && at) badge(X(at.u), Y(at.z), mark, id);
     if (sc.dots?.has(id) && at) out.push(unresolvedDot(X(at.u) - 10, Y(at.z) - 8, C.fg));
   }
   function device(d: Device, at: FacePt, isSel: boolean, mark?: CheckMark): void {
+    if (at.back && !isSel && sc.back === 'hidden') return;
     const x = X(at.u), y = Y(at.z), z = at.z;
     tags?.taken.push(boxAt(x, y, 13));
-    if (at.back) out.push(`<g opacity="${BACK_OPACITY}" stroke-dasharray="${BACK_DASH}">`);
+    if (at.back) out.push(`<g opacity="${backOpacity}" stroke-dasharray="${BACK_DASH}">`);
     const sym = { fill: C.dev, stroke: C.fg, 'stroke-width': 1.5 };
     if (isSel) out.push(el('circle', { cx: x, cy: y, r: 13, fill: C.acc, 'fill-opacity': 0.3 }));
     if (d.type === 'panel') out.push(el('rect', { x: x - 9, y: y - 12, width: 18, height: 24, fill: C.fg }));

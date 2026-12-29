@@ -22,7 +22,7 @@ beforeEach(() => {
   // 100 px per metre: a mouse grabs at 8 cm and snaps at 10 cm (§16 т. 3)
   Object.assign(app, {
     S: room(), viewMode: 'elev', elev: { wallId: 'w1', side: 1, view: { s: 100, ox: 0, oy: 0 } },
-    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1', pointer: 'mouse',
+    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1', showBack: true, pointer: 'mouse',
   });
 });
 
@@ -44,6 +44,13 @@ describe('Разгъвката като лист', () => {
     it('with „Избор“ selects the device under it, else the wall itself', () => {
       expect(elevSheet(face()).tap(at(1, 0.3))).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
       expect(elevSheet(face()).tap(at(3, 1.5))).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
+    });
+
+    it('with „Отзад“ off does not select what is on the other face, only the wall', () => {
+      const back = frameOf(app.S, 'w1', -1)!;
+      expect(elevSheet(back).tap(at(3, 0.3))).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
+      app.showBack = false;
+      expect(elevSheet(back).tap(at(3, 0.3))).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
     });
 
     it('with „Стена“ says where walls are drawn', () => {

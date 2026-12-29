@@ -64,8 +64,10 @@ function snap(f: Frame, u: number, z: number): Snap | null {
   return null;
 }
 
+/** How the other Лице shows on the screen, by „Отзад“. */
+export const backOnSheet = (): 'faint' | 'hidden' => (app.showBack ? 'faint' : 'hidden');
 /** What a click at (u, z) may select, of what is on the drawing. */
-const hits = (f: Frame, u: number, z: number) => { const seen = onStage(); return hitFaceAll(app.S, f, u, z, reach(), app.mode).filter((s) => (s.kind !== 'device' && s.kind !== 'cable') || seen(s.id)); };
+const hits = (f: Frame, u: number, z: number) => { const seen = onStage(); return hitFaceAll(app.S, f, u, z, reach(), app.mode, { hideBack: !app.showBack, sel: app.sel }).filter((s) => (s.kind !== 'device' && s.kind !== 'cable') || seen(s.id)); };
 
 /** The Разгъвка of face `f`; with no face (no walls), an empty sheet that still pans and zooms. */
 export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
@@ -110,6 +112,6 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
       dragOnFace(app.S, f, d, w.x, f.H - w.y, faceSnap());
       if (d.kind === 'device') app.sel = { kind: 'device', id: d.id };
     },
-    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown(), byCircuit: app.planColor === 'circuit', ...focusScene() }) : ''),
+    render: (sc) => (f ? renderElevation({ ...sc, S: app.S, wallId: f.wall.id, side: f.side, view: app.elev.view, back: backOnSheet(), marks: checkMarks(app.checks, app.sel, app.showAllWarnings), dots: unresolvedDots(app.S), belts: beltsShown(), byCircuit: app.planColor === 'circuit', ...focusScene() }) : ''),
   };
 }
