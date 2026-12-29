@@ -1,6 +1,6 @@
 // „Визуализация“ (spec #161): the Project and the state of the view turned into a description of what is drawn. The
 // scene (viz/) only reads it: what is shown, where and of what finish is decided here. Pure functions of the Project.
-import type { Device, Door, Frame, Lining, Project, Room, RoomKind, Wall } from './index.ts';
+import type { Device, Door, Frame, LampKind, Lining, Project, Room, RoomKind, Wall } from './index.ts';
 import { BOARD, liningAt } from './cavity.ts';
 import { boxInCavity } from './cavityChecks.ts';
 import { chain } from './chain.ts';
@@ -70,9 +70,12 @@ export interface Block extends Solid {
   /** the id of the Рамка it is of, when that has a ключ: it can be chosen */
   device?: string;
 }
-/** The bulb of a Лампа, a globe: the id of the device, its centre and its radius. What it hangs on is in the blocks. */
+/**
+ * What shines of a Лампа: the id of the device, its centre, its radius and its height. The bulb of a Пендел is a globe
+ * that lights all round, and what it hangs on is in the blocks; a Луна is a flat disc in the ceiling and lights in a cone down.
+ */
 export interface Lamp {
-  id: string; x: number; y: number; z: number; r: number;
+  id: string; kind: LampKind; x: number; y: number; z: number; r: number; h: number;
   /** its група is on */
   lit: boolean;
   /** it lights what is around it; one that is `lit` and does not is over the limit, and only its bulb shines. In „Рендер“ there is no limit */
@@ -130,8 +133,13 @@ export interface VizRoom { id: string; name: string }
 const FRAME = 0.05, FRAME_DEPTH = 0.07, GLASS = 0.01;
 /** A прозорец wider than this, m, has two wings. */
 const TWO_WINGS = 0.9;
-/** How far under its ceiling the centre of a лампа is, and the radius of its bulb, m. */
+/** How far under its ceiling the centre of the bulb of a Пендел is, and its radius, m. */
 const LAMP_DROP = 0.38, BULB = 0.095;
+/**
+ * A Луна, m: the radius of its disc and of the ring around it, how far out of the ceiling each comes, and how much of the
+ * disc is over it, for the light to be seen from above too, where no ceiling is drawn.
+ */
+const DOWNLIGHT = { r: 0.045, ring: 0.058, out: 0.01, ringOut: 0.006, over: 0.002 };
 /** A Рамка as it is made: its plate around one place, and a Модул in it, m. */
 export const PLATE = 0.081, MODULE = 0.056;
 /** How far the floor below a врата is under that of the Стаи, m. */
@@ -155,7 +163,7 @@ export function describeScene(P: Project, state: VizState): VizScene {
   const blocks: Block[] = [
     ...(scheme ? built.filter((b) => b.z0 < CUT).map((b) => ({ ...b, z1: Math.min(b.z1, CUT) })) : built),
     ...P.layout.furniture.flatMap((f): Block[] => (inside && furnitureParts(f)) || [{ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h }]),
-    ...(scheme ? [] : lights.flatMap((d) => lampBlocks(P, d))),
+    ...(scheme ? [] : lights.flatMap((d) => (d.kind === 'downlight' ? downlightRing(P, d) : pendantBlocks(P, d)))),
     ...devices.flatMap((d) => deviceBlocks(P, d)),
   ];
   const floors: Floor[] = [
@@ -205,7 +213,8 @@ export function describeLight(P: Project, state: VizState): VizLight {
   const scheme = state.look === 'scheme', on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
   const lamps = P.devices.filter((d) => d.type === 'light').map((d): Lamp => {
     const { x, y, z } = devPos(P, d), g = groupById(P, d.group);
-    return { id: d.id, x, y, z: z - LAMP_DROP, r: BULB, lit: d.group !== null && on.has(d.group), lights: false, watts: d.power || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
+    const shape = d.kind === 'downlight' ? { z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out } : { z: z - LAMP_DROP, r: BULB, h: 2 * BULB };
+    return { id: d.id, kind: d.kind, x, y, ...shape, lit: d.group !== null && on.has(d.group), lights: false, watts: d.power || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
   });
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
@@ -267,8 +276,13 @@ function liningBlocks(P: Project, l: Lining): Block[] {
     .map((p) => ({ ...inWall(w, { of: 'lining', finish: 'white' }, p.a, p.b, p.z0, p.z1, d), ...wallOff(w, (p.a + p.b) / 2 / L, l.side, d / 2) }));
 }
 
-/** What a лампа hangs on, from the ceiling over it: a rose and a cord. */
-function lampBlocks(P: Project, d: Device): Block[] {
+/** The ring of a Луна on the ceiling it is set in. */
+function downlightRing(P: Project, d: Device): Block[] {
+  const { x, y, z } = devPos(P, d), size = 2 * DOWNLIGHT.ring;
+  return [{ of: 'lamp', finish: 'plate', round: 'z', x, y, a: 0, w: size, d: size, z0: z - DOWNLIGHT.ringOut, z1: z }];
+}
+/** What a Пендел hangs on, from the ceiling over it: a rose and a cord. */
+function pendantBlocks(P: Project, d: Device): Block[] {
   const { x, y, z } = devPos(P, d), what = { of: 'lamp', finish: 'dark', round: 'z', x, y, a: 0 } as const;
   return [{ ...what, w: 0.1, d: 0.1, z0: z - 0.024, z1: z }, { ...what, w: 0.012, d: 0.012, z0: z - LAMP_DROP, z1: z - 0.024 }];
 }

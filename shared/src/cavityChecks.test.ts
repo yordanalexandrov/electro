@@ -29,7 +29,7 @@ describe('Участък в кухина', () => {
 
   it('is in the cavity of an Окачен таван when it goes down to a lamp in it', () => {
     const p = room();
-    p.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'l1', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
     expect(segmentCavity(p, cable([{ kind: 'ceiling', x: 0.5, y: 1 }, { kind: 'device', deviceId: 'l1' }]), 0)).toMatchObject({ kind: 'ceiling' });
   });
 
@@ -98,8 +98,8 @@ describe('Участък в кухина', () => {
 describe('Височина под Окачен таван', () => {
   it('puts a lamp on the ceiling over it on its gypsum board', () => {
     const p = room();
-    p.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
-    p.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 3, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'l1', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'l2', type: 'light', kind: 'pendant', name: 'Л2', wallId: null, x: 3, y: 1, z: null, power: 15, ip: 'IP20', group: null });
     expect(devPos(p, p.devices[0]!).z).toBe(2.4);
     expect(devPos(p, p.devices[1]!).z).toBe(2.6);
   });

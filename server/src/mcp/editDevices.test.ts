@@ -316,3 +316,89 @@ describe('the rules of every change', () => {
     expect(t.client.getInstructions()).toMatch(/Не мести, не променяй и не трий поставеното от потребителя/);
   });
 });
+
+describe('видове лампи', () => {
+  /** an Окачен таван over the хол, drawn in the app, and what else is changed there */
+  async function inApp(change: (P: any) => void = () => {}) {
+    const { data, rev: baseRev } = await get();
+    data.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[0, 0], [4.5, 0], [4.5, 3.2], [0, 3.2]], h: 2.4, insulation: false });
+    change(data);
+    await t.api('PUT', `/api/projects/${work}`, { data, baseRev });
+  }
+  /** the devices a Проверка fails for */
+  const failing = async (check: string) => [...(await t.call('run_checks', { project: work })).text.matchAll(new RegExp(`"${check}:([^"]+)"`, 'g'))].map((m) => m[1]);
+  const luna = { type: 'light', lamp_kind: 'downlight', name: 'Луна хол', place: { ceiling: [1, 1] } };
+
+  it('are placed with the power of each, IP44 in a баня, and named in every answer', async () => {
+    await inApp();
+    const data = await done({ add: [luna, { type: 'light', name: 'Пендел хол', place: { ceiling: [3, 1] } }, { type: 'light', lamp_kind: 'downlight', name: 'Луна баня', place: { ceiling: [5.4, 5] } }] });
+    expect((await doc()).devices.slice(-3)).toMatchObject([
+      { name: 'Луна хол', kind: 'downlight', power: 7, ip: 'IP20' }, { name: 'Пендел хол', kind: 'pendant', power: 15, ip: 'IP20' }, { name: 'Луна баня', kind: 'downlight', power: 7, ip: 'IP44' },
+    ]);
+    expect(data['добавени устройства'].map((d: any) => d['вид лампа'])).toEqual(['Луна', 'Пендел', 'Луна']);
+    expect(data['приети мощности'].map((x: any) => [x['мощност, W'], x.от])).toEqual([[7, 'настройката „Мощност на луна“'], [15, 'настройката „Мощност на лампа“'], [7, 'настройката „Мощност на луна“']]);
+    const seen = async (tool: string, args: object = {}) => (await t.call(tool, { project: work, ...args })).data;
+    expect((await seen('get_project')).устройства.find((d: any) => d.име === 'Луна хол')).toMatchObject({ вид: 'Лампа', 'вид лампа': 'Луна' });
+    expect((await seen('get_objects', { objects: ['Луна хол'] })).обекти[0]).toMatchObject({ 'вид лампа': 'Луна', 'мощност, W': 7 });
+    let from: number | undefined; const devices: any[] = [];
+    do { const page = await seen('get_routing_context', from === undefined ? {} : { from }); devices.push(...(page.устройства ?? [])); from = Number(/from: (\d+)/.exec(page.съкратено?.останалото ?? '')?.[1]) || undefined; } while (from !== undefined);
+    expect(devices.find((d) => d.име === 'Луна хол')).toMatchObject({ 'вид лампа': 'Луна', височина: 2.4 });
+  });
+
+  it('take the power of the other kind on a change only when it was the default one, and keep the група and the Кабели', async () => {
+    await inApp((P) => { P.settings.downlightPower = 9; });
+    const was = byName(await doc(), 'Л дневна'), cables = (await doc()).cables;
+    await done({ add: [{ type: 'light', name: 'Силна', place: { ceiling: [3, 1] }, power: 40 }] });
+    const data = await done({ change: [{ device: 'Л дневна', lamp_kind: 'downlight' }, { device: 'Силна', lamp_kind: 'downlight' }] });
+    let P = await doc();
+    expect(was.group).not.toBeNull();
+    expect(byName(P, 'Л дневна')).toEqual({ ...was, kind: 'downlight', power: 9 });
+    expect(byName(P, 'Силна')).toMatchObject({ kind: 'downlight', power: 40 });
+    expect(P.cables).toEqual(cables);
+    expect(data['приети мощности'].map((x: any) => [x.Лампа, x['мощност, W']])).toEqual([['Л дневна', 9]]);
+    await done({ change: [{ device: 'Л дневна', lamp_kind: 'pendant' }, { device: 'Силна', lamp_kind: 'pendant', power: 25 }] });
+    P = await doc();
+    expect(byName(P, 'Л дневна')).toEqual(was);
+    expect(byName(P, 'Силна')).toMatchObject({ kind: 'pendant', power: 25 });
+  });
+
+  it('refuse a вид on what is not a Лампа, and one that is not there', async () => {
+    expect((await run({ change: [{ device: 'РК1', lamp_kind: 'downlight' }] })).text).toMatch(/няма lamp_kind/);
+    expect((await run({ add: [{ ...luna, lamp_kind: 'spot' }] })).refused).toBe(true);
+  });
+
+  it('give Л22 for a Луна with no Окачен таван over it, until it is moved under one or is a Пендел', async () => {
+    await inApp();
+    const data = await done({ add: [luna, { ...luna, name: 'Луна кухня', place: { ceiling: [6, 1] } }, { type: 'light', name: 'Пендел кухня', place: { ceiling: [7, 1] } }] });
+    const out = byName(await doc(), 'Луна кухня');
+    expect(JSON.stringify(data['нови от Проверките'])).toContain(`Л22:${out.id}`);
+    expect(await failing('Л22')).toEqual([out.id]);
+    await done({ change: [{ device: 'Луна кухня', place: { ceiling: [3, 1] } }] });
+    expect(await failing('Л22')).toEqual([]);
+    await done({ change: [{ device: 'Луна кухня', place: { ceiling: [6, 1] } }] });
+    expect(await failing('Л22')).toEqual([out.id]);
+    await done({ change: [{ device: 'Луна кухня', lamp_kind: 'pendant' }] });
+    expect(await failing('Л22')).toEqual([]);
+  });
+
+  it('are alike for the Проверки, the товар and the Вид на Верига, and are Консуматори and not Позиции', async () => {
+    await inApp();
+    const explain = async () => JSON.stringify((await t.call('get_objects', { project: work, objects: ['Осветление'], explain: true })).data.обекти);
+    const positions = async () => (await t.call('get_bom', { project: work, by: 'total' })).data;
+    const before = await positions();
+    // the same power for both, so that only the вид is other
+    await done({ change: ['Л дневна', 'Л спалня'].map((device) => ({ device, lamp_kind: 'downlight', power: 15 })) });
+    const after = await positions();
+    expect(after.групи).toEqual(before.групи);
+    expect(before.Консуматори.map((c: any) => c.име)).toContain('Пендел Л дневна');
+    expect(after.Консуматори).toContainEqual(expect.objectContaining({ име: 'Луна Л дневна', мощност: '15 W', Верига: 'Q1 Осветление' }));
+    expect(await explain()).toContain('осветителна');
+    const asPendants = await explain();
+    await done({ change: ['Л дневна', 'Л спалня'].map((device) => ({ device, lamp_kind: 'pendant', power: 15 })) });
+    expect(await explain()).toBe(asPendants);
+    // out of every група it is Л5, as any Лампа
+    await done({ add: [luna] });
+    const id = (await doc()).devices.at(-1).id;
+    expect(await failing('Л5')).toContain(id);
+  });
+});

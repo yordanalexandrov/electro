@@ -9,7 +9,7 @@ import { frameFromTemplate } from './frames.ts';
  */
 function flat(): Project {
   const P = emptyProject(), at = { wallId: null, x: 0, y: 0, z: null };
-  const lamp = (id: string, group: string | null): Device => ({ ...at, id, name: id, type: 'light', power: 15, ip: 'IP20', group });
+  const lamp = (id: string, group: string | null): Device => ({ ...at, id, name: id, type: 'light', kind: 'pendant', power: 15, ip: 'IP20', group });
   const s = { ...at, id: 'S', name: 'S', z: 1, type: 'frame', ...frameFromTemplate('switch1', null) } as Device;
   if (s.type === 'frame' && s.modules[0]!.kind === 'switch') s.modules[0]!.keys[0]!.group = 'g1';
   P.groups.push({ id: 'g1', name: 'Хол', color: '#e6194b' }, { id: 'g2', name: 'Кухня', color: '#3cb44b' });

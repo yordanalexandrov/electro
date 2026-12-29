@@ -1,4 +1,4 @@
-import { mm2, type Cable, type DeviceType, type RoomKind, type WallMaterial } from './index.ts';
+import { mm2, type Cable, type DeviceType, type LampKind, type RoomKind, type WallMaterial } from './index.ts';
 
 export const CEIL_EPS = 0.015;
 export const GRID = 0.1; // m, plan snap step
@@ -20,6 +20,11 @@ export const TYPES: Record<DeviceType, DeviceKind> = {
   light: { label: 'Лампа', short: 'Л', z: null, place: 'ceiling' },
   /** its height comes from the template of its Уред (`appliances.ts`); 110 cm without one */
   outlet: { label: 'Извод за кабел', short: 'И', z: 1.1, place: 'any' },
+};
+/** The видове лампи, in the order they are offered: how each is called, and the setting of the Project with the power a new one gets. */
+export const LAMP_KINDS: Record<LampKind, { label: string; power: 'lampPower' | 'downlightPower'; setting: string }> = {
+  pendant: { label: 'Пендел', power: 'lampPower', setting: 'Мощност на лампа' },
+  downlight: { label: 'Луна', power: 'downlightPower', setting: 'Мощност на луна' },
 };
 /** The IP to choose from for a Рамка, a лампа and a Извод за кабел (§7 т. 2). */
 export const IP_CHOICES = ['IP20', 'IP44'] as const;

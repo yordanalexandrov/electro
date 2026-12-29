@@ -1,7 +1,7 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Module, type Project, type Room, type Wall } from '@electro/shared';
-import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
-import { changeDevice, moveDevice } from '@electro/shared/devices.ts';
+import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LampKindSchema, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Module, type Project, type Room, type Wall } from '@electro/shared';
+import { cableTypeLabel, IP_CHOICES, LAMP_KINDS, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
+import { changeDevice, moveDevice, setLampKind } from '@electro/shared/devices.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, moveModule, needsCable, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
@@ -143,7 +143,7 @@ function renderProps(): void {
       <label>Лице</label><div><button id="pFlip" ${placeOff('device', 'side')}>Обърни към другата страна</button></div>`
       : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
       ${(d.type === 'box' || d.type === 'outlet') && w ? `<label class="geom">Монтаж</label><div class="geom"><button id="pToCeil">Премести на тавана</button></div>` : ''}
-      ${d.type === 'light' ? `<label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}${lampGroupRow(d)}` : ''}
+      ${d.type === 'light' ? `<label for="pLamp">Вид</label><select id="pLamp">${LampKindSchema.options.map((k) => `<option value="${k}" ${k === d.kind ? 'selected' : ''}>${LAMP_KINDS[k].label}</option>`).join('')}</select><label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}${lampGroupRow(d)}` : ''}
       ${d.type === 'frame' ? frameProps(d) + (hasKeys(d) ? keyGroupRows(d) : '') : ''}
       ${d.type === 'outlet' ? ipSelect(d.ip) + lampGroupRow(d) : ''}
       ${applianceRows(d)}
@@ -160,6 +160,7 @@ function renderProps(): void {
       $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); changeDevice(d, { side: -(d.side || 1) }); commit(); };
     }
     if (d.type === 'light') {
+      $('pLamp').onchange = (e) => { pushHistory(); setLampKind(S, d, LampKindSchema.parse(val(e))); commit(); };
       $('pPow').onchange = (e) => { pushHistory(); changeDevice(d, { power: Math.max(0, numIn(val(e)) || 0) }); commit(); };
       $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); };
       bindLampGroup(el, d);

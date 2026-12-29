@@ -14,7 +14,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
+      { id: 'd2', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
     );
     const c = { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
@@ -66,7 +66,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
+      { id: 'd2', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
     );
     const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },
@@ -130,7 +130,7 @@ describe('plan helpers', () => {
     expect(isEmptyProject(emptyProject())).toBe(true);
     expect(isEmptyProject(room())).toBe(false);
     const p = emptyProject();
-    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'd', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
     expect(isEmptyProject(p)).toBe(false);
   });
 
@@ -163,7 +163,7 @@ describe('Стаи', () => {
 describe('Устройство на тавана в 3D', () => {
   // the slab at 2.6 m, an Окачен таван at 2.4 m over x = 0…2
   const low = (): Project => { const p = room(); p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 4], [0, 4]], h: 2.4, insulation: false }); return p; };
-  const lamp = (x: number, z: number | null = null) => ({ id: 'l', type: 'light', name: 'Л1', wallId: null, x, y: 1, z, power: 15, ip: 'IP20', group: null }) as const;
+  const lamp = (x: number, z: number | null = null) => ({ id: 'l', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x, y: 1, z, power: 15, ip: 'IP20', group: null }) as const;
 
   it('is fixed to the Окачен таван over it, to the slab where there is none, and at its own height when it has one', () => {
     expect(devMount(low(), lamp(1))).toEqual({ pos: { x: 1, y: 1, z: 2.4 }, out: { x: 0, y: 0, z: -1 }, wall: false });

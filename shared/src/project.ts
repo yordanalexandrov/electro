@@ -1,4 +1,4 @@
-// Project document, schema v23. Plan coordinates in metres:
+// Project document, schema v24. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -32,6 +32,10 @@ export interface Unresolved<T = number | string> { options: T[]; note: string }
 /** Табло, Разклонителна кутия, Рамка, Лампа, Извод за кабел */
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light', 'outlet']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
+
+/** Вид на Лампа (#188): Пендел, which hangs under the ceiling, or Луна, set in an Окачен таван. */
+export const LampKindSchema = z.enum(['pendant', 'downlight']);
+export type LampKind = z.infer<typeof LampKindSchema>;
 
 /** Материал на стена (spec #27, §5): тухла, гипсокартон или стоманобетон. Тухла по подразбиране. */
 export const WallMaterialSchema = z.enum(['brick', 'drywall', 'concrete']);
@@ -203,8 +207,8 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     orient: z.enum(['h', 'v']).default('h'),
     modules: z.array(ModuleSchema),
   }),
-  /** Лампа, with its power in W, its IP (IP20, IP44 in a баня, §7 т. 2) and the Осветителна група it is in, or none yet (§7 т. 3) */
-  PlacedSchema.extend({ type: z.literal('light'), power: z.number().nonnegative(), ip: z.string().default('IP20'), group: z.string().nullable().default(null) }),
+  /** Лампа, with its вид, its power in W, its IP (IP20, IP44 in a баня, §7 т. 2) and the Осветителна група it is in, or none yet (§7 т. 3) */
+  PlacedSchema.extend({ type: z.literal('light'), kind: LampKindSchema.default('pendant'), power: z.number().nonnegative(), ip: z.string().default('IP20'), group: z.string().nullable().default(null) }),
   /**
    * Извод за кабел (§5, §7 т. 5): the Крайна точка on a wall or the ceiling a Cable feeds a Уред
    * from directly. Its height and IP come from the template of its Уред; absent `appliance` is none.
@@ -702,8 +706,10 @@ export const ProjectSettingsSchema = z.object({
   /** Предупреждения turned off for the whole Project, by the id of the Проверка (§10 т. 3) */
   disabledWarnings: z.array(z.string()).default([]),
   beltProfile: BeltProfileSchema.default('n3'),
-  /** Мощност на лампа, W: the power a new lamp gets */
+  /** Мощност на лампа, W: the power a new Пендел gets */
   lampPower: z.number().nonnegative().default(15),
+  /** Мощност на луна, W: the power a new Луна gets */
+  downlightPower: z.number().nonnegative().default(7),
   /** Мощност на гнездо, W: what a гнездо adds to the I_B of its Верига */
   socketPower: z.number().nonnegative().default(300),
   /** Kс by Вид на Верига, while a Верига has none of its own */

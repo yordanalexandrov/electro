@@ -112,6 +112,8 @@ export const MIGRATIONS: Migrations = {
   // v22 → v23 (#180): a Уред may be ЛЕД осветление or a вентилатор. Nothing to move; the version goes up so an older
   // app does not refuse one as an invalid document.
   22: (d) => d,
+  // v23 → v24 (#190): a Лампа has a вид, and those there are Пендели; the settings get Мощност на луна, 7 W, from the schema.
+  23: (d) => ({ ...d, devices: mapDocs(d.devices, (dev) => (dev.type === 'light' ? { ...dev, kind: dev.kind ?? 'pendant' } : dev)) }),
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

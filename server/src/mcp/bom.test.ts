@@ -42,7 +42,7 @@ describe('get_bom', () => {
   it('lists the Консуматори, which are not Позиции', async () => {
     const { Консуматори } = await get();
     expect(Консуматори).toHaveLength(bomConsumers(P).length);
-    expect(Консуматори).toContainEqual({ име: 'Лампа Л баня', Стая: 'Баня', мощност: '15 W', Верига: 'Q1 Осветление' });
+    expect(Консуматори).toContainEqual({ име: 'Пендел Л баня', Стая: 'Баня', мощност: '15 W', Верига: 'Q1 Осветление' });
   });
 
   it('marks what waits for a Нерешена стойност', async () => {

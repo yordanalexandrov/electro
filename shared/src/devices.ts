@@ -1,11 +1,11 @@
 // Placing, changing, moving and deleting devices (spec #27, §7), and a new Уред on a Крайна точка and its values: one set of rules for what
 // is done by hand and what Claude does (spec #140). They change the Project they are given.
-import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, Project, Unresolved } from './index.ts';
+import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, LampKind, Project, Unresolved } from './index.ts';
 import { applianceTemplate, connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { lampIp } from './bathZones.ts';
 import { removePanel } from './boards.ts';
 import { removeCable } from './cables.ts';
-import { TOP_BAND, TYPES } from './constants.ts';
+import { LAMP_KINDS, TOP_BAND, TYPES } from './constants.ts';
 import type { Placement } from './drawing.ts';
 import { frameFromTemplate, frameTemplate, type FrameTemplateId } from './frames.ts';
 import { ceilH, deviceRoom } from './geometry.ts';
@@ -15,8 +15,8 @@ import { dropPoints } from './segments.ts';
 import { resolveValue, setUnresolved } from './unresolved.ts';
 import { clamp } from './util.ts';
 
-/** What a new device is made from: its kind, and the template of a Рамка or of the Уред of a Извод за кабел (null for none). */
-export type NewDevice = { type: 'panel' | 'box' | 'light' } | { type: 'frame'; template: FrameTemplateId } | { type: 'outlet'; template: ApplianceTemplate | null };
+/** What a new device is made from: its kind, the вид of a Лампа, and the template of a Рамка or of the Уред of a Извод за кабел (null for none). */
+export type NewDevice = { type: 'panel' | 'box' } | { type: 'light'; kind: LampKind } | { type: 'frame'; template: FrameTemplateId } | { type: 'outlet'; template: ApplianceTemplate | null };
 
 /**
  * The height of a new device on a wall by default (§7 т. 2): a Рамка and a Извод за кабел from the template, a
@@ -31,6 +31,9 @@ export function defaultHeight(P: Project, what: NewDevice): number {
 /** Whether a device of the kind may be on a wall, or on the ceiling. */
 export const canPlace = (type: DeviceType, on: 'wall' | 'ceiling'): boolean => TYPES[type].place === 'any' || TYPES[type].place === on;
 
+/** The power a new Лампа of a вид gets, W: a setting of the Project. */
+export const lampPower = (P: Project, kind: LampKind): number => P.settings[LAMP_KINDS[kind].power];
+
 function newAppliance(P: Project, tpl: ApplianceTemplate): Appliance {
   const a = makeAppliance(tpl, freshId(P, 'applianceId', 'u'));
   P.appliances.push(a);
@@ -38,8 +41,8 @@ function newAppliance(P: Project, tpl: ApplianceTemplate): Appliance {
 }
 
 /**
- * Adds a device at `at`, with the defaults of §7 т. 2: a Рамка from its template, a lamp of the Мощност на лампа
- * of the Project, IP44 in a баня. A Извод за кабел, and the гнездо of a template for a Уред, come with their Уред
+ * Adds a device at `at`, with the defaults of §7 т. 2: a Рамка from its template, a lamp of the power
+ * of its вид (`lampPower`), IP44 in a баня. A Извод за кабел, and the гнездо of a template for a Уред, come with their Уред
  * from the template (§7 т. 5).
  */
 export function placeDevice(P: Project, what: NewDevice, at: Placement): Device {
@@ -54,7 +57,7 @@ export function placeDevice(P: Project, what: NewDevice, at: Placement): Device 
     d = f;
   } else {
     const name = nextName(P, what.type, TYPES[what.type].short);
-    if (what.type === 'light') d = { ...placed, type: 'light', name, power: P.settings.lampPower, ip: lampIp(room), group: null };
+    if (what.type === 'light') d = { ...placed, type: 'light', name, kind: what.kind, power: lampPower(P, what.kind), ip: lampIp(room), group: null };
     else if (what.type === 'outlet') {
       const { ip } = outletDefaults(P, at, what.template);
       d = { ...placed, type: 'outlet', name, ip, ...(what.template ? { appliance: newAppliance(P, what.template).id } : {}), group: null };
@@ -114,6 +117,16 @@ export function changeDevice(d: Device, x: DeviceChange): void {
   if (x.power !== undefined && d.type === 'light') d.power = x.power;
   if (x.access !== undefined && d.type === 'box') d.access = x.access;
   if (x.orient !== undefined && d.type === 'frame') d.orient = x.orient;
+}
+
+/**
+ * Makes a Лампа of another вид; its group and its Кабели stay. Its power becomes that of a new one of the вид only when
+ * it was that of a new one before: another was entered by hand.
+ */
+export function setLampKind(P: Project, d: Extract<Device, { type: 'light' }>, kind: LampKind): void {
+  if (d.kind === kind) return;
+  if (d.power === lampPower(P, d.kind)) d.power = lampPower(P, kind);
+  d.kind = kind;
 }
 
 /**

@@ -270,7 +270,7 @@ describe('reimportSh3d: Стаи (§14 т. 12)', () => {
 });
 
 describe('Доклад от вноса: what the new layout does to what stays (§14 т. 15–16, 18)', () => {
-  const light = (id: string): Device => ({ id, type: 'light', name: id, wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null });
+  const light = (id: string): Device => ({ id, type: 'light', kind: 'pendant', name: id, wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null });
 
   it('has a row for a new height of the ceiling, which the devices on it follow and those on walls do not', () => {
     const P = first(A + B + C + D, (p) => p.devices.push(light('l1'), frame('d1', 'w1', 0.5)));

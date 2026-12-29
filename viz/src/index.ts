@@ -10,7 +10,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { Arc, Block, Eye, Finish, Floor, Lamp, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
 import type { Aimed } from '@electro/shared/vizPresses.ts';
 import { lookInside } from './inside.ts';
-import { GROUND, LAMP, OWN, SUN, SUN_COLOUR, TIMES } from './light.ts';
+import { GROUND, LAMP, lightHeight, lightInCones, OWN, shineAs, SUN, SUN_COLOUR, TIMES } from './light.ts';
 import { choosing } from './picking.ts';
 import { drawPicture } from './picture.ts';
 import type { Render, RenderProgress, Subject } from './render.ts';
@@ -128,6 +128,7 @@ function makeColour(css: string) {
 
 /** Makes the scene in `stage`, before `before`; throws when the browser has no WebGL 2. */
 export function createViz(stage: HTMLElement, before: Element | null, phone: boolean, on: VizEvents): Viz {
+  lightInCones();
   const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   // on an ordinary screen a little more than its pixels, for even edges
   renderer.setPixelRatio(Math.max(1.5, Math.min(2, window.devicePixelRatio || 1)));
@@ -143,7 +144,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 300);
   const materials = Object.fromEntries(Object.entries(MATERIALS).map(([k, make]) => [k, make()])) as Record<Finish, THREE.MeshStandardMaterial>;
   const bulb = { off: new THREE.MeshStandardMaterial({ color: '#fdf6e8', roughness: 0.4 }), lit: new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff0d6').multiplyScalar(6) }) };
-  const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20);
+  const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20), disc = new THREE.CylinderGeometry(1, 1, 2, 32);
   /** cylinders that fill the unit box, with the axis up and across it */
   const round = { z: new THREE.CylinderGeometry(0.5, 0.5, 1, 32), d: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateX(Math.PI / 2) };
   /**
@@ -247,7 +248,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return m;
   }
   function lampMesh(l: Lamp): THREE.Mesh {
-    const m = new THREE.Mesh(ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
+    const m = new THREE.Mesh(l.kind === 'downlight' ? disc : ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.set(l.r, l.h / 2, l.r); m.position.set(l.x, l.z, l.y);
     m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
     return m;
   }
@@ -300,14 +301,14 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       const c = lookedAt(), far = (l: Lamp) => Math.hypot(l.x - c.x, l.y - c.y, l.z - c.z);
       all.sort((a, b) => far(a) - far(b)); sharedFrom.copy(camera.position);
     }
-    const shine = (p: THREE.PointLight, l: Lamp) => { p.color.set(l.colour === null ? LAMP.color : ofColour(l.colour).light); p.intensity = l.watts * LAMP.power * TIMES[time].lamps; };
-    plain.forEach((p, i) => { const l = all[shadowed.length + i]; if (!l) { p.intensity = 0; return; } p.position.set(l.x, l.z, l.y); shine(p, l); });
+    const shine = (p: THREE.PointLight, l: Lamp) => { p.color.set(l.colour === null ? LAMP.color : ofColour(l.colour).light); shineAs(p, l, TIMES[time].lamps); };
+    plain.forEach((p, i) => { const l = all[shadowed.length + i]; if (!l) { p.intensity = 0; return; } p.position.set(l.x, lightHeight(l), l.y); shine(p, l); });
     const lights = all.slice(0, shadowed.length), at = (l: Lamp) => `${l.id} ${l.x} ${l.y} ${l.z}`, kept = new Set(lights.map(at));
     const free = shadowed.filter((p) => !kept.has(p.name)), has = new Map(shadowed.map((p) => [p.name, p]));
     for (const p of free) { p.intensity = 0; p.name = ''; }
     for (const l of lights) {
       let p = has.get(at(l));
-      if (!p) { p = free.pop(); if (!p) break; p.name = at(l); p.position.set(l.x, l.z, l.y); p.shadow.needsUpdate = true; }
+      if (!p) { p = free.pop(); if (!p) break; p.name = at(l); p.position.set(l.x, lightHeight(l), l.y); p.shadow.needsUpdate = true; }
       shine(p, l);
     }
   }

@@ -59,8 +59,8 @@ describe('Кабел до устройство на тавана в 3D', () => {
   function lamps(): Project {
     const p = flat(); p.beams = []; p.holes = [];
     p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 4], [0, 4]], h: 2.4, insulation: false });
-    p.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
-    p.devices.push({ id: 'l2', type: 'light', name: 'Л2', wallId: null, x: 3, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'l1', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'l2', type: 'light', kind: 'pendant', name: 'Л2', wallId: null, x: 3, y: 1, z: null, power: 15, ip: 'IP20', group: null });
     return p;
   }
   const to = (id: string): CablePoint => ({ kind: 'device', deviceId: id });

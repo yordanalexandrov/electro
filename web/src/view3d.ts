@@ -270,6 +270,7 @@ export function rebuild3D(): void {
   // a row of „Сметка“ lights its objects and the rest fades (§12 т. 9)
   const fadeIf = (id: string) => { fade = app.mode === 'construction' || (!!focus && !focus.has(id)) || (!!app.lit && !app.lit.has(id)) ? faint : undefined; };
   const fadeL = (col: string, extra?: THREE.MeshLambertMaterialParameters) => lambert(col, fade ? { ...extra, ...fade } : extra);
+  const glow = { emissive: '#ffb43a', emissiveIntensity: 0.6 };
   for (const d of S.devices) {
     if (!seen(d.id)) continue;
     fadeIf(d.id);
@@ -291,18 +292,20 @@ export function rebuild3D(): void {
     }
     else if (d.type === 'box') { Cy(0.05, 0.04, 0.02, '#8d96a2'); Cy(0.052, 0.006, 0.042, '#aab2bc'); }
     else if (d.type === 'outlet') { B(0.09, 0.09, 0.03, 0.015, '#f7f8fa'); Cy(0.012, 0.03, 0.045, '#3b434e'); }
-    else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, fadeL('#ffd27a', { emissive: '#ffb43a', emissiveIntensity: 0.6 })); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
-    const isSel = !!sel && sel.kind === 'device' && sel.id === d.id;
-    if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(h); }
+    // a Луна is flat in its ceiling: a white ring and what shines in it
+    else if (d.type === 'light' && d.kind === 'downlight') { Cy(0.07, 0.012, 0.006, '#f7f8fa'); Cy(0.05, 0.012, 0.012, '#ffd27a', glow); }
+    else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, fadeL('#ffd27a', glow)); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
+    const isSel = !!sel && sel.kind === 'device' && sel.id === d.id, hangs = d.type === 'light' && d.kind === 'pendant';
+    if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = hangs ? 0.2 : 0.04; g.add(h); }
     const mark = marks.get(d.id);
     if (mark) {
-      const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(o);
+      const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = hangs ? 0.2 : 0.04; g.add(o);
       g.updateMatrixWorld(); addBadge3(d.id, mark, o.getWorldPosition(new THREE.Vector3()));
     }
     if (dots.has(d.id)) { const o = new THREE.Mesh(T3.G.sph, dotMat); o.scale.setScalar(0.045); o.position.set(d.type === 'panel' ? -0.2 : -0.09, d.type === 'panel' ? 0.26 : 0.09, 0.08); g.add(o); }
-    const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
+    const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = hangs ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
     T3.gDev.add(g);
-    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().addScaledVector(f.n, d.type === 'light' ? 0.32 : 0.08), isSel);
+    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().addScaledVector(f.n, hangs ? 0.32 : 0.08), isSel);
   }
   // cables
   for (const c of S.cables) {

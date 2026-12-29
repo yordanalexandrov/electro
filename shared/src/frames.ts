@@ -1,7 +1,7 @@
 // Рамки (spec #27, §7 т. 1–2): the templates of the tool „Рамка“, their defaults,
 // and the changes the editor of the Модули makes. Pure functions of a Рамка.
 import { FRAME_SLOTS_MAX, type ApplianceTemplate, type Device, type Frame, type Module, type RoomKind } from './index.ts';
-import { TYPES } from './constants.ts';
+import { LAMP_KINDS, TYPES } from './constants.ts';
 import { applianceTemplate } from './appliances.ts';
 
 export type FrameTemplateId = 'socket1' | 'socket2' | 'switch1' | 'switch2' | 'switchSocket' | 'lan' | 'washer' | 'dishwasher';
@@ -157,9 +157,9 @@ export function frameSummary(f: FrameFields): string {
   return parts.length ? parts.join(' + ') : 'празна';
 }
 
-/** A device's kind in words, as the panel and the legend write it: „Рамка · 2 гнезда“. */
-export const deviceLabel = (d: Device): string => TYPES[d.type].label + (d.type === 'frame' ? ' · ' + frameSummary(d) : '');
+/** A device's kind in words, as the panel and the legend write it: „Рамка · 2 гнезда“, „Луна“. */
+export const deviceLabel = (d: Device): string => d.type === 'light' ? LAMP_KINDS[d.kind].label : TYPES[d.type].label + (d.type === 'frame' ? ' · ' + frameSummary(d) : '');
 
-/** Which symbol a device has: its kind, and for a Рамка the Модули it holds, in order. */
+/** Which symbol a device has: its kind, for a Лампа its вид, and for a Рамка the Модули it holds, in order. */
 export const symbolKey = (d: Device): string =>
-  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : m.kind === 'switch' ? 'k' + m.keys.length : m.kind)).join(',') : d.type;
+  d.type === 'frame' ? 'frame:' + d.modules.map((m) => (m.kind === 'socket' ? 'g' : m.kind === 'switch' ? 'k' + m.keys.length : m.kind)).join(',') : d.type === 'light' ? 'light:' + d.kind : d.type;

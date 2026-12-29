@@ -3,7 +3,7 @@
 import { BREAKER_KINDS_BG, enclosureText, mm2, type Breaker, type Cable, type Circuit, type Device, type Hole, type LightingGroup, type Project, type Room, type WallSide } from '@electro/shared';
 import { deviceZone } from '@electro/shared/bathZones.ts';
 import { breakerLabel, circuitLabel, deviceCircuits } from '@electro/shared/circuits.ts';
-import { cableTypeLabel, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
+import { cableTypeLabel, LAMP_KINDS, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { enclosureOf, type Panel } from '@electro/shared/front.ts';
 import { cableLength, deviceCables, deviceRoom, devPos, roomArea, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
@@ -55,10 +55,13 @@ function place(P: Project, d: Device) {
   };
 }
 
+/** The вид of a Лампа; nothing for any other device. */
+export const lampKind = (d: Device) => (d.type === 'light' ? { 'вид лампа': LAMP_KINDS[d.kind].label } : {});
+
 export const describeDevice = (P: Project, d: Device) => ({
   id: d.id, име: d.name, вид: TYPES[d.type].label, ...place(P, d),
   ...(d.type === 'frame' ? { Модули: d.modules.map(moduleLabel) } : {}),
-  ...(d.type === 'light' ? { 'мощност, W': d.power } : {}),
+  ...lampKind(d), ...(d.type === 'light' ? { 'мощност, W': d.power } : {}),
   ...(d.type === 'outlet' && d.appliance ? { Уред: nameOf(P.appliances, d.appliance) } : {}),
 });
 

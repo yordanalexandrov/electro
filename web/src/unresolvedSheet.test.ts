@@ -12,7 +12,7 @@ import { packageSheets } from './package.ts';
 function lamp(): Project {
   const P = emptyProject();
   const at = { wallId: null, x: 0, y: 0, z: null };
-  P.devices.push({ ...at, id: 't', name: 'Т1', type: 'panel' }, { ...at, id: 'l', name: 'Л1', type: 'light', power: 15, ip: 'IP20', group: null });
+  P.devices.push({ ...at, id: 't', name: 'Т1', type: 'panel' }, { ...at, id: 'l', name: 'Л1', type: 'light', kind: 'pendant', power: 15, ip: 'IP20', group: null });
   // Q1 first, as the tests read it; above it a ДТЗ 30 mA, and a SPD beside, so В5 and В10в pass
   const brk = { panelId: 't', curve: 'B' as const, idn: 30, rcdType: 'A' as const, poles: '1P+N' as const, width: 1 };
   P.breakers.push(
