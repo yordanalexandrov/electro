@@ -85,11 +85,11 @@ export type Command =
 /** The Лента с команди shows with a drawing tool when the last touch was a pen or a finger (§16 т. 7). */
 export const commandBarShown = (tool: ToolId, kind: PointerKind): boolean => kind !== 'mouse' && tool !== 'select' && tool !== 'pan';
 
-/** The buttons of the Лента с команди for `tool` in `view`: only those of the tool; `strip` when „Лампа“ draws a ЛЕД лента. */
-export function commandsFor(tool: ToolId, view: ViewMode, strip = false): Command[] {
+/** The buttons of the Лента с команди for `tool` in `view`: only those of the tool; `strip` when „Лампа“ draws a ЛЕД лента: in a Профил by points, in a Ниша with two clicks. */
+export function commandsFor(tool: ToolId, view: ViewMode, strip: 'profile' | 'niche' | null = null): Command[] {
   const out: Command[] = [];
   // what is drawn point by point, and what is drawn with two clicks (§8 т. 3)
-  const line = strip && tool === 'light' && view === '2d', points = tool === 'wall' || tool === 'cable' || tool === 'ceiling' || line, two = tool === 'beam' || tool === 'lining' || tool === 'zone';
+  const drawn = tool === 'light' && view === '2d' ? strip : null, line = drawn === 'profile', points = tool === 'wall' || tool === 'cable' || tool === 'ceiling' || line, two = drawn === 'niche' || tool === 'beam' || tool === 'lining' || tool === 'zone';
   if (tool === 'cable' || tool === 'ceiling' || line || two) out.push('snap');
   // on the Разгъвка a point has a height of its own (§9 т. 3); there a Забранена зона is on the wall
   if ((tool === 'cable' || tool === 'zone') && view !== 'elev') out.push('level');

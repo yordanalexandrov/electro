@@ -600,3 +600,164 @@ describe('ЛЕД лента в Профил', () => {
     });
   });
 });
+
+describe('ЛЕД лента в Ниша', () => {
+  /** changes the Работен Вариант as the app does */
+  async function inApp(change: (P: any) => void, project = work) { const { data, rev: baseRev } = await t.api('GET', `/api/projects/${project}`); change(data); return t.api('PUT', `/api/projects/${project}`, { data, baseRev }); }
+  const failing = async (check: string) => [...(await t.call('run_checks', { project: work })).text.matchAll(new RegExp(`"${check}:([^"]+)"`, 'g'))].map((m) => m[1]);
+  const cable = async (change: object) => { const res = await t.call('edit_cables', { project: work, rev: (await get()).rev, ...change }); expect(res.text).not.toMatch(/^Нищо/); expect(res.refused).toBe(false); };
+  const seen = async (name = 'ЛЕД1') => (await t.call('get_objects', { project: work, objects: [name], explain: true })).data.обекти[0];
+  /** the хол from face to face, 4,38 × 3,08 m: its край 1 is along С1 */
+  const HALL = [[0.06, 0.06], [4.44, 0.06], [4.44, 3.14], [0.06, 3.14]];
+  const ceiling = (more: object = {}) => ({ id: 'ot', name: 'ОТ1', pts: HALL.map((p) => [...p]), h: 2.4, insulation: false, ...more });
+  const niche = { type: 'niche', ceiling: 'ОТ1', edge: 1 };
+  beforeEach(() => inApp((P) => P.ceilings.push(ceiling())));
+
+  it('is along the whole край by default, 10 cm from the wall, захранена from its first ъгъл, with its Драйвер in the Ниша', async () => {
+    const data = await done({ add: [niche, { ...niche, name: 'Част', from: 1, to: 3, gap: 0.15, watts_per_metre: 14, fed: 'end', driver_place: 'в шкафа' }] });
+    expect(data['добавени устройства'][0]).toMatchObject({
+      име: 'ЛЕД1', 'вид лампа': 'ЛЕД лента в Ниша', Стая: 'Дневна', 'дължина, m': 4.38, 'мощност на метър, W/m': 10, 'мощност, W': 43.8, Драйвер: '60 W', 'място на драйвера': 'в нишата, до захранения край',
+      Ниша: { 'Окачен таван': 'ОТ1', край: 1, 'от, m': 0, 'до, m': 4.38, 'процеп, m': 0.1 }, линия: [[0.06, 0.16], [4.44, 0.16]], 'захранен край': [0.06, 0.16], 'височина, m': 2.4, IP: 'IP20',
+    });
+    expect(data['добавени устройства'][0]).not.toHaveProperty('Профил');
+    expect(data['добавени устройства'][1]).toMatchObject({ линия: [[1.06, 0.21], [3.06, 0.21]], 'захранен край': [3.06, 0.21], 'мощност, W': 28, 'място на драйвера': 'в шкафа', Ниша: { 'процеп, m': 0.15 } });
+    expect(data['приети мощности']).toEqual([{ id: expect.any(String), Лампа: 'ЛЕД1', 'мощност, W/m': 10, от: 'настройката „Мощност на ЛЕД лента“' }]);
+    expect(JSON.stringify(await seen())).toContain('P = 4,38 м × 10 W/m = 44 W');
+    expect((await doc()).ceilings).toEqual([ceiling()]);
+    expect(await failing('Л23')).toEqual([]);
+    expect(await failing('Л24')).toEqual([]);
+  });
+
+  it('is offered to Claude with the краища that have a wall, and is in the data for routing', async () => {
+    await inApp((P) => { P.ceilings[0].pts[2][1] = P.ceilings[0].pts[3][1] = 2; });
+    await done({ add: [niche] });
+    const rows: any = {}; let from: number | undefined;
+    do { const page = (await t.call('get_routing_context', { project: work, ...(from === undefined ? {} : { from }) })).data; for (const k of ['устройства', 'Окачени тавани']) rows[k] = [...(rows[k] ?? []), ...(page[k] ?? [])]; from = Number(/from: (\d+)/.exec(page.съкратено?.останалото ?? '')?.[1]) || undefined; } while (from !== undefined);
+    // the край 3 is out in the хол
+    expect(rows['Окачени тавани'][0]['краища за Ниша']).toMatchObject([{ край: 1, 'дължина, m': 4.38, стена: 'С1', 'по края, m': [0, 4.38] }, { край: 2, стена: 'С5' }, { край: 4, стена: 'С4' }]);
+    expect(rows.устройства.find((d: any) => d.име === 'ЛЕД1')).toMatchObject({ 'вид лампа': 'ЛЕД лента в Ниша', 'захранен край': [0.06, 0.16], линия: [[0.06, 0.16], [4.44, 0.16]], Ниша: { край: 1 } });
+    expect((await seen('ОТ1'))['краища за Ниша'].map((k: any) => k.край)).toEqual([1, 2, 4]);
+  });
+
+  it('takes a край up to 5 cm from the face of a wall, on either side of it, and washes that wall with the same процеп', async () => {
+    for (const [y, stays] of [[0.11, 0.16], [0.01, 0.16]] as const) {
+      await inApp((P) => { P.devices = P.devices.filter((d: any) => d.kind !== 'niche'); P.ceilings[0].pts[0][1] = P.ceilings[0].pts[1][1] = y; });
+      expect((await done({ add: [niche] }))['добавени устройства'][0].линия).toEqual([[0.06, stays], [4.44, stays]]);
+    }
+  });
+
+  it.each([
+    ['a край with no wall', { add: [{ ...niche, edge: 3 }] }, /Край 3 на ОТ1 не става за Ниша: до него няма успоредна стена\. Ниша става по край, който е до 5 см от лице на стена и е успореден/, [[0.06, 0.06], [4.44, 0.06], [4.44, 1.6], [0.06, 1.6]]],
+    ['a край 6 cm from the wall', { add: [niche] }, /лицето на стена С1 е на 6 см от него/, [[0.06, 0.12], [4.44, 0.12], [4.44, 3.14], [0.06, 3.14]]],
+    ['a край that goes away from the wall', { add: [niche] }, /не става за Ниша/, [[0.06, 0.06], [4.44, 0.5], [4.44, 3.14], [0.06, 3.14]]],
+    ['a part past the end of the wall', { add: [{ ...niche, edge: 4 }] }, /от 1,60 до 6,54 м по него няма стена/, [[0.06, -5], [4.44, -5], [4.44, 1.54], [0.06, 1.54]]],
+    ['a край there is not', { add: [{ ...niche, edge: 7 }] }, /ОТ1 има 4 края/],
+    ['a таван there is not', { add: [{ ...niche, ceiling: 'ОТ9' }] }, /Няма Окачен таван/],
+    ['a part longer than the край', { add: [{ ...niche, to: 6 }] }, /е дълъг 4,38 m, а to е 6,00/],
+    ['a лента that ends before its start', { add: [{ ...niche, from: 2, to: 1 }] }, /from трябва да е преди to/],
+    ['a лента shorter than 10 cm', { add: [{ ...niche, from: 2, to: 2.05 }] }, /поне 10 см/],
+    ['a процеп too wide', { add: [{ ...niche, gap: 2 }] }, /gap/],
+    ['a line of its own', { change: [{ device: 'Ниша', line: [[1, 1], [2, 1]] }] }, /в Ниша и няма line.*не става лента в Профил/],
+    ['a Ниша for one in a Профил', { change: [{ device: 'Профил', niche: { edge: 1, ceiling: 'ОТ1' } }] }, /в Профил и няма niche.*не става лента в Ниша/],
+    ['a Ниша for a Пендел', { change: [{ device: 'Л дневна', niche: { edge: 1 } }] }, /не е ЛЕД лента/],
+    ['another вид', { change: [{ device: 'Ниша', lamp_kind: 'pendant' }] }, /не става Пендел или Луна/],
+    ['a power of its own', { change: [{ device: 'Ниша', power: 50 }] }, /watts_per_metre/],
+    ['a place at a point', { change: [{ device: 'Ниша', place: { ceiling: [2, 2] } }] }, /дай niche/],
+    ['a move to a край with no wall', { change: [{ device: 'Ниша', niche: { edge: 3 } }] }, /не става за Ниша/, [[0.06, 0.06], [4.44, 0.06], [4.44, 1.6], [0.06, 1.6]]],
+  ] as [string, object, RegExp, number[][]?][])('refuses %s', async (_, change, why, pts) => {
+    await done({ add: [{ ...niche, name: 'Ниша' }, { type: 'strip', name: 'Профил', line: [[1, 1], [2, 1]] }] });
+    if (pts) await inApp((P) => { P.ceilings[0].pts = pts; });
+    const before = await doc(), res = await run(change);
+    expect(res.refused).toBe(true);
+    expect(res.text).toMatch(why);
+    expect(await doc()).toEqual(before);
+  });
+
+  it('moves along its край, to another one and to another процеп; what is not given stays', async () => {
+    await done({ add: [{ ...niche, from: 1, to: 3 }] });
+    const place = async (x: object) => (await done({ change: [{ device: 'ЛЕД1', niche: x }] }))['променени устройства'][0];
+    expect(await place({ to: 4 })).toMatchObject({ Ниша: { край: 1, 'от, m': 1, 'до, m': 4, 'процеп, m': 0.1 }, 'дължина, m': 3 });
+    expect(await place({ gap: 0.2 })).toMatchObject({ Ниша: { 'от, m': 1, 'до, m': 4, 'процеп, m': 0.2 }, линия: [[1.06, 0.26], [4.06, 0.26]] });
+    expect(await place({ edge: 2 })).toMatchObject({ Ниша: { край: 2, 'от, m': 0, 'до, m': 3.08, 'процеп, m': 0.2 }, линия: [[4.24, 0.06], [4.24, 3.14]] });
+  });
+
+  it('follows its таван when a ъгъл moves and when the height changes, and its Кабел follows the захранен край', async () => {
+    await done({ add: [{ ...niche, fed: 'end' }, { type: 'box', name: 'РК лента', access: true, place: { ceiling: [3, 1.16] } }] });
+    await cable({ add: [{ from: 'РК лента', to: 'ЛЕД1', circuit: 'Осветление', section: 1.5, name: 'Към лентата' }] });
+    const length = async () => (await t.call('get_objects', { project: work, objects: ['Към лентата'] })).data.обекти[0]['дължина, m'];
+    expect(await length()).toBeCloseTo(1.75, 2);
+    const strip = byName(await doc(), 'ЛЕД1');
+    await inApp((P) => { P.ceilings[0].pts[1][0] = 3.44; });
+    expect(await seen()).toMatchObject({ 'дължина, m': 3.38, 'мощност, W': 33.8, 'захранен край': [3.44, 0.16] });
+    expect(await length()).toBeCloseTo(1.09, 2);
+    await inApp((P) => { P.ceilings[0].pts[1][0] = 4.44; P.ceilings[0].h = 2.2; });
+    expect(await seen()).toMatchObject({ 'височина, m': 2.2, 'захранен край': [4.44, 0.16] });
+    // „Обърни“
+    await done({ change: [{ device: 'ЛЕД1', fed: 'start' }] });
+    expect(await seen()).toMatchObject({ 'захранен край': [0.06, 0.16] });
+    // nothing of the лента itself was changed by the таван
+    expect(byName(await doc(), 'ЛЕД1')).toEqual({ ...strip, fed: 'start' });
+  });
+
+  it('gives Л23 when the wall by it is gone or moved, and when the ъгли of the таван are others, and never goes to another край', async () => {
+    await done({ add: [{ ...niche, from: 1, to: 3 }] });
+    const id = byName(await doc(), 'ЛЕД1').id, detail = async () => (await t.call('run_checks', { project: work })).text;
+    await inApp((P) => { const w = P.layout.walls.find((o: any) => o.id === 'w1'); w.y1 = w.y2 = -0.4; });
+    expect(await failing('Л23')).toEqual([id]);
+    expect(await detail()).toContain('край 1 на ОТ1: лицето на стена С1 е на 40 см от него');
+    await inApp((P) => { const w = P.layout.walls.find((o: any) => o.id === 'w1'); w.y1 = w.y2 = 0; });
+    expect(await failing('Л23')).toEqual([]);
+    // a new ъгъл before the край: its number is now that of another one
+    await inApp((P) => { P.ceilings[0].pts.unshift([0.06, 1]); });
+    expect(await failing('Л23')).toEqual([id]);
+    expect(await detail()).toContain('ъглите на ОТ1 са станали 5, а бяха 4');
+    expect((await run({ change: [{ device: 'ЛЕД1', niche: { from: 0.5 } }] })).text).toMatch(/Дай и edge/);
+    await done({ change: [{ device: 'ЛЕД1', niche: { edge: 2 } }] });
+    expect(await failing('Л23')).toEqual([]);
+  });
+
+  it('refuses a document in which the таван is gone and the лента is left', async () => {
+    await done({ add: [niche] });
+    await expect(inApp((P) => { P.ceilings = []; })).rejects.toThrow('Няма Окачен таван');
+    expect((await doc()).ceilings).toHaveLength(1);
+  });
+
+  it('is measured for the зони in the баня all along, gets IP44 there and is in its Стая whichever край is захранен', async () => {
+    await inApp((P) => {
+      P.ceilings.push(ceiling({ id: 'ot2', name: 'ОТ2', pts: [[4.56, 3.56], [6.24, 3.56], [6.24, 5.94], [4.56, 5.94]], h: 2.2 }));
+      P.layout.furniture.push({ name: 'Душ', x: 5, y: 5.5, w: 0.8, d: 0.8, h: 2 });
+    });
+    await done({ add: [{ ...niche, ceiling: 'ОТ2', edge: 4, name: 'До душа', fed: 'end' }, { ...niche, ceiling: 'ОТ2', edge: 1, name: 'Далеч' }] });
+    const P = await doc();
+    expect([byName(P, 'До душа').ip, byName(P, 'Далеч').ip]).toEqual(['IP44', 'IP44']);
+    expect(await seen('До душа')).toMatchObject({ Стая: 'Баня', 'Зона в баня': 1, 'захранен край': [4.66, 3.56] });
+    expect(await seen('Далеч')).toMatchObject({ Стая: 'Баня' });
+    await done({ change: [{ device: 'До душа', ip: 'IP20' }] });
+    expect(await failing('Б2')).toContain(byName(P, 'До душа').id);
+  });
+
+  it('is a Лампа for the групи, the Вериги and Л14, and is in the сметка with its метри and Драйвер, without a Профил', async () => {
+    await done({ add: [{ ...niche, from: 0, to: 2 }] });
+    const id = byName(await doc(), 'ЛЕД1').id;
+    expect(await failing('Л5')).toContain(id);
+    await cable({ add: [{ from: 'Л дневна', to: 'ЛЕД1', via: [], circuit: 'Осветление', section: 1.5, name: 'К1л' }] });
+    expect(await failing('Л14')).toHaveLength(1);
+    await inApp((P) => { byName(P, 'ЛЕД1').group = byName(P, 'Л дневна').group; });
+    expect(await failing('Л14')).toEqual([]);
+    expect(await failing('Л5')).not.toContain(id);
+    const circuit = JSON.stringify((await t.call('get_objects', { project: work, objects: ['Осветление'], explain: true })).data.обекти);
+    expect(circuit).toContain('Мощност на ЛЕД лента ЛЕД1, P = 2,00 м × 10 W/m = 20 W');
+    expect(circuit).toContain('осветителна');
+    const { групи } = (await t.call('get_bom', { project: work, by: 'total', explain: true })).data, lines = групи.flatMap((g: any) => g.Позиции);
+    const led = lines.filter((l: any) => /ЛЕД|Драйвер|Профил/.test(l.позиция));
+    expect(led.map((l: any) => [l.позиция, l.количество, l.мярка])).toEqual([['ЛЕД лента 24 V, 10 W/m', 2, 'м'], ['Драйвер 24 V, 30 W', 1, 'бр.']]);
+    expect(JSON.stringify(led)).toContain('в нишата, до захранения край');
+    expect((await t.call('get_bom', { project: work })).data.Консуматори).toContainEqual(expect.objectContaining({ име: 'ЛЕД лента в Ниша ЛЕД1', мощност: '20 W', Стая: 'Дневна', Верига: 'Q1 Осветление' }));
+  });
+
+  it('is deleted as any device', async () => {
+    await done({ add: [niche] });
+    expect((await done({ remove: ['ЛЕД1'] }))['изтрити устройства']).toEqual(['ЛЕД1']);
+    expect((await doc()).ceilings).toEqual([ceiling()]);
+  });
+});

@@ -14,7 +14,7 @@
 import { HOLE_FILL, num, OUTER_DIA_SOURCE, outerDia, type Cable, type CablePoint, type CableSegment, type Derived, type Device, type Hole, type Project, type Wall } from './index.ts';
 import { CEIL_EPS, TYPES } from './constants.ts';
 import { liningAt } from './cavity.ts';
-import { cableLength, ceilingAt, ceilH, cutPath, devById, holeById, isCeil, isStrip, ptPos, sideRaw, stripLine, wallById, wallLen, wallOff, type XY, type XYZ } from './geometry.ts';
+import { cableLength, ceilingAt, ceilH, cutPath, devById, holeById, isCeil, isNiche, isStrip, ptPos, sideRaw, stripLine, wallById, wallLen, wallOff, type XY, type XYZ } from './geometry.ts';
 import { cableSegments, DEFAULT_SEGMENT } from './segments.ts';
 import { beamDetours, columnCorners, holePos } from './structure.ts';
 import type { Finding } from './validate.ts';
@@ -438,6 +438,8 @@ function deviceZone(P: Project, d: Device): string | null {
     if (!w || d.t == null || liningAt(P, w.id, side, d.t)) return null;
     return P.zones.find((o) => o.on === 'wall' && o.wallId === w.id && o.side === side && d.t! > Math.min(o.t1, o.t2) && d.t! < Math.max(o.t1, o.t2) && z > o.z1 && z < o.z2)?.name ?? null;
   }
+  // one in a Ниша is over the board of its Окачен таван
+  if (isNiche(d)) return null;
   // a ЛЕД лента is in a зона when any part of its line is
   if (isStrip(d)) {
     const inside = P.zones.find((o) => {

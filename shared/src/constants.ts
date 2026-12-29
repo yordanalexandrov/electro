@@ -29,6 +29,7 @@ export const LAMP_KINDS: Record<LampKind, { label: string; button: string; power
   pendant: { label: 'Пендел', button: 'Пендел', power: 'lampPower', setting: 'Мощност на лампа' },
   downlight: { label: 'Луна', button: 'Луна', power: 'downlightPower', setting: 'Мощност на луна' },
   profile: { label: 'ЛЕД лента в Профил', button: 'ЛЕД в профил', power: 'stripPower', setting: 'Мощност на ЛЕД лента' },
+  niche: { label: 'ЛЕД лента в Ниша', button: 'ЛЕД в ниша', power: 'stripPower', setting: 'Мощност на ЛЕД лента' },
 };
 /** The IP to choose from for a Рамка, a лампа and a Извод за кабел (§7 т. 2). */
 export const IP_CHOICES = ['IP20', 'IP44'] as const;

@@ -109,8 +109,10 @@ describe('Лента с команди (§16 т. 7)', () => {
     expect(commandsFor('beam', '3d')).toEqual(['snap', 'cancel', 'undo', 'redo']);
     expect(commandsFor('light', '2d')).toEqual(['undo', 'redo']);
     // a ЛЕД лента is drawn point by point, in the Plan only
-    expect(commandsFor('light', '2d', true)).toEqual(['snap', 'undoPt', 'cancel', 'finish', 'undo', 'redo']);
-    expect(commandsFor('light', '3d', true)).toEqual(['undo', 'redo']);
+    expect(commandsFor('light', '2d', 'profile')).toEqual(['snap', 'undoPt', 'cancel', 'finish', 'undo', 'redo']);
+    expect(commandsFor('light', '3d', 'profile')).toEqual(['undo', 'redo']);
+    // in a Ниша it is two clicks
+    expect(commandsFor('light', '2d', 'niche')).toEqual(['snap', 'cancel', 'undo', 'redo']);
   });
 
   it('has the keys of the Конструкция with a cavity: a polygon for the Окачен таван, two clicks for the Обшивка and the Забранена зона', () => {

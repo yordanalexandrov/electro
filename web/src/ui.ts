@@ -149,7 +149,7 @@ function renderCommands(shown: boolean): void {
     bar.innerHTML = (Object.keys(COMMANDS) as Command[]).map((c) => `<button data-cmd="${c}" title="${esc(COMMANDS[c].title)}" aria-label="${esc(COMMANDS[c].title)}">${esc(COMMANDS[c].label)}</button>`).join('');
     bar.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((b) => b.onclick = () => runCommand(b.dataset.cmd as Command));
   }
-  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode, drawsStrip());
+  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode, !drawsStrip() ? null : app.lampKind === 'niche' ? 'niche' : 'profile');
   const state: Partial<Record<Command, { on?: boolean; off?: boolean; label?: string }>> = {
     snap: { on: snapOn() }, level: { label: app.tool === 'zone' ? (app.zoneOn === 'ceiling' ? 'На тавана' : 'На пода') : 'Ниво: ' + level.label.toLowerCase() },
     undoPt: { off: !draft }, cancel: { off: !draft }, finish: { off: !draft, on: draft },
@@ -285,7 +285,7 @@ function setHint(): void {
     wall: isE ? 'Стените се чертаят в Плана или в 3D.' : draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
     panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', frame: 'Изберете шаблон и кликнете върху стена за Рамката.',
     box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.',
-    outlet: app.outletPlace === 'wall' || isE ? 'Изберете Уред и кликнете върху стена за Извода за кабел.' : 'Изберете Уред и кликнете на тавана за Извода за кабел.', light: app.lampKind === 'profile' ? (isE || is3 ? STRIP_IN_PLAN : draft ? 'Следваща точка на лентата. Enter или повторен клик завършва, Backspace връща точка, Shift изключва прилепването.' : 'Кликнете захранения край на лентата, до който стига Кабелът, после следващите ѝ точки.')
+    outlet: app.outletPlace === 'wall' || isE ? 'Изберете Уред и кликнете върху стена за Извода за кабел.' : 'Изберете Уред и кликнете на тавана за Извода за кабел.', light: app.lampKind === 'niche' ? (isE || is3 ? STRIP_IN_PLAN : draft ? 'Кликнете другия край на лентата по същия край на тавана. Прилепва към ъглите му; Shift изключва прилепването, Esc отказва.' : 'Кликнете край на Окачен таван до стена там, където е захраненият край на лентата.') : app.lampKind === 'profile' ? (isE || is3 ? STRIP_IN_PLAN : draft ? 'Следваща точка на лентата. Enter или повторен клик завършва, Backspace връща точка, Shift изключва прилепването.' : 'Кликнете захранения край на лентата, до който стига Кабелът, после следващите ѝ точки.')
       : isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : app.lampKind === 'downlight' ? 'Кликнете на Окачен таван за Луната: тя се вгражда в него.' : 'Кликнете на тавана за Пендела.',
     cable: draft ? (isE ? 'Следваща точка по стената: прилепва към поясите, Shift изключва прилепването. Клик върху елемент завършва.'
       : `Следваща точка: ${LEVELS.find((l) => l.id === app.cableLevel)!.label.toLowerCase()}, Tab сменя нивото. Shift изключва прилепването. Клик върху елемент завършва.`)

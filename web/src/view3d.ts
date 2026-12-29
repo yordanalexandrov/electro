@@ -5,7 +5,7 @@ import type { CablePoint, CableSegment, Device, Strip } from '@electro/shared';
 import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
 import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, ceilingOnRay, devById, devMount, devPos, isCeil, isStrip, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
+  bounds, cableById, ceilingHeightAt, ceilingOnRay, devById, devMount, devPos, isCeil, isNiche, isStrip, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
@@ -18,6 +18,7 @@ import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
 import { beltPoint, ceilingPoint, drawsStrip, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, STRIP_IN_PLAN, type Drag } from './snap.ts';
+import { boardPieces } from '@electro/shared/niche.ts';
 import { stripMiddle, stripParts } from '@electro/shared/strips.ts';
 import { profileOut } from '@electro/shared/visualization.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
@@ -221,7 +222,7 @@ export function rebuild3D(): void {
   const ceilMat = mat3('ceilT', () => new THREE.MeshLambertMaterial({ color: DRYWALL, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
   const liningMat = lambert(DRYWALL, see), zoneMat3 = mat3('zoneT', () => new THREE.MeshBasicMaterial({ color: C.bad, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
   for (const c of S.ceilings) {
-    const geo = new THREE.ShapeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y)))); T3.disp.push(geo);
+    const geo = new THREE.ShapeGeometry(boardPieces(S, c).map((pts) => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))))); T3.disp.push(geo);
     const isSel = sel?.kind === 'ceiling' && sel.id === c.id;
     const m = new THREE.Mesh(geo, isSel ? cavSel : ceilMat); m.rotation.x = Math.PI / 2; m.position.y = c.h; m.userData = { kind: 'ceiling', id: c.id }; T3.gCav.add(m);
   }
@@ -273,9 +274,9 @@ export function rebuild3D(): void {
   const fadeIf = (id: string) => { fade = app.mode === 'construction' || (!!focus && !focus.has(id)) || (!!app.lit && !app.lit.has(id)) ? faint : undefined; };
   const fadeL = (col: string, extra?: THREE.MeshLambertMaterialParameters) => lambert(col, fade ? { ...extra, ...fade } : extra);
   const glow = { emissive: '#ffb43a', emissiveIntensity: 0.6 };
-  // a ЛЕД лента: its Профил and what shines of it along every part, вграден or открит, with a block at its захранен край
+  // a ЛЕД лента: its Профил and what shines of it along every part, вграден or открит, with a block at its захранен край; in a Ниша it is on the edge of the board, by the процеп
   const strip3 = (d: Strip): void => {
-    const isSel = sel?.kind === 'device' && sel.id === d.id, mark = marks.get(d.id), out = profileOut(S, d);
+    const isSel = sel?.kind === 'device' && sel.id === d.id, mark = marks.get(d.id), niche = isNiche(d), out = niche ? 0 : profileOut(S, d);
     const mid = toV3(stripMiddle(S, d)), fed = devPos(S, d);
     for (const p of stripParts(S, d)) {
       const L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y); if (L < 1e-4) continue;
@@ -284,7 +285,8 @@ export function rebuild3D(): void {
         if (ud) m.userData = ud; T3.gDev.add(m);
       };
       // 3D is mostly looked at from above: what shines is seen over the ceiling too, a little wider than it is made
-      bar(0.045, out, p.z - out / 2, fadeL('#3b434e')); bar(0.03, out + 0.012, p.z - out / 2, fadeL('#ffd27a', glow));
+      if (niche) bar(0.02, 0.02, p.z + 0.01, fadeL('#ffd27a', glow));
+      else { bar(0.045, out, p.z - out / 2, fadeL('#3b434e')); bar(0.03, out + 0.012, p.z - out / 2, fadeL('#ffd27a', glow)); }
       if (isSel) bar(0.1, 0.08, p.z - 0.03, halo);
       if (mark) bar(0.13, 0.1, p.z - 0.03, markMat(mark));
       bar(0.14, 0.12, p.z - 0.05, inv, { kind: 'device', id: d.id });

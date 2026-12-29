@@ -1,6 +1,6 @@
 // Placing, changing, moving and deleting devices (spec #27, §7), and a new Уред on a Крайна точка and its values: one set of rules for what
 // is done by hand and what Claude does (spec #140). They change the Project they are given.
-import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, LampKind, PointLamp, PointLampKind, Project, Strip, Unresolved } from './index.ts';
+import type { Appliance, ApplianceTemplate, Ceiling, Device, DeviceType, Frame, LampKind, NicheStrip, PointLamp, PointLampKind, ProfileStrip, Project, Strip, Unresolved } from './index.ts';
 import { applianceTemplate, connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { lampIp } from './bathZones.ts';
 import { removePanel } from './boards.ts';
@@ -8,13 +8,16 @@ import { removeCable } from './cables.ts';
 import { LAMP_KINDS, TOP_BAND, TYPES } from './constants.ts';
 import type { Placement } from './drawing.ts';
 import { frameFromTemplate, frameTemplate, type FrameTemplateId } from './frames.ts';
-import { ceilH, deviceRoom, isStrip, lineRooms } from './geometry.ts';
+import { ceilH, deviceRoom, isNiche, isStrip, lineRooms, stripLine } from './geometry.ts';
 import { freshId, nextName, retireId } from './ids.ts';
 import { pruneGroups } from './lighting.ts';
+import { clampGap, NICHE_DRIVER, NICHE_GAP, nicheOn } from './niche.ts';
 import { dropPoints } from './segments.ts';
 import { moveStripTo, tidyLine } from './strips.ts';
+import { dropHoles } from './structure.ts';
 import { resolveValue, setUnresolved } from './unresolved.ts';
 import { clamp } from './util.ts';
+import type { Selection } from './validate.ts';
 
 /** What a new device is made from: its kind, the вид of a Лампа, and the template of a Рамка or of the Уред of a Извод за кабел (null for none). */
 export type NewDevice = { type: 'panel' | 'box' } | { type: 'light'; kind: PointLampKind } | { type: 'frame'; template: FrameTemplateId } | { type: 'outlet'; template: ApplianceTemplate | null };
@@ -72,14 +75,29 @@ export function placeDevice(P: Project, what: NewDevice, at: Placement): Device 
  * Adds a ЛЕД лента along `line`, захранена from its first point, with the W/m of the Project (`lampPower`), IP44 when any part of it
  * is in a баня. Null when no line is left of its points.
  */
-export function placeStrip(P: Project, line: readonly (readonly [number, number])[]): Strip | null {
+export function placeStrip(P: Project, line: readonly (readonly [number, number])[]): ProfileStrip | null {
   const pts = tidyLine(line);
   if (pts.length < 2) return null;
   const bath = lineRooms(P, pts).some((r) => r.kind === 'bathroom');
-  const s: Strip = {
+  const s: ProfileStrip = {
     id: freshId(P, 'deviceId', 'd'), type: 'light', kind: 'profile', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
     line: pts, wattsPerMetre: lampPower(P, 'profile'), fed: 'start', driverPlace: '', ip: lampIp(bath ? 'bathroom' : null), group: null,
   };
+  P.devices.push(s);
+  return s;
+}
+
+/**
+ * Adds a ЛЕД лента in a Ниша along the край `edge` of an Окачен таван, from `from` to `to` m of it, захранена from `from`, which may be
+ * the farther end; W/m and IP as in a Профил. Ask `nicheProblem` first.
+ */
+export function placeNiche(P: Project, c: Ceiling, edge: number, from: number, to: number): NicheStrip {
+  const s: NicheStrip = {
+    id: freshId(P, 'deviceId', 'd'), type: 'light', kind: 'niche', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
+    ...nicheOn(c, edge, Math.min(from, to), Math.max(from, to)), gap: NICHE_GAP,
+    wattsPerMetre: lampPower(P, 'niche'), fed: from <= to ? 'start' : 'end', driverPlace: NICHE_DRIVER, ip: lampIp(null), group: null,
+  };
+  if (lineRooms(P, stripLine(P, s)).some((r) => r.kind === 'bathroom')) s.ip = lampIp('bathroom');
   P.devices.push(s);
   return s;
 }
@@ -125,6 +143,8 @@ export interface DeviceChange {
   fed?: Strip['fed'];
   /** of a ЛЕД лента: „Място на драйвера“, in words */
   driverPlace?: string;
+  /** of a ЛЕД лента in a Ниша: its процеп, m */
+  gap?: number;
   /** of a кутия: with a ревизионен отвор */
   access?: boolean;
   /** of a Рамка */
@@ -141,6 +161,7 @@ export function changeDevice(d: Device, x: DeviceChange): void {
   if (x.wattsPerMetre !== undefined && isStrip(d)) d.wattsPerMetre = x.wattsPerMetre;
   if (x.fed !== undefined && isStrip(d)) d.fed = x.fed;
   if (x.driverPlace !== undefined && isStrip(d)) d.driverPlace = x.driverPlace.trim();
+  if (x.gap !== undefined && isNiche(d)) d.gap = clampGap(x.gap);
   if (x.access !== undefined && d.type === 'box') d.access = x.access;
   if (x.orient !== undefined && d.type === 'frame') d.orient = x.orient;
 }
@@ -157,9 +178,11 @@ export function setLampKind(P: Project, d: PointLamp, kind: PointLampKind): void
 
 /**
  * Moves a device to `to`; everything else of it stays, its IP too. A Кабел follows it only with the point that
- * is the device: the other points of the Трасе stay where they are. A ЛЕД лента moves as a whole, its захранен край to `to`.
+ * is the device: the other points of the Трасе stay where they are. A ЛЕД лента moves as a whole, its захранен край to `to`;
+ * one in a Ниша stays, as its place is that of its таван.
  */
 export function moveDevice(P: Project, d: Device, to: Placement): void {
+  if (isNiche(d)) return;
   if (isStrip(d)) { if (to.x !== undefined && to.y !== undefined) moveStripTo(P, d, { x: to.x, y: to.y }); return; }
   d.wallId = to.wallId; d.z = to.z;
   if (to.wallId) { d.t = to.t; d.side = to.side; }
@@ -178,4 +201,22 @@ export function removeDevices(P: Project, ids: ReadonlySet<string>): void {
   for (const c of P.cables) dropPoints(c, (p) => !(p.kind === 'device' && ids.has(p.deviceId)));
   for (const c of P.cables) if (c.points.length < 2) removeCable(P, c.id);
   pruneGroups(P);
+}
+
+/** The ЛЕД ленти in the Ниши of an Окачен таван. */
+export const nicheStrips = (S: Project, ceilingId: string): NicheStrip[] => S.devices.filter(isNiche).filter((d) => d.ceilingId === ceilingId);
+/**
+ * Deletes an object of the Конструкция; a Греда or a Колона takes its Отвори with it, and an Окачен таван the ЛЕД ленти in its Ниши,
+ * as any device is deleted. The Луни under it stay.
+ */
+export function removeStructure(S: Project, sel: Selection): void {
+  if (sel.kind === 'beam') { S.beams = S.beams.filter((b) => b.id !== sel.id); dropHoles(S, sel.id); }
+  else if (sel.kind === 'column') { S.columns = S.columns.filter((c) => c.id !== sel.id); dropHoles(S, sel.id); }
+  else if (sel.kind === 'hole') S.holes = S.holes.filter((o) => o.id !== sel.id);
+  else if (sel.kind === 'ceiling') {
+    removeDevices(S, new Set(nicheStrips(S, sel.id).map((d) => d.id)));
+    S.ceilings = S.ceilings.filter((o) => o.id !== sel.id);
+  }
+  else if (sel.kind === 'lining') S.linings = S.linings.filter((o) => o.id !== sel.id);
+  else if (sel.kind === 'zone') S.zones = S.zones.filter((o) => o.id !== sel.id);
 }

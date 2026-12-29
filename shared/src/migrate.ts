@@ -120,6 +120,9 @@ export const MIGRATIONS: Migrations = {
   // v25 → v26 (#192): a ЛЕД лента has „Място на драйвера“, empty from the schema. Nothing to move; the version goes up so an older
   // app does not drop what is written there.
   25: (d) => d,
+  // v26 → v27 (#194): a new вид on a Лампа, a ЛЕД лента in a Ниша, kept by its Окачен таван and its край. Nothing to move; the
+  // version goes up so an older app does not refuse one as an invalid document.
+  26: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

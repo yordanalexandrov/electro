@@ -18,7 +18,7 @@ import { cableTypeLabel } from '@electro/shared/constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
 import { renderElevation, roomWalls, type RoomWall } from '@electro/shared/elevation.ts';
 import { deviceLabel, symbolKey } from '@electro/shared/frames.ts';
-import { cableDevices, cableLength, deviceCables, deviceRooms, devPos, devRP, isCeil, isStrip, roomName, stripLine, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
+import { cableDevices, cableLength, deviceCables, deviceRooms, devPos, devRP, isCeil, isNiche, isStrip, roomName, stripLine, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
 import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan, type PlanScene } from '@electro/shared/planSvg.ts';
@@ -224,7 +224,11 @@ function dimensions(S: Project, view: PlanScene['view']): string {
 function symbol(d: Device): string {
   const S = emptyProject();
   // a ЛЕД лента is a short piece of it, with its захранен край
-  S.devices.push(isStrip(d) ? { ...d, id: 'd', name: '', line: [[-0.14, 0], [0.14, 0]] } : { ...d, id: 'd', name: '', wallId: null, t: undefined, side: undefined, x: 0, y: 0, z: null } as Device);
+  if (isNiche(d)) {
+    // its place is that of a таван: a long one, for only the край to be seen
+    S.ceilings.push({ id: 't', name: '', pts: [[-1, -0.05], [1, -0.05], [1, 1], [-1, 1]], h: 2.4, insulation: false });
+    S.devices.push({ ...d, id: 'd', name: '', ceilingId: 't', edge: 0, corners: 4, from: 0.43, to: 0.57, gap: 0.1 });
+  } else S.devices.push(isStrip(d) ? { ...d, id: 'd', name: '', line: [[-0.14, 0], [0.14, 0]] } : { ...d, id: 'd', name: '', wallId: null, t: undefined, side: undefined, x: 0, y: 0, z: null } as Device);
   const W = 60, H = 40;
   // drawn large, the symbol as the Plan draws it when zoomed in
   const plan = renderPlan({ S, view: { s: 150, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, byFinger: true, draftColor: '' });
@@ -249,7 +253,7 @@ function legend(S: Project, marks: Marks, circuits: readonly PrintCircuit[]): st
   const cables = [...new Map(S.cables.map((c) => [byCircuit ? cableTypeLabel(c) : `${cableTypeLabel(c)} ${c.color}`, c])).values()];
   const row = (sym: string, label: string) => `<div class="legend-row">${sym}<span>${esc(label)}</span></div>`;
   return `<div class="legend">
-    ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d) + (isStrip(d) ? '; квадратчето е захраненият ѝ край, а вграденият Профил е с пунктир' : ''))).join('')}` : ''}
+    ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d) + (isNiche(d) ? '; квадратчето е захраненият ѝ край, а ивицата до стената е процепът' : isStrip(d) ? '; квадратчето е захраненият ѝ край, а вграденият Профил е с пунктир' : ''))).join('')}` : ''}
     <div class="cap">Линии</div>${row(line(''), 'Кабел по стена')}${row(line('7 5'), 'Кабел по таван')}${inFloor(S) ? row(line('2 4'), 'Кабел в пода') : ''}
     ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', byCircuit ? INK.fg : c.color || INK.fg), cableTypeLabel(c))).join('')}` : ''}
     ${byCircuit ? `<div class="cap">Вериги</div>${circuits.map((v) => row(line('', v.colour), v.name)).join('')}` : ''}

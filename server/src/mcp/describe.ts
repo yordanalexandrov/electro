@@ -1,15 +1,16 @@
 // How the objects of a Project read in the answers: what get_project says of each in one line and get_objects
 // starts from. Lengths and heights are in metres; the keys say so.
-import { BREAKER_KINDS_BG, enclosureText, mm2, type Breaker, type Cable, type Circuit, type Device, type Hole, type LightingGroup, type Project, type Room, type WallSide } from '@electro/shared';
+import { BREAKER_KINDS_BG, enclosureText, mm2, type Breaker, type Cable, type Ceiling, type Circuit, type Device, type Hole, type LightingGroup, type Project, type Room, type WallSide } from '@electro/shared';
 import { deviceZone } from '@electro/shared/bathZones.ts';
 import { breakerLabel, circuitLabel, deviceCircuits } from '@electro/shared/circuits.ts';
 import { cableTypeLabel, LAMP_KINDS, ROOM_KINDS, TYPES } from '@electro/shared/constants.ts';
 import { moduleLabel } from '@electro/shared/frames.ts';
 import { enclosureOf, type Panel } from '@electro/shared/front.ts';
-import { cableLength, deviceCables, deviceRoom, devPos, fedPoint, isStrip, roomArea, roomName, stripLine, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { cableLength, deviceCables, deviceRoom, devPos, fedPoint, isNiche, isStrip, roomArea, roomName, stripLine, wallById, wallLen } from '@electro/shared/geometry.ts';
 import { holeHost, holeHostSpan } from '@electro/shared/holes.ts';
 import { allKeys, groupById, groupKeys, groupLabel, groupMembers } from '@electro/shared/lighting.ts';
 import { holeCables, obstacleName } from '@electro/shared/obstacles.ts';
+import { edgeLength, edgeWalls, nicheCeiling } from '@electro/shared/niche.ts';
 import { STRIP_MOUNTS, driverText, lampWatts, stripDriver, stripLength, stripMount } from '@electro/shared/strips.ts';
 import { holePos } from '@electro/shared/structure.ts';
 
@@ -59,11 +60,18 @@ function place(P: Project, d: Device) {
 /** The вид of a Лампа; nothing for any other device. */
 export const lampKind = (d: Device) => (d.type === 'light' ? { 'вид лампа': LAMP_KINDS[d.kind].label } : {});
 
-/** What a ЛЕД лента has besides the rest of a Лампа: how long it is, how its Профил is mounted, its Драйвер and where its Кабел ends; nothing for any other device. */
+/** What a ЛЕД лента has besides the rest of a Лампа: how long it is, how its Профил is mounted or where its Ниша is, its Драйвер and where its Кабел ends; nothing for any other device. */
 export function describeStrip(P: Project, d: Device) {
   if (!isStrip(d)) return {};
   const fed = fedPoint(P, d);
-  return { 'дължина, m': metres(stripLength(P, d).value), 'мощност на метър, W/m': d.wattsPerMetre, Профил: STRIP_MOUNTS[stripMount(P, d)], Драйвер: driverText(stripDriver(P, d).value), 'място на драйвера': d.driverPlace || 'не е описано', 'захранен край': [metres(fed.x), metres(fed.y)] };
+  const c = isNiche(d) ? nicheCeiling(P, d) : undefined, L = c && isNiche(d) ? edgeLength(c, d.edge) : 0;
+  const held = isNiche(d) ? { Ниша: { 'Окачен таван': c?.name ?? null, край: d.edge + 1, 'от, m': metres(d.from * L), 'до, m': metres(d.to * L), 'процеп, m': d.gap } } : { Профил: STRIP_MOUNTS[stripMount(P, d)] };
+  return { 'дължина, m': metres(stripLength(P, d).value), 'мощност на метър, W/m': d.wattsPerMetre, ...held, Драйвер: driverText(stripDriver(P, d).value), 'място на драйвера': d.driverPlace || 'не е описано', 'захранен край': [metres(fed.x), metres(fed.y)] };
+}
+/** The краища of an Окачен таван a Ниша can be along, by their number, with the wall each part of them is by. */
+export function nicheEdges(P: Project, c: Ceiling) {
+  const all = c.pts.flatMap((_, i) => edgeWalls(P, c, i).map((w) => ({ край: i + 1, 'дължина, m': metres(edgeLength(c, i)), стена: w.wall.name, 'по края, m': [metres(w.from), metres(w.to)] })));
+  return all.length ? { 'краища за Ниша': all } : {};
 }
 /** The points of a ЛЕД лента; nothing for any other device. */
 export const stripPoints = (P: Project, d: Device) => (isStrip(d) ? { линия: stripLine(P, d).map(([x, y]) => [metres(x), metres(y)]) } : {});

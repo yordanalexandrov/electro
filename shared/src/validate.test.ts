@@ -217,7 +217,7 @@ describe('Проверки', () => {
       expect(l6()).toEqual([{ check: 'Л6', sel: { kind: 'device', id: 'i' }, name: 'Извод за кабел И1', detail: 'Аспиратор: 600 W > 500 W' }]);
       P.appliances[0]!.power = 400;
       expect(l6()).toEqual([]);
-      const l = P.devices.find((d) => d.id === 'l1'); if (l?.type === 'light' && l.kind !== 'profile') l.power = 600;
+      const l = P.devices.find((d) => d.id === 'l1'); if (l?.type === 'light' && 'power' in l) l.power = 600;
       expect(l6()).toEqual([]);
     });
 

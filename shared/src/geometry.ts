@@ -1,6 +1,7 @@
 // Plan geometry: x right, y down, z = height from the floor. Pure functions of the Project.
-import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Door, type Furniture, type Ceiling, type CableSegment, type Hole, type Project, type Room, type Strip, type Wall } from './index.ts';
+import { num, type Cable, type CablePoint, type DerivationInput, type Derived, type Device, type Door, type Furniture, type Ceiling, type CableSegment, type Hole, type NicheStrip, type Project, type Room, type Strip, type Wall } from './index.ts';
 import { cableTypeLabel, CEIL_EPS, GRID, WALL_T } from './constants.ts';
+import { nicheCeiling, nicheLine } from './niche.ts';
 import { beamDetours, holePos } from './structure.ts';
 import { clamp, cm, inPoly } from './util.ts';
 
@@ -62,10 +63,12 @@ export function nearestWall(P: Project, x: number, y: number, max: number): Near
 }
 export function snapGrid(v: number): number { return Math.round(v / GRID) * GRID; }
 
-/** Whether a device is a ЛЕД лента: a Лампа that is a line. */
-export const isStrip = (d: object): d is Strip => 'type' in d && d.type === 'light' && 'kind' in d && d.kind === 'profile';
+/** Whether a device is a ЛЕД лента in a Ниша, whose line comes from its Окачен таван. */
+export const isNiche = (d: object): d is NicheStrip => 'type' in d && d.type === 'light' && 'kind' in d && d.kind === 'niche';
+/** Whether a device is a ЛЕД лента: a Лампа that is a line, in a Профил or in a Ниша. */
+export const isStrip = (d: object): d is Strip => isNiche(d) || ('type' in d && d.type === 'light' && 'kind' in d && d.kind === 'profile');
 /** The line of a ЛЕД лента in the plan, from its first point to its last. The one place it is read from. */
-export const stripLine = (_P: Project, s: Strip): [number, number][] => s.line;
+export const stripLine = (P: Project, s: Strip): [number, number][] => (isNiche(s) ? nicheLine(P, s) : s.line);
 /** The захранен край of a ЛЕД лента: where its Кабел ends, and so its place among the devices. */
 export function fedPoint(P: Project, s: Strip): XY {
   const line = stripLine(P, s), [x, y] = (s.fed === 'end' ? line[line.length - 1] : line[0])!;
@@ -77,7 +80,8 @@ export function fedPoint(P: Project, s: Strip): XY {
  */
 export function devPos(P: Project, d: Device): XYZ {
   if (d.wallId) { const w = wallById(P, d.wallId); if (w) { const p = wallPt(w, d.t!); return { x: p.x, y: p.y, z: Math.min(d.z!, ceilH(P)) }; } }
-  const { x, y } = placeFace(P, d), top = ceilingHeightAt(P, x, y);
+  // a Ниша is at its own таван, as its край may be under another one too
+  const { x, y } = placeFace(P, d), own = isNiche(d) ? nicheCeiling(P, d) : undefined, top = own ? Math.min(own.h, ceilH(P)) : ceilingHeightAt(P, x, y);
   return { x, y, z: d.z == null ? top : Math.min(d.z, top) };
 }
 /** Where a device is fixed in 3D: on the face of its wall or on the ceiling over it (`devPos`), and the way out of that surface. */
@@ -246,6 +250,11 @@ export function placeFace(P: Project, p: Place, out = 0): XY {
 }
 /** The Стая of a device or of a new one (§5): on a wall, the one in front of the face it is on; on the ceiling, the one under it. A ЛЕД лента is in the one of its захранен край, or, when that is in a wall, in the one most of its line is in. */
 export function deviceRoom(P: Project, d: Place): Room | undefined {
+  if (isNiche(d)) {
+    // its край often ends in a corner of the Стая: a little along the лента is inside for sure
+    const line = stripLine(P, d), [a, b] = d.fed === 'end' ? [line[1]!, line[0]!] : [line[0]!, line[1]!], k = Math.min(0.5, 0.05 / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1));
+    return roomAt(P, a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k) ?? lineRooms(P, line)[0];
+  }
   if (isStrip(d)) { const p = fedPoint(P, d); return roomAt(P, p.x, p.y) ?? lineRooms(P, stripLine(P, d))[0]; }
   const p = placeFace(P, d, 0.05);
   return roomAt(P, p.x, p.y);
