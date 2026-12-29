@@ -3,7 +3,7 @@ import { emptyProject, type Device, type Module, type Project } from './index.ts
 import { groupColour } from './lighting.ts';
 import { inPoly } from './util.ts';
 import { describeScene, freshViz, LAMP_LIMIT, lookOf, opening, type Block, type VizScene, type VizState, withLook } from './visualization.ts';
-import { lampsNote, pressed, pressedAll, standing, type Press } from './vizPresses.ts';
+import { lampsNote, pressed, pressedAll, standing, switchFace, type Press } from './vizPresses.ts';
 
 /** A wall W1 of 4 m along y = 0, 20 cm thick, in a flat 2,6 m high. */
 function flat(): Project {
@@ -248,6 +248,31 @@ describe('Визуализация: Клавиши и лампи', () => {
   });
   it('switches the whole група from any of its лампи', () => {
     expect(after(lit(), { lamp: 'Л2' }, { lamp: 'Л1' })).toEqual([['Л3'], ['Л1', 'Л2', 'Л3']]);
+  });
+
+  it('shows the ключ of a Рамка from the front, with the група of every Клавиш and whether it is on', () => {
+    const P = lit(), state = pressed(P, freshViz('model'), key('К1', 1)).state;
+    const states = (id: string) => switchFace(P, state, id)!.modules.flatMap((m) => m.keys.map((k) => [k.number, k.name, k.state]));
+    expect(states('К1')).toEqual([[1, 'Група Хол', 'on'], [2, 'Група Маса', 'off']]);
+    expect(states('К4')).toEqual([[1, 'Без Осветителна група', 'dead']]);
+    // a Клавиш of the picture switches its own група
+    const [first, second] = switchFace(P, state, 'К1')!.modules[0]!.keys;
+    expect(shining(P, pressed(P, state, first!.press).state)).toEqual([]);
+    expect(shining(P, pressed(P, state, second!.press).state)).toEqual(['Л1', 'Л2', 'Л3']);
+  });
+  it('shows the гнездо beside the ключ, and no Рамка without a ключ', () => {
+    const P = lit(), d = P.devices.find((x) => x.id === 'К2')!;
+    if (d.type !== 'frame') throw new Error();
+    d.slots = 2; d.modules.push({ kind: 'socket', size: 1, socket: 'schuko' });
+    const [sw, socket] = switchFace(P, freshViz('model'), 'К2')!.modules;
+    expect([sw!.kind, sw!.keys.length, socket!.kind, socket!.keys.length]).toEqual(['switch', 1, 'socket', 0]);
+    expect(sw!.u).toBeLessThan(socket!.u);
+    // all of the Рамка can be chosen in the scene
+    expect(scene(P).blocks.filter((b) => b.device === 'К2').length).toBeGreaterThan(2);
+    d.modules.shift();
+    expect(switchFace(P, freshViz('model'), 'К2')).toBeNull();
+    expect(scene(P).blocks.some((b) => b.device === 'К2')).toBe(false);
+    for (const id of ['Л1', 'няма такава', null]) expect(switchFace(P, freshViz('model'), id)).toBeNull();
   });
 
   it('says which група went on or off, and why nothing does', () => {

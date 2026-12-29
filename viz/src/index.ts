@@ -8,7 +8,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { Arc, Block, Eye, Finish, Floor, Lamp, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
-import type { Press } from '@electro/shared/vizPresses.ts';
+import type { Aimed } from '@electro/shared/vizPresses.ts';
 import { lookInside } from './inside.ts';
 import { GROUND, LAMP, OWN, SUN, SUN_COLOUR, TIMES } from './light.ts';
 import { choosing } from './picking.ts';
@@ -48,8 +48,8 @@ export interface Viz {
 }
 /** What the scene tells the page. */
 export interface VizEvents {
-  /** A Клавиш or a лампа was pressed: a click or a tap with no drag, on it or by it. */
-  press(what: Press): void;
+  /** A Клавиш or a лампа was pressed, or a Рамка with a ключ chosen: a click or a tap with no drag, on it or by it. */
+  press(what: Aimed): void;
   /**
    * A double click or a double tap on the floor, at this place in the plan. `pressed` tells that its first press was a
    * `press` too: it is to be taken back. False when nobody stands there: then the second one is a press like any other.
@@ -231,7 +231,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   }
   function lampMesh(l: Lamp): THREE.Mesh {
     const m = new THREE.Mesh(ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
-    m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.press = { lamp: l.id } satisfies Press;
+    m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.press = { lamp: l.id } satisfies Aimed;
     return m;
   }
   /** A дъга over what is between its ends, with a dot on each: on a Клавиш it is seen, in a bulb it is not. */
@@ -421,8 +421,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       size = next.size; shown = next; moveTo(next.eye);
       for (const m of [...floors.children, ...ceilings.children]) (m as THREE.Mesh).geometry.dispose();
       solids.clear(); apart.clear(); floors.clear(); ceilings.clear();
-      for (const b of next.blocks) (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(blockMesh(b));
-      for (const k of next.keys) { const m = blockMesh(k); m.userData.press = { key: { device: k.device, module: k.module, key: k.key } } satisfies Press; solids.add(m); }
+      for (const b of next.blocks) { const m = blockMesh(b); if (b.device) m.userData.press = { frame: b.device } satisfies Aimed; (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(m); }
+      for (const k of next.keys) { const m = blockMesh(k); m.userData.press = { key: { device: k.device, module: k.module, key: k.key } } satisfies Aimed; solids.add(m); }
       for (const f of next.floors) floors.add(floorMesh(f));
       for (const c of next.ceilings) { const m = ceilingMesh(c); ceilings.add(m); if (c.z < c.top) apart.add(ceilingBlocker(m)); }
       for (const b of next.shades) apart.add(shadeMesh(b));

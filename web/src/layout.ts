@@ -1,7 +1,7 @@
 // Телефонна подредба on the page (spec #27, §16 т. 8–11): the tick kept for the device, the class
 // `phone` on #app that the CSS goes by, and the grip of the bottom sheet with its three heights.
 import { onDrawing, phoneLayout, phoneOffered, sheetAfterGrip, sheetAfterSelect, toolOnPhone, type PhonePref, type SheetHeight } from './phone.ts';
-import { app } from './state.ts';
+import { app, showsViz } from './state.ts';
 import { $ } from './util.ts';
 import { whichItem } from './which.ts';
 
@@ -56,7 +56,8 @@ export function noteSelection(): void {
   $('sheetTitle').textContent = !sel ? app.S.name || 'Проект' : onDrawing(sel.kind) ? whichItem(app.S, sel).name : $('tab-props').querySelector('h3')?.textContent ?? '';
   if (key === lastSel) return;
   lastSel = key;
-  if (sel && app.phone) setSheet(sheetAfterSelect(app.sheet));
+  // in „Визуализация“ the scene and the picture of the ключ are to stay in sight
+  if (sel && app.phone && !showsViz()) setSheet(sheetAfterSelect(app.sheet));
 }
 
 /**

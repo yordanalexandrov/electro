@@ -1,10 +1,10 @@
 // „Визуализация“ on the page (spec #161). Its scene is a package of its own (viz/) with a newer three.js, loaded when
 // the view is first opened; here it is given the description of the Project to draw.
 import { describeLight, describeScene, LAMP_LIMIT, opening, withLook, type Look, type VizLight, type VizRoom, type VizState } from '@electro/shared/visualization.ts';
-import { lampsNote, pressed, pressedAll, standing, type Press, type Pressed, type VizRow } from '@electro/shared/vizPresses.ts';
+import { lampsNote, pressed, pressedAll, standing, switchFace, type Aimed, type Pressed, type VizRow } from '@electro/shared/vizPresses.ts';
 import { isEmptyProject } from '@electro/shared/geometry.ts';
 import type { RenderProgress, Viz } from '@electro/viz';
-import { savePref } from './model.ts';
+import { commit, savePref } from './model.ts';
 import { app, zone } from './state.ts';
 import { hideToast, toast, updateUI } from './ui.ts';
 import { $, downloadFile, esc, pictureFileName, swatch } from './util.ts';
@@ -18,8 +18,8 @@ let light: VizLight | null = null;
 let rooms: readonly VizRoom[] = [], room: string | null = null;
 /** it is looked from inside; the place asked for may be in a Стая that is gone */
 let inside = false;
-/** the state before the last press in the scene */
-let beforePress: VizState | null = null;
+/** the state and what was selected before the last press in the scene */
+let beforePress: { state: VizState; sel: typeof app.sel } | null = null;
 /** how far „Рендер“ is, while it is on */
 let render: RenderProgress | null = null;
 /** another Project came since the view opened: it is to take the flat in, and to go where its начин на показване opens */
@@ -52,7 +52,7 @@ export function drawViz(): void {
   const { light: next, ...still } = describeScene(app.S, app.viz), key = JSON.stringify(still);
   light = next; rooms = still.rooms; room = still.eye?.room ?? null; inside = !!still.eye;
   // before the scene is drawn: the canvas is smaller beside the list
-  showList(next.rows);
+  showList(next.rows); showSwitch();
   const lightKey = JSON.stringify(next);
   if (key !== drawn) viz.show({ ...still, light: next }); else if (lightKey !== lightDrawn) viz.light(next);
   drawn = key; lightDrawn = lightKey;
@@ -81,6 +81,35 @@ function showList(rows: readonly VizRow[]): void {
     b.onclick = () => press(pressed(app.S, app.viz, r.press));
   });
 }
+/** what the picture of the ключ was made of: a press only turns its Клавиши, so that the one pressed keeps the focus */
+let faced = '';
+/** px for a metre of a Рамка: each Клавиш of a двуклавишен ключ is wide enough for a finger */
+const FACE = 1640;
+/** The selected Рамка with a ключ, big, with its Клавиши to press; hidden when something else is selected or nothing. */
+function showSwitch(): void {
+  const el = $('vizSwitch'), f = app.sel?.kind === 'device' ? switchFace(app.S, app.viz, app.sel.id) : null;
+  el.hidden = !f; if (!f) { faced = ''; return; }
+  const keys = f.modules.flatMap((m) => m.keys), px = (m: number) => `${Math.round(m * FACE)}px`;
+  const key = JSON.stringify(f, (k, v) => (k === 'state' ? undefined : v));
+  if (key !== faced) {
+    faced = key;
+    const inside = { socket: '<span class="well"><i></i><i></i></span>', lan: '<span class="port"></span>', switch: '' };
+    el.innerHTML = `<div class="head"><h3>${esc(f.name)}</h3><button data-close title="Затвори (Esc)" aria-label="Затвори ключа">✕</button></div>
+      <div class="scroll"><div class="plate" style="width:${px(f.w)};height:${px(f.h)}">${f.modules.map((m) => `<div class="mod ${m.kind}" style="left:${px(f.w / 2 + m.u - m.w / 2)};top:${px(f.h / 2 - m.v - m.h / 2)};width:${px(m.w)};height:${px(m.h)}">${inside[m.kind]}${m.keys.map((k) => `<button data-key title="${esc(k.name)}" aria-label="Клавиш ${k.number}: ${esc(k.name)}"><span class="led"${k.colour === null ? '' : ` style="--led:${esc(k.colour)}"`}></span>${keys.length > 1 ? `<span class="n">${k.number}</span>` : ''}</button>`).join('')}</div>`).join('')}</div></div>
+      <ul>${keys.map((k) => `<li>${keys.length > 1 ? `<b>${k.number}</b>` : ''}${k.colour === null ? '' : swatch(k.colour)}<span class="who">${esc(k.name)}</span><span class="state"></span></li>`).join('')}</ul>`;
+  }
+  el.querySelector<HTMLButtonElement>('[data-close]')!.onclick = closeSwitch;
+  const rows = el.querySelectorAll('li');
+  el.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b, i) => {
+    const k = keys[i]!;
+    b.className = rows[i]!.className = k.state; rows[i]!.querySelector('.state')!.textContent = STATES[k.state];
+    if (k.state === 'dead') b.removeAttribute('aria-pressed'); else b.setAttribute('aria-pressed', String(k.state === 'on'));
+    b.onclick = () => press(pressed(app.S, app.viz, k.press));
+  });
+}
+/** Puts the picture of the ключ away: nothing is selected then. */
+export function closeSwitch(): void { if (!$('vizSwitch').hidden) select(null); }
+function select(sel: typeof app.sel): void { if (sel?.kind === app.sel?.kind && sel?.id === app.sel?.id) return; app.sel = sel; app.litKey = null; commit(); }
 /** How far what is looked at goes before it counts as another place, m. */
 const MOVED = 0.5;
 /** Another place is looked at: the лампи nearest to it light, when not all that shine can. */
@@ -95,11 +124,17 @@ function lightNearest(from: NonNullable<VizState['from']>): void {
 }
 /** Goes on with the state after a press, and tells what it did. Nothing of it is in the Project. */
 function press(p: Pressed): void { app.viz = p.state; drawViz(); toast(p.message, undefined, Math.max(1800, p.message.length * 60)); }
-function pressInScene(what: Press): void { beforePress = app.viz; press(pressed(app.S, app.viz, what)); }
+/** A press in the scene. One on a Рамка with a ключ selects it too, and on its Клавиш it switches the група at once. */
+function pressInScene(what: Aimed): void {
+  beforePress = { state: app.viz, sel: app.sel };
+  const frame = 'frame' in what ? what.frame : 'key' in what ? what.key.device : null;
+  if (frame !== null) select({ kind: 'device', id: frame });
+  if (!('frame' in what)) press(pressed(app.S, app.viz, what));
+}
 /** A double click on the floor; its first press, when it was one, is taken back with its message. False where nobody stands. */
 function stand(x: number, y: number, pressedToo: boolean): boolean {
-  const next = standing(app.viz, { x, y }, pressedToo ? beforePress : null); if (!next) return false;
-  app.viz = next; if (pressedToo) hideToast(); drawViz(); updateUI(); return true;
+  const next = standing(app.viz, { x, y }, pressedToo ? beforePress?.state ?? null : null); if (!next) return false;
+  app.viz = next; if (pressedToo) { hideToast(); if (beforePress) select(beforePress.sel); } drawViz(); updateUI(); return true;
 }
 export function pressAllViz(on: boolean): void { press(pressedAll(app.S, app.viz, on)); }
 /** Goes in a Стая or, without one, back outside. */
