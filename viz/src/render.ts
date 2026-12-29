@@ -6,8 +6,9 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DenoiseMaterial, GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { inPoly } from '@electro/shared/util.ts';
-import { CUT, type VizLight, type VizScene } from '@electro/shared/visualization.ts';
-import { coneOf, GROUND, LAMP, lightHeight, OWN, shineAs, SUN, SUN_COLOUR, TIMES } from './light.ts';
+import type { Solid } from '@electro/shared/structure.ts';
+import { CUT, UNDER_LIGHT, type VizLight, type VizScene } from '@electro/shared/visualization.ts';
+import { decayOf, GROUND, LAMP, OWN, shapeOf, shineAs, SUN, SUN_COLOUR, TIMES } from './light.ts';
 
 /** What is rendered: the scene as it is drawn live, without its lights and what is not seen. */
 export interface Subject {
@@ -68,7 +69,7 @@ const LIGHT: Record<VizLight['time'], Record<'outside' | 'inside', { power: numb
  * What is other than in the shader of the library, which is kept at one version. It takes one of the lights at random for
  * each point, though in a flat most of them are in other Стаи, so 100 samples leave grains: here it is the likelier the more
  * light it would give there, while the sun, and the sky, are half of the choices. And a „matte“ material is not seen and
- * stops only the light of the лампи: what they do not light though it is not drawn. A Луна lights in a cone, as in the live view.
+ * stops only the light of the лампи: what they do not light though it is not drawn. A Луна and a ЛЕД лента light the way they do in the live view.
  */
 const CHANGES: [string, string][] = [
   ['float lightsDenom;', 'float lightsDenom; float skyShare; bool overWall = false;'],
@@ -78,7 +79,7 @@ const CHANGES: [string, string][] = [
     if ( light.type == DIR_LIGHT_TYPE ) return max( rest, 1e-4 );
     vec3 d = light.type == POINT_LIGHT_TYPE ? light.u - p : light.position - p;
     float far = max( dot( d, d ), 0.01 ), there = dot( light.color, vec3( 0.2126, 0.7152, 0.0722 ) ) * light.intensity / far;
-    return light.type == POINT_LIGHT_TYPE ? there * max( ${coneOf('light.decay', 'd.y / sqrt( far )')}, 0.001 ) : there * light.area * max( dot( normalize( cross( light.u, light.v ) ), d ) / sqrt( far ), 0.05 );
+    return light.type == POINT_LIGHT_TYPE ? there * max( ${shapeOf('light.decay', 'd.y / sqrt( far )')}, 0.001 ) : there * light.area * max( dot( normalize( cross( light.u, light.v ) ), d ) / sqrt( far ), 0.05 );
   }
   // what the lights but the sun give there, and what all do
   vec2 lightsThere( sampler2D lights, uint count, vec3 p ) {
@@ -91,8 +92,8 @@ const CHANGES: [string, string][] = [
     uint l = 0u; float sum = 0.0, there = 0.0;
     for ( uint i = 0u; i < lightCount; i ++ ) { l = i; there = lightThere( readLightInfo( lights, i ), rayOrigin, all.x ); sum += there; if ( ruv.x * all.y < sum ) break; }`],
   ['randomAreaLightSample( light, rayOrigin, ruv.yz );\n\n\t\t}\n', 'randomAreaLightSample( light, rayOrigin, ruv.yz );\n\n\t\t}\n\t\tresult.pdf *= there * float( lightCount ) / all.y;\n'],
-  ['pow( lightDist, light.decay )', 'pow( lightDist, abs( light.decay ) )'],
-  ['light.color * light.intensity * distanceFalloff;', `light.color * light.intensity * distanceFalloff * ${coneOf('light.decay', 'rec.direction.y')};`],
+  ['pow( lightDist, light.decay )', `pow( lightDist, ${decayOf('light.decay')} )`],
+  ['light.color * light.intensity * distanceFalloff;', `light.color * light.intensity * distanceFalloff * ${shapeOf('light.decay', 'rec.direction.y')};`],
   // the same choice for a прозорец that is met by chance
   ['lightRec.pdf / lightsDenom );', 'lightRec.pdf / lightsDenom * lightThere( readLightInfo( lights.tex, i ), ray.origin, 0.0 ) * float( lights.count ) / lightsThere( lights.tex, lights.count, ray.origin ).y );'],
   // nor does it go over the walls once it fell on something: a ray after its first bounce brings none of it from behind them
@@ -129,7 +130,7 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
   let traced = new THREE.Scene(), sky: GradientEquirectTexture | null = null;
   /** its own geometry, to be let go with it */
   let made: THREE.BufferGeometry[] = [];
-  let lights: { light: THREE.Light; at: THREE.Vector3; soft: number; /** it moves only along the ceiling it is in */ flat?: boolean }[] = [];
+  let lights: { light: THREE.Light; at: THREE.Vector3; soft: number; /** it moves only along the ceiling it is in */ flat?: boolean; /** it moves along the line of a ЛЕД лента: the parts of it, and its share of their length */ line?: { parts: Solid[]; from: number; to: number } }[] = [];
   let windows: THREE.Light[] = [];
   let frame = 0, quietFrom = 0, started = 0, sampleFrom = 0, tile: WebGLSync | null = null, checked = false;
 
@@ -177,10 +178,10 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
     sky.topColor.set(TIMES[time].sky).multiplyScalar(t.power); sky.bottomColor.set(TIMES[time].under).multiplyScalar(t.power); sky.update();
     traced.background = background.clone();
 
-    lights = lamps.filter((l) => l.lit && !l.glow).map((s) => {
-      const light = new THREE.PointLight(lampLight(s.colour), 0, LAMP.reach), flat = s.kind === 'downlight'; shineAs(light, s, t.lamps);
-      return { light, at: new THREE.Vector3(s.x, lightHeight(s), s.y), soft: flat ? s.r : SOFT, flat };
-    });
+    lights = lamps.filter((l) => l.lit).flatMap((s) => s.points.map((p, i, { length }) => {
+      const light = new THREE.PointLight(lampLight(s.colour), 0, LAMP.reach), flat = s.kind !== 'pendant'; shineAs(light, s, t.lamps);
+      return { light, at: new THREE.Vector3(p.x, p.z, p.y), soft: flat ? s.r : SOFT, flat, ...(s.glow ? { line: { parts: s.glow, from: i / length, to: (i + 1) / length } } : {}) };
+    }));
     if (!inside) traced.environment = sky;
     // into a Стая the sky comes through its прозорци: each gives its light, for it is seldom met by chance
     else for (const b of scene.blocks) if (b.of === 'glass') {
@@ -202,9 +203,20 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
     for (const l of lights) traced.add(l.light);
     move();
   }
-  /** Moves every light a little: over the samples its shadows come out soft. */
+  /** Somewhere in its share of the line of a ЛЕД лента, right under it. */
+  function along({ parts, from, to }: NonNullable<(typeof lights)[number]['line']>, at: THREE.Vector3): THREE.Vector3 {
+    let left = (from + Math.random() * (to - from)) * parts.reduce((L, p) => L + p.w, 0), i = 0;
+    while (i < parts.length - 1 && left > parts[i]!.w) left -= parts[i++]!.w;
+    const p = parts[i]!, u = left - p.w / 2;
+    // under a lower Окачен таван than its point is on it goes down with the line
+    return at.set(p.x + Math.cos(p.a) * u, p.z0 - UNDER_LIGHT, p.y + Math.sin(p.a) * u);
+  }
+  /** Moves every light a little, that of a ЛЕД лента along its line: over the samples its shadows come out soft. */
   function move(): void {
-    for (const { light, at, soft, flat } of lights) { light.position.randomDirection().multiplyScalar(soft * Math.cbrt(Math.random())); if (flat) light.position.y = 0; light.position.add(at); light.updateMatrixWorld(); }
+    for (const { light, at, soft, flat, line } of lights) {
+      if (line) along(line, at);
+      light.position.randomDirection().multiplyScalar(soft * Math.cbrt(Math.random())); if (flat) light.position.y = 0; light.position.add(at); light.updateMatrixWorld();
+    }
   }
 
   function begin(): void {

@@ -181,7 +181,7 @@ function nextLevel(): void {
 /** How many лампи light at once: left to the device, a number, or with no limit. */
 function lampChoiceHtml(): string {
   const option = (value: string | number, label: string) => `<option value="${value}"${app.vizLamps === value ? ' selected' : ''}>${label}</option>`;
-  return `<label class="opt" title="Колко от светналите лампи осветяват около себе си; останалите се виждат само като крушка. Повече лампи забавят изгледа, а светлината на най-далечните може да минава през стените.">Осветяват най-много <select id="vizLamps">${option('auto', `Автоматично (${lampLimit('auto', app.phone)})`)}${LAMP_COUNTS.map((n) => option(n, `${n} лампи`)).join('')}${option('all', 'Без ограничение')}</select></label>`;
+  return `<label class="opt" title="Колко от светналите лампи осветяват около себе си; останалите се виждат само като крушка или линия. ЛЕД лентата заема до 4 места, защото свети от няколко точки, и осветява само ако има място за всички. Повече лампи забавят изгледа, а светлината на най-далечните може да минава през стените.">Осветяват най-много <select id="vizLamps">${option('auto', `Автоматично (${lampLimit('auto', app.phone)})`)}${LAMP_COUNTS.map((n) => option(n, `${n} лампи`)).join('')}${option('all', 'Без ограничение')}</select></label>`;
 }
 /** „Визуализация“ has no tools: only its начин на показване to choose, „Ден | Вечер“, the групи all at once and, in „Отвътре“, the Стаи to go to. */
 function renderLooks(): void {

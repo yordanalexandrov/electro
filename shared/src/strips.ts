@@ -71,13 +71,16 @@ export function stripParts(P: Project, s: Strip): StripPart[] {
   return out;
 }
 
-/** The middle of a ЛЕД лента along its line. */
-export function stripMiddle(P: Project, s: Strip): XYZ {
+/** The place at a `share` of the length of a ЛЕД лента from its start, on the ceiling it is on there: 0.5 for its middle. */
+export function stripAt(P: Project, s: Strip, share: number): XYZ {
   const parts = stripParts(P, s);
-  let left = parts.reduce((L, p) => L + partLen(p), 0) / 2;
+  let left = parts.reduce((L, p) => L + partLen(p), 0) * share;
   for (const p of parts) { const L = partLen(p); if (left <= L) { const k = L ? left / L : 0; return { x: p.a.x + (p.b.x - p.a.x) * k, y: p.a.y + (p.b.y - p.a.y) * k, z: p.z }; } left -= L; }
   return { ...fedPoint(P, s), z: ceilH(P) };
 }
+
+/** The middle of a ЛЕД лента along its line. */
+export const stripMiddle = (P: Project, s: Strip): XYZ => stripAt(P, s, 0.5);
 
 /** How a Профил is mounted: вграден in the gypsum board, when the whole of it is under an Окачен таван, else открит under the ceiling. */
 export const stripMount = (P: Project, s: Strip): 'recessed' | 'surface' =>
