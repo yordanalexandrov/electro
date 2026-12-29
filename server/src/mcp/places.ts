@@ -4,7 +4,8 @@ import { levelHeight } from '@electro/shared/belts.ts';
 import type { Placement } from '@electro/shared/drawing.ts';
 import { ceilH, devById, deviceRoom, holeById, ptPos, roomName, wallById, wallLen, wallPt } from '@electro/shared/geometry.ts';
 import { outlineOf } from '@electro/shared/outline.ts';
-import { wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import { runProblem, wallFaces, type RouteProblem } from '@electro/shared/route.ts';
+import { tidyLine } from '@electro/shared/strips.ts';
 import { fmt as m } from '@electro/shared/util.ts';
 import { z } from 'zod';
 import { describeHole } from './describe.ts';
@@ -55,6 +56,18 @@ export const devicePlaceInput = z.union([
   z.strictObject({ ceiling: xy.describe('[x, y] по тавана, в метри по Плана') }),
 ]);
 export type DevicePlace = z.output<typeof devicePlaceInput>;
+
+/** The line of a ЛЕД лента: two points or more. */
+export const lineInput = z.array(xy).min(2).max(50);
+/** The points of a ЛЕД лента as given; refuses a line of no length, and one that goes out of the flat. */
+export function stripLineOf(P: Project, line: z.output<typeof lineInput>): [number, number][] {
+  if (tidyLine(line).length < 2) throw new ToolRefusal('линията на ЛЕД лентата няма дължина: дай поне две различни точки.');
+  const pts = line.map(([x, y]): CablePoint => ({ kind: 'ceiling', x, y })), outline = outlineOf(P);
+  const out = pts.find((p) => !outline.has(p as { x: number; y: number }));
+  if (out) throw new ToolRefusal(`точката ${pointText(P, out)} е извън стените на апартамента.`);
+  for (let i = 0; i < pts.length - 1; i++) { const problem = runProblem(P, pts, i, outline); if (problem) throw new ToolRefusal(problemText(P, problem)); }
+  return line;
+}
 
 /** The place of a device, at `height` on a wall when `x` has none; refuses one that is not there. */
 export function devicePlacement(P: Project, x: DevicePlace, height: number): Placement {

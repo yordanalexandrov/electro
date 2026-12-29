@@ -288,7 +288,7 @@ describe('Доклад от вноса: what the new layout does to what stays (
   });
 
   it('has a row, and Л12, for a Рамка a door moved onto', () => {
-    const P = first(A + B + C + D, (p) => p.devices.push({ ...frame('d1', 'w1', 0.25), z: 1 }));
+    const P = first(A + B + C + D, (p) => p.devices.push({ ...frame('d1', 'w1', 0.25), z: 1 } as Device));
     const r = reimport(P, A + B + C + D + door(200, 200));
     expect(r.project.report!.rows).toEqual([{ kind: 'inOpening', object: { kind: 'device', id: 'd1' }, name: 'd1', reviewed: false }]);
     expect(validate(r.project).filter((f) => f.check === 'Л12').map((f) => f.sel)).toEqual([{ kind: 'device', id: 'd1' }]);

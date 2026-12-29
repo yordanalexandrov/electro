@@ -154,6 +154,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
    */
   const noShadow = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' });
   /** of what is not seen but stops the light of the лампи */
+  // what shines of a ЛЕД лента: in „Рендер“ it is seen, but does not light the Стая (#193)
+  const glowing = bulb.lit.clone(); glowing.userData.seenOnly = true;
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
   const solids = new THREE.Group(), bulbs = new THREE.Group(), apart = new THREE.Group(), arcs = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
@@ -247,6 +249,14 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     const m = new THREE.Mesh(geo, material); m.position.y = f.z; m.receiveShadow = true;
     return m;
   }
+  function lampMeshes(l: Lamp): THREE.Mesh[] { return l.glow ? l.glow.map((s) => glowMesh(l, s)) : [lampMesh(l)]; }
+  /** A straight part of a ЛЕД лента: it is seen to shine, and is pressed anywhere along it. */
+  function glowMesh(l: Lamp, s: NonNullable<Lamp['glow']>[number]): THREE.Mesh {
+    const m = new THREE.Mesh(box, (l.colour === null ? { ...bulb, lit: glowing } : ofColour(l.colour))[l.lit ? 'lit' : 'off']);
+    m.scale.set(s.w, s.z1 - s.z0, s.d); m.position.set(s.x, (s.z0 + s.z1) / 2, s.y); m.rotation.y = -s.a;
+    m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
+    return m;
+  }
   function lampMesh(l: Lamp): THREE.Mesh {
     const m = new THREE.Mesh(l.kind === 'downlight' ? disc : ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.set(l.r, l.h / 2, l.r); m.position.set(l.x, l.z, l.y);
     m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
@@ -321,7 +331,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     materials.glass.color.set(t.glass); materials.glass.opacity = t.glassOpacity;
     for (const f of ['white', 'furniture', 'floor'] as const) materials[f].color.set(t.colours[f]);
     lightLamps(next);
-    bulbs.clear(); for (const l of next.lamps) bulbs.add(lampMesh(l));
+    bulbs.clear(); for (const l of next.lamps) bulbs.add(...lampMeshes(l));
     drawArcs(next.arcs);
     // a second click may come before the next frame
     bulbs.updateMatrixWorld();

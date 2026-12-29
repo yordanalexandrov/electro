@@ -3,10 +3,11 @@ import type { Device, Project, Wall, WallSide } from '@electro/shared';
 import { levelHeight } from '@electro/shared/belts.ts';
 import { TYPES, WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { circuitLabel, circuitName } from '@electro/shared/circuits.ts';
-import { ceilH, devPos, deviceRoom, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { ceilH, devPos, deviceRoom, isStrip, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
+import { lampWatts } from '@electro/shared/strips.ts';
 import { z } from 'zod';
-import { faceSpan, holeValues, lampKind, metres as m, round } from '../describe.ts';
+import { describeStrip, faceSpan, holeValues, lampKind, stripPoints, metres as m, round } from '../describe.ts';
 import { fromInput, page } from '../page.ts';
 import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
@@ -84,5 +85,6 @@ function device(P: Project, d: Device) {
   return {
     id: d.id, име: d.name, вид: TYPES[d.type].label, ...lampKind(d), Стая: r ? roomName(P, r) : null,
     ...(w ? { стена: w.name, лице: d.side ?? 1, 'по стената': m(d.t! * wallLen(w)) } : { таван: [m(p.x), m(p.y)] }), височина: m(p.z),
+    ...(isStrip(d) ? { 'мощност, W': round(lampWatts(P, d), 1), ...describeStrip(P, d), ...stripPoints(P, d) } : {}),
   };
 }

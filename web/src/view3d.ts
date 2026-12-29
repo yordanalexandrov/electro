@@ -1,11 +1,11 @@
 // 3D view (three.js 0.128): scene, raycasting, pointer input.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { CablePoint, CableSegment, Device } from '@electro/shared';
+import type { CablePoint, CableSegment, Device, Strip } from '@electro/shared';
 import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
 import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, ceilingOnRay, devById, devMount, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
+  bounds, cableById, ceilingHeightAt, ceilingOnRay, devById, devMount, devPos, isCeil, isStrip, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
@@ -17,7 +17,9 @@ import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThr
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
-import { beltPoint, ceilingPoint, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, drawsStrip, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, STRIP_IN_PLAN, type Drag } from './snap.ts';
+import { stripMiddle, stripParts } from '@electro/shared/strips.ts';
+import { profileOut } from '@electro/shared/visualization.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
 import { app, beltsShown, focusNow, onStage, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
@@ -271,9 +273,31 @@ export function rebuild3D(): void {
   const fadeIf = (id: string) => { fade = app.mode === 'construction' || (!!focus && !focus.has(id)) || (!!app.lit && !app.lit.has(id)) ? faint : undefined; };
   const fadeL = (col: string, extra?: THREE.MeshLambertMaterialParameters) => lambert(col, fade ? { ...extra, ...fade } : extra);
   const glow = { emissive: '#ffb43a', emissiveIntensity: 0.6 };
+  // a ЛЕД лента: its Профил and what shines of it along every part, вграден or открит, with a block at its захранен край
+  const strip3 = (d: Strip): void => {
+    const isSel = sel?.kind === 'device' && sel.id === d.id, mark = marks.get(d.id), out = profileOut(S, d);
+    const mid = toV3(stripMiddle(S, d)), fed = devPos(S, d);
+    for (const p of stripParts(S, d)) {
+      const L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y); if (L < 1e-4) continue;
+      const bar = (w: number, h: number, y: number, mat: THREE.Material, ud?: object) => {
+        const m = new THREE.Mesh(T3.G.box, mat); m.scale.set(L, h, w); m.position.set((p.a.x + p.b.x) / 2, y, (p.a.y + p.b.y) / 2); m.rotation.y = -Math.atan2(p.b.y - p.a.y, p.b.x - p.a.x);
+        if (ud) m.userData = ud; T3.gDev.add(m);
+      };
+      // 3D is mostly looked at from above: what shines is seen over the ceiling too, a little wider than it is made
+      bar(0.045, out, p.z - out / 2, fadeL('#3b434e')); bar(0.03, out + 0.012, p.z - out / 2, fadeL('#ffd27a', glow));
+      if (isSel) bar(0.1, 0.08, p.z - 0.03, halo);
+      if (mark) bar(0.13, 0.1, p.z - 0.03, markMat(mark));
+      bar(0.14, 0.12, p.z - 0.05, inv, { kind: 'device', id: d.id });
+    }
+    const end = new THREE.Mesh(T3.G.box, fadeL('#3b434e')); end.scale.set(0.05, 0.03, 0.05); end.position.set(fed.x, fed.z - 0.015, fed.y); end.userData = { kind: 'device', id: d.id }; T3.gDev.add(end);
+    if (mark) addBadge3(d.id, mark, mid);
+    if (dots.has(d.id)) ball3(T3.gDev, V3(fed.x + 0.06, fed.z - 0.05, fed.y), 0.045, dotMat);
+    addLabel3(d.name, mid.clone().add(V3(0, -0.08, 0)), isSel);
+  };
   for (const d of S.devices) {
     if (!seen(d.id)) continue;
     fadeIf(d.id);
+    if (isStrip(d)) { strip3(d); continue; }
     const f = devFrame3(d); const g = new THREE.Group(); g.position.copy(f.pos);
     if (f.wall) g.lookAt(f.pos.clone().add(f.n)); else g.rotation.x = Math.PI / 2; // local +Z points out of the mounting surface
     const B = (sx: number, sy: number, sz: number, z: number, col: string) => { const m = new THREE.Mesh(T3.G.box, fadeL(col)); m.scale.set(sx, sy, sz); m.position.z = z; g.add(m); return m; };
@@ -399,6 +423,12 @@ export function overlay3D(): void {
   if (draft && draft.type === 'ceiling') {
     // the corners of an Окачен таван being drawn, on the slab
     const H = ceilH(S), pts = draft.pts.map((p) => V3(p.x, H - 0.02, p.y)); if (snap?.pos3) pts.push(snap.pos3);
+    for (let i = 1; i < pts.length; i++) seg3(g, pts[i - 1]!, pts[i]!, 0.015, mk);
+    pts.forEach((p) => { const b = ball3(g, p, 0.05, mk); b.renderOrder = 11; });
+  }
+  if (draft && draft.type === 'strip') {
+    // a ЛЕД лента being drawn in the sheet beside 3D, under its ceiling
+    const pts = draft.pts.map((p) => V3(p.x, ceilingHeightAt(S, p.x, p.y) - 0.02, p.y));
     for (let i = 1; i < pts.length; i++) seg3(g, pts[i - 1]!, pts[i]!, 0.015, mk);
     pts.forEach((p) => { const b = ball3(g, p, 0.05, mk); b.renderOrder = 11; });
   }
@@ -563,6 +593,7 @@ function computeSnap3(): Snap | null {
   }
   if (tool === 'wall') { const f = floorPt(); return f ? snapWallPoint3(f.x, f.y) : null; }
   if (tool === 'cable') return snapCable3();
+  if (drawsStrip()) return { label: STRIP_IN_PLAN };
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); return s.ok ? { pos3: s.pos3, label: s.label } : { label: s.label }; }
   return null;
 }
@@ -587,6 +618,8 @@ function pickDrag3(): Drag | null {
   if (hh) { const u = hh.object.userData; return u.h === 'cablePt' ? { kind: 'cablePt', id: u.id, idx: u.idx } : { kind: 'wallEnd', id: u.id, end: u.end }; }
   if (!sel) return null;
   const h = pickHit3(); if (!h) return null; const u = h.object.userData;
+  // a ЛЕД лента is drawn and moved in the Plan
+  if (sel.kind === 'device' && u.kind === 'device' && u.id === sel.id) { const d = devById(S, u.id); if (d && isStrip(d)) return null; }
   if (sel.kind === 'device' && u.kind === 'device' && u.id === sel.id) return { kind: 'device', id: u.id };
   if (sel.kind === 'wall' && u.kind === 'wall' && u.id === sel.id && !S.sh3d) { const w = wallById(S, u.id); const f = floorPt(); if (w && f) return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, start: f }; }
   return null;
@@ -596,8 +629,8 @@ function applyDrag3(d: Drag): void {
   if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
-    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) }); }
-    else { const c = deviceCeilPt(dev.z); if (c) moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; moveDevice(S, dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) }); }
+    else { const c = deviceCeilPt(dev.z); if (c) moveDevice(S, dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z }); }
     return;
   }
   if (d.kind === 'cablePt') {
@@ -635,6 +668,7 @@ function tap3(): void {
     else { const w = wallById(app.S, s.wallId); if (w) setMaterial(w, app.material); }
     return;
   }
+  if (drawsStrip()) { toast(STRIP_IN_PLAN); return; }
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
   if (tool === 'cable') { const s = snapCable3(); if (s) cableTap(s); else toast('Посочете стена, таван или елемент'); }
 }

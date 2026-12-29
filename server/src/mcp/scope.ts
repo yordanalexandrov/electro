@@ -3,7 +3,7 @@
 import type { Cable, CablePoint, Circuit, Device, Furniture, LightingGroup, Project, Room } from '@electro/shared';
 import { inPoly } from '@electro/shared/util.ts';
 import { circuitDevices, deviceCircuits, rcdsAbove } from '@electro/shared/circuits.ts';
-import { deviceRoom, devById, placeFace, ptPos, roomAt, type XY } from '@electro/shared/geometry.ts';
+import { deviceRoom, deviceRooms, devById, placeFace, ptPos, roomAt, type XY } from '@electro/shared/geometry.ts';
 import { groupKeys, groupMembers } from '@electro/shared/lighting.ts';
 
 /** How often along a Участък the Стая is looked up, m. */
@@ -28,7 +28,7 @@ export function cableRooms(P: Project, c: Cable): Room[] {
 export interface RoomContents { devices: Device[]; cables: Cable[]; circuits: Circuit[]; groups: LightingGroup[]; furniture: Furniture[] }
 /** What is in a Стая: its devices, the Кабели that go through it, and the Вериги and Осветителни групи of its devices. */
 export function roomContents(P: Project, r: Room): RoomContents {
-  const devices = P.devices.filter((d) => deviceRoom(P, d) === r), here = new Set(devices);
+  const devices = P.devices.filter((d) => deviceRooms(P, d).includes(r)), here = new Set(devices);
   const circuits = new Set(devices.flatMap((d) => (d.type === 'panel' ? [] : deviceCircuits(P, d).value)));
   return {
     devices, cables: P.cables.filter((c) => cableRooms(P, c).includes(r)), circuits: P.circuits.filter((c) => circuits.has(c)),

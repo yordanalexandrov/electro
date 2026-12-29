@@ -35,6 +35,8 @@ export type TapAction =
   | { kind: 'ceilingPt'; at: XY & { close?: boolean } }
   /** „Цялата Стая“: an Окачен таван over the whole of the Стая */
   | { kind: 'ceilingRoom'; roomId: string }
+  /** the next point of a ЛЕД лента being drawn, snapped */
+  | { kind: 'stripPt'; at: XY }
   /** the next end of an Обшивка being drawn */
   | { kind: 'liningPt'; at: LiningAt }
   /** the next corner of a Забранена зона being drawn */

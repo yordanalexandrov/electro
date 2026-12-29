@@ -1,5 +1,5 @@
 // What is under a point of the canvas: a Клавиш or a лампа to press, a Рамка with a ключ to choose, or the floor to stand on.
-import { Raycaster, Vector2, Vector3, type Group, type Intersection, type PerspectiveCamera } from 'three';
+import { BoxGeometry, Raycaster, Vector2, Vector3, type Group, type Intersection, type Mesh, type PerspectiveCamera } from 'three';
 import type { Aimed } from '@electro/shared/vizPresses.ts';
 
 /** What is drawn and stops the look; a mesh that can be pressed or chosen has its `Aimed` in `userData.aimed`. */
@@ -28,7 +28,8 @@ export function choosing(el: HTMLElement, camera: PerspectiveCamera, { solids, b
       const middle = spot.copy(m.position).project(camera), at = { x: middle.x, y: middle.y };
       if (Math.abs(middle.z) > 1) return [];
       // from the edge of it as it is seen, not from its middle: near by it is bigger than `grab`
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const k = m.userData.aimed.lamp ? 1 : 0.5;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; // a ball and a disc are of radius 1, a box of side 1
+      const k = (m as Mesh).geometry instanceof BoxGeometry ? 0.5 : 1;
       for (const a of [-k, k]) for (const b of [-k, k]) for (const c of [-k, k]) {
         corner.set(a, b, c).applyMatrix4(m.matrixWorld).project(camera); const x = (corner.x + 1) / 2 * r.width, y = (1 - corner.y) / 2 * r.height;
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);

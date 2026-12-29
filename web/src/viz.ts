@@ -171,7 +171,7 @@ export function setVizLook(look: Look): void { app.viz = withLook(app.S, app.viz
 export function setVizLamps(choice: LampChoice): void { app.vizLamps = choice; app.viz = { ...app.viz, bulbs: [] }; savePref(); if (!render) drawViz(); updateUI(); }
 export function setVizTime(time: VizState['time']): void { app.viz = { ...app.viz, time }; drawViz(); updateUI(); }
 /** What shines now, and that it is only roughly so; in „Рендер“ whatever shines lights too. */
-export const vizNote = (): string => `${light ? lampsNote(render?.samples ? light.lamps.map((l) => ({ ...l, lights: l.lit })) : light.lamps) + '. ' : ''}Светлината е ориентировъчна.`;
+export const vizNote = (): string => `${light ? lampsNote(light.lamps, !!render?.samples) + '. ' : ''}Светлината е ориентировъчна.`;
 function showNote(): void { const n = document.getElementById('vizNote'); if (n && n.textContent !== vizNote()) n.textContent = vizNote(); }
 /** Another Project is shown: the view opens anew in it, now or when it is next shown. */
 export function openInViz(now: boolean): void { unfitted = true; if (now) drawViz(); }

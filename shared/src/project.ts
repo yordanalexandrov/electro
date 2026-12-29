@@ -1,4 +1,4 @@
-// Project document, schema v24. Plan coordinates in metres:
+// Project document, schema v25. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -33,8 +33,11 @@ export interface Unresolved<T = number | string> { options: T[]; note: string }
 export const DeviceTypeSchema = z.enum(['panel', 'box', 'frame', 'light', 'outlet']);
 export type DeviceType = z.infer<typeof DeviceTypeSchema>;
 
-/** Вид на Лампа (#188): Пендел, which hangs under the ceiling, or Луна, set in an Окачен таван. */
-export const LampKindSchema = z.enum(['pendant', 'downlight']);
+/** Вид на Лампа at one point (#188): Пендел, which hangs under the ceiling, or Луна, set in an Окачен таван. */
+export const PointLampKindSchema = z.enum(['pendant', 'downlight']);
+export type PointLampKind = z.infer<typeof PointLampKindSchema>;
+/** Вид на Лампа (#188): one at a point, or a ЛЕД лента in a Профил, which is a line (ADR 0006). */
+export const LampKindSchema = z.enum([...PointLampKindSchema.options, 'profile']);
 export type LampKind = z.infer<typeof LampKindSchema>;
 
 /** Материал на стена (spec #27, §5): тухла, гипсокартон или стоманобетон. Тухла по подразбиране. */
@@ -207,8 +210,25 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     orient: z.enum(['h', 'v']).default('h'),
     modules: z.array(ModuleSchema),
   }),
+  z.discriminatedUnion('kind', [
   /** Лампа, with its вид, its power in W, its IP (IP20, IP44 in a баня, §7 т. 2) and the Осветителна група it is in, or none yet (§7 т. 3) */
-  PlacedSchema.extend({ type: z.literal('light'), kind: LampKindSchema.default('pendant'), power: z.number().nonnegative(), ip: z.string().default('IP20'), group: z.string().nullable().default(null) }),
+  PlacedSchema.extend({ type: z.literal('light'), kind: PointLampKindSchema, power: z.number().nonnegative(), ip: z.string().default('IP20'), group: z.string().nullable().default(null) }),
+  /**
+   * ЛЕД лента в Профил (#191, ADR 0006): a Лампа that is a line on the ceiling. Its length and its power are never kept:
+   * they come from `line` and `wattsPerMetre` (shared/src/strips.ts), and its place is its захранен край. Read its line with `stripLine`.
+   */
+  PlacedSchema.extend({
+    type: z.literal('light'), kind: z.literal('profile'), wallId: z.null(), z: z.null(),
+    t: z.undefined().optional(), side: z.undefined().optional(), x: z.undefined().optional(), y: z.undefined().optional(),
+    /** the points, from the first drawn to the last, m */
+    line: z.array(z.tuple([z.number(), z.number()])).min(2, { message: 'Лентата трябва да има поне 2 точки.' }),
+    /** мощност на метър, W/m */
+    wattsPerMetre: z.number().nonnegative(),
+    /** захраненият край: the first point of the line, or the last */
+    fed: z.enum(['start', 'end']).default('start'),
+    ip: z.string().default('IP20'), group: z.string().nullable().default(null),
+  }),
+  ]),
   /**
    * Извод за кабел (§5, §7 т. 5): the Крайна точка on a wall or the ceiling a Cable feeds a Уред
    * from directly. Its height and IP come from the template of its Уред; absent `appliance` is none.
@@ -218,6 +238,11 @@ export const DeviceSchema = z.discriminatedUnion('type', [
 ]);
 export type Device = z.infer<typeof DeviceSchema>;
 export type Frame = Extract<Device, { type: 'frame' }>;
+export type Lamp = Extract<Device, { type: 'light' }>;
+/** ЛЕД лента: a Лампа that is a line, with its power by the metre. */
+export type Strip = Exclude<Lamp, { kind: PointLampKind }>;
+/** A Лампа at one point, with a power of its own: Пендел or Луна. */
+export type PointLamp = Extract<Lamp, { kind: PointLampKind }>;
 export type Outlet = Extract<Device, { type: 'outlet' }>;
 
 /** Шаблон на Уред (§7 т. 5): котлон, фурна, бойлер, климатик, пералня, съдомиялна, подово отопление, ЛЕД осветление, вентилатор. */
@@ -710,6 +735,8 @@ export const ProjectSettingsSchema = z.object({
   lampPower: z.number().nonnegative().default(15),
   /** Мощност на луна, W: the power a new Луна gets */
   downlightPower: z.number().nonnegative().default(7),
+  /** Мощност на ЛЕД лента, W/m: the power by the metre a new ЛЕД лента gets */
+  stripPower: z.number().nonnegative().default(10),
   /** Мощност на гнездо, W: what a гнездо adds to the I_B of its Верига */
   socketPower: z.number().nonnegative().default(300),
   /** Kс by Вид на Верига, while a Верига has none of its own */
@@ -890,8 +917,9 @@ export const ProjectSchema = z.object({
       if (o.y1 === o.y2) empty(['zones', i, 'y2'], 'Забранената зона няма дълбочина.');
     }
   });
-  // a device on a wall sits at `t` along it; one on the ceiling at (x, y)
+  // a device on a wall sits at `t` along it; one on the ceiling at (x, y), or along its line
   p.devices.forEach((d, i) => {
+    if ('line' in d) return;
     const needed = d.wallId !== null ? (['t'] as const) : (['x', 'y'] as const);
     for (const k of needed) {
       if (d[k] === undefined) ctx.addIssue({ code: 'custom', path: ['devices', i, k], message: 'Липсва задължително поле.' });

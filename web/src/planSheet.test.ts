@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { emptyProject, type CablePoint, type Project } from '@electro/shared';
+import { emptyProject, type CablePoint, type Project, type Strip } from '@electro/shared';
 import { planSheet } from './planSheet.ts';
 import { toolDevice, type Drag } from './snap.ts';
-import { placeDevice } from '@electro/shared/devices.ts';
+import { placeDevice, placeStrip } from '@electro/shared/devices.ts';
+import { LIGHT_INK } from '@electro/shared/ink.ts';
+import { flipStrip } from '@electro/shared/strips.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
 import { app } from './state.ts';
 
@@ -183,6 +185,86 @@ describe('Планът като лист', () => {
 
     it('picks nothing on an empty spot: the press moves the view', () => {
       expect(planSheet.pickDrag({ x: 3, y: 1 })).toBeNull();
+    });
+  });
+
+  describe('ЛЕД лента в Профил (#191)', () => {
+    const sc = { W: 400, H: 300, colors: LIGHT_INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: true, byFinger: false, draftColor: '' };
+    /** draws the clicks as the stage does, up to the last of them */
+    const click = (...at: [number, number][]) => {
+      for (const [x, y] of at) {
+        const a = planSheet.tap({ x, y });
+        if (a?.kind !== 'stripPt') throw new Error('no point of a лента');
+        app.draft = { type: 'strip', pts: [...(app.draft?.type === 'strip' ? app.draft.pts : []), a.at] };
+      }
+      return app.draft?.type === 'strip' ? app.draft.pts.map((p) => [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]) : [];
+    };
+    const strip = (...line: [number, number][]) => { app.sel = { kind: 'device', id: placeStrip(app.S, line)!.id }; return app.S.devices.at(-1) as Strip; };
+
+    it('is drawn with a click for every point, on the grid and at 0, 45 or 90° to the wall', () => {
+      app.tool = 'light'; app.lampKind = 'profile';
+      expect(click([0.52, 1.03], [2.51, 1.1], [2.9, 1.42])).toEqual([[0.5, 1], [2.5, 1], [2.924, 1.424]]);
+      app.draft = null; app.lampKind = 'pendant';
+      expect(planSheet.tap({ x: 1, y: 1 })).toMatchObject({ kind: 'place', tool: 'light' });
+    });
+
+    it('shows its length and its мощност while it is drawn, up to the pointer', () => {
+      app.tool = 'light'; app.lampKind = 'profile'; app.S.settings.stripPower = 12;
+      click([0.5, 1]);
+      expect(planSheet.render({ ...sc, draft: app.draft, snap: planSheet.snap({ x: 2.52, y: 1.04 }) })).toContain('2,00 м · 24 W');
+      click([2.5, 1]);
+      expect(planSheet.render({ ...sc, draft: app.draft, snap: planSheet.snap({ x: 2.5, y: 2 }) })).toContain('3,00 м · 36 W');
+      // a finger has no pointer to go up to
+      expect(planSheet.render({ ...sc, draft: app.draft, snap: null })).toContain('2,00 м · 24 W');
+    });
+
+    it('is selected by a click anywhere along its line', () => {
+      const { id } = strip([0.5, 1], [2.5, 1], [2.5, 1.8]); app.sel = null;
+      for (const at of [{ x: 0.5, y: 1 }, { x: 1.5, y: 1.05 }, { x: 2.45, y: 1.6 }]) expect(planSheet.tap(at)).toEqual({ kind: 'select', sel: { kind: 'device', id } });
+      expect(planSheet.tap({ x: 1.5, y: 1.3 })).toEqual({ kind: 'select', sel: null });
+    });
+
+    it('has a handle at every край and bend, which moves only that point: a край at 0, 45 or 90°, a bend on the grid', () => {
+      const s = strip([0.5, 1], [2.5, 1], [2.5, 1.8]);
+      expect(planSheet.render({ ...sc, sel: app.sel }).match(/class="handle"/g)).toHaveLength(3);
+      const end = planSheet.pickDrag({ x: 2.52, y: 1.82 })!;
+      expect(end).toEqual<Drag>({ kind: 'stripPt', id: s.id, i: 2 });
+      planSheet.drag(end, { x: 2.55, y: 2.21 }, { x: 2.5, y: 1.8 });
+      expect(s.line).toEqual([[0.5, 1], [2.5, 1], [2.5, 2.2]]);
+      planSheet.drag(planSheet.pickDrag({ x: 2.5, y: 1 })!, { x: 2.98, y: 1.21 }, { x: 2.5, y: 1 });
+      expect(s.line).toEqual([[0.5, 1], [3, 1.2], [2.5, 2.2]]);
+      expect(app.sel).toEqual({ kind: 'device', id: s.id });
+      // „Конструкция“ is for the стени and the Греди: there it has no handles
+      expect(planSheet.render({ ...sc, sel: app.sel, mode: 'construction' })).not.toContain('class="handle"');
+      expect(planSheet.render({ ...sc, sel: app.sel, handle: 0 })).not.toContain('class="handle"');
+    });
+
+    it('moves as a whole by the middle of its line, on the grid', () => {
+      const s = strip([0.5, 1], [2.5, 1], [2.5, 1.8]), d = planSheet.pickDrag({ x: 1.4, y: 1 })!;
+      planSheet.drag(d, { x: 1.62, y: 1.31 }, { x: 1.4, y: 1 });
+      planSheet.drag(d, { x: 1.61, y: 1.52 }, { x: 1.4, y: 1 });
+      expect(s.line).toEqual([[0.7, 1.5], [2.7, 1.5], [2.7, 2.3]]);
+    });
+
+    it('ends a Кабел at its захранен край, which is drawn, and „Обърни“ takes it to the other', () => {
+      const s = strip([0.5, 1], [2.5, 1]); app.tool = 'cable';
+      expect(planSheet.tap({ x: 0.52, y: 1.02 })).toMatchObject({ kind: 'cablePt', at: { kind: 'device', deviceId: s.id } });
+      expect(planSheet.tap({ x: 2.52, y: 1.02 })).toMatchObject({ kind: 'cablePt', at: { kind: 'ceiling' } });
+      const fed = () => /data-fed="([^"]+)"/.exec(planSheet.render(sc))![1];
+      expect(fed()).toBe('50,100');
+      flipStrip(s);
+      expect(fed()).toBe('250,100');
+      expect(planSheet.tap({ x: 2.52, y: 1.02 })).toMatchObject({ at: { kind: 'device', deviceId: s.id } });
+      expect(s.line).toEqual([[0.5, 1], [2.5, 1]]);
+    });
+
+    it('is drawn with its name, вграден or открит', () => {
+      strip([0.5, 1], [2.5, 1]);
+      const mount = () => /data-strip="([^"]+)"/.exec(planSheet.render(sc))![1];
+      expect(planSheet.render(sc)).toContain('>ЛЕД1<');
+      expect(mount()).toBe('surface');
+      app.S.ceilings.push({ id: 't', name: 'ОТ1', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], h: 2.3, insulation: false });
+      expect(mount()).toBe('recessed');
     });
   });
 });

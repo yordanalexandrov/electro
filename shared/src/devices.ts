@@ -1,6 +1,6 @@
 // Placing, changing, moving and deleting devices (spec #27, §7), and a new Уред on a Крайна точка and its values: one set of rules for what
 // is done by hand and what Claude does (spec #140). They change the Project they are given.
-import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, LampKind, Project, Unresolved } from './index.ts';
+import type { Appliance, ApplianceTemplate, Device, DeviceType, Frame, LampKind, PointLamp, PointLampKind, Project, Strip, Unresolved } from './index.ts';
 import { applianceTemplate, connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { lampIp } from './bathZones.ts';
 import { removePanel } from './boards.ts';
@@ -8,15 +8,16 @@ import { removeCable } from './cables.ts';
 import { LAMP_KINDS, TOP_BAND, TYPES } from './constants.ts';
 import type { Placement } from './drawing.ts';
 import { frameFromTemplate, frameTemplate, type FrameTemplateId } from './frames.ts';
-import { ceilH, deviceRoom } from './geometry.ts';
+import { ceilH, deviceRoom, isStrip, lineRooms } from './geometry.ts';
 import { freshId, nextName, retireId } from './ids.ts';
 import { pruneGroups } from './lighting.ts';
 import { dropPoints } from './segments.ts';
+import { moveStripTo, tidyLine } from './strips.ts';
 import { resolveValue, setUnresolved } from './unresolved.ts';
 import { clamp } from './util.ts';
 
 /** What a new device is made from: its kind, the вид of a Лампа, and the template of a Рамка or of the Уред of a Извод за кабел (null for none). */
-export type NewDevice = { type: 'panel' | 'box' } | { type: 'light'; kind: LampKind } | { type: 'frame'; template: FrameTemplateId } | { type: 'outlet'; template: ApplianceTemplate | null };
+export type NewDevice = { type: 'panel' | 'box' } | { type: 'light'; kind: PointLampKind } | { type: 'frame'; template: FrameTemplateId } | { type: 'outlet'; template: ApplianceTemplate | null };
 
 /**
  * The height of a new device on a wall by default (§7 т. 2): a Рамка and a Извод за кабел from the template, a
@@ -31,7 +32,7 @@ export function defaultHeight(P: Project, what: NewDevice): number {
 /** Whether a device of the kind may be on a wall, or on the ceiling. */
 export const canPlace = (type: DeviceType, on: 'wall' | 'ceiling'): boolean => TYPES[type].place === 'any' || TYPES[type].place === on;
 
-/** The power a new Лампа of a вид gets, W: a setting of the Project. */
+/** The power a new Лампа of a вид gets, W, and W/m of a ЛЕД лента: a setting of the Project. */
 export const lampPower = (P: Project, kind: LampKind): number => P.settings[LAMP_KINDS[kind].power];
 
 function newAppliance(P: Project, tpl: ApplianceTemplate): Appliance {
@@ -61,10 +62,26 @@ export function placeDevice(P: Project, what: NewDevice, at: Placement): Device 
     else if (what.type === 'outlet') {
       const { ip } = outletDefaults(P, at, what.template);
       d = { ...placed, type: 'outlet', name, ip, ...(what.template ? { appliance: newAppliance(P, what.template).id } : {}), group: null };
-    } else d = { ...placed, type: what.type, name };
+    } else d = { ...placed, type: what.type, name } as Device;
   }
   P.devices.push(d);
   return d;
+}
+
+/**
+ * Adds a ЛЕД лента along `line`, захранена from its first point, with the W/m of the Project (`lampPower`), IP44 when any part of it
+ * is in a баня. Null when no line is left of its points.
+ */
+export function placeStrip(P: Project, line: readonly (readonly [number, number])[]): Strip | null {
+  const pts = tidyLine(line);
+  if (pts.length < 2) return null;
+  const bath = lineRooms(P, pts).some((r) => r.kind === 'bathroom');
+  const s: Strip = {
+    id: freshId(P, 'deviceId', 'd'), type: 'light', kind: 'profile', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
+    line: pts, wattsPerMetre: lampPower(P, 'profile'), fed: 'start', ip: lampIp(bath ? 'bathroom' : null), group: null,
+  };
+  P.devices.push(s);
+  return s;
 }
 
 /**
@@ -100,8 +117,12 @@ export interface DeviceChange {
   z?: number; t?: number; side?: number;
   /** of a Рамка, a лампа and a Извод за кабел */
   ip?: string;
-  /** of a лампа, W */
+  /** of a лампа, W; not of a ЛЕД лента, whose power comes from its length */
   power?: number;
+  /** of a ЛЕД лента, W/m */
+  wattsPerMetre?: number;
+  /** of a ЛЕД лента: which край is the захранен one */
+  fed?: Strip['fed'];
   /** of a кутия: with a ревизионен отвор */
   access?: boolean;
   /** of a Рамка */
@@ -114,16 +135,18 @@ export function changeDevice(d: Device, x: DeviceChange): void {
   if (d.wallId && x.t !== undefined) d.t = x.t;
   if (d.wallId && x.side !== undefined) d.side = x.side;
   if (x.ip !== undefined && (d.type === 'frame' || d.type === 'light' || d.type === 'outlet')) d.ip = x.ip;
-  if (x.power !== undefined && d.type === 'light') d.power = x.power;
+  if (x.power !== undefined && d.type === 'light' && !isStrip(d)) d.power = x.power;
+  if (x.wattsPerMetre !== undefined && isStrip(d)) d.wattsPerMetre = x.wattsPerMetre;
+  if (x.fed !== undefined && isStrip(d)) d.fed = x.fed;
   if (x.access !== undefined && d.type === 'box') d.access = x.access;
   if (x.orient !== undefined && d.type === 'frame') d.orient = x.orient;
 }
 
 /**
- * Makes a Лампа of another вид; its group and its Кабели stay. Its power becomes that of a new one of the вид only when
+ * Makes a Пендел a Луна or the other way round; its group and its Кабели stay. A ЛЕД лента is a line, so it never becomes one of them. Its power becomes that of a new one of the вид only when
  * it was that of a new one before: another was entered by hand.
  */
-export function setLampKind(P: Project, d: Extract<Device, { type: 'light' }>, kind: LampKind): void {
+export function setLampKind(P: Project, d: PointLamp, kind: PointLampKind): void {
   if (d.kind === kind) return;
   if (d.power === lampPower(P, d.kind)) d.power = lampPower(P, kind);
   d.kind = kind;
@@ -131,9 +154,10 @@ export function setLampKind(P: Project, d: Extract<Device, { type: 'light' }>, k
 
 /**
  * Moves a device to `to`; everything else of it stays, its IP too. A Кабел follows it only with the point that
- * is the device: the other points of the Трасе stay where they are.
+ * is the device: the other points of the Трасе stay where they are. A ЛЕД лента moves as a whole, its захранен край to `to`.
  */
-export function moveDevice(d: Device, to: Placement): void {
+export function moveDevice(P: Project, d: Device, to: Placement): void {
+  if (isStrip(d)) { if (to.x !== undefined && to.y !== undefined) moveStripTo(P, d, { x: to.x, y: to.y }); return; }
   d.wallId = to.wallId; d.z = to.z;
   if (to.wallId) { d.t = to.t; d.side = to.side; }
   if (to.x !== undefined) { d.x = to.x; d.y = to.y; }

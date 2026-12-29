@@ -1,16 +1,17 @@
 // „Визуализация“ (spec #161): the Project and the state of the view turned into a description of what is drawn. The
 // scene (viz/) only reads it: what is shown, where and of what finish is decided here. Pure functions of the Project.
-import type { Device, Door, Frame, LampKind, Lining, Project, Room, RoomKind, Wall } from './index.ts';
+import type { Device, Door, Frame, LampKind, Lining, Project, Room, RoomKind, Strip, Wall } from './index.ts';
 import { BOARD, liningAt } from './cavity.ts';
 import { boxInCavity } from './cavityChecks.ts';
 import { chain } from './chain.ts';
 import { CEIL_EPS, WALL_T } from './constants.ts';
 import { modulePlaces, overPlaces } from './frames.ts';
 import { furnitureParts } from './furnitureShapes.ts';
-import { bounds, ceilH, ceilingHeightAt, devPos, placeFace, roomArea, roomAt, roomName, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds, type XY } from './geometry.ts';
+import { bounds, ceilH, ceilingHeightAt, devPos, isStrip, placeFace, roomArea, roomAt, roomName, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, type Bounds, type XY } from './geometry.ts';
 import { groupById, groupColour, groupKeys, groupMembers, hasKeys, keyAt } from './lighting.ts';
 import { EYES, fromBlock, roomView, STEP } from './roomView.ts';
 import { beamSolid, columnSolid, type Solid } from './structure.ts';
+import { lampWatts, stripMiddle, stripMount, stripParts, type StripPart } from './strips.ts';
 import { inPoly } from './util.ts';
 import { groupRows, type VizRow } from './vizPresses.ts';
 
@@ -73,9 +74,12 @@ export interface Block extends Solid {
 /**
  * What shines of a Лампа: the id of the device, its centre, its radius and its height. The bulb of a Пендел is a globe
  * that lights all round, and what it hangs on is in the blocks; a Луна is a flat disc in the ceiling and lights in a cone down.
+ * A ЛЕД лента is the boxes of `glow`, and its centre is the middle of its line; it is seen, but lights nothing yet (#193).
  */
 export interface Lamp {
   id: string; kind: LampKind; x: number; y: number; z: number; r: number; h: number;
+  /** only of a ЛЕД лента: what shines of it, a box for every straight part, long along `w` */
+  glow?: Solid[];
   /** its група is on */
   lit: boolean;
   /** it lights what is around it; one that is `lit` and does not is over the limit, and only its bulb shines. In „Рендер“ there is no limit */
@@ -108,7 +112,7 @@ export interface VizLight {
   /** `night` is that of „Нощна схема“, which has no day */
   time: VizState['time'] | 'night';
   lamps: Lamp[];
-  /** how many of the lamps can light at once, whichever are on */
+  /** how many of the lamps can light at once, whichever are on; a ЛЕД лента lights nothing yet */
   most: number;
   /** only in „Нощна схема“ */
   arcs: Arc[];
@@ -140,6 +144,11 @@ const LAMP_DROP = 0.38, BULB = 0.095;
  * disc is over it, for the light to be seen from above too, where no ceiling is drawn.
  */
 const DOWNLIGHT = { r: 0.045, ring: 0.058, out: 0.01, ringOut: 0.006, over: 0.002 };
+/**
+ * A Профил, m: how wide it is and the light in it, how far a вграден one and its light come out of the board, and how high an
+ * открит one is.
+ */
+const PROFILE = { w: 0.024, light: 0.014, trim: 0.002, out: 0.003, h: 0.015 };
 /** A Рамка as it is made: its plate around one place, and a Модул in it, m. */
 export const PLATE = 0.081, MODULE = 0.056;
 /** How far the floor below a врата is under that of the Стаи, m. */
@@ -163,7 +172,7 @@ export function describeScene(P: Project, state: VizState): VizScene {
   const blocks: Block[] = [
     ...(scheme ? built.filter((b) => b.z0 < CUT).map((b) => ({ ...b, z1: Math.min(b.z1, CUT) })) : built),
     ...P.layout.furniture.flatMap((f): Block[] => (inside && furnitureParts(f)) || [{ of: 'furniture', finish: 'furniture', x: f.x, y: f.y, a: f.a ?? 0, w: f.w, d: f.d, z0: 0, z1: f.h }]),
-    ...(scheme ? [] : lights.flatMap((d) => (d.kind === 'downlight' ? downlightRing(P, d) : pendantBlocks(P, d)))),
+    ...(scheme ? [] : lights.flatMap((d) => (isStrip(d) ? profileBlocks(P, d) : d.kind === 'downlight' ? downlightRing(P, d) : pendantBlocks(P, d)))),
     ...devices.flatMap((d) => deviceBlocks(P, d)),
   ];
   const floors: Floor[] = [
@@ -212,16 +221,16 @@ function standingAt(p: XY, blocks: Block[], floors: Floor[]): XY {
 export function describeLight(P: Project, state: VizState): VizLight {
   const scheme = state.look === 'scheme', on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
   const lamps = P.devices.filter((d) => d.type === 'light').map((d): Lamp => {
-    const { x, y, z } = devPos(P, d), g = groupById(P, d.group);
-    const shape = d.kind === 'downlight' ? { z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out } : { z: z - LAMP_DROP, r: BULB, h: 2 * BULB };
-    return { id: d.id, kind: d.kind, x, y, ...shape, lit: d.group !== null && on.has(d.group), lights: false, watts: d.power || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
+    const { x, y, z } = isStrip(d) ? stripMiddle(P, d) : devPos(P, d), g = groupById(P, d.group);
+    const shape = isStrip(d) ? { z, r: PROFILE.light / 2, h: PROFILE.out, glow: stripGlow(P, d) } : d.kind === 'downlight' ? { z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out } : { z: z - LAMP_DROP, r: BULB, h: 2 * BULB };
+    return { id: d.id, kind: d.kind, x, y, ...shape, lit: d.group !== null && on.has(d.group), lights: false, watts: lampWatts(P, d) || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
   });
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.hypot(l.x - from.x, l.y - from.y, l.z - from.z);
-  const lit = lamps.filter((l) => l.lit), free = lit.filter((l) => !state.bulbs.includes(l.id));
+  const able = lamps.filter((l) => !l.glow), lit = able.filter((l) => l.lit), free = lit.filter((l) => !state.bulbs.includes(l.id));
   // with nothing else on, a лампа that waited lights after all
   for (const l of (free.length ? free : lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
-  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? groupRows(P, state.off) : [] };
+  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, able.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? groupRows(P, state.off) : [] };
 }
 /** One line through every група: from Клавиш to лампа to лампа, and to the other Клавиш when it has one. */
 function arcs(P: Project, lamps: readonly Lamp[], on: ReadonlySet<string>): Arc[] {
@@ -280,6 +289,21 @@ function liningBlocks(P: Project, l: Lining): Block[] {
 function downlightRing(P: Project, d: Device): Block[] {
   const { x, y, z } = devPos(P, d), size = 2 * DOWNLIGHT.ring;
   return [{ of: 'lamp', finish: 'plate', round: 'z', x, y, a: 0, w: size, d: size, z0: z - DOWNLIGHT.ringOut, z1: z }];
+}
+/** A box along a part of a ЛЕД лента, `w` wide, longer by half of that at each end for the corners to close. */
+const along = ({ a, b }: StripPart, w: number, z0: number, z1: number): Solid =>
+  ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, a: Math.atan2(b.y - a.y, b.x - a.x), w: Math.hypot(b.x - a.x, b.y - a.y) + w, d: w, z0, z1 });
+/** How far down a Профил comes from its ceiling: an открит one hangs under it, a вграден one shows only its edge. */
+export const profileOut = (P: Project, s: Strip): number => (stripMount(P, s) === 'surface' ? PROFILE.h : PROFILE.trim);
+/** The Профил of a ЛЕД лента, along every part of it. */
+function profileBlocks(P: Project, s: Strip): Block[] {
+  const out = profileOut(P, s);
+  return stripParts(P, s).map((p) => ({ of: 'lamp', finish: 'plate', ...along(p, PROFILE.w, p.z - out, p.z) }));
+}
+/** The light of a ЛЕД лента: the line in the face of its Профил. It goes on up to the ceiling, for „Нощна схема“, which has no Профил, to show it too. */
+function stripGlow(P: Project, s: Strip): Solid[] {
+  const out = profileOut(P, s) + PROFILE.out - PROFILE.trim;
+  return stripParts(P, s).map((p) => along(p, PROFILE.light, p.z - out, p.z + PROFILE.trim));
 }
 /** What a Пендел hangs on, from the ceiling over it: a rose and a cord. */
 function pendantBlocks(P: Project, d: Device): Block[] {

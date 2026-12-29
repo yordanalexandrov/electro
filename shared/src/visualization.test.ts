@@ -127,6 +127,54 @@ describe('Визуализация: инсталацията и таваните
     expect([at(s, 3, 1, 2.2), at(s, 1, 1, 2.4)]).toEqual([[], ['lamp']]);
   });
 
+  describe('ЛЕД лента в Профил (#191)', () => {
+    /** Two групи with a Клавиш each: „hol“ has a Пендел at (3, 2,5) and the лента, 3,5 m with a bend, half of it under a lower Окачен таван. */
+    function withStrip(): Project {
+      const P = flat();
+      P.groups.push({ id: 'hol', name: 'Хол' });
+      P.devices.push({ id: 'f', name: 'Кл1', type: 'frame', wallId: 'W1', t: 0.5, side: 1, z: 1, slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'switch', size: 1, keys: [{ group: 'hol' }] }] });
+      P.devices.push({ ...lamp(3, 2.5), id: 'p', group: 'hol' } as Device, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[1, 1], [3, 1], [3, 2]], wattsPerMetre: 10, fed: 'start', ip: 'IP20', group: 'hol' });
+      return P;
+    }
+    const glows = (s: VizScene, x: number, y: number) => s.light.lamps.flatMap((l) => l.glow ?? []).filter((b) => Math.hypot(x - b.x, y - b.y) <= b.w / 2 && Math.abs((x - b.x) * Math.sin(b.a) - (y - b.y) * Math.cos(b.a)) < 0.005);
+
+    it('is a shining line along its Профил, and nothing hangs', () => {
+      const s = scene(withStrip());
+      expect([glows(s, 1.5, 1).length, glows(s, 2.9, 1).length, glows(s, 3, 1.6).length, glows(s, 2, 2).length]).toEqual([1, 1, 1, 0]);
+      expect(s.light.lamps.filter((l) => l.id === 's')).toHaveLength(1);
+      expect([at(s, 2, 1, 2.59), at(s, 2, 1, 2.5)]).toEqual([['lamp'], []]);
+    });
+
+    it('is at the ceiling each part of it is on, вграден out of the board by no more than 5 mm', () => {
+      const P = withStrip();
+      P.ceilings.push({ id: 'c', name: 'ОТ1', pts: [[2, 0], [4, 0], [4, 3], [2, 3]], h: 2.35, insulation: false });
+      expect([glows(scene(P), 1.5, 1)[0]!.z0 > 2.55, glows(scene(P), 2.5, 1)[0]!.z0 < 2.35]).toEqual([true, true]);
+      P.ceilings[0]!.pts = [[0, 0], [4, 0], [4, 3], [0, 3]];
+      const low = Math.min(...glows(scene(P), 1.5, 1).map((b) => b.z0));
+      expect([low > 2.345, low < 2.35]).toEqual([true, true]);
+    });
+
+    it('goes on and off with its група, but does not light the Стая yet: it takes no place among the лампи that do', () => {
+      const P = withStrip(), state = { ...freshViz('model'), limit: 1, from: { x: 1, y: 1, z: 2.6 } }, on = describeScene(P, state).light;
+      expect(on.lamps.map((l) => [l.id, l.lit, l.lights])).toEqual([['p', true, true], ['s', true, false]]);
+      expect(on.most).toBe(1);
+      expect(on.lamps.find((l) => l.id === 's')!.watts).toBeCloseTo(30);
+      expect(lampsNote(on.lamps)).toBe('Светят 2 лампи: 1 осветява, 1 ЛЕД лента само се вижда');
+      // „Рендер“ has no limit, but the лента lights nothing there either
+      expect(lampsNote(on.lamps, true)).toBe('Светят 2 лампи: 1 осветява, 1 ЛЕД лента само се вижда');
+      const off = pressed(P, state, { lamp: 's' });
+      expect(off.message).toBe('Група Хол: изключена');
+      expect(describeScene(P, off.state).light.lamps.map((l) => l.lit)).toEqual([false, false]);
+    });
+
+    it('has its дъга in „Нощна схема“ from the middle of its line, in the colour of its група', () => {
+      const P = withStrip(), s = describeScene(P, freshViz('scheme')), strip = s.light.lamps.find((l) => l.id === 's')!;
+      expect([strip.x, strip.y]).toEqual([2.5, 1]);
+      expect(strip.colour).toBe(groupColour(P.groups[0]!));
+      expect(s.light.arcs.some((a) => [a.from, a.to].some((p) => p.x === 2.5 && p.y === 1))).toBe(true);
+    });
+  });
+
   it('has a ceiling over every Стая, and an Окачен таван at its height with its edge up to the slab', () => {
     const P = flat();
     P.layout.rooms.push({ id: 'r', name: 'Хол', kind: 'living', bonding: false, pts: [[0, 0.1], [4, 0.1], [4, 3], [0, 3]] });

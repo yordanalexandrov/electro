@@ -1,15 +1,17 @@
 // Side panel (bottom sheet on phones): properties, Проверки, list with cable totals, Разгъвка of a wall.
-import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LampKindSchema, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Module, type Project, type Room, type Wall } from '@electro/shared';
+import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, PointLampKindSchema, LayingPlaceSchema, type LayingPlace, RoomKindSchema, SECTIONS, SocketKindSchema, WallMaterialSchema, type Cable, type CablePoint, type Frame, type ImportReport, type Module, type Project, type Room, type Strip, type Wall } from '@electro/shared';
 import { cableTypeLabel, IP_CHOICES, LAMP_KINDS, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { changeDevice, moveDevice, setLampKind } from '@electro/shared/devices.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, moveModule, needsCable, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
 import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
-import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
+import { cableById, devById, devPos, deviceCables, isStrip, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
 import { addRoomCeiling, commit, deleteSelected, editable, geometryEditable, layoutEditable, markOnWall, pushHistory, setMaterial, structureEditable } from './model.ts';
 import { boxInCavity, effectivePlace, effectiveSegments, insulated, segmentCavity, type Cavity } from '@electro/shared/cavityChecks.ts';
 import { ceilingArea, dragLiningEnd, dragZoneEdge, MIN } from '@electro/shared/cavity.ts';
+import { flipStrip, STRIP_MOUNTS, stripMount } from '@electro/shared/strips.ts';
+import { stripExplained } from '@electro/shared/explained.ts';
 import { isStructureKind, structureEditableIn } from '@electro/shared/structure.ts';
 import { fmtDate, originText } from './origin.ts';
 import { bindReview, reviewHtml } from './proposal.ts';
@@ -141,9 +143,9 @@ function renderProps(): void {
       ${w ? `<label for="pZ">Височина</label><div><input type="number" id="pZ" step="5" min="0" max="${cm(ceilH(S))}" value="${cm(p.z)}" ${placeOff('device', 'z')}> см от пода</div>
       <label for="pT">По стената</label><div><input type="number" id="pT" step="0.05" min="0" max="${fmt(wallLen(w))}" value="${(d.t! * wallLen(w)).toFixed(2)}" ${placeOff('device', 't')}> м от началото</div>
       <label>Лице</label><div><button id="pFlip" ${placeOff('device', 'side')}>Обърни към другата страна</button></div>`
-      : `<label>Позиция</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м</div>`}
+      : `<label>${isStrip(d) ? 'Захранен край' : 'Позиция'}</label><div class="num">${fmt(p.x)} ; ${fmt(p.y)} м${isStrip(d) ? ` <button id="pFed" title="Захранва лентата от другия край; Кабелът го следва" ${placeOff('device', 'fed')}>Обърни</button>` : ''}</div>`}
       ${(d.type === 'box' || d.type === 'outlet') && w ? `<label class="geom">Монтаж</label><div class="geom"><button id="pToCeil">Премести на тавана</button></div>` : ''}
-      ${d.type === 'light' ? `<label for="pLamp">Вид</label><select id="pLamp">${LampKindSchema.options.map((k) => `<option value="${k}" ${k === d.kind ? 'selected' : ''}>${LAMP_KINDS[k].label}</option>`).join('')}</select><label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}${lampGroupRow(d)}` : ''}
+      ${isStrip(d) ? stripRows(d) + ipSelect(d.ip) + lampGroupRow(d) : d.type === 'light' ? `<label for="pLamp">Вид</label><select id="pLamp">${PointLampKindSchema.options.map((k) => `<option value="${k}" ${k === d.kind ? 'selected' : ''}>${LAMP_KINDS[k].label}</option>`).join('')}</select><label for="pPow">Мощност</label><div><input type="number" id="pPow" step="1" min="0" value="${d.power}"> W</div>${ipSelect(d.ip)}${lampGroupRow(d)}` : ''}
       ${d.type === 'frame' ? frameProps(d) + (hasKeys(d) ? keyGroupRows(d) : '') : ''}
       ${d.type === 'outlet' ? ipSelect(d.ip) + lampGroupRow(d) : ''}
       ${applianceRows(d)}
@@ -152,7 +154,7 @@ function renderProps(): void {
       ${deviceCircuitRow(d)}
       <label>Кабели</label><div>${cabs.length ? cabs.map((c) => `<span class="pill" style="border-color:${c.color}">${esc(c.name)}</span>`).join(' ') : `<span class="${needsCable(d) ? 'pill warn' : 'muted'}">няма</span>`}</div>
       <div class="full row"><button id="pCable" class="primary geom">Нов кабел от тук</button><button id="pDel" class="danger geom">Изтрий</button></div></div>
-      <p class="small muted">Маркиран елемент се мести с влачене. Закачените кабели го следват.</p>`;
+      <p class="small muted">${isStrip(d) ? 'В Плана краищата и чупките на лентата се местят с дръжките, а цялата лента – с влачене по линията. Кабелът следва захранения край.' : 'Маркиран елемент се мести с влачене. Закачените кабели го следват.'}</p>`;
     $('pName').onchange = (e) => { pushHistory(); changeDevice(d, { name: val(e) }); commit(); };
     if (w) {
       $('pZ').onchange = (e) => { if (!placeEditable('device', 'z')) return; pushHistory(); changeDevice(d, { z: clamp((numIn(val(e)) || 0) / 100, 0, ceilH(S)) }); commit(); };
@@ -160,15 +162,20 @@ function renderProps(): void {
       $('pFlip').onclick = () => { if (!placeEditable('device', 'side')) return; pushHistory(); changeDevice(d, { side: -(d.side || 1) }); commit(); };
     }
     if (d.type === 'light') {
-      $('pLamp').onchange = (e) => { pushHistory(); setLampKind(S, d, LampKindSchema.parse(val(e))); commit(); };
-      $('pPow').onchange = (e) => { pushHistory(); changeDevice(d, { power: Math.max(0, numIn(val(e)) || 0) }); commit(); };
+      if (isStrip(d)) {
+        $('pFed').onclick = () => { if (!placeEditable('device', 'fed')) return; pushHistory(); flipStrip(d); commit(); };
+        $('pPerM').onchange = (e) => { pushHistory(); changeDevice(d, { wattsPerMetre: Math.max(0, numIn(val(e)) || 0) }); commit(); };
+      } else {
+        $('pLamp').onchange = (e) => { pushHistory(); setLampKind(S, d, PointLampKindSchema.parse(val(e))); commit(); };
+        $('pPow').onchange = (e) => { pushHistory(); changeDevice(d, { power: Math.max(0, numIn(val(e)) || 0) }); commit(); };
+      }
       $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); };
       bindLampGroup(el, d);
     }
     if (d.type === 'frame') { bindFrameProps(el, d); bindKeyGroups(el, d); }
     if (d.type === 'outlet') { $('pIp').onchange = (e) => { pushHistory(); changeDevice(d, { ip: val(e) }); commit(); }; bindLampGroup(el, d); }
     bindApplianceRows(el, d);
-    if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); moveDevice(d, { wallId: null, x: p.x, y: p.y, z: null }); commit(); }; }
+    if ((d.type === 'box' || d.type === 'outlet') && w) { $('pToCeil').onclick = () => { if (!geometryEditable()) return; pushHistory(); moveDevice(S, d, { wallId: null, x: p.x, y: p.y, z: null }); commit(); }; }
     if (d.type === 'panel') bindPanelProps(el, d);
     if (d.type === 'box') $('pAccess').onchange = (e) => { pushHistory(); changeDevice(d, { access: (e.target as HTMLInputElement).checked }); commit(); };
     $('pCable').onclick = () => { if (!geometryEditable()) return; app.tool = 'cable'; app.draft = { type: 'cable', pts: [{ kind: 'device', deviceId: d.id }], segs: [] }; updateUI(); render(); closeSide(); toast('Посочете следващата точка на кабела'); };
@@ -429,6 +436,12 @@ function renderCavity(kind: 'ceiling' | 'lining' | 'zone', id: string): void {
   }
 }
 
+/** What a ЛЕД лента has of its own: its length and мощност with their Обяснения, its W/m, and how its Профил is mounted. */
+function stripRows(s: Strip): string {
+  const x = stripExplained(app.S, s);
+  return `${explainedRow('striplen:' + s.id, x.length)}<label for="pPerM">На метър</label><div><input type="number" id="pPerM" step="0.1" min="0" value="${s.wattsPerMetre}"> W/m</div>
+      ${explainedRow('strippow:' + s.id, x.power)}<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)]}</div>`;
+}
 /** IP of a Рамка or a лампа: the choices of §7 т. 2, and the one it has if it is another. */
 function ipSelect(ip: string): string {
   const ips = (IP_CHOICES as readonly string[]).includes(ip) ? IP_CHOICES : [...IP_CHOICES, ip];

@@ -9,10 +9,11 @@ import { holePos, selectableIn, type Mode } from '@electro/shared/structure.ts';
 import { liningCorners, zoneCorners } from '@electro/shared/cavity.ts';
 import { faceOfPoint, goToOnFace, type Face } from '@electro/shared/elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from '@electro/shared/frames.ts';
-import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, polyCentroid, ptPos, roomById, wallById } from '@electro/shared/geometry.ts';
+import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, isStrip, polyCentroid, ptPos, roomById, wallById } from '@electro/shared/geometry.ts';
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
-import { lastDraftPt, placeZ } from './snap.ts';
+import { drawsStrip, lastDraftPt, placeZ, STRIP_IN_PLAN } from './snap.ts';
+import { stripMiddle } from '@electro/shared/strips.ts';
 import { app, geometryOff, penMode, putView, sheetMode, showNow, shows3, showsSheet, showsViz, snapOn, splitOn, resetViz, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { cancelChoice } from './choice.ts';
@@ -148,7 +149,7 @@ function renderCommands(shown: boolean): void {
     bar.innerHTML = (Object.keys(COMMANDS) as Command[]).map((c) => `<button data-cmd="${c}" title="${esc(COMMANDS[c].title)}" aria-label="${esc(COMMANDS[c].title)}">${esc(COMMANDS[c].label)}</button>`).join('');
     bar.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((b) => b.onclick = () => runCommand(b.dataset.cmd as Command));
   }
-  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode);
+  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode, drawsStrip());
   const state: Partial<Record<Command, { on?: boolean; off?: boolean; label?: string }>> = {
     snap: { on: snapOn() }, level: { label: app.tool === 'zone' ? (app.zoneOn === 'ceiling' ? 'На тавана' : 'На пода') : 'Ниво: ' + level.label.toLowerCase() },
     undoPt: { off: !draft }, cancel: { off: !draft }, finish: { off: !draft, on: draft },
@@ -229,7 +230,7 @@ function renderHud(): void {
     html = `<div class="opt">${tpl}${elevOnly ? '' : `<div class="seg"><button id="opWall" class="${app.outletPlace === 'wall' ? 'on' : ''}">На стена</button><button id="opCeil" class="${app.outletPlace === 'ceiling' ? 'on' : ''}">На тавана</button></div>`}
       ${onWall ? `<span>Височина ${hIn('plH', placeZ('outlet'), is3 && !app.fixDevH)} от пода</span>${is3 ? `<label><input type="checkbox" id="byClick" ${app.fixDevH ? '' : 'checked'}> по клика</label>` : ''}` : ''}</div>`;
   } else if (tool === 'light' && !elevOnly) {
-    html = `<div class="opt"><div class="seg" role="group" aria-label="Вид на лампата">${LampKindSchema.options.map((k) => `<button data-lamp="${k}" class="${app.lampKind === k ? 'on' : ''}" aria-pressed="${app.lampKind === k}">${LAMP_KINDS[k].label}</button>`).join('')}</div></div>`;
+    html = `<div class="opt"><div class="seg" role="group" aria-label="Вид на лампата">${LampKindSchema.options.map((k) => `<button data-lamp="${k}" class="${app.lampKind === k ? 'on' : ''}" aria-pressed="${app.lampKind === k}">${LAMP_KINDS[k].button}</button>`).join('')}</div></div>`;
   } else if (tool === 'material') {
     html = `<div class="opt"><div class="seg" role="group" aria-label="Материал">${WallMaterialSchema.options.map((m) => `<button data-mat="${m}" class="${app.material === m ? 'on' : ''}">${WALL_MATERIALS[m]}</button>`).join('')}</div></div>`;
   } else if (tool === 'beam') {
@@ -252,7 +253,7 @@ function renderHud(): void {
   const on = (id: string, ev: 'onclick' | 'onchange', fn: (e: Event) => void) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
   const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   const value = (e: Event) => (e.target as HTMLInputElement).value;
-  h.querySelectorAll<HTMLButtonElement>('[data-lamp]').forEach((b) => b.onclick = () => { app.lampKind = LampKindSchema.parse(b.dataset.lamp); renderHud(); setHint(); render(); });
+  h.querySelectorAll<HTMLButtonElement>('[data-lamp]').forEach((b) => b.onclick = () => { app.lampKind = LampKindSchema.parse(b.dataset.lamp); app.draft = null; updateUI(); renderHud(); setHint(); render(); });
   h.querySelectorAll<HTMLButtonElement>('[data-mat]').forEach((b) => b.onclick = () => { app.material = WallMaterialSchema.parse(b.dataset.mat); renderHud(); render(); });
   h.querySelectorAll<HTMLButtonElement>('[data-zone-on]').forEach((b) => b.onclick = () => { app.zoneOn = b.dataset.zoneOn === 'ceiling' ? 'ceiling' : 'floor'; renderHud(); setHint(); render(); });
   h.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.onclick = () => { app.cableLevel = b.dataset.level as typeof app.cableLevel; renderHud(); setHint(); render(); });
@@ -284,7 +285,8 @@ function setHint(): void {
     wall: isE ? 'Стените се чертаят в Плана или в 3D.' : draft ? 'Следващ ъгъл. Enter или повторен клик завършва. Клик върху началото затваря контура.' : 'Кликнете първия ъгъл на стената по пода.',
     panel: isE ? 'Кликнете на стената, където е таблото.' : 'Кликнете върху лицето на стена, където е таблото.', frame: 'Изберете шаблон и кликнете върху стена за Рамката.',
     box: app.boxPlace === 'wall' || isE ? 'Кликнете върху стена за кутията.' : 'Кликнете на тавана за кутията.',
-    outlet: app.outletPlace === 'wall' || isE ? 'Изберете Уред и кликнете върху стена за Извода за кабел.' : 'Изберете Уред и кликнете на тавана за Извода за кабел.', light: isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : app.lampKind === 'downlight' ? 'Кликнете на Окачен таван за Луната: тя се вгражда в него.' : 'Кликнете на тавана за Пендела.',
+    outlet: app.outletPlace === 'wall' || isE ? 'Изберете Уред и кликнете върху стена за Извода за кабел.' : 'Изберете Уред и кликнете на тавана за Извода за кабел.', light: app.lampKind === 'profile' ? (isE || is3 ? STRIP_IN_PLAN : draft ? 'Следваща точка на лентата. Enter или повторен клик завършва, Backspace връща точка, Shift изключва прилепването.' : 'Кликнете захранения край на лентата, до който стига Кабелът, после следващите ѝ точки.')
+      : isE ? 'Лампата е на тавана: поставете я в Плана или в 3D.' : app.lampKind === 'downlight' ? 'Кликнете на Окачен таван за Луната: тя се вгражда в него.' : 'Кликнете на тавана за Пендела.',
     cable: draft ? (isE ? 'Следваща точка по стената: прилепва към поясите, Shift изключва прилепването. Клик върху елемент завършва.'
       : `Следваща точка: ${LEVELS.find((l) => l.id === app.cableLevel)!.label.toLowerCase()}, Tab сменя нивото. Shift изключва прилепването. Клик върху елемент завършва.`)
       : 'Започнете кабела от табло, кутия или елемент.',
@@ -428,7 +430,7 @@ export function focusSel(): void {
     if (at) { center2D(at.x, at.y); sheetDone = true; } else setView('2d');
   }
   let p: { x: number; y: number; z: number } | null = null;
-  if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = devPos(S, d); }
+  if (sel.kind === 'device') { const d = devById(S, sel.id); if (d) p = isStrip(d) ? stripMiddle(S, d) : devPos(S, d); }
   else if (sel.kind === 'cable') { const c = cableById(S, sel.id); if (c) p = ptPos(S, c.points[Math.floor((c.points.length - 1) / 2)]!); }
   else if (sel.kind === 'room') { const r = roomById(S, sel.id); if (r?.pts.length) p = { ...polyCentroid(r.pts), z: 0 }; }
   else if (sel.kind === 'beam') { const b = S.beams.find((o) => o.id === sel.id); if (b) p = { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2, z: ceilH(S) - b.depth }; }

@@ -21,10 +21,14 @@ export const TYPES: Record<DeviceType, DeviceKind> = {
   /** its height comes from the template of its Уред (`appliances.ts`); 110 cm without one */
   outlet: { label: 'Извод за кабел', short: 'И', z: 1.1, place: 'any' },
 };
-/** The видове лампи, in the order they are offered: how each is called, and the setting of the Project with the power a new one gets. */
-export const LAMP_KINDS: Record<LampKind, { label: string; power: 'lampPower' | 'downlightPower'; setting: string }> = {
-  pendant: { label: 'Пендел', power: 'lampPower', setting: 'Мощност на лампа' },
-  downlight: { label: 'Луна', power: 'downlightPower', setting: 'Мощност на луна' },
+/**
+ * The видове лампи, in the order they are offered: how each is called, on a button too, and the setting of the Project with the
+ * power a new one gets, W, and W/m of a ЛЕД лента.
+ */
+export const LAMP_KINDS: Record<LampKind, { label: string; button: string; power: 'lampPower' | 'downlightPower' | 'stripPower'; setting: string }> = {
+  pendant: { label: 'Пендел', button: 'Пендел', power: 'lampPower', setting: 'Мощност на лампа' },
+  downlight: { label: 'Луна', button: 'Луна', power: 'downlightPower', setting: 'Мощност на луна' },
+  profile: { label: 'ЛЕД лента в Профил', button: 'ЛЕД в профил', power: 'stripPower', setting: 'Мощност на ЛЕД лента' },
 };
 /** The IP to choose from for a Рамка, a лампа and a Извод за кабел (§7 т. 2). */
 export const IP_CHOICES = ['IP20', 'IP44'] as const;

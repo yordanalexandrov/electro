@@ -4,11 +4,12 @@ import { holeNear } from '@electro/shared/obstacles.ts';
 import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from '@electro/shared/belts.ts';
 import { TYPES, ZSTEP } from '@electro/shared/constants.ts';
 import { defaultHeight, moveDevice, type NewDevice } from '@electro/shared/devices.ts';
-import { cableById, devById, devRP, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
+import { cableById, devById, devRP, isStrip, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
 import type { PlaceSnap } from '@electro/shared/drawing.ts';
 import { app, snapOn, zone, type Snap, onStage } from './state.ts';
 import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
 import { dragCeilingCorner } from '@electro/shared/cavity.ts';
+import { dragStripPoint, tidyLine } from '@electro/shared/strips.ts';
 import { clamp, cm } from '@electro/shared/util.ts';
 
 export function lastDraftPt(): CablePoint | null { const d = app.draft; return d && d.type === 'cable' && d.pts.length ? d.pts[d.pts.length - 1]! : null; }
@@ -67,8 +68,18 @@ export function snapWallPoint(wx: number, wy: number): Snap {
 export function toolDevice(kind: DeviceType): NewDevice {
   if (kind === 'frame') return { type: kind, template: app.frameTpl };
   if (kind === 'outlet') return { type: kind, template: app.outletTpl === 'none' ? null : app.outletTpl };
-  if (kind === 'light') return { type: kind, kind: app.lampKind };
+  if (kind === 'light') return { type: kind, kind: app.lampKind === 'profile' ? 'pendant' : app.lampKind };
   return { type: kind };
+}
+/** Whether „Лампа“ draws a ЛЕД лента, point by point, and does not place a Лампа. */
+export const drawsStrip = (): boolean => app.tool === 'light' && app.lampKind === 'profile';
+/** What a view in which no ЛЕД лента is drawn says. */
+export const STRIP_IN_PLAN = 'ЛЕД лентата се чертае в Плана.';
+/** The next point of a ЛЕД лента at (x, y): on the grid, and at 0/45/90° to the walls from the last one (with „Орто“); without snapping, where the pointer is. */
+export function stripPoint(x: number, y: number): { x: number; y: number } {
+  const d = app.draft, last = d?.type === 'strip' ? d.pts[d.pts.length - 1] : undefined;
+  if (!snapOn()) return { x: toCm(x), y: toCm(y) };
+  return app.ortho && last ? snapCeilingAngle(app.S, last, x, y) : { x: snapGrid(x), y: snapGrid(y) };
 }
 /** The height of a new device on a wall: the one set in the HUD, else its default (§7 т. 2). */
 export function placeZ(kind: DeviceType): number {
@@ -117,8 +128,8 @@ export const holeSnap = (o: Hole): Snap => ({ kind: 'hole', holeId: o.id, label:
 export function moveDevice2(d: Device, wx: number, wy: number): void {
   if (d.wallId || TYPES[d.type].place === 'wall') { // wall-mounted items slide along walls and keep their height
     const nw = nearestWall(app.S, wx, wy, snapThr()); if (!nw) return;
-    moveDevice(d, { wallId: nw.wall.id, t: nw.t, side: sideOf(nw.wall, wx, wy), x: nw.x, y: nw.y, z: d.z });
-  } else moveDevice(d, { wallId: null, x: snapGrid(wx), y: snapGrid(wy), z: d.z });
+    moveDevice(app.S, d, { wallId: nw.wall.id, t: nw.t, side: sideOf(nw.wall, wx, wy), x: nw.x, y: nw.y, z: d.z });
+  } else moveDevice(app.S, d, { wallId: null, x: snapGrid(wx), y: snapGrid(wy), z: d.z });
 }
 
 export type Drag =
@@ -131,7 +142,10 @@ export type Drag =
   | { kind: 'columnCorner'; id: string; i: number }
   | { kind: 'columnMove'; id: string; x: number; y: number }
   /** a corner of an Окачен таван (§8 т. 4) */
-  | { kind: 'ceilingCorner'; id: string; i: number };
+  | { kind: 'ceilingCorner'; id: string; i: number }
+  /** a point of a ЛЕД лента, or the whole of it, from the line it had */
+  | { kind: 'stripPt'; id: string; i: number }
+  | { kind: 'stripMove'; id: string; line: [number, number][] };
 
 export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y: number }): void {
   const S = app.S; const w = wallById(S, d.id); if (!w) return;
@@ -145,6 +159,12 @@ export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y
 export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; y: number }): void {
   const S = app.S;
   if (d.kind === 'device') { const dev = devById(S, d.id); if (dev) moveDevice2(dev, wx, wy); app.sel = { kind: 'device', id: d.id }; }
+  else if (d.kind === 'stripPt' || d.kind === 'stripMove') {
+    const s = devById(S, d.id); if (!s || !isStrip(s)) return;
+    if (d.kind === 'stripPt') dragStripPoint(S, s, d.i, snapOn() ? { x: snapGrid(wx), y: snapGrid(wy) } : { x: toCm(wx), y: toCm(wy) }, snapOn() && app.ortho ? (from) => snapCeilingAngle(S, from, wx, wy) : null);
+    else { const dx = snapGrid(wx - start.x), dy = snapGrid(wy - start.y); s.line = tidyLine(d.line.map(([x, y]) => [x + dx, y + dy])); }
+    app.sel = { kind: 'device', id: d.id };
+  }
   else if (d.kind === 'wallEnd' || d.kind === 'wallMove') dragWall(d, wx, wy, start);
   else if (d.kind === 'beamEnd') { const b = S.beams.find((o) => o.id === d.id); if (b) dragBeamEnd(S, b, d.end, wx, wy, snapOn()); }
   else if (d.kind === 'columnCorner') { const c = S.columns.find((o) => o.id === d.id); if (c) dragColumnCorner(c, d.i, wx, wy); }

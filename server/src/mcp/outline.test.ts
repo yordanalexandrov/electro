@@ -9,7 +9,7 @@ afterEach(() => t.close());
 type Line = [number, number, number, number];
 /** a flat like „Г“: 10 × 8 m without the corner past [5, 4] */
 const L: Line[] = [[0, 0, 10, 0], [10, 0, 10, 4], [10, 4, 5, 4], [5, 4, 5, 8], [5, 8, 0, 8], [0, 8, 0, 0]];
-const light = (id: string, name: string, x: number, y: number) => ({ id, type: 'light', name, wallId: null, x, y, z: null, side: 1, ip: 'IP20', power: 10, group: null });
+const light = (id: string, name: string, x: number, y: number) => ({ id, type: 'light', kind: 'pendant', name, wallId: null, x, y, z: null, side: 1, ip: 'IP20', power: 10, group: null });
 
 /** a Работен Вариант with these walls: a lamp in each arm of the flat, a third by the first, and a Верига for them */
 async function flat(lines: Line[], more: { rooms?: number[][][]; devices?: object[]; th?: number } = {}): Promise<void> {
