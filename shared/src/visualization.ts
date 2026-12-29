@@ -59,6 +59,8 @@ export interface Block extends Solid {
   finish: Finish;
   /** a cylinder that fills the box, with its axis up (`z`) or across the box (`d`) */
   round?: 'z' | 'd';
+  /** the id of the Рамка it is of, when that has a ключ: it can be chosen */
+  device?: string;
 }
 /** The bulb of a Лампа, a globe: the id of the device, its centre and its radius. What it hangs on is in the blocks. */
 export interface Lamp {
@@ -123,7 +125,7 @@ const TWO_WINGS = 0.9;
 /** How far under its ceiling the centre of a лампа is, and the radius of its bulb, m. */
 const LAMP_DROP = 0.38, BULB = 0.095;
 /** A Рамка as it is made: its plate around one place, and a Модул in it, m. */
-const PLATE = 0.081, MODULE = 0.056;
+export const PLATE = 0.081, MODULE = 0.056;
 /** How far the floor below a врата is under that of the Стаи, m. */
 const UNDER = 0.003;
 /** „Нощна схема“ has its walls cut at this height, m, to be looked into from the side. */
@@ -202,7 +204,7 @@ export function describeLight(P: Project, state: VizState): VizLight {
   const lit = lamps.filter((l) => l.lit), free = lit.filter((l) => !state.bulbs.includes(l.id));
   // with nothing else on, a лампа that waited lights after all
   for (const l of (free.length ? free : lit).sort((p, q) => far(p) - far(q)).slice(0, state.limit)) l.lights = true;
-  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? groupRows(P, on) : [] };
+  return { time: scheme ? 'night' : state.time, lamps, most: Math.min(state.limit, lamps.length), arcs: scheme ? arcs(P, lamps, on) : [], rows: scheme ? groupRows(P, state.off) : [] };
 }
 /** One line through every група: from Клавиш to лампа to лампа, and to the other Клавиш when it has one. */
 function arcs(P: Project, lamps: readonly Lamp[], on: ReadonlySet<string>): Arc[] {
@@ -288,7 +290,7 @@ function mounted(P: Project, d: Device): (part: DevicePart) => Solid & Pick<Bloc
   };
 }
 function deviceBlocks(P: Project, d: Device): Block[] {
-  const put = mounted(P, d), part = (finish: Finish, p: DevicePart): Block => ({ of: 'device', finish, ...put(p) });
+  const put = mounted(P, d), part = (finish: Finish, p: DevicePart): Block => ({ of: 'device', finish, ...(hasKeys(d) ? { device: d.id } : {}), ...put(p) });
   switch (d.type) {
     case 'panel': return [part('plate', { w: 0.34, h: 0.46, from: 0, to: 0.03 }), part('plate', { w: 0.3, h: 0.42, from: 0.03, to: 0.036 }), part('dark', { u: 0.13, w: 0.012, h: 0.05, from: 0.036, to: 0.042 })];
     case 'box': return [part('plate', { w: 0.1, h: 0.1, from: 0, to: 0.006, round: true })];

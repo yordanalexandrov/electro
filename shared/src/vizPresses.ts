@@ -1,10 +1,11 @@
-// The presses in „Визуализация“ (spec #161): what a Клавиш, a лампа or a row of the list switches, what is said of it, and
-// the list itself. Pure functions of the Project and the state of the view.
-import type { LightingGroup, Project } from './index.ts';
+// The presses in „Визуализация“ (spec #161): what a Клавиш, a лампа or a row of the list switches, what is said of it,
+// the list itself, and the picture of a Рамка with a ключ. Pure functions of the Project and the state of the view.
+import type { LightingGroup, Module, Project } from './index.ts';
 import { applianceById } from './appliances.ts';
-import type { XY } from './geometry.ts';
-import { controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, keyAt } from './lighting.ts';
-import { describeLight, type Lamp, type VizKey, type VizState } from './visualization.ts';
+import { modulePlaces, overPlaces } from './frames.ts';
+import { devById, type XY } from './geometry.ts';
+import { controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, hasKeys, keyAt } from './lighting.ts';
+import { describeLight, MODULE, PLATE, type Lamp, type VizKey, type VizState } from './visualization.ts';
 
 /** How many лампи shine, and how many of them only as a bulb, in words. */
 export function lampsNote(lamps: readonly Lamp[]): string {
@@ -16,6 +17,8 @@ export function lampsNote(lamps: readonly Lamp[]): string {
 
 /** What is pressed: a лампа or, in the list, a група by its id, or a Клавиш as it is in the scene. */
 export type Press = { lamp: string } | { group: string } | { key: Pick<VizKey, 'device' | 'module' | 'key'> };
+/** What is under the pointer in the scene: something to press, or the rest of a Рамка with a ключ, which is only chosen. */
+export type Aimed = Press | { frame: string };
 /** What a press gives: the state after it, the same one when nothing is switched, and what to tell. */
 export interface Pressed { state: VizState; message: string }
 
@@ -65,8 +68,10 @@ export interface VizRow {
   /** `dead` is what cannot be switched on: the press says why */
   state: 'on' | 'off' | 'dead';
 }
+/** Whether a група is on, with those in `off` switched off; `dead` when it has no Клавиш or nothing to switch. */
+const groupState = (P: Project, off: VizState['off'], g: LightingGroup): VizRow['state'] => (!groupKeys(P, g.id).length || !groupMembers(P, g.id).length ? 'dead' : off.includes(g.id) ? 'off' : 'on');
 /** The групи as they are in the Project, then the лампи in none. */
-export function groupRows(P: Project, on: ReadonlySet<string>): VizRow[] {
+export function groupRows(P: Project, off: VizState['off']): VizRow[] {
   return [
     ...P.groups.map((g): VizRow => {
       const members = groupMembers(P, g.id), lamps = members.filter((d) => d.type === 'light').length, outlets = members.length - lamps, keys = groupKeys(P, g.id).length;
@@ -74,9 +79,35 @@ export function groupRows(P: Project, on: ReadonlySet<string>): VizRow[] {
       return {
         press: { group: g.id }, name: groupLabel(g), colour: groupColour(g),
         about: `${has.join(', ') || 'без лампи'}, ${keys ? controlOf(P, g).value.label : 'без Клавиш'}`,
-        state: !keys || !members.length ? 'dead' : on.has(g.id) ? 'on' : 'off',
+        state: groupState(P, off, g),
       };
     }),
     ...P.devices.flatMap((d): VizRow[] => (d.type === 'light' && !groupById(P, d.group) ? [{ press: { lamp: d.id }, name: d.name || 'Лампа', about: 'лампа без група', colour: null, state: 'dead' }] : [])),
   ];
+}
+
+/** A Клавиш on the picture of its Рамка: what a click on it presses, and the група it switches. */
+export interface FaceKey extends Pick<VizRow, 'name' | 'colour' | 'state'> { press: Extract<Press, { key: unknown }>; number: number }
+/** A Модул on the picture: its middle is `u` to the right and `v` up from the middle of the Рамка, m; `keys` is empty when it is no ключ. */
+export interface FaceModule { kind: Module['kind']; u: number; v: number; w: number; h: number; keys: FaceKey[] }
+/** A Рамка with a ключ as it is seen from the front, m. */
+export interface FrameFace { id: string; name: string; w: number; h: number; modules: FaceModule[] }
+/** The picture of the Рамка `id` with its Клавиши to press; null when there is none or it has no ключ. */
+export function frameFace(P: Project, state: VizState, id: string | null | undefined): FrameFace | null {
+  const d = devById(P, id); if (!d || !hasKeys(d)) return null;
+  const [w, h] = overPlaces(d, d.slots, PLATE);
+  return {
+    id: d.id, name: d.name, w, h,
+    modules: modulePlaces(d).map(({ m, module, u, v }): FaceModule => {
+      const [w, h] = overPlaces(d, m.size, MODULE);
+      return { kind: m.kind, u, v, w, h, keys: m.kind !== 'switch' ? [] : m.keys.map((k, key): FaceKey => {
+        const g = groupById(P, k.group);
+        return {
+          press: { key: { device: d.id, module, key } }, number: keyAt(P, { frameId: d.id, module, key })!.number,
+          name: g ? groupLabel(g) : 'Без Осветителна група', colour: g ? groupColour(g) : null,
+          state: g ? groupState(P, state.off, g) : 'dead',
+        };
+      }) };
+    }),
+  };
 }
