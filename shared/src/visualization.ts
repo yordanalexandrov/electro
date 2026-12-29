@@ -345,8 +345,9 @@ function nicheShape(P: Project, s: NicheStrip, scheme: boolean): Pick<Lamp, 'r' 
   const off = (p: XY): XY => ({ x: p.x + out.x * NICHE.out, y: p.y + out.y * NICHE.out });
   const light = { r: NICHE.out / 2, wall: out, ...lightAlong([{ ...part, a: off(part.a), b: off(part.b) }], -over) };
   if (scheme || slot.length < 4) return { ...light, glow: [along(part, PROFILE.light, part.z - PROFILE.out, part.z + PROFILE.trim)] };
-  const [p, q, r, t] = slot as [XY, XY, XY, XY], mid = { x: (p.x + q.x + r.x + t.x) / 4, y: (p.y + q.y + r.y + t.y) / 4 };
-  const box = (z0: number, z1: number): Solid => ({ ...mid, a: Math.atan2(q.y - p.y, q.x - p.x), w: Math.hypot(q.x - p.x, q.y - p.y), d: Math.hypot(t.x - p.x, t.y - p.y), z0, z1 });
+  // as long as the лента: in an acute ъгъл the процеп goes on, but a box there would come out of the other wall
+  const [p] = slot as [XY], { a, b } = part, d = (p.x - a.x) * out.x + (p.y - a.y) * out.y, mid = { x: (a.x + b.x + out.x * d) / 2, y: (a.y + b.y + out.y * d) / 2 };
+  const box = (z0: number, z1: number): Solid => ({ ...mid, a: Math.atan2(b.y - a.y, b.x - a.x), w: Math.hypot(b.x - a.x, b.y - a.y), d, z0, z1 });
   // the mouth comes a little out of the board, for its middle to be seen from anywhere under it
   return { ...light, glow: [box(H - NICHE.glow, H)], mouth: box(part.z - 0.01, part.z + 0.005) };
 }

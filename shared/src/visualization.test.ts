@@ -253,12 +253,12 @@ describe('Визуализация: инсталацията и таваните
       expect([low(s, 2, 0.15), low(s, 0.05, 1), low(s, 0.05, 0.15), low(s, 0.5, 0.5), low(s, 3, 2.5), low(s, 1, 2)]).toEqual([0, 0, 0, 1, 1, 0]);
     });
 
-    it('has its процеп and its light only as long as the лента is, where two краища meet at an acute ъгъл', () => {
+    it('has its light only as long as the лента is where two краища meet at an acute ъгъл, and no piece of board is left in the ъгъл', () => {
       const P = withNiche(), d = P.devices.at(-1)!;
       // 45° at (0, 0,1), with a процеп of 50 cm
       P.ceilings[0]!.pts = [[0, 0.1], [4, 0.1], [4, 4.1]]; Object.assign(d, { corners: 3, from: 0, to: 1, gap: 0.5 });
       const s = scene(P), l = strip(s);
-      expect([low(s, 0.45, 0.3), low(s, 0.55, 0.3), low(s, 3.9, 0.3), low(s, 2, 0.65)]).toEqual([1, 0, 0, 1]);
+      expect([low(s, 0.05, 0.12), low(s, 0.45, 0.3), low(s, 0.55, 0.3), low(s, 3.9, 0.3), low(s, 2, 0.65)]).toEqual([0, 0, 0, 0, 1]);
       expect([l.line![0]!.a.x, l.line![0]!.b.x, l.watts].map((v) => Math.round(v * 100) / 100)).toEqual([0.5, 4, 35]);
       for (const b of [...l.glow!, l.mouth!]) expect([b.x - b.w / 2, b.x + b.w / 2].map((v) => Math.round(v * 100) / 100)).toEqual([0.5, 4]);
     });
