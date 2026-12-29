@@ -1,18 +1,18 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
-import { emptyProject, type ApplianceTemplate, type DeviceType, type WallMaterial } from '@electro/shared';
+import { emptyProject, type ApplianceTemplate, type DeviceType, type Project, type WallMaterial } from '@electro/shared';
 import type { FrameTemplateId } from '@electro/shared/frames.ts';
 import type { ProjectMeta, Proposal, ProposalMeta } from './api.ts';
 import type { Vector3 } from 'three';
 import type { ToolId } from './constants.ts';
-import type { CheckReport, Selection } from '@electro/shared/validate.ts';
+import type { CheckReport, SelKind, Selection } from '@electro/shared/validate.ts';
 import type { Draft, Snap as DrawnSnap } from '@electro/shared/drawing.ts';
 import type { Face } from '@electro/shared/elevation.ts';
 import type { CableLevel } from '@electro/shared/belts.ts';
 import { focusIds, showExists, type Show } from '@electro/shared/focus.ts';
 import type { Mode } from '@electro/shared/structure.ts';
 import { freshViz, lookOf, type VizState } from '@electro/shared/visualization.ts';
-import type { KeyRef } from '@electro/shared/lighting.ts';
+import { keyAt, type KeyRef } from '@electro/shared/lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 import type { BomBy } from '@electro/shared/bom.ts';
 import type { SheetHeight } from './phone.ts';
@@ -50,6 +50,8 @@ export const app = {
   viewBack: '3d' as WorkMode,
   /** „Визуализация“ as it is looked at: not in the Project, its Версии or the history */
   viz: freshViz(lookOf(null)),
+  /** what was picked last in the scene of „Визуализация“, and the selection and the linked Клавиш before the first pick, to be given back */
+  vizPick: null as { sel: Selection | null; before: Selection | null; litKey: KeyRef | null } | null,
   /** „3D + 2D“: 3D and a sheet side by side, one Project, selection and draft in both */
   split: false,
   /** the sheet beside 3D: the last one opened */
@@ -150,11 +152,33 @@ export const sheetMode = (): SheetMode => (app.viewMode === '3d' || app.viewMode
 export function putView(mode: ViewMode): void {
   if (mode === 'viz') { if (app.viewMode !== 'viz') app.viewBack = app.viewMode; }
   else if (mode !== '3d') app.sheetMode = mode;
+  if (mode !== 'viz') giveBackPick();
   app.viewMode = mode;
+}
+/** Selects a Рамка in the scene of „Визуализация“, or nothing. It is only for the picture there: the views the user goes back to get their selection again. */
+export function pickInViz(sel: Selection | null): void {
+  // something selected elsewhere since the last pick, from „Списък“ say, is the one to go back to
+  const was = app.vizPick && app.vizPick.sel === app.sel ? app.vizPick : { before: app.sel, litKey: app.litKey };
+  app.vizPick = { sel, before: was.before, litKey: was.litKey };
+  app.sel = sel; app.litKey = null;
+}
+function giveBackPick(): void {
+  const p = app.vizPick; app.vizPick = null;
+  if (!p || p.sel !== app.sel) return;
+  app.sel = p.before && isIn(app.S, p.before) ? p.before : null;
+  app.litKey = p.litKey && app.mode === 'lighting' && keyAt(app.S, p.litKey) ? p.litKey : null;
+}
+/** Whether an object is still in the Project. */
+function isIn(S: Project, { kind, id }: Selection): boolean {
+  const of: Record<SelKind, readonly { id: string }[]> = {
+    wall: S.layout.walls, room: S.layout.rooms, device: S.devices, cable: S.cables, breaker: S.breakers, circuit: S.circuits, group: S.groups,
+    beam: S.beams, column: S.columns, hole: S.holes, ceiling: S.ceilings, lining: S.linings, zone: S.zones,
+  };
+  return of[kind].some((o) => o.id === id);
 }
 
 /** Another Project is opened: „Визуализация“ starts as at first, in the same начин на показване. */
-export function resetViz(): void { app.viz = freshViz(app.viz.look); }
+export function resetViz(): void { app.viz = freshViz(app.viz.look); app.vizPick = null; }
 
 /** The zones of the last pointer, px (§16 т. 3). */
 export const zone = (): Zone => ZONES[app.pointer];

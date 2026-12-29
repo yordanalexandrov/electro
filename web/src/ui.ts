@@ -327,12 +327,12 @@ export function setView(mode: ViewMode): void {
   if (mode === '3d' && !T3.ok) { toast('3D не е наличен в този браузър'); mode = '2d'; }
   if (mode === 'viz' && !vizReady()) { void openViz(); return; }
   vizAsked = false;
-  putView(mode);
+  const sel = app.sel; putView(mode);
   layoutPanes();
   app.hover = null; clearHover3(); clearPointer(); savePref();
   if (showsSheet()) fitSheetOnce();
   if (shows3()) resize3D();
-  rebuild(); updateUI();
+  rebuild(); if (app.sel !== sel) renderSide(); updateUI();
 }
 /** Fits the sheet on the stage the first time it shows, and the Разгъвка for every other face; else its view stays. */
 function fitSheetOnce(): void {

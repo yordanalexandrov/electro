@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { app, focusNow, onStage, showNow, putView, resetViz, sheetMode, shows3, showsSheet, showsViz, splitOn } from './state.ts';
+import { emptyProject, type Device, type Project } from '@electro/shared';
+import { frameFromTemplate } from '@electro/shared/frames.ts';
+import { app, focusNow, onStage, pickInViz, showNow, putView, resetViz, sheetMode, shows3, showsSheet, showsViz, splitOn } from './state.ts';
 
-afterEach(() => { Object.assign(app, { viewMode: '3d', viewBack: '3d', split: false, sheetMode: '2d', phone: false }); });
+afterEach(() => { Object.assign(app, { viewMode: '3d', viewBack: '3d', split: false, sheetMode: '2d', phone: false, mode: 'route', sel: null, litKey: null, vizPick: null, S: emptyProject() }); });
+
+/** A ключ S with a Клавиш, and a Кабел c1 to it. */
+function linked(): Project {
+  const P = emptyProject();
+  P.devices.push({ id: 'S', name: 'S', wallId: null, x: 0, y: 0, z: 1, type: 'frame', ...frameFromTemplate('switch1', null) } as Device);
+  P.cables.push({ id: 'c1', name: '', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'S' }] });
+  return P;
+}
 
 describe('„3D + 2D“', () => {
   it('shows one view when it is off', () => {
@@ -60,6 +70,21 @@ describe('„Визуализация“', () => {
     app.viz = { ...app.viz, time: 'day', off: ['g1'] };
     resetViz();
     expect(app.viz).toMatchObject({ look: 'model', time: 'evening', off: [] });
+  });
+  it('gives back what was selected and the linked Клавиш, after picks in the scene', () => {
+    const sel = { kind: 'cable', id: 'c1' } as const, litKey = { frameId: 'S', module: 0, key: 0 };
+    app.S = linked(); Object.assign(app, { mode: 'lighting', sel, litKey });
+    putView('viz'); pickInViz({ kind: 'device', id: 'S' }); pickInViz(null);
+    expect([app.sel, app.litKey]).toEqual([null, null]);
+    putView('2d');
+    expect([app.sel, app.litKey]).toEqual([sel, litKey]);
+  });
+  it('leaves nothing selected when what was is gone, and keeps what is selected outside the scene', () => {
+    app.S = linked(); app.sel = { kind: 'cable', id: 'c1' };
+    putView('viz'); pickInViz({ kind: 'device', id: 'S' }); app.S.cables = []; putView('3d');
+    expect(app.sel).toBeNull();
+    putView('viz'); pickInViz({ kind: 'device', id: 'S' }); app.sel = { kind: 'wall', id: 'w1' }; putView('3d');
+    expect(app.sel).toEqual({ kind: 'wall', id: 'w1' });
   });
   it('opens another view beside 3D when „3D + 2D“ was on', () => {
     Object.assign(app, { split: true, viewMode: '3d', sheetMode: 'elev' });
