@@ -30,13 +30,21 @@ export interface VizState {
   off: readonly string[];
   /** what is looked at, in the plan with z up: the лампи nearest to it light first; null for the middle of the flat */
   from: { x: number; y: number; z: number } | null;
-  /** how many лампи light what is around them, with shadows: more is too much for the device (`LAMP_LIMIT`) */
+  /** how many лампи light what is around them (`lampLimit`): too many are slow on the device */
   limit: number;
   /** the лампи that shine only as a bulb since a група went off: they do not take its place until something else is looked at, for one Стая not to light up when another goes dark */
   bulbs: readonly string[];
 }
-/** The most лампи that light with shadows. Measured on a computer, tried on one phone. */
+/** How many лампи light when it is left to the device. Measured on a computer, tried on one phone. */
 export const LAMP_LIMIT = { computer: 12, phone: 8 };
+/** How many лампи are to light, as chosen for the device: `auto` goes by `LAMP_LIMIT`, `all` is with no limit. */
+export type LampChoice = 'auto' | 'all' | number;
+/** The numbers offered beside `auto` and `all`. */
+export const LAMP_COUNTS = [4, 8, 12, 16, 24, 32] as const;
+/** The choice kept for the device or picked in the menu; `auto` when there is none or it is not offered here. */
+export const lampChoiceOf = (kept: unknown): LampChoice => (kept === 'all' ? 'all' : LAMP_COUNTS.find((n) => String(n) === String(kept)) ?? 'auto');
+/** The limit that a choice comes to. */
+export const lampLimit = (choice: LampChoice, phone: boolean): number => (choice === 'all' ? Infinity : choice === 'auto' ? LAMP_LIMIT[phone ? 'phone' : 'computer'] : choice);
 /** „Визуализация“ as a Project opens in it: in the evening, with every група on. */
 export const freshViz = (look: Look): VizState => ({ look, eye: null, time: 'evening', off: [], from: null, limit: LAMP_LIMIT.computer, bulbs: [] });
 /** Where a начин на показване opens: „Отвътре“ in the biggest Стая; from outside when there is none, and in the others. */

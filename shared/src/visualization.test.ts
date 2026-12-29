@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyProject, type Device, type Module, type Project } from './index.ts';
 import { groupColour } from './lighting.ts';
 import { inPoly } from './util.ts';
-import { describeScene, freshViz, LAMP_LIMIT, lookOf, opening, type Block, type VizScene, type VizState, withLook } from './visualization.ts';
+import { describeScene, freshViz, LAMP_LIMIT, lampChoiceOf, lampLimit, lookOf, opening, type Block, type VizScene, type VizState, withLook } from './visualization.ts';
 import { lampsNote, pressed, pressedAll, standing, frameFace, type Press } from './vizPresses.ts';
 
 /** A wall W1 of 4 m along y = 0, 20 cm thick, in a flat 2,6 m high. */
@@ -351,6 +351,15 @@ describe('Визуализация: Клавиши и лампи', () => {
     expect(LAMP_LIMIT).toEqual({ computer: 12, phone: 8 });
     const P = row(...Array.from({ length: 14 }, () => 10));
     expect(ids(P, freshViz('model'))).toHaveLength(12);
+  });
+  it('lights as many лампи as chosen, or all of them with no limit', () => {
+    const P = row(...Array.from({ length: 40 }, () => 10)), lights = (limit: number) => ids(P, { ...freshViz('model'), limit }).length;
+    expect([lampLimit('auto', false), lampLimit('auto', true), lampLimit(4, true)]).toEqual([12, 8, 4]);
+    expect([lights(lampLimit(4, false)), lights(lampLimit(24, true)), lights(lampLimit('all', true))]).toEqual([4, 24, 40]);
+    expect(lampsNote(describeScene(P, { ...freshViz('model'), limit: lampLimit('all', false) }).light.lamps)).toBe('Светят 40 лампи');
+  });
+  it('takes only a choice that is offered, from the device or from the menu', () => {
+    expect(['all', 16, 'auto', 13, '16', null, undefined].map(lampChoiceOf)).toEqual(['all', 16, 'auto', 'auto', 16, 'auto', 'auto']);
   });
   it('tells „Рендер“, which has no limit, every лампа that shines', () => {
     const P = row(5, 10, 0, 10, 10), state: VizState = { ...freshViz('inside'), limit: 3 }, s = describeScene(P, state);

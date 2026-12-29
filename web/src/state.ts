@@ -11,7 +11,7 @@ import type { Face } from '@electro/shared/elevation.ts';
 import type { CableLevel } from '@electro/shared/belts.ts';
 import { focusIds, showExists, type Show } from '@electro/shared/focus.ts';
 import type { Mode } from '@electro/shared/structure.ts';
-import { freshViz, lookOf, type VizState } from '@electro/shared/visualization.ts';
+import { freshViz, lookOf, type LampChoice, type VizState } from '@electro/shared/visualization.ts';
 import { keyAt, type KeyRef } from '@electro/shared/lighting.ts';
 import { ZONES, type PenPref, type PointerKind, type Zone } from './input.ts';
 import type { BomBy } from '@electro/shared/bom.ts';
@@ -50,6 +50,8 @@ export const app = {
   viewBack: '3d' as WorkMode,
   /** „Визуализация“ as it is looked at: not in the Project, its Версии or the history */
   viz: freshViz(lookOf(null)),
+  /** how many лампи light in it at once; kept for the device */
+  vizLamps: 'auto' as LampChoice,
   /** what was picked last in the scene of „Визуализация“, and the selection and the linked Клавиш before the first pick, to be given back */
   vizPick: null as { sel: Selection | null; before: Selection | null; litKey: KeyRef | null } | null,
   /** „3D + 2D“: 3D and a sheet side by side, one Project, selection and draft in both */

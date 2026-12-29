@@ -22,6 +22,8 @@ export type { RenderProgress };
 export interface Viz {
   /** its canvas, for the page to show and hide */
   readonly el: HTMLCanvasElement;
+  /** the most лампи the video card can light at once: `most` of the light it is given is not over it */
+  readonly canLight: number;
   /**
    * Draws `scene` in place of the one before. The camera stays, unless the place it is looked from is another: it goes
    * there, looking the same way when it was inside, and back outside it is as it was left.
@@ -96,6 +98,16 @@ const FIT = 0.86;
  * few centimetres away lets light through, and there would be a line of sun along the top of the walls.
  */
 const ROOF = 0.3;
+/** The camera goes this far before the shadows go to the лампи nearest to it now, m. */
+const SHADOWS_MOVE = 0.5;
+/**
+ * How many лампи the video card can light in all, and how many of them with shadows. A shadow map takes a texture and a varying of each material,
+ * beside those of the sun, the floor and the material itself, and every light takes uniforms: with more than there are nothing is drawn at all.
+ */
+function lampCapacity({ maxTextures, maxVaryings, maxFragmentUniforms }: THREE.WebGLCapabilities): { all: number; shadowed: number } {
+  const uniforms = maxFragmentUniforms - 64, shadowed = Math.max(0, Math.min(maxTextures - 2, maxVaryings - 5, Math.floor(uniforms / 11)));
+  return { shadowed, all: shadowed + Math.max(0, Math.floor((uniforms - 11 * shadowed) / 4)) };
+}
 /** The colour that `NeutralToneMapping` turns into `c`: without it the colours of the групи come out darker and stronger than in „Осветление“. */
 function untoned(c: THREE.Color): THREE.Color {
   const p = Math.min(0.96, Math.max(c.r, c.g, c.b)), out = c.clone().multiplyScalar((p < 0.76 ? p : 0.24 ** 2 / (1 - p) + 0.52) / Math.max(c.r, c.g, c.b, 1e-6));
@@ -174,8 +186,12 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   let eye: Eye | null = null;
   const outside = { position: new THREE.Vector3(), target: new THREE.Vector3() };
 
-  /** the lights of the лампи: as many as can be on at once, on or not, as another number of them compiles every material anew */
-  let pool: THREE.PointLight[] = [];
+  const capacity = lampCapacity(renderer.capabilities);
+  /** the lights with shadows, for the nearest лампи; with `plain` as many as can be on at once, on or not, as another number of them compiles every material anew */
+  let shadowed: THREE.PointLight[] = [];
+  /** the lights with no shadows, for the лампи over what the video card can do with them, and where it was looked from when they were given out */
+  let plain: THREE.PointLight[] = [], madeFor = 0;
+  const sharedFrom = new THREE.Vector3();
   let onPhone: boolean | null = null;
   let arcsDrawn = '';
   /** where the camera was put to take the whole flat in; while it is still there, it does so again for a canvas of another size */
@@ -193,6 +209,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     // while the camera glides to a stop it asks for the next frame itself
     if (!eye) controls.update();
     on.look(lookedAt());
+    if (plain.length && shown && camera.position.distanceTo(sharedFrom) > SHADOWS_MOVE) { lightLamps(shown.light); renderer.shadowMap.needsUpdate = true; }
     // a ceiling is seen only from under it
     for (const m of ceilings.children) m.visible = camera.position.y < m.userData.z;
     composer.render();
@@ -211,7 +228,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   new ResizeObserver(() => { if (measure()) { if (fitted()) fit(); draw(); } }).observe(el);
   // what the render kept in the video card is gone with it
   el.addEventListener('webglcontextlost', () => { if (rendering) noRender(); render = null; });
-  el.addEventListener('webglcontextrestored', () => { for (const p of pool) p.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; invalidate(); });
+  el.addEventListener('webglcontextrestored', () => { for (const p of shadowed) p.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; invalidate(); });
 
   function blockMesh(b: Block): THREE.Mesh {
     const m = new THREE.Mesh(b.round ? round[b.round] : box, materials[b.finish]);
@@ -265,24 +282,33 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     const m = blockMesh(b); m.material = unseen; m.receiveShadow = false; m.customDepthMaterial = noShadow;
     return m;
   }
-  /** Gives the лампи that light a light each; one that had it keeps it, with its shadows. */
+  /** Gives the лампи that light a light each, the nearest ones with shadows; one that had it keeps it, with its shadows. */
   function lightLamps({ time, lamps, most }: VizLight): void {
-    if (pool.length !== most) {
-      for (const p of pool) { scene.remove(p); p.dispose(); }
-      pool = Array.from({ length: most }, () => {
+    if (madeFor !== most) {
+      madeFor = most;
+      for (const p of [...shadowed, ...plain]) { scene.remove(p); p.dispose(); }
+      const withShadows = Math.min(most, capacity.shadowed);
+      plain = Array.from({ length: most - withShadows }, () => { const p = new THREE.PointLight(LAMP.color, 0, LAMP.reach); scene.add(p); return p; });
+      shadowed = Array.from({ length: withShadows }, () => {
         const p = new THREE.PointLight(LAMP.color, 0, LAMP.reach), s = p.shadow, n = onPhone ? 256 : 512;
         p.castShadow = true; s.autoUpdate = false; s.mapSize.set(n, n); s.camera.near = 0.05; s.camera.far = LAMP.reach; s.radius = 2.5; s.bias = -0.0015; s.normalBias = 0.02;
         scene.add(p); return p;
       });
     }
-    const lights = lamps.filter((l) => l.lights), at = (l: Lamp) => `${l.id} ${l.x} ${l.y} ${l.z}`, kept = new Set(lights.map(at));
-    const free = pool.filter((p) => !kept.has(p.name)), has = new Map(pool.map((p) => [p.name, p]));
+    const all = lamps.filter((l) => l.lights);
+    if (plain.length) {
+      const c = lookedAt(), far = (l: Lamp) => Math.hypot(l.x - c.x, l.y - c.y, l.z - c.z);
+      all.sort((a, b) => far(a) - far(b)); sharedFrom.copy(camera.position);
+    }
+    const shine = (p: THREE.PointLight, l: Lamp) => { p.color.set(l.colour === null ? LAMP.color : ofColour(l.colour).light); p.intensity = l.watts * LAMP.power * TIMES[time].lamps; };
+    plain.forEach((p, i) => { const l = all[shadowed.length + i]; if (!l) { p.intensity = 0; return; } p.position.set(l.x, l.z, l.y); shine(p, l); });
+    const lights = all.slice(0, shadowed.length), at = (l: Lamp) => `${l.id} ${l.x} ${l.y} ${l.z}`, kept = new Set(lights.map(at));
+    const free = shadowed.filter((p) => !kept.has(p.name)), has = new Map(shadowed.map((p) => [p.name, p]));
     for (const p of free) { p.intensity = 0; p.name = ''; }
     for (const l of lights) {
       let p = has.get(at(l));
       if (!p) { p = free.pop(); if (!p) break; p.name = at(l); p.position.set(l.x, l.z, l.y); p.shadow.needsUpdate = true; }
-      p.color.set(l.colour === null ? LAMP.color : ofColour(l.colour).light);
-      p.intensity = l.watts * LAMP.power * TIMES[time].lamps;
+      shine(p, l);
     }
   }
   function light(next: VizLight): void {
@@ -402,7 +428,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
 
   setPhone(phone);
   return {
-    el, setPhone, light, fit, face, stopRender,
+    el, canLight: capacity.all, setPhone, light, fit, face, stopRender,
     async render() {
       if (rendering) return;
       rendering = true;
@@ -427,7 +453,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       for (const c of next.ceilings) { const m = ceilingMesh(c); ceilings.add(m); if (c.z < c.top) apart.add(ceilingBlocker(m)); }
       for (const b of next.shades) apart.add(shadeMesh(b));
       aimSun();
-      for (const p of pool) p.shadow.needsUpdate = true;
+      for (const p of shadowed) p.shadow.needsUpdate = true;
       light(next.light);
     },
     orbit(dAz, dPol) {
