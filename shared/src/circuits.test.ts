@@ -374,4 +374,20 @@ describe('Уреди in a Верига', () => {
     link(P, 'c6', 'I', 'K', 'V2');
     expect(circuitKind(P, circuit(P, 'V2')).value).toBe('socket');
   });
+
+  it('is осветителна with only ЛЕД осветление or with a small Уред beside it, специална with a вентилатор alone or a big ЛЕД', () => {
+    const P = withAppliances(), kind = () => circuitKind(P, circuit(P, 'V2'));
+    P.appliances[0] = { id: 'u1', name: 'ЛЕД', template: 'led', power: 50 };
+    expect(kind().value).toBe('lighting');
+    expect(kind().derivation.calc).toBe('само ЛЕД осветление на Изводи → осветителна');
+    expect(circuitIB(P, circuit(P, 'V2')).value).toBeCloseTo(50 / 230, 3);
+    P.devices.push({ id: 'I2', name: 'I2', type: 'outlet', wallId: null, x: 3, y: 1, z: null, ip: 'IP44', appliance: 'u3', group: null });
+    P.appliances.push({ id: 'u3', name: 'Вентилатор', template: 'fan', power: 20 });
+    link(P, 'c5', 'I', 'I2', 'V2');
+    expect(kind().value).toBe('lighting');
+    P.appliances[0].power = 600;
+    expect(kind().value).toBe('special');
+    P.appliances[0] = { id: 'u1', name: 'Вентилатор 2', template: 'fan', power: 20 };
+    expect(kind().value).toBe('special');
+  });
 });

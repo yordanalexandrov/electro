@@ -33,6 +33,9 @@ export const APPLIANCE_TEMPLATES: readonly ApplianceTemplateDef[] = ([
   { id: 'dishwasher', label: 'Съдомиялна', power: 2000, z: 0.3, ip: 'IP20' },
   // through a терморегулатор: the Извод is where the терморегулатор goes. Its power is entered by hand.
   { id: 'floorHeating', label: 'Подово отопление', power: 0, z: 1.1, ip: 'IP20', note: 'въведи мощността; зоните идват с #114' },
+  // about 4–5 m of strip at 10–12 W/m
+  { id: 'led', label: 'ЛЕД осветление', power: 50, z: 2, ip: 'IP20' },
+  { id: 'fan', label: 'Вентилатор', power: 20, z: 2.2, ip: 'IP44' },
 ] as const).map((t) => ({ ...t, connection: APPLIANCE_CONNECTION[t.id] }));
 
 export const applianceTemplate = (id: ApplianceTemplate): ApplianceTemplateDef => APPLIANCE_TEMPLATES.find((t) => t.id === id)!;
@@ -101,6 +104,13 @@ export function deviceEndpoints(d: Device): Endpoint[] {
 export function endpointAppliance(P: Project, ep: Endpoint): Appliance | undefined {
   return applianceById(P, holder(P, ep)?.appliance);
 }
+
+/**
+ * Lights the Стая: a lamp, or a Извод за кабел with ЛЕД осветление. The Вид на Верига, Л5 and Л14 take the two
+ * as one.
+ */
+export const isLamp = (P: Project, d: Device): d is Extract<Device, { type: 'light' | 'outlet' }> =>
+  d.type === 'light' || (d.type === 'outlet' && endpointAppliance(P, { deviceId: d.id })?.template === 'led');
 
 /** The Крайна точка a Уред is connected with; null for none. */
 export function applianceEndpoint(P: Project, id: string): Endpoint | null {

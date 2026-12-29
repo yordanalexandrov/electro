@@ -4,6 +4,7 @@
 import type { Frame } from '@electro/shared';
 import { explainAttrs, explanationHtml, infoButton, explainedRow } from './explanation.ts';
 import { addGroup, allKeys, controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, pruneGroups, removeGroup, renameGroup, setKeyGroup, setMemberGroup, type Member } from '@electro/shared/lighting.ts';
+import { isLamp } from '@electro/shared/appliances.ts';
 import { groupExplained } from '@electro/shared/explained.ts';
 import { commit, editable, pushHistory } from './model.ts';
 import { app } from './state.ts';
@@ -22,7 +23,7 @@ export function renderGroups(): void {
       <div class="trow small" style="padding-left:22px"><span class="tlabel${c.value.kind === 'none' ? ' warn' : ''}">${esc(c.value.label)}</span>${infoButton(key, c.derivation.what)}</div>
       <div class="explain" ${explainAttrs(key)}>${explanationHtml(c.derivation)}</div>`;
   }).join('');
-  const loose = S.devices.filter((d) => d.type === 'light' && d.group === null);
+  const loose = S.devices.filter((d) => isLamp(S, d) && d.group === null);
   const keyless = S.groups.filter((g) => !groupKeys(S, g.id).length);
   el.innerHTML = `<h3>Осветителни групи</h3>
     <div class="tree">${rows || '<p class="small muted">Няма групи. В режим „Осветление“ кликнете Клавиш и после лампите, които той пали.</p>'}</div>

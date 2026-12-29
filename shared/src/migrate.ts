@@ -109,6 +109,9 @@ export const MIGRATIONS: Migrations = {
   // v21 → v22 (#164): a Модул may be a LAN розетка. Nothing to move; the version goes up so an older app does not
   // refuse a Рамка with one as an invalid document.
   21: (d) => d,
+  // v22 → v23 (#180): a Уред may be ЛЕД осветление or a вентилатор. Nothing to move; the version goes up so an older
+  // app does not refuse one as an invalid document.
+  22: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

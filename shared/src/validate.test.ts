@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkById, emptyProject as newProject, readProject, sampleProject, type Breaker, type Device, type Project } from './index.ts';
 import { bomConsumers } from './bom.ts';
+import { makeAppliance } from './appliances.ts';
 import { consumers, deviceCircuits } from './circuits.ts';
 import { frameFromTemplate } from './frames.ts';
 import { acceptDeviation, checkMarks, checkReport, setWarningOff, validate } from './validate.ts';
@@ -17,6 +18,13 @@ function dev(id: string, type: Device['type'], name: string, tpl: 'socket1' | 's
 function inGroup(d: Device, group: string): Device {
   if (d.type === 'frame') for (const m of d.modules) if (m.kind === 'switch') for (const k of m.keys) k.group = group;
   if (d.type === 'light' || d.type === 'outlet') d.group = group;
+  return d;
+}
+/** The Извод `d` with a Уред of `template` in `P`. */
+function withUred(P: Project, d: Device, template: 'led' | 'fan'): Device {
+  const a = makeAppliance(template, 'u-' + d.id);
+  P.appliances.push(a);
+  if (d.type === 'outlet') d.appliance = a.id;
   return d;
 }
 /** An Апарат of `kind` in the Табло `panelId`; B16, or 40 A for a главен прекъсвач and a ДТЗ 30 mA тип A. */
@@ -232,7 +240,7 @@ describe('Проверки', () => {
   describe('Л14 with an Осветителна група', () => {
     /**
      * A Табло `t`; the ключове `s1` (its Клавиш switches g1) and `s2` (g2); the контакти `k` and `k2`; the lamps `l1` and `l2` in g1,
-     * `l3` in g2, `l4` and `l5` in none; the Извод `i` in g1. The Cable `c1` goes from `a` to `b`.
+     * `l3` in g2, `l4` and `l5` in none; in g1 the Извод `i` without a Уред, `e1` and `e2` with ЛЕД and `f` with a вентилатор, and `e3` with ЛЕД in g2. The Cable `c1` goes from `a` to `b`.
      */
     function between(a: string, b: string): string[] {
       const P = emptyProject();
@@ -242,6 +250,8 @@ describe('Проверки', () => {
         inGroup(dev('s1', 'frame', 'Кл1', 'switch1'), 'g1'), inGroup(dev('s2', 'frame', 'Кл2', 'switch1'), 'g2'),
         inGroup(dev('l1', 'light', 'Л1'), 'g1'), inGroup(dev('l2', 'light', 'Л2'), 'g1'), inGroup(dev('l3', 'light', 'Л3'), 'g2'),
         dev('l4', 'light', 'Л4'), dev('l5', 'light', 'Л5'), inGroup(dev('i', 'outlet', 'И1'), 'g1'),
+        withUred(P, inGroup(dev('e1', 'outlet', 'ЛЕД1'), 'g1'), 'led'), withUred(P, inGroup(dev('e2', 'outlet', 'ЛЕД2'), 'g1'), 'led'),
+        withUred(P, inGroup(dev('e3', 'outlet', 'ЛЕД3'), 'g2'), 'led'), withUred(P, inGroup(dev('f', 'outlet', 'В1'), 'g1'), 'fan'),
       );
       link(P, 'c1', a, b);
       return found(P).filter((f) => f.startsWith('Л14'));
@@ -250,13 +260,17 @@ describe('Проверки', () => {
     it.each([['s1', 'l1'], ['l1', 's1']])('is not for a Cable between a ключ and a lamp its Клавиш switches: %s–%s', (a, b) => {
       expect(between(a, b)).toEqual([]);
     });
+    it.each([['s1', 'e1'], ['e1', 's1'], ['l1', 'e1'], ['e1', 'l1'], ['e1', 'e2']])('counts a Извод with ЛЕД осветление as a lamp: not for %s–%s', (a, b) => {
+      expect(between(a, b)).toEqual([]);
+    });
     it('is not for a Cable between two lamps of one група', () => {
       expect(between('l1', 'l2')).toEqual([]);
     });
     it.each([
       ['lamps of different групи', 'l1', 'l3'], ['lamps without a група', 'l4', 'l5'], ['a lamp with a група and one without', 'l1', 'l4'],
       ['a ключ and a lamp of another група', 's1', 'l3'], ['a ключ and a lamp without a група', 's1', 'l4'],
-      ['two ключове', 's1', 's2'], ['two контакта', 'k', 'k2'], ['a контакт and a lamp', 'k', 'l1'], ['a lamp and a Извод of one група', 'l1', 'i'],
+      ['two ключове', 's1', 's2'], ['two контакта', 'k', 'k2'], ['a контакт and a lamp', 'k', 'l1'], ['a lamp and a Извод of one група', 'l1', 'i'], ['a lamp and a вентилатор of one група', 'l1', 'f'], ['a ключ and its вентилатор', 's1', 'f'],
+      ['a ключ and ЛЕД of another група', 's1', 'e3'], ['a lamp and ЛЕД of another група', 'l1', 'e3'],
     ])('is for a Cable between %s', (_, a, b) => {
       expect(between(a, b)).toEqual(['Л14 c1']);
     });
@@ -275,6 +289,14 @@ describe('Проверки', () => {
       expect(why).toMatch(/лампи от една Осветителна група/);
       expect(why + fix).toMatch(/по-дълбока конзола/);
     });
+  });
+
+  it('ask a група for a Извод with ЛЕД осветление as for a lamp (Л5), not for a вентилатор, and neither is without a Уред (Л18)', () => {
+    const P = emptyProject();
+    P.devices.push(dev('t', 'panel', 'Т1'), dev('b', 'box', 'РК1'), withUred(P, dev('e', 'outlet', 'И1'), 'led'), withUred(P, dev('f', 'outlet', 'И2'), 'fan'));
+    link(P, 'c1', 't', 'b'); link(P, 'c2', 'b', 'e'); link(P, 'c3', 'b', 'f');
+    expect(found(P)).toEqual(['Л5 Извод за кабел И1']);
+    expect(bomConsumers(P).map((r) => [r.name, r.power])).toEqual([['ЛЕД осветление', '50 W'], ['Вентилатор', '20 W']]);
   });
 
   it('feed a lamp through its ключ: it is on the Верига, in its load', () => {

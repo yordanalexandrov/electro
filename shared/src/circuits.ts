@@ -3,7 +3,7 @@
 // the Верига a new Cable takes. Each shown value comes with its derivation (ADR 0001).
 import { BREAKER_KINDS_BG, num, RCD_KINDS, SMALL_APPLIANCE_W, unresolvedOr, unresolvedWords, type Appliance, type Breaker, type Circuit, type Derived, type DerivationInput, type Device, type Project, type Source } from './index.ts';
 import { devById, devPos, roomAt, roomName } from './geometry.ts';
-import { deviceEndpoints, endpointAppliance } from './appliances.ts';
+import { deviceEndpoints, endpointAppliance, isLamp } from './appliances.ts';
 
 /** Вид на Верига (§6 т. 4): осветителна, контактна или специална. */
 export type CircuitKind = 'lighting' | 'socket' | 'special';
@@ -113,24 +113,25 @@ function kindInput(k: { d: Device } & Consumption): DerivationInput {
 /**
  * Вид на Верига (§6 т. 4), from its consumers: a гнездо with no Уред or a small one, with anything else or
  * not → контактна (the mixed one is checked as контактна); a Уред over 500 W on a Извод or a гнездо →
- * специална; lamps, alone or with small Уреди on Изводи → осветителна; only Изводи → специална; none → null.
+ * специална; lamps or ЛЕД осветление, alone or with small Уреди on Изводи → осветителна; only other Изводи →
+ * специална; none → null.
  */
 export function circuitKind(P: Project, c: Circuit): Derived<CircuitKind | null> {
   const list = consumers(P, c);
-  const lamps = list.some((k) => k.kind === 'lamp'), sockets = list.some((k) => k.kind === 'socket' && k.plain);
-  const outlets = list.some((k) => k.kind === 'outlet'), big = list.some((k) => k.appliances.some(isBig));
+  const bulbs = list.some((k) => k.kind === 'lamp'), lamps = list.some((k) => isLamp(P, k.d)), sockets = list.some((k) => k.kind === 'socket' && k.plain);
+  const outlets = list.some((k) => k.kind === 'outlet'), others = list.some((k) => k.kind === 'outlet' && !isLamp(P, k.d)), big = list.some((k) => k.appliances.some(isBig));
   const value: CircuitKind | null = sockets ? 'socket' : big ? 'special' : lamps ? 'lighting' : outlets ? 'special' : null;
   const small = watts(SMALL_APPLIANCE_W);
   const calc = sockets && lamps && !outlets && !big ? 'лампи и гнезда заедно → контактна' : sockets && (lamps || outlets || big) ? 'гнезда с други консуматори → контактна' : sockets ? 'само гнезда → контактна'
     : big ? `Уред над ${small} на Извод или гнездо → специална`
-      : lamps && outlets ? `лампи и Уреди до ${small} на Изводи за кабел → осветителна` : lamps ? 'само лампи → осветителна'
+      : lamps && !bulbs && !others ? 'само ЛЕД осветление на Изводи → осветителна' : lamps && outlets ? `${bulbs ? 'лампи' : 'ЛЕД осветление'} и Уреди до ${small} на Изводи за кабел → осветителна` : lamps ? 'само лампи → осветителна'
         : outlets ? 'само Изводи за кабел → специална' : 'няма консуматори → без вид';
   const appliances = list.some((k) => k.appliances.length || k.kind === 'outlet');
   return {
     value,
     derivation: {
       what: 'Вид на Верига ' + circuitNumber(P, c),
-      formula: `гнездо без Уред или с Уред до ${small}, само или с други → контактна; Уред над ${small} на Извод или гнездо → специална; лампи, сами или с Уреди до ${small} на Изводи → осветителна; само Изводи за кабел → специална`,
+      formula: `гнездо без Уред или с Уред до ${small}, само или с други → контактна; Уред над ${small} на Извод или гнездо → специална; лампи или ЛЕД осветление, сами или с Уреди до ${small} на Изводи → осветителна; само други Изводи за кабел → специална`,
       calc,
       inputs: [
         ...list.map(kindInput),
