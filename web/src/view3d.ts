@@ -19,15 +19,16 @@ import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/
 import { moveDevice } from '@electro/shared/devices.ts';
 import { beltPoint, ceilingPoint, holeSnap, dragWall, floorPoint, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
-import { app, beltsShown, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
+import { app, beltsShown, focusNow, onStage, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
 import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
 import { rebuild, renderPointer, toast } from './ui.ts';
 import { clamp, cm, fmt } from '@electro/shared/util.ts';
 import { $ } from './util.ts';
+import { showObjectChecks } from './checksPanel.ts';
+import { badgeAt } from './marks.ts';
 import { checkMarks, MARK_SIGN, type CheckMark, type Selection } from '@electro/shared/validate.ts';
 import { unresolvedDots } from '@electro/shared/unresolved.ts';
-import { lightingCable, lightingDevice } from '@electro/shared/lighting.ts';
 import { cableCircuitColour } from '@electro/shared/circuits.ts';
 
 /** A name over an object, or the badge of a Проверка (`badge`), which shows even with the names off. */
@@ -266,14 +267,15 @@ export function rebuild3D(): void {
   // devices
   const inv = mat3('inv', () => new THREE.MeshBasicMaterial({ visible: false }));
   const halo = mat3('halo', () => new THREE.MeshBasicMaterial({ color: C.acc, transparent: true, opacity: 0.35, depthWrite: false }));
-  // in „Конструкция“ the installation fades and is not picked (§8 т. 2); in „Осветление“ what is not lighting fades (§7 т. 4)
+  // in „Конструкция“ the installation fades and is not picked (§8 т. 2); in „Осветление“ what is not lighting fades (§7 т. 4), and what „Покажи“ is not on
   const faint = { transparent: true, opacity: 0.25, depthWrite: false };
-  let fade: typeof faint | undefined;
+  let fade: typeof faint | undefined; const focus = focusNow(), seen = onStage();
   // a row of „Сметка“ lights its objects and the rest fades (§12 т. 9)
-  const fadeIf = (faded: boolean, id: string) => { fade = app.mode === 'construction' || (app.mode === 'lighting' && faded) || (!!app.lit && !app.lit.has(id)) ? faint : undefined; };
+  const fadeIf = (id: string) => { fade = app.mode === 'construction' || (!!focus && !focus.has(id)) || (!!app.lit && !app.lit.has(id)) ? faint : undefined; };
   const fadeL = (col: string, extra?: THREE.MeshLambertMaterialParameters) => lambert(col, fade ? { ...extra, ...fade } : extra);
   for (const d of S.devices) {
-    fadeIf(!lightingDevice(d), d.id);
+    if (!seen(d.id)) continue;
+    fadeIf(d.id);
     const f = devFrame3(d); const g = new THREE.Group(); g.position.copy(f.pos);
     if (f.wall) g.lookAt(f.pos.clone().add(f.n)); else g.rotation.x = Math.PI / 2; // local +Z points out of the mounting surface
     const B = (sx: number, sy: number, sz: number, z: number, col: string) => { const m = new THREE.Mesh(T3.G.box, fadeL(col)); m.scale.set(sx, sy, sz); m.position.z = z; g.add(m); return m; };
@@ -298,7 +300,7 @@ export function rebuild3D(): void {
     const mark = marks.get(d.id);
     if (mark) {
       const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(o);
-      g.updateMatrixWorld(); addBadge3(mark, o.getWorldPosition(new THREE.Vector3()));
+      g.updateMatrixWorld(); addBadge3(d.id, mark, o.getWorldPosition(new THREE.Vector3()));
     }
     if (dots.has(d.id)) { const o = new THREE.Mesh(T3.G.sph, dotMat); o.scale.setScalar(0.045); o.position.set(d.type === 'panel' ? -0.2 : -0.09, d.type === 'panel' ? 0.26 : 0.09, 0.08); g.add(o); }
     const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
@@ -308,7 +310,8 @@ export function rebuild3D(): void {
   // cables
   for (const c of S.cables) {
     const isSel = sel && sel.kind === 'cable' && sel.id === c.id;
-    fadeIf(!lightingCable(S, c), c.id);
+    if (!seen(c.id)) continue;
+    fadeIf(c.id);
     const m = fadeL(app.planColor === 'circuit' ? cableCircuitColour(S, c, C.muted) : c.color, isSel ? { emissive: C.acc, emissiveIntensity: 0.45 } : {});
     const P = path3(c.points, c.segments); const r = isSel ? 0.016 : 0.011;
     for (let i = 1; i < P.length; i++) { seg3(T3.gCab, P[i - 1]!, P[i]!, r, m); seg3(T3.gCab, P[i - 1]!, P[i]!, 0.06, inv, { kind: 'cable', id: c.id }); }
@@ -318,7 +321,7 @@ export function rebuild3D(): void {
     if (mark && P.length > 1) {
       const mm = markMat(mark);
       for (let i = 1; i < P.length; i++) seg3(T3.gCab, P[i - 1]!, P[i]!, 0.04, mm);
-      const k = Math.floor((P.length - 1) / 2); addBadge3(mark, P[k]!.clone().lerp(P[k + 1]!, 0.5));
+      const k = Math.floor((P.length - 1) / 2); addBadge3(c.id, mark, P[k]!.clone().lerp(P[k + 1]!, 0.5));
     }
   }
   // handles for the selection, as big as the last pointer wants them (§16 т. 3): a mouse's are as they were
@@ -329,8 +332,8 @@ export function rebuild3D(): void {
   if (sel && sel.kind === 'wall' && !geometryOff() && !S.sh3d) { const w = wallById(S, sel.id); if (w) { ([[w.x1, w.y1, 1], [w.x2, w.y2, 2]] as const).forEach(([x, y, end]) => { const b = ball3(T3.gHandles, V3(x, 0.03, y), 0.09 * hsz, hm, { kind: 'handle', h: 'wallEnd', id: w.id, end }); b.renderOrder = 10; }); } }
   overlay3D();
 }
-function addBadge3(m: CheckMark, pos: THREE.Vector3): void {
-  const el = document.createElement('div'); el.className = 'lbl badge ' + m; el.textContent = MARK_SIGN[m]; $('labels').appendChild(el);
+function addBadge3(id: string, m: CheckMark, pos: THREE.Vector3): void {
+  const el = document.createElement('div'); el.className = 'lbl badge ' + m; el.dataset.badge = id; el.textContent = MARK_SIGN[m]; $('labels').appendChild(el);
   T3.labels.push({ el, pos, badge: true });
 }
 function addLabel3(text: string, pos: THREE.Vector3, isSel: boolean, cls?: string): void {
@@ -715,7 +718,7 @@ function bindPointer3(el: HTMLCanvasElement): void {
     cast3(e); const f = floorPt(); if (f) $('coords').textContent = `x ${fmt(f.x)}  y ${fmt(f.y)} м`;
     hover3 = { snap: computeSnap3() }; renderPointer('3d');
     if (app.tool === 'cable') under3 = hover3.snap?.kind ? cleanPt(hover3.snap) : null;
-    let over = false; if (app.tool === 'select') { over = !!(T3.ray.intersectObjects(T3.gHandles.children, false)[0] || pickHit3()); }
+    let over = false; if (app.tool === 'select') { over = !!(badgeAt($('labels'), e.clientX, e.clientY, pointerKind(e.pointerType)) || T3.ray.intersectObjects(T3.gHandles.children, false)[0] || pickHit3()); }
     el.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? (over ? 'pointer' : 'default') : 'crosshair';
   });
   const up = (e: PointerEvent) => {
@@ -737,6 +740,9 @@ function bindPointer3(el: HTMLCanvasElement): void {
     const how = p.track.release();
     if (how === 'moved') { if (p.mark) commit(); return; }
     if (how === 'offered' || performance.now() - p.t >= 800) return;
+    // the badge of a Проверка is over the drawing: a tap on it shows its rows, not what is under it
+    const badge = app.tool === 'select' ? badgeAt($('labels'), p.x, p.y, p.track.kind) : null;
+    if (badge) { closeWhich(); taps3.clear(); showObjectChecks(badge); return; }
     if (p.track.kind === 'touch') { fingerTap3(e.clientX, e.clientY); return; }
     closeWhich(); cast3(e); tap3();
   };

@@ -1,6 +1,8 @@
 // The stage of the 2D sheets, the План (planSheet.ts) and the Разгъвка (elevSheet.ts):
 // pan, zoom and pinch, press, drag and hover, in screen px. What a world point means,
 // and what snaps, taps, drags and draws there, is the sheet's.
+import { showObjectChecks } from './checksPanel.ts';
+import { badgeAt } from './marks.ts';
 import { sectionColour } from '@electro/shared/constants.ts';
 import { cableType } from './constants.ts';
 import { frameOf, type Frame } from '@electro/shared/elevation.ts';
@@ -244,7 +246,10 @@ export function init2D(): void {
     if (how === 'moved') { if (p.mark) commit(); return; }
     if (how === 'offered') return;
     const w = { x: p.wx, y: p.wy };
-    if (p.track.kind === 'touch') fingerTap(p.role, w, sx, sy, e.clientX, e.clientY);
+    // the badge of a Проверка is over the drawing: a tap on it shows its rows, not what is under it
+    const badge = app.tool === 'select' && !p.right && (p.mode === 'tool' || p.track.kind === 'touch') ? badgeAt(svg, p.sx, p.sy, p.track.kind) : null;
+    if (badge) { closeWhich(); taps.clear(); showObjectChecks(badge); }
+    else if (p.track.kind === 'touch') fingerTap(p.role, w, sx, sy, e.clientX, e.clientY);
     else if (p.mode === 'pan') { if (p.right && app.tool === 'select') offer(toWorld(sx, sy), e.clientX, e.clientY); }
     else { closeWhich(); act(sheet().tap(w)); }
     renderPointer('sheet');

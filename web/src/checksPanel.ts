@@ -13,6 +13,7 @@ import { currentTab, openSide, showTab } from './panel.ts';
 import { phoneTickShown, setPhoneLayout } from './layout.ts';
 import { app } from './state.ts';
 import { closeModal, focusSel, openModal, rebuild, toast } from './ui.ts';
+import { rowsOfObject } from './marks.ts';
 import { fixCable } from './tools.ts';
 import { bindEnclosureOffers, enclosureOffersHtml } from './boardsPanel.ts';
 import { cm } from '@electro/shared/util.ts';
@@ -129,6 +130,23 @@ export function renderChecks(): void {
     if (!editable()) return;
     pushHistory(); app.S.accepted = app.S.accepted.filter((x) => x.check !== a.check || x.objectId !== a.objectId); commit(); runChecks();
   });
+}
+
+/** How long the rows of a clicked badge stay lit, ms; the animation of `.crow.lit` in style.css is as long. */
+const LIT_MS = 2400;
+/**
+ * A click on the badge of the object `id` on the drawing (§10 т. 6): selects the object, opens „Проверки“ at its
+ * first row and lights all its rows for a moment. The drawing stays where it is.
+ */
+export function showObjectChecks(id: string): void {
+  const found = rowsOfObject(app.checks, id); if (!found.length) return;
+  app.sel = found[0]!.sel; app.litKey = null; commit();
+  openSide(); showTab('checks');
+  const el = $('tab-checks'), keys = new Set(found.map(rowKey));
+  const rows = [...el.querySelectorAll<HTMLElement>('[data-row]')].filter((li) => keys.has(li.dataset.row!));
+  // taken off first, so that a second click on the badge lights them again
+  for (const li of rows) { li.classList.remove('lit'); void li.offsetWidth; li.classList.add('lit'); setTimeout(() => li.classList.remove('lit'), LIT_MS); }
+  rows[0]?.scrollIntoView({ block: 'center' });
 }
 
 /**

@@ -13,13 +13,16 @@ import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, pol
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
 import { lastDraftPt, placeZ } from './snap.ts';
-import { app, geometryOff, penMode, putView, sheetMode, shows3, showsSheet, showsViz, snapOn, splitOn, resetViz, type ViewMode } from './state.ts';
+import { app, geometryOff, penMode, putView, sheetMode, showNow, shows3, showsSheet, showsViz, snapOn, splitOn, resetViz, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
 import { cancelChoice } from './choice.ts';
 import { clamp, cm } from '@electro/shared/util.ts';
 import { $, dataUrlToBlob, downloadFile, esc, numIn } from './util.ts';
 import { center2D, clearPreview2, draw2D, elevFrame, fit2D, planEl, planPng, sheetView, zoomAt } from './view2d.ts';
 import { commandBarShown, commandsFor, type Command } from './input.ts';
+import { circuitLabel } from '@electro/shared/circuits.ts';
+import type { Show } from '@electro/shared/focus.ts';
+import { groupKeys, groupLabel } from '@electro/shared/lighting.ts';
 import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
@@ -82,6 +85,7 @@ export function updateUI(): void {
   split.classList.toggle('on', splitOn()); split.setAttribute('aria-pressed', String(splitOn())); split.disabled = !T3.ok; split.hidden = app.phone;
   const viz = showsViz(); $('vmV').classList.toggle('on', viz); $('vmV').setAttribute('aria-pressed', String(viz));
   $('btnOrtho').classList.toggle('on', app.ortho); $('btnXray').classList.toggle('on', app.xray); $('btnLbl').classList.toggle('on', app.showLabels); $('btnBelts').classList.toggle('on', app.showBelts); $('btnZones').classList.toggle('on', app.showBathZones);
+  renderShow(viz);
   $('btnTop').hidden = !shows3() && !(viz && insideViz()); $('btnTop').title = viz ? 'Поглед отвън (Shift+F)' : 'Поглед отгоре (Shift+F)'; $('btnXray').hidden = !shows3();
   // what is of the drawing is not in „Визуализация“
   for (const id of ['btnLbl', 'btnBelts', 'btnZones']) $(id).hidden = viz;
@@ -101,6 +105,27 @@ export function updateUI(): void {
   if (document.activeElement !== $('projName')) $<HTMLInputElement>('projName').value = app.S.name;
   planEl.style.cursor = app.tool === 'pan' ? 'grab' : app.tool === 'select' ? 'default' : 'crosshair';
   renderHud(); setHint();
+}
+/** „Покажи“ and „Скрий другите“, up by the режими: the Видове, the Вериги and the Осветителни групи of the Project. */
+function renderShow(viz: boolean): void {
+  const S = app.S, sel = $<HTMLSelectElement>('selShow'), hide = $<HTMLButtonElement>('btnHide'), now = showNow();
+  const opt = (v: string, text: string) => `<option value="${esc(v)}">${esc(text)}</option>`;
+  const some = (label: string, items: string[]) => (items.length ? `<optgroup label="${label}">${items.join('')}</optgroup>` : '');
+  const html = opt('all', app.mode === 'lighting' ? 'Осветление' : 'Покажи всичко')
+    + some('Вид', [...(app.mode === 'lighting' ? [] : [opt('lighting', 'Осветление')]), opt('socket', 'Контакти'), opt('special', 'Уреди на отделна Верига')])
+    + some('Осветителни групи', S.groups.map((g) => opt('g:' + g.id, `${groupLabel(g)}${switchesOf(S, g.id)}`)))
+    + some('Вериги', S.circuits.map((c) => opt('c:' + c.id, circuitLabel(S, c))));
+  // written only when it changes: the list may be open
+  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+  sel.value = now === 'lighting' && app.mode === 'lighting' ? 'all' : now;
+  sel.classList.toggle('on', now !== 'all');
+  hide.disabled = now === 'all'; hide.classList.toggle('on', app.hideOthers && now !== 'all'); hide.setAttribute('aria-pressed', String(app.hideOthers));
+  sel.parentElement!.hidden = viz;
+}
+/** „ (Кл1, Кл3)“: the Рамки whose Клавиши switch a група. */
+function switchesOf(S: Project, id: string): string {
+  const names = [...new Set(groupKeys(S, id).map((k) => k.frame.name))];
+  return names.length ? ` (${names.join(', ')})` : '';
 }
 /** The buttons of the Лента с команди (§16 т. 7), with the key each stands for. */
 const COMMANDS: Record<Command, { label: string; title: string }> = {
@@ -546,6 +571,8 @@ function bindButtons(): void {
   $('stage').addEventListener('pointerdown', enterPane, true);
   $('btnFinish').onclick = finishDraft; $('btnCancel').onclick = cancelDraft; $('btnUndoPt').onclick = undoPoint;
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
+  $<HTMLSelectElement>('selShow').onchange = (e) => { const s = e.target as HTMLSelectElement; app.show = s.value as Show; clearPointer(); savePref(); rebuild(); updateUI(); s.blur(); };
+  $('btnHide').onclick = () => { app.hideOthers = !app.hideOthers; clearPointer(); savePref(); rebuild(); updateUI(); };
   $('btnPen').onclick = () => { setPenMode(!penMode()); toast(penMode() ? 'Режим писалка: чертае само писалката' : 'Режим писалка е изключен: чертаят и пръстите'); updateUI(); };
   $('btnFit').onclick = () => fitBtn(false); $('btnTop').onclick = () => fitBtn(true);
   $('btnXray').onclick = toggleXray; $('btnLbl').onclick = toggleLabels; $('btnBelts').onclick = toggleBelts; $('btnZones').onclick = toggleZones;
