@@ -133,7 +133,7 @@ describe('Визуализация: инсталацията и таваните
       const P = flat();
       P.groups.push({ id: 'hol', name: 'Хол' });
       P.devices.push({ id: 'f', name: 'Кл1', type: 'frame', wallId: 'W1', t: 0.5, side: 1, z: 1, slots: 1, ip: 'IP20', orient: 'h', modules: [{ kind: 'switch', size: 1, keys: [{ group: 'hol' }] }] });
-      P.devices.push({ ...lamp(3, 2.5), id: 'p', group: 'hol' } as Device, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[1, 1], [3, 1], [3, 2]], wattsPerMetre: 10, fed: 'start', ip: 'IP20', group: 'hol' });
+      P.devices.push({ ...lamp(3, 2.5), id: 'p', group: 'hol' } as Device, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[1, 1], [3, 1], [3, 2]], wattsPerMetre: 10, fed: 'start', driverPlace: '', ip: 'IP20', group: 'hol' });
       return P;
     }
     const glows = (s: VizScene, x: number, y: number) => s.light.lamps.flatMap((l) => l.glow ?? []).filter((b) => Math.hypot(x - b.x, y - b.y) <= b.w / 2 && Math.abs((x - b.x) * Math.sin(b.a) - (y - b.y) * Math.cos(b.a)) < 0.005);

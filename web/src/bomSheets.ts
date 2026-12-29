@@ -57,7 +57,7 @@ function groups(S: Project, by: BomBy): A4Table[] {
 /** The list „Консуматори“ (§12 т. 7): the lamps and the Уреди, for information; a нерешена мощност is yellow. */
 function consumers(S: Project): A4Table {
   return {
-    caption: 'Консуматори', note: 'Лампите и Уредите не са Позиции. Списъкът е само за сведение.',
+    caption: 'Консуматори', note: 'Пенделите, Луните и Уредите не са Позиции. Списъкът е само за сведение.',
     cols: [{ head: 'Консуматор', w: 60 }, { head: 'Стая', w: 40 }, { head: 'Мощност', w: 25, num: true }, { head: 'Верига', w: A4_WIDTH - 125 }],
     rows: bomConsumers(S).map((r) => ({ ...(r.unresolved ? { cls: 'ures-line' } : {}), cells: [esc(r.name), esc(r.room), esc(r.power), esc(r.circuit)] })),
     empty: 'Няма лампи и Уреди.',

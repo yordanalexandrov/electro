@@ -9,7 +9,7 @@ import { controlOf } from './lighting.ts';
 import { holeFill, pct } from './obstacles.ts';
 import { cableIZ, circuitIZ, minSection } from './rating.ts';
 import { cableShown } from './shown.ts';
-import { stripLength, stripPower } from './strips.ts';
+import { driverText, stripDriver, stripLength, stripPower } from './strips.ts';
 import { derivedOver, MAX_COMBINATIONS, UNRESOLVED_FIELDS } from './unresolved.ts';
 import { circuitProtection, protectionVerdict, type CheckReport, type UnresolvedRow } from './validate.ts';
 
@@ -58,10 +58,10 @@ export function deviceExplained(P: Project, d: Device): Explained {
   return { label: 'Верига', text: v.value.length ? v.value.map((c) => circuitLabel(P, c)).join(', ') : 'без Верига', derivation: v.derivation };
 }
 
-/** The length and the мощност of a ЛЕД лента. */
-export function stripExplained(P: Project, s: Strip): { length: Explained; power: Explained } {
-  const p = stripPower(P, s);
-  return { length: number('Дължина', stripLength(P, s), 'м'), power: { label: 'Мощност', text: `${num(p.value, 0)} W`, numeric: true, derivation: p.derivation } };
+/** The length, the мощност and the Драйвер of a ЛЕД лента. */
+export function stripExplained(P: Project, s: Strip): { length: Explained; power: Explained; driver: Explained } {
+  const p = stripPower(P, s), driver = stripDriver(P, s);
+  return { length: number('Дължина', stripLength(P, s), 'м'), power: { label: 'Мощност', text: `${num(p.value, 0)} W`, numeric: true, derivation: p.derivation }, driver: { label: 'Драйвер 24 V', text: driverText(driver.value), numeric: true, derivation: driver.derivation } };
 }
 
 /** Вид на управлението of an Осветителна група. */
