@@ -76,6 +76,30 @@ describe('Кабелите следват устройството', () => {
     expect(P.cables[0]!.points[1]).toMatchObject({ kind: 'wall', wallId: 'w1', side: 1 });
   });
 
+  it('keeps a run to an Отвор in the same wall, with a corner at the device', () => {
+    const P = scene(dev('wb'), { kind: 'hole', holeId: 'o1' });
+    P.holes.push({ id: 'o1', name: 'О1', host: 'wall', hostId: 'w1', t: 0.5, z: 2, dia: 0.05, status: 'existing', reason: '' });
+    move(P, 'wb', { z: 1.5 });
+    expect(trace(P)).toEqual([[2, 0, 1.5], [2, 0, 2], [5, 0, 2]]);
+  });
+
+  it('puts the corner on a slanted wall where the run meets it', () => {
+    const P = scene(dev('wb'), dev('l'));
+    Object.assign(P.layout.walls[0]!, { x2: 10, y2: 10 }); // the lamp at (6, 2) is level with 0.2 of the wall
+    P.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 10, y2: 0, th: 0.12, material: 'brick' });
+    move(P, 'wb', { t: 0.4 });
+    expect(trace(P)).toEqual([[4, 4, 2], [2, 2, H], [6, 2, H]]);
+  });
+
+  it('does not go back to a point of a straight run the кутия went past', () => {
+    for (const y of [2, 3]) {
+      const P = scene(dev('b'), ceil(3, 2), ceil(4, 2), ceil(4, 5));
+      move(P, 'b', { x: 3.5, y });
+      expect(trace(P)).toEqual([[3.5, y, H], [4, y, H], [4, 5, H]]);
+      expect(P.cables[0]!.segments).toHaveLength(2);
+    }
+  });
+
   it('drops a corner that came onto the point beside it', () => {
     const P = scene(dev('b'), ceil(2, 3), ceil(6, 3), dev('l'));
     move(P, 'b', { y: 3 });

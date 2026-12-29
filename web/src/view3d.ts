@@ -17,7 +17,7 @@ import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThr
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
-import { beltPoint, ceilingPoint, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, onKeepKey, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
 import { app, beltsShown, focusNow, onStage, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
@@ -746,6 +746,7 @@ function bindPointer3(el: HTMLCanvasElement): void {
     if (p.track.kind === 'touch') { fingerTap3(e.clientX, e.clientY); return; }
     closeWhich(); cast3(e); tap3();
   };
+  onKeepKey((keep) => { if (p3?.drag && p3.mark) { applyDrag3(p3.drag, keep); rebuild(); } });
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   el.addEventListener('pointerleave', () => { if (!p3 && !taps3.previewing) { hover3 = null; renderPointer('3d'); } });
 }

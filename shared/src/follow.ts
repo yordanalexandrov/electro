@@ -2,7 +2,8 @@
 // their directions. A run that cannot slide stays where it was, and a corner at the device joins it.
 // Pure geometry; only `followDevice` changes the Project.
 import type { CablePoint, CableSegment, Project } from './index.ts';
-import { ceilH, devById, dot, isCeil, ptPos, wallById, wallLen, type XY, type XYZ } from './geometry.ts';
+import { faceOfPoint } from './elevation.ts';
+import { ceilH, dot, holeById, isCeil, ptPos, wallById, wallLen, type XY, type XYZ } from './geometry.ts';
 import { samePoint } from './route.ts';
 import { cableSegments, dropPoints } from './segments.ts';
 
@@ -16,15 +17,15 @@ const SLIDES = 0.6;
 export interface Grab {
   deviceId: string;
   at: XYZ;
-  face: Face | null;
+  face: OnWall | null;
   cables: { id: string; points: CablePoint[]; segments: CableSegment[] }[];
 }
-interface Face { wallId: string; side: number }
+type OnWall = NonNullable<ReturnType<typeof faceOfPoint>>;
 
 export function grabDevice(P: Project, deviceId: string): Grab {
   const me: CablePoint = { kind: 'device', deviceId };
   return {
-    deviceId, at: ptPos(P, me), face: faceOf(P, me),
+    deviceId, at: ptPos(P, me), face: faceOfPoint(P, me),
     cables: P.cables.filter((c) => c.points.some((p) => p.kind === 'device' && p.deviceId === deviceId))
       .map((c) => ({ id: c.id, points: structuredClone(c.points), segments: structuredClone(cableSegments(c)) })),
   };
@@ -36,7 +37,7 @@ export function grabDevice(P: Project, deviceId: string): Grab {
  */
 export function followDevice(P: Project, g: Grab, keep = false): void {
   const me: CablePoint = { kind: 'device', deviceId: g.deviceId };
-  const now = ptPos(P, me), face = faceOf(P, me);
+  const now = ptPos(P, me), face = faceOfPoint(P, me);
   const still = keep || !sameFace(g.face, face) || Math.hypot(now.x - g.at.x, now.y - g.at.y, now.z - g.at.z) < EPS;
   for (const was of g.cables) {
     const c = P.cables.find((x) => x.id === was.id); if (!c) continue;
@@ -50,26 +51,22 @@ export function followDevice(P: Project, g: Grab, keep = false): void {
     c.segments = [...before.map((s) => s.seg), ...after.map((s) => s.seg)];
     // a corner that came onto the point beside it is no longer one
     const pts = c.points;
-    dropPoints(c, (p) => { const k = pts.indexOf(p); return !isFree(p) || k === 0 || k === pts.length - 1 || !(onto(P, p, pts[k - 1]!) || onto(P, p, pts[k + 1]!) && !isFree(pts[k + 1]!)); });
+    dropPoints(c, (p) => !isRedundant(P, pts, pts.indexOf(p)));
   }
 }
 
 /** A point of the Трасе and the Участък that leads to it from the device. */
 interface Step { to: CablePoint; seg: CableSegment }
 /** Where the point before is and was. */
-interface Spot { was: XYZ; now: XYZ; face: Face | null; ceil: boolean }
+interface Spot { was: XYZ; now: XYZ; face: OnWall | null; ceil: boolean; /** the wall of an Отвор, which is on both its faces */ through?: string }
 
 const steps = (points: CablePoint[], segs: CableSegment[]): Step[] => points.slice(1).map((to, i) => ({ to, seg: segs[i]! }));
 const isFree = (p: CablePoint): boolean => p.kind === 'wall' || p.kind === 'ceiling' || p.kind === 'floor';
-const sameFace = (a: Face | null, b: Face | null): boolean => a?.wallId === b?.wallId && a?.side === b?.side;
-function faceOf(P: Project, p: CablePoint): Face | null {
-  const on = p.kind === 'device' ? devById(P, p.deviceId) : p.kind === 'wall' ? p : null;
-  return on?.wallId ? { wallId: on.wallId, side: on.side ?? 1 } : null;
-}
+const sameFace = (a: OnWall | null, b: OnWall | null): boolean => a?.wallId === b?.wallId && a?.side === b?.side;
 /** Where a point is before it moves. A device on an Окачен таван counts as on the ceiling. */
 function spotOf(P: Project, p: CablePoint): Spot {
-  const at = ptPos(P, p), face = faceOf(P, p);
-  return { was: at, now: at, face, ceil: p.kind === 'ceiling' || (p.kind === 'device' && !face) || isCeil(P, at.z) };
+  const at = ptPos(P, p), face = faceOfPoint(P, p), hole = p.kind === 'hole' ? holeById(P, p.holeId) : undefined;
+  return { through: hole?.host === 'wall' ? hole.hostId : undefined, was: at, now: at, face, ceil: p.kind === 'ceiling' || (p.kind === 'device' && !face) || isCeil(P, at.z) };
 }
 /** Whether `p` lies on `q`, on the same surface. */
 function onto(P: Project, p: CablePoint, q: CablePoint): boolean {
@@ -79,10 +76,17 @@ function onto(P: Project, p: CablePoint, q: CablePoint): boolean {
   return sameFace(a.face, b.face) && Math.hypot(a.now.x - b.now.x, a.now.y - b.now.y, a.face ? a.now.z - b.now.z : 0) < EPS;
 }
 
+/** Whether the inner point `i` lies on the one before it, or on the device or the Отвор after it. */
+function isRedundant(P: Project, pts: readonly CablePoint[], i: number): boolean {
+  const p = pts[i]!, before = pts[i - 1], after = pts[i + 1];
+  if (!isFree(p) || !before || !after) return false;
+  return onto(P, p, before) || (!isFree(after) && onto(P, p, after));
+}
+
 /** The surface a Участък runs on, in its own two coordinates: along a wall and up, or x and y of the ceiling or the floor. */
 interface Plane { wall: boolean; flat: (p: XYZ) => XY }
 function planeOf(P: Project, a: Spot, b: Spot): Plane | null {
-  if (a.face && sameFace(a.face, b.face)) {
+  if (a.face && (sameFace(a.face, b.face) || b.through === a.face.wallId)) {
     const d = wallDir(P, a.face.wallId);
     return { wall: true, flat: (p) => ({ x: dot(p, d), y: p.z }) };
   }
@@ -112,6 +116,8 @@ function follow(P: Project, rest: Step[], from: Spot, strict: boolean): Step[] |
   const run = sub(plane.flat(to.was), plane.flat(from.was)), moved = sub(plane.flat(from.now), plane.flat(from.was));
   // what the move does across the run; along it the run only gets longer or shorter
   const k = len(run) < EPS ? 0 : dot(moved, run) / dot(run, run), across = { x: moved.x - k * run.x, y: moved.y - k * run.y };
+  // the device went past a point in the middle of a straight run: the Кабел does not go back to it
+  if (k > 1 - EPS && others[0] && isFree(next.to) && goesOn(P, to, others[0].to, plane, run)) return follow(P, others, from, strict);
   if (len(across) < EPS) return rest;
   const by = slide(P, next.to, to, others[0], plane, run, across), slid = by && movePoint(P, next.to, plane, by);
   if (slid) {
@@ -122,8 +128,15 @@ function follow(P: Project, rest: Step[], from: Spot, strict: boolean): Step[] |
   if (len(run) < EPS || !isSquare(P, plane, run)) return rest;
   // the run stays on its line, and the device joins it with a corner
   const { drill: _, ...laid } = next.seg;
-  const corner = cornerAt(P, from, to, plane, across);
+  const corner = cornerAt(P, from, to, plane, run, across);
   return corner ? [{ to: corner, seg: laid }, ...rest] : rest;
+}
+
+/** Whether the Кабел goes straight on from `at` to `after`, on the same surface as the `run` before it. */
+function goesOn(P: Project, at: Spot, after: CablePoint, plane: Plane, run: XY): boolean {
+  const b = spotOf(P, after), next = planeOf(P, at, b); if (!next || next.wall !== plane.wall) return false;
+  const way = sub(plane.flat(b.was), plane.flat(at.was));
+  return len(way) > EPS && sine(run, way) < STRAIGHT && dot(run, way) > 0;
 }
 
 /** How far the point `p` goes when the run to it moves by `across`; null when it is held where it is. */
@@ -168,8 +181,15 @@ function isSquare(P: Project, plane: Plane, run: XY): boolean {
 }
 
 /** The corner between the moved `from` and the line its run stays on. */
-function cornerAt(P: Project, from: Spot, to: Spot, plane: Plane, across: XY): CablePoint | null {
-  const at = sub(plane.flat(from.now), across), end = plane.flat(to.was);
+function cornerAt(P: Project, from: Spot, to: Spot, plane: Plane, run: XY, across: XY): CablePoint | null {
+  const end = plane.flat(to.was);
+  let at = sub(plane.flat(from.now), across);
+  if (from.face && !plane.wall) {
+    // from a wall the corner is where the run meets it, also when the run is not square to this wall
+    const d = wallDir(P, from.face.wallId), now = plane.flat(from.now); if (sine(run, d) < STRAIGHT) return null;
+    const s = cross(sub(end, now), run) / cross(d, run);
+    at = { x: now.x + d.x * s, y: now.y + d.y * s };
+  }
   if (len(sub(at, end)) < EPS) return null;
   const top = from.ceil || to.ceil;
   if (!from.face) return { kind: top ? 'ceiling' : 'floor', x: at.x, y: at.y };

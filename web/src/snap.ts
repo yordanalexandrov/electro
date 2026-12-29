@@ -142,6 +142,10 @@ export function dragDevice(d: { id: string }, keep: boolean, move: () => void): 
 }
 /** Whether the Кабели stay while a device is dragged: Ctrl, or ⌘ / Meta. */
 export const keepsCables = (e: { ctrlKey: boolean; metaKey: boolean }): boolean => e.ctrlKey || e.metaKey;
+/** Calls `then` when the key of `keepsCables` is pressed or let go of. */
+export function onKeepKey(then: (keep: boolean) => void): void {
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => { if (!e.repeat && (e.key === 'Control' || e.key === 'Meta')) then(keepsCables(e)); });
+}
 
 export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y: number }): void {
   const S = app.S; const w = wallById(S, d.id); if (!w) return;
