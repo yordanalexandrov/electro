@@ -8,7 +8,7 @@ import { routeFindings } from './belts.ts';
 import { bathChecks, ipWater } from './bathZones.ts';
 import { ceilingAt, devById, deviceCables, isStrip, openingAt, roomById, roomName } from './geometry.ts';
 import { needsCable } from './frames.ts';
-import { stripThrough } from './strips.ts';
+import { stripMount, stripThrough } from './strips.ts';
 import { breakerById, circuitById, circuitIB, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
 import { circuitIZ, minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
@@ -79,6 +79,7 @@ export function validate(P: Project): Finding[] {
     if (d.type === 'light' && d.kind === 'downlight' && !ceilingAt(P, d.x ?? 0, d.y ?? 0)) at('Л22', 'device', d.id, name);
     const through = isStrip(d) ? stripThrough(P, d) : null;
     if (through) out.push({ check: 'Л23', sel: { kind: 'device', id: d.id }, name, detail: through });
+    if (isStrip(d) && d.kind === 'profile' && !d.driverPlace.trim() && stripMount(P, d) === 'recessed') at('Л24', 'device', d.id, name);
     if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
     // a door a Повторен внос moved onto a Рамка or a кутия (§14 т. 15)
     if (openingAt(P, d)) at('Л12', 'device', d.id, name);

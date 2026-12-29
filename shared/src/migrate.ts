@@ -117,6 +117,9 @@ export const MIGRATIONS: Migrations = {
   // v24 → v25 (#191): a Лампа may be a ЛЕД лента в Профил; the settings get Мощност на ЛЕД лента, 10 W/m, from the schema. Nothing
   // to move; the version goes up so an older app does not refuse one as an invalid document.
   24: (d) => d,
+  // v25 → v26 (#192): a ЛЕД лента has „Място на драйвера“, empty from the schema. Nothing to move; the version goes up so an older
+  // app does not drop what is written there.
+  25: (d) => d,
 };
 
 /** A device of v12 in v13: the Клавиши of a ключ in no Осветителна група. */

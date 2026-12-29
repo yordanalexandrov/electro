@@ -10,7 +10,7 @@ import { cableLength, deviceCables, deviceRoom, devPos, fedPoint, isStrip, roomA
 import { holeHost, holeHostSpan } from '@electro/shared/holes.ts';
 import { allKeys, groupById, groupKeys, groupLabel, groupMembers } from '@electro/shared/lighting.ts';
 import { holeCables, obstacleName } from '@electro/shared/obstacles.ts';
-import { STRIP_MOUNTS, lampWatts, stripLength, stripMount } from '@electro/shared/strips.ts';
+import { STRIP_MOUNTS, driverText, lampWatts, stripDriver, stripLength, stripMount } from '@electro/shared/strips.ts';
 import { holePos } from '@electro/shared/structure.ts';
 
 /** after a value that is a Нерешена стойност: it is not decided yet */
@@ -59,11 +59,11 @@ function place(P: Project, d: Device) {
 /** The вид of a Лампа; nothing for any other device. */
 export const lampKind = (d: Device) => (d.type === 'light' ? { 'вид лампа': LAMP_KINDS[d.kind].label } : {});
 
-/** What a ЛЕД лента has besides the rest of a Лампа: how long it is, how its Профил is mounted and where its Кабел ends; nothing for any other device. */
+/** What a ЛЕД лента has besides the rest of a Лампа: how long it is, how its Профил is mounted, its Драйвер and where its Кабел ends; nothing for any other device. */
 export function describeStrip(P: Project, d: Device) {
   if (!isStrip(d)) return {};
   const fed = fedPoint(P, d);
-  return { 'дължина, m': metres(stripLength(P, d).value), 'мощност на метър, W/m': d.wattsPerMetre, Профил: STRIP_MOUNTS[stripMount(P, d)], 'захранен край': [metres(fed.x), metres(fed.y)] };
+  return { 'дължина, m': metres(stripLength(P, d).value), 'мощност на метър, W/m': d.wattsPerMetre, Профил: STRIP_MOUNTS[stripMount(P, d)], Драйвер: driverText(stripDriver(P, d).value), 'място на драйвера': d.driverPlace || 'не е описано', 'захранен край': [metres(fed.x), metres(fed.y)] };
 }
 /** The points of a ЛЕД лента; nothing for any other device. */
 export const stripPoints = (P: Project, d: Device) => (isStrip(d) ? { линия: stripLine(P, d).map(([x, y]) => [metres(x), metres(y)]) } : {});

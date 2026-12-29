@@ -1,4 +1,4 @@
-// Project document, schema v25. Plan coordinates in metres:
+// Project document, schema v26. Plan coordinates in metres:
 // x right, y down, z = height from the floor.
 //
 // The layout (разпределение) is what comes from Sweet Home 3D: walls, doors,
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { checkById } from './checks.ts';
 import { isSection, SECTIONS } from './iz.ts';
 
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 /**
  * Нерешена стойност (spec #27, §11 т. 1): a value of an object left for later on purpose. It keeps a
@@ -226,6 +226,8 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     wattsPerMetre: z.number().nonnegative(),
     /** захраненият край: the first point of the line, or the last */
     fed: z.enum(['start', 'end']).default('start'),
+    /** „Място на драйвера“ in words, as the Драйвер has no place on the drawing (ADR 0006); '' while nobody has said it */
+    driverPlace: z.string().default(''),
     ip: z.string().default('IP20'), group: z.string().nullable().default(null),
   }),
   ]),

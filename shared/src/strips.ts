@@ -1,5 +1,5 @@
 // ЛЕД лента (#191, ADR 0006): a Лампа that is a line on the ceiling. Everything about its line is asked here and in geometry.ts
-// (`stripLine`, `fedPoint`): its length, its мощност, the ceiling each part of it is on, how its Профил is mounted, and what it
+// (`stripLine`, `fedPoint`): its length, its мощност, its Драйвер (#192), the ceiling each part of it is on, how its Профил is mounted, and what it
 // goes through (Л23). None of it is kept in the Project, so a changed Окачен таван changes it. Pure functions of the Project, but
 // for the last ones, which change the лента they are given.
 import { num, type Derived, type Lamp, type Project, type Strip } from './index.ts';
@@ -47,6 +47,44 @@ export function stripPower(P: Project, s: Strip): Derived<number> {
         { name: 'мощност на метър', value: perMetre(s.wattsPerMetre), source: { kind: 'field', label: `Мощност на метър на лампа ${s.name}` } },
       ],
       guide: 'osvetlenie#лед-лента',
+    },
+  };
+}
+
+/** The Драйвер of a ЛЕД лента: how many equal ones, and the size of each, W. */
+export interface Driver { count: number; watts: number }
+/** The sizes of a Драйвер 24 V, W. */
+const DRIVER_SIZES = [30, 60, 100, 150, 200] as const;
+const DRIVER_MAX = DRIVER_SIZES[DRIVER_SIZES.length - 1]!;
+/** The запас of a Драйвер over the мощност of its лента. */
+const DRIVER_RESERVE = 0.2;
+/** A length comes out of square roots: a мощност a hair over a size is still at it, W. */
+const HAIR = 1e-6;
+
+/** „60 W“, or „2 × 150 W“ for several. */
+export const driverText = (d: Driver): string => `${d.count > 1 ? `${d.count} × ` : ''}${d.watts} W`;
+
+/**
+ * The Драйвер of a ЛЕД лента: the smallest size that holds its мощност with the запас. Over the greatest size they are several
+ * equal ones: as few as can be, each of the smallest size that holds its share.
+ */
+export function stripDriver(P: Project, s: Strip): Derived<Driver> {
+  const p = stripPower(P, s), need = p.value * (1 + DRIVER_RESERVE);
+  const count = Math.max(1, Math.ceil((need - HAIR) / DRIVER_MAX)), share = need / count;
+  const value = { count, watts: DRIVER_SIZES.find((w) => w >= share - HAIR) ?? DRIVER_MAX };
+  const watts = (v: number) => num(v).replace(/,?0+$/, '') + ' W', sizes = `${DRIVER_SIZES.slice(0, -1).join(', ')} или ${DRIVER_MAX} W`;
+  return {
+    value,
+    derivation: {
+      what: 'Драйвер на ЛЕД лента',
+      formula: `P × ${num(1 + DRIVER_RESERVE, 1)}, нагоре до ${sizes}; над ${DRIVER_MAX} W – няколко еднакви`,
+      calc: `P × ${num(1 + DRIVER_RESERVE, 1)} = ${watts(p.value)} × ${num(1 + DRIVER_RESERVE, 1)} = ${watts(need)}${count > 1 ? ` > ${DRIVER_MAX} W → ${count} × ${watts(share)}` : ''} → ${driverText(value)}`,
+      inputs: [
+        { name: 'P', value: watts(p.value), source: { kind: 'calc', label: p.derivation.what } },
+        { name: 'Запас', value: `${num(DRIVER_RESERVE * 100, 0)} %`, source: { kind: 'standard', label: 'Правило на приложението: Драйверът да не работи на предела си' } },
+        { name: 'Размери', value: sizes, source: { kind: 'standard', label: 'Обичайни размери на Драйвер 24 V в каталозите' } },
+      ],
+      guide: 'osvetlenie#драйвер',
     },
   };
 }

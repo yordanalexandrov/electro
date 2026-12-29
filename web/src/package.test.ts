@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Circuit, type Project } from '@electro/shared';
 import { circuitColour } from '@electro/shared/circuits.ts';
+import { changeDevice, placeStrip } from '@electro/shared/devices.ts';
 import { renderPlan } from '@electro/shared/planSvg.ts';
 import { C } from './theme.ts';
 import { frameFromTemplate } from '@electro/shared/frames.ts';
@@ -529,6 +530,17 @@ describe('Пакет за изпълнение: Количествена сме�
     const rows = tableRows(total!.html);
     expect(rows[0]).toEqual(['Позиция', 'Количество', 'Мярка', 'Откъде идва количеството']);
     expect(rows.find((r) => r[0] === 'Кабел СВТ 3×2,5 mm²')!.slice(1, 3)).toEqual(['13', 'м']);
+  });
+
+  it('has the ЛЕД лента, its Профил and its Драйвер, with „Място на драйвера“ where the quantity comes from', () => {
+    const P = flat();
+    changeDevice(placeStrip(P, [[1, 1], [3, 1]])!, { driverPlace: 'в шкафа' });
+    for (const by of ['room', 'circuit', 'total'] as const) {
+      const rows = packageSheets(input(P, { sections: only('bom'), bom: by })).flatMap((s) => tableRows(s.html)), row = (name: string) => rows.find((r) => r[0] === name)!;
+      expect(row('ЛЕД лента 24 V, 10 W/m')).toContain('2');
+      expect(row('Профил за ЛЕД лента, открит')).toContain('2');
+      expect(row('Драйвер 24 V, 30 W').at(-1)).toContain('ЛЕД1 1 бр., място: в шкафа');
+    }
   });
 
   it('ends with the list „Консуматори“, for information', () => {

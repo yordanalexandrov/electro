@@ -59,7 +59,7 @@ export function renderBom(): void {
     <p class="small muted">Клик на ред осветява обектите му в Плана и в 3D. ⓘ показва откъде идва количеството. Жълтите редове зависят от Нерешена стойност: клик на такъв ред отваря мястото, където тя се решава.</p>
     ${groups.map((g) => `<h4>${esc(g.title)}</h4>
       <table class="list bom"><tr><th>Позиция</th><th class="num">Количество</th><th>Мярка</th></tr>${g.lines.map((l) => lineHtml(g, l)).join('')}</table>`).join('') || '<p class="muted small">Няма Позиции.</p>'}
-    <h4>Консуматори</h4><p class="small muted">Лампите и Уредите не са Позиции. Списъкът е само за сведение.</p>
+    <h4>Консуматори</h4><p class="small muted">Пенделите, Луните и Уредите не са Позиции. Списъкът е само за сведение.</p>
     ${consumersTable('list')}
     <div class="row"><button type="button" id="bomCsv">Изтегли CSV</button><button type="button" id="bomPrint">Печат</button></div>`;
   bindExplanations(el, (place) => openGuide(place, 'bom'));

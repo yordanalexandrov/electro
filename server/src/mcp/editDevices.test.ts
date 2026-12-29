@@ -415,7 +415,7 @@ describe('ЛЕД лента в Профил', () => {
   it('is drawn by its points, 10 W/m, захранена from the first, and tells its length, мощност and захранен край', async () => {
     const data = await done({ add: [strip, { type: 'strip', line: [[5, 4], [5, 5]], watts_per_metre: 14.4, fed: 'end', name: 'Огледало' }] });
     expect((await doc()).devices.slice(-2)).toMatchObject([
-      { name: 'ЛЕД1', type: 'light', kind: 'profile', line: strip.line, wattsPerMetre: 10, fed: 'start', ip: 'IP20', group: null },
+      { name: 'ЛЕД1', type: 'light', kind: 'profile', line: strip.line, wattsPerMetre: 10, fed: 'start', driverPlace: '', ip: 'IP20', group: null },
       { name: 'Огледало', wattsPerMetre: 14.4, fed: 'end', ip: 'IP44' },
     ]);
     const line = { 'вид лампа': 'ЛЕД лента в Профил', Стая: 'Дневна', 'дължина, m': 3, 'мощност на метър, W/m': 10, 'мощност, W': 30, Профил: 'открит, под тавана', 'захранен край': [1, 1] };
@@ -523,5 +523,80 @@ describe('ЛЕД лента в Профил', () => {
     expect(await circuit()).toContain('Мощност на ЛЕД лента ЛЕД1, P = 3,00 м × 10 W/m = 30 W');
     const { Консуматори } = (await t.call('get_bom', { project: work, by: 'total' })).data;
     expect(Консуматори).toContainEqual(expect.objectContaining({ име: 'ЛЕД лента в Профил ЛЕД1', мощност: '30 W', Стая: 'Дневна', Верига: 'Q1 Осветление' }));
+  });
+
+  describe('Драйвер и сметка', () => {
+    /** a лента of `L` m from (x, 1) down the дневна, at `w` W/m */
+    const long = (name: string, L: number, w = 10, more: object = {}) => ({ type: 'strip', name, line: [[1, 0.5], [1, 0.5 + L]], watts_per_metre: w, ...more });
+    const bomOf = async (more: object = {}) => (await t.call('get_bom', { project: work, by: 'total', ...more })).data.групи;
+    const positions = async (more: object = {}) => (await bomOf(more)).flatMap((g: any) => g.Позиции);
+    const named = async (start: string) => (await positions()).filter((l: any) => l.позиция.startsWith(start)).map((l: any) => [l.позиция, l.количество, l.мярка]);
+
+    it.each([
+      ['4 m × 10 W/m', 2, 20, '60 W', 'P × 1,2 = 40 W × 1,2 = 48 W → 60 W'],
+      ['just at a size', 2.5, 10, '30 W', '25 W × 1,2 = 30 W → 30 W'],
+      ['just over a size', 2.5, 10.1, '60 W', '= 30,3 W → 60 W'],
+      ['at the greatest size, with a length that is not a round number', 1.9, 166.6666666667 / 1.9, '200 W', '= 200 W → 200 W'],
+      ['over 200 W', 2, 104.2, '2 × 150 W', '= 250,08 W > 200 W → 2 × 125,04 W → 2 × 150 W'],
+      ['far over 200 W', 2, 250, '3 × 200 W', '= 600 W > 200 W → 3 × 200 W → 3 × 200 W'],
+    ])('chooses the Драйвер: %s', async (_, L, w, size, calc) => {
+      await done({ add: [long('Лента', L, w)] });
+      const object = await seen('Лента');
+      expect(object.Драйвер).toBe(size);
+      expect(JSON.stringify(object)).toContain(calc);
+    });
+
+    it('leaves the мощност of the лента, not that of the Драйвер, in the товар of the Верига', async () => {
+      await done({ add: [long('Лента', 2, 20)] });
+      await cable({ add: [{ from: 'Л дневна', to: 'Лента', via: [], circuit: 'Осветление', section: 1.5, name: 'К1л' }] });
+      const circuit = JSON.stringify((await t.call('get_objects', { project: work, objects: ['Осветление'], explain: true })).data.обекти);
+      expect(circuit).toContain('P = 2,00 м × 20 W/m = 40 W');
+      expect(circuit).not.toContain('60 W');
+    });
+
+    it('takes „Място на драйвера“ as free text, empty for a new лента, and refuses it for another лампа', async () => {
+      await done({ add: [long('Без място', 1), long('С място', 1, 10, { driver_place: ' в шкафа ' })] });
+      expect((await doc()).devices.slice(-2)).toMatchObject([{ driverPlace: '' }, { driverPlace: 'в шкафа' }]);
+      expect((await seen('Без място'))['място на драйвера']).toBe('не е описано');
+      const data = await done({ change: [{ device: 'Без място', driver_place: 'над вратата' }] });
+      expect(data['променени устройства'][0]).toMatchObject({ Драйвер: '30 W', 'място на драйвера': 'над вратата' });
+      const res = await run({ change: [{ device: 'Л дневна', driver_place: 'в шкафа' }] });
+      expect(res.refused).toBe(true);
+      expect(res.text).toMatch(/не е ЛЕД лента/);
+    });
+
+    it('gives Л24 for a вграден Профил with no „Място на драйвера“, and not for an открит one', async () => {
+      await inApp((P) => P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 3.2], [0, 3.2]], h: 2.4, insulation: false }));
+      await done({ add: [long('Вграден', 1), long('Описан', 1, 10, { driver_place: 'в шкафа' }), { type: 'strip', name: 'Открит', line: [[2.5, 1], [3.5, 1]] }] });
+      expect(await failing('Л24')).toEqual([byName(await doc(), 'Вграден').id]);
+      await done({ change: [{ device: 'Вграден', driver_place: 'в шкафа' }, { device: 'Описан', driver_place: '  ' }] });
+      expect(await failing('Л24')).toEqual([byName(await doc(), 'Описан').id]);
+    });
+
+    it('is in the сметка: лента by W/m and Профил by its mounting in metres with no запас, Драйвер in бройки by size', async () => {
+      await inApp((P) => P.ceilings.push({ id: 'ot', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 3.2], [0, 3.2]], h: 2.4, insulation: false }));
+      await done({ add: [
+        long('А', 2.01, 10, { driver_place: 'в шкафа' }), long('Б', 1, 14.4),
+        { type: 'strip', name: 'В', line: [[2.5, 1], [3.5, 1]], driver_place: 'над вратата' }, { type: 'strip', name: 'Г', line: [[2.5, 2], [4.4, 2]], watts_per_metre: 200 },
+      ] });
+      // 2,01 goes up to 2,1 as a Кабел does; 2,1 + 1 = 3,1 → 4 m
+      expect(await named('ЛЕД лента')).toEqual([['ЛЕД лента 24 V, 10 W/m', 4, 'м'], ['ЛЕД лента 24 V, 14,4 W/m', 1, 'м'], ['ЛЕД лента 24 V, 200 W/m', 2, 'м']]);
+      expect(await named('Профил')).toEqual([['Профил за ЛЕД лента, вграден', 4, 'м'], ['Профил за ЛЕД лента, открит', 3, 'м']]);
+      // Г: 1,9 m × 200 W/m × 1,2 = 456 W in three
+      expect(await named('Драйвер')).toEqual([['Драйвер 24 V, 30 W', 3, 'бр.'], ['Драйвер 24 V, 200 W', 3, 'бр.']]);
+      // the place is in the Обяснение, and the ones of a size are one Позиция wherever they are
+      const line = (await positions({ explain: true })).find((l: any) => l.позиция === 'Драйвер 24 V, 30 W');
+      expect(JSON.stringify(line.Обяснение)).toContain('в шкафа');
+      expect(JSON.stringify(line.Обяснение)).toContain('над вратата');
+      expect(JSON.stringify(line.Обяснение)).toContain('мястото не е описано');
+    });
+
+    it('is in the сметка in the Стая of its захранен край and in the Верига of its Кабел', async () => {
+      await done({ add: [{ type: 'strip', name: 'Лента', line: [[3, 1], [5, 1]] }] });
+      await cable({ add: [{ from: 'Л дневна', to: 'Лента', via: [], circuit: 'Осветление', section: 1.5, name: 'К1л' }] });
+      const groups = async (by: string) => (await bomOf({ by })).filter((g: any) => g.Позиции.some((l: any) => l.позиция === 'Драйвер 24 V, 30 W')).map((g: any) => [g.група, g.Позиции.filter((l: any) => /ЛЕД|Драйвер/.test(l.позиция)).length]);
+      expect(await groups('room')).toEqual([['Дневна', 3]]);
+      expect(await groups('circuit')).toEqual([['Q1 Осветление', 3]]);
+    });
   });
 });
