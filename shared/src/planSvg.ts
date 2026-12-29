@@ -168,7 +168,8 @@ export function renderPlan(sc: PlanScene): string {
     faded(outside(c.id) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
     tags?.lines.push({ name: c.name || c.id, colour: color, lines: [planPath(S, c.points).map((q) => toScreen(q.x, q.y))] });
   }
-  for (const d of S.devices) if (!hidden(d.id)) faded(outside(d.id) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  // the ЛЕД ленти first: the процеп of a Ниша would cover the devices on its wall
+  for (const d of [...S.devices.filter(isStrip), ...S.devices.filter((o) => !isStrip(o))]) if (!hidden(d.id)) faded(outside(d.id) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   groups();
   if (fade) out.push('</g>');
   if (tags) out.push(tags.render(sc.W, sc.H, C));

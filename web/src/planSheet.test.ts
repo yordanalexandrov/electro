@@ -354,6 +354,12 @@ describe('Планът като лист', () => {
       expect(planSheet.tap({ x: 2, y: 0.28 })).toEqual({ kind: 'select', sel: { kind: 'device', id: strip().id } });
     });
 
+    it('does not cover the devices on its wall: they are drawn over its процеп', () => {
+      draw(); click([0, 0.06], [4, 0.06]);
+      const svg = planSheet.render(sc);
+      expect(svg.indexOf('>К1<')).toBeGreaterThan(svg.indexOf('data-strip="niche"'));
+    });
+
     it('has a handle at each край, which goes along the край of the таван and not past its end, nor past the other handle', () => {
       draw(); click([1, 0.06], [3, 0.06]); app.tool = 'select';
       expect(planSheet.render({ ...sc, sel: app.sel }).match(/class="handle"/g)).toHaveLength(2);
