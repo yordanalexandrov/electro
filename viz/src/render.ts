@@ -138,8 +138,8 @@ export function createRender(renderer: THREE.WebGLRenderer, camera: THREE.Perspe
   function materialOf(m: THREE.Material): THREE.Material {
     if (m instanceof THREE.MeshBasicMaterial) {
       // what shines in the live view gives light here. A лампа is in the middle of its bulb: a material with one side lets the light out
-      // What is only seen to shine is a little over white: enough to look lit, too little to light the Стая
-      const emissive = m.userData.seenOnly ? m.color.clone().multiplyScalar(0.25) : m.color;
+      // What is only seen to shine is a few times over white: enough to look lit in a bright Стая, while it is too narrow to light the Стая
+      const emissive = m.userData.seenOnly ? m.color.clone().multiplyScalar(0.7) : m.color;
       return new THREE.MeshStandardMaterial({ color: '#000000', roughness: 1, emissive, transparent: m.transparent, opacity: m.opacity });
     }
     const out = m.clone();

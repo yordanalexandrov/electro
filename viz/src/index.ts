@@ -22,7 +22,7 @@ export type { RenderProgress };
 export interface Viz {
   /** its canvas, for the page to show and hide */
   readonly el: HTMLCanvasElement;
-  /** from how many points лампи can light at once on the video card: can light at once: `most` of the light it is given is not over it */
+  /** from how many points the video card can light at once: `most` of the light it is given is not over it */
   readonly canLight: number;
   /**
    * Draws `scene` in place of the one before. The camera stays, unless the place it is looked from is another: it goes
