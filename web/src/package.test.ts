@@ -323,6 +323,14 @@ describe('Пакет за изпълнение: листове по Стаи', (
     expect(banya!.html.split('class="devices"')[1]).toContain('Л2');
   });
 
+  it('lists a device under an Окачен таван as on the ceiling, not on the floor', () => {
+    const P = closed();
+    P.ceilings.push({ id: 'ot1', name: 'ОТ1', pts: [[0, 0], [4, 0], [4, 3], [0, 3]], h: 2.5, insulation: false });
+    const table = packageSheets(input(P, { sections: only('rooms') }))[0]!.html.split('class="devices"')[1]!;
+    expect(table).toContain('<td>Л1</td><td>Пендел</td><td>таван</td><td>таван</td>');
+    expect(table).not.toContain('<td>под</td>');
+  });
+
   it('keeps the walls at М 1:50 when only the plan of a large Стая has to go to 1:100', () => {
     const P = closed();
     // 7 × 3 m: the plan with its margin is 160 mm wide at 1:50, more than its space

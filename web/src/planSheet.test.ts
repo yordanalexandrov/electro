@@ -175,6 +175,17 @@ describe('Планът като лист', () => {
       expect(app.sel).toEqual({ kind: 'device', id: 'd1' });
     });
 
+    it('takes the Кабели of a device along, or with `keep` only their point in it', () => {
+      const corner = { kind: 'ceiling', x: 3, y: 2 } as const;
+      app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'NYM', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: 'd2' }, { ...corner }, { kind: 'ceiling', x: 3, y: 4 }] } as Project['cables'][number]);
+      const d = planSheet.pickDrag({ x: 2, y: 2 })!;
+      planSheet.drag(d, { x: 2, y: 3 }, { x: 2, y: 2 });
+      expect(app.S.cables[0]!.points[1]).toEqual({ kind: 'ceiling', x: 3, y: 3 });
+      planSheet.drag(d, { x: 2, y: 3 }, { x: 2, y: 2 }, true);
+      expect(app.S.devices[1]).toMatchObject({ x: 2, y: 3 });
+      expect(app.S.cables[0]!.points[1]).toEqual(corner);
+    });
+
     it('picks an end of the selected wall and moves it on the grid', () => {
       app.sel = { kind: 'wall', id: 'w1' };
       const d = planSheet.pickDrag({ x: 4.05, y: 0 })!;
@@ -244,6 +255,24 @@ describe('Планът като лист', () => {
       planSheet.drag(d, { x: 1.62, y: 1.31 }, { x: 1.4, y: 1 });
       planSheet.drag(d, { x: 1.61, y: 1.52 }, { x: 1.4, y: 1 });
       expect(s.line).toEqual([[0.7, 1.5], [2.7, 1.5], [2.7, 2.3]]);
+    });
+
+    it('takes its Кабел along, moved as a whole or by the handle of its захранен край, and with `keep` only the point in it', () => {
+      const s = strip([0.5, 1], [2.5, 1]), corner = () => app.S.cables[0]!.points[1];
+      app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'NYM', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: s.id }, { kind: 'ceiling', x: 0.5, y: 2.8 }, { kind: 'ceiling', x: 3.8, y: 2.8 }] } as Project['cables'][number]);
+      const whole = planSheet.pickDrag({ x: 1.4, y: 1 })!;
+      planSheet.drag(whole, { x: 1.7, y: 1 }, { x: 1.4, y: 1 });
+      expect(corner()).toEqual({ kind: 'ceiling', x: 0.8, y: 2.8 });
+      planSheet.drag(whole, { x: 1.7, y: 1 }, { x: 1.4, y: 1 }, true);
+      expect([s.line[0], corner()]).toEqual([[0.8, 1], { kind: 'ceiling', x: 0.5, y: 2.8 }]);
+      planSheet.drag(whole, { x: 1.4, y: 1 }, { x: 1.4, y: 1 });
+      planSheet.drag(planSheet.pickDrag({ x: 2.5, y: 1 })!, { x: 3, y: 1 }, { x: 2.5, y: 1 });
+      expect(corner()).toEqual({ kind: 'ceiling', x: 0.5, y: 2.8 });
+      const fed = planSheet.pickDrag({ x: 0.5, y: 1 })!;
+      planSheet.drag(fed, { x: 1, y: 1 }, { x: 0.5, y: 1 });
+      expect(corner()).toEqual({ kind: 'ceiling', x: 1, y: 2.8 });
+      planSheet.drag(fed, { x: 1, y: 1 }, { x: 0.5, y: 1 }, true);
+      expect(corner()).toEqual({ kind: 'ceiling', x: 0.5, y: 2.8 });
     });
 
     it('ends a Кабел at its захранен край, which is drawn, and „Обърни“ takes it to the other', () => {
@@ -352,6 +381,22 @@ describe('Планът като лист', () => {
       expect(app.S.ceilings[0]!.pts[1]![0]).toBeCloseTo(3);
       expect(fed()).toMatch(/^(299\.\d+|300),1\d/);
       expect(planSheet.render(sc)).toMatch(/L(299\.\d+|300)[, ]1\d|(299\.\d+|300),1\d/);
+    });
+
+    it('takes its Кабел along, dragged along its край, by a handle or with a dragged ъгъл of its таван, and with `keep` only the point in it', () => {
+      draw(); click([1, 0.06], [2, 0.06]); app.tool = 'select';
+      app.S.cables.push({ id: 'c1', name: 'Каб1', kind: 'NYM', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: strip().id }, { kind: 'ceiling', x: 1, y: 2.8 }, { kind: 'ceiling', x: 3.8, y: 2.8 }] } as Project['cables'][number]);
+      const corner = () => { const p = app.S.cables[0]!.points[1]!; return p.kind === 'ceiling' ? Math.round(p.x * 100) / 100 : null; };
+      const drag = (from: [number, number], to: [number, number]) => {
+        const [a, b] = [from, to].map(([x, y]) => ({ x, y })) as [{ x: number; y: number }, { x: number; y: number }], d = planSheet.pickDrag(a)!, out: (number | null)[] = [];
+        for (const [at, keep] of [[b, false], [b, true], [a, false]] as const) { planSheet.drag(d, at, a, keep); out.push(corner()); }
+        return out;
+      };
+      expect(drag([1.5, 0.16], [2, 0.16])).toEqual([1.5, 1, 1]);
+      expect(drag([1, 0.16], [1.5, 0.16])).toEqual([1.5, 1, 1]);
+      app.mode = 'construction'; app.sel = { kind: 'ceiling', id: 't' };
+      // the лента starts at a quarter of the край
+      expect(drag([4, 0.06], [3, 0.06])).toEqual([0.75, 1, 1]);
     });
 
     it('goes with its таван when it is deleted, and the Луни stay', () => {

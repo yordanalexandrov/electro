@@ -3,8 +3,9 @@ import type { CablePoint, Device, DeviceType, Hole, Strip, Wall } from '@electro
 import { holeNear } from '@electro/shared/obstacles.ts';
 import { levelHeight, levelSurface, snapCeilingAngle, snapFloor, snapToBelts } from '@electro/shared/belts.ts';
 import { TYPES, ZSTEP } from '@electro/shared/constants.ts';
-import { defaultHeight, moveDevice, type NewDevice } from '@electro/shared/devices.ts';
+import { defaultHeight, moveDevice, nicheStrips, type NewDevice } from '@electro/shared/devices.ts';
 import { cableById, devById, devRP, isNiche, isStrip, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
+import { followDevices, grabDevice, type Grab } from '@electro/shared/follow.ts';
 import type { PlaceSnap } from '@electro/shared/drawing.ts';
 import { alongEdge, dragNicheEnd, edgeName, edgePart, edgeWalls, nearestEdge, nicheProblem, slideNiche, type NicheAt } from '@electro/shared/niche.ts';
 import { app, snapOn, zone, type Snap, onStage } from './state.ts';
@@ -169,6 +170,22 @@ export type Drag =
 /** What pulls the whole of a ЛЕД лента by its line. */
 export const stripDrag = (s: Strip): Drag => (isNiche(s) ? { kind: 'nicheMove', id: s.id, from: s.from, to: s.to } : { kind: 'stripMove', id: s.id, line: s.line.map(([x, y]) => [x, y]) });
 
+/** What each drag of a device took hold of: the drag is one object from the press to the release. */
+const grabs = new WeakMap<object, Grab[]>();
+/** Moves the device of the drag `d` with `move`; its Кабели follow it, or with `keep` stay as they were when the drag began. */
+export const dragDevice = (d: { id: string }, keep: boolean, move: () => void): void => dragDevices(d, () => [d.id], keep, move);
+/** The same for all the devices that go with what the drag `d` moves. */
+function dragDevices(d: object, ids: () => string[], keep: boolean, move: () => void): void {
+  let g = grabs.get(d); if (!g) { g = ids().map((id) => grabDevice(app.S, id)); grabs.set(d, g); }
+  move(); followDevices(app.S, g, keep);
+}
+/** Whether the Кабели stay while a device is dragged: Ctrl, or ⌘ / Meta. */
+export const keepsCables = (e: { ctrlKey: boolean; metaKey: boolean }): boolean => e.ctrlKey || e.metaKey;
+/** Calls `then` when the key of `keepsCables` is pressed or let go of. */
+export function onKeepKey(then: (keep: boolean) => void): void {
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => { if (!e.repeat && (e.key === 'Control' || e.key === 'Meta')) then(keepsCables(e)); });
+}
+
 export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y: number }): void {
   const S = app.S; const w = wallById(S, d.id); if (!w) return;
   if (d.kind === 'wallEnd') {
@@ -178,22 +195,24 @@ export function dragWall(d: Drag, wx: number, wy: number, start?: { x: number; y
     if (d.end === 1) { w.x1 = x; w.y1 = y; } else { w.x2 = x; w.y2 = y; }
   } else if (d.kind === 'wallMove') { const dx = snapGrid(wx - start!.x), dy = snapGrid(wy - start!.y); w.x1 = d.x1 + dx; w.y1 = d.y1 + dy; w.x2 = d.x2 + dx; w.y2 = d.y2 + dy; }
 }
-export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; y: number }): void {
+export function applyDrag2(d: Drag, wx: number, wy: number, start: { x: number; y: number }, keep = false): void {
   const S = app.S;
-  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev) moveDevice2(dev, wx, wy); app.sel = { kind: 'device', id: d.id }; }
+  if (d.kind === 'device') { const dev = devById(S, d.id); if (dev) dragDevice(d, keep, () => moveDevice2(dev, wx, wy)); app.sel = { kind: 'device', id: d.id }; }
   else if (d.kind === 'stripPt' || d.kind === 'stripMove' || d.kind === 'nicheMove') {
     const s = devById(S, d.id); if (!s || !isStrip(s)) return;
-    if (isNiche(s)) {
-      if (d.kind === 'stripPt') dragNicheEnd(S, s, d.i ? 'to' : 'from', wx, wy, nicheSnap());
-      else if (d.kind === 'nicheMove') slideNiche(S, s, d, wx - start.x, wy - start.y, snapOn());
-    } else if (d.kind === 'stripPt') dragStripPoint(S, s, d.i, snapOn() ? { x: snapGrid(wx), y: snapGrid(wy) } : { x: toCm(wx), y: toCm(wy) }, snapOn() && app.ortho ? (from) => snapCeilingAngle(S, from, wx, wy) : null);
-    else if (d.kind === 'stripMove') { const dx = snapGrid(wx - start.x), dy = snapGrid(wy - start.y); s.line = tidyLine(d.line.map(([x, y]) => [x + dx, y + dy])); }
+    dragDevice(d, keep, () => {
+      if (isNiche(s)) {
+        if (d.kind === 'stripPt') dragNicheEnd(S, s, d.i ? 'to' : 'from', wx, wy, nicheSnap());
+        else if (d.kind === 'nicheMove') slideNiche(S, s, d, wx - start.x, wy - start.y, snapOn());
+      } else if (d.kind === 'stripPt') dragStripPoint(S, s, d.i, snapOn() ? { x: snapGrid(wx), y: snapGrid(wy) } : { x: toCm(wx), y: toCm(wy) }, snapOn() && app.ortho ? (from) => snapCeilingAngle(S, from, wx, wy) : null);
+      else if (d.kind === 'stripMove') { const dx = snapGrid(wx - start.x), dy = snapGrid(wy - start.y); s.line = tidyLine(d.line.map(([x, y]) => [x + dx, y + dy])); }
+    });
     app.sel = { kind: 'device', id: d.id };
   }
   else if (d.kind === 'wallEnd' || d.kind === 'wallMove') dragWall(d, wx, wy, start);
   else if (d.kind === 'beamEnd') { const b = S.beams.find((o) => o.id === d.id); if (b) dragBeamEnd(S, b, d.end, wx, wy, snapOn()); }
   else if (d.kind === 'columnCorner') { const c = S.columns.find((o) => o.id === d.id); if (c) dragColumnCorner(c, d.i, wx, wy); }
-  else if (d.kind === 'ceilingCorner') { const c = S.ceilings.find((o) => o.id === d.id); if (c) dragCeilingCorner(c, d.i, wx, wy, snapOn()); }
+  else if (d.kind === 'ceilingCorner') { const c = S.ceilings.find((o) => o.id === d.id); if (c) dragDevices(d, () => nicheStrips(S, c.id).map((s) => s.id), keep, () => dragCeilingCorner(c, d.i, wx, wy, snapOn())); }
   else if (d.kind === 'columnMove') { const c = S.columns.find((o) => o.id === d.id); if (c) { c.x = d.x + snapGrid(wx - start.x); c.y = d.y + snapGrid(wy - start.y); } }
   else if (d.kind === 'cablePt') {
     const c = cableById(S, d.id); if (!c) return; const p = c.points[d.idx]; if (!p || p.kind === 'device' || p.kind === 'hole') return;

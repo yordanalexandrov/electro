@@ -7,7 +7,7 @@ import { ApplianceTemplateSchema, LampKindSchema, WallMaterialSchema } from '@el
 import { templatesOf } from '@electro/shared/appliances.ts';
 import { holePos, selectableIn, type Mode } from '@electro/shared/structure.ts';
 import { liningCorners, zoneCorners } from '@electro/shared/cavity.ts';
-import { faceOfPoint, goToOnFace, type Face } from '@electro/shared/elevation.ts';
+import { faceLabel, faceOfPoint, goToOnFace, otherFace, turnedView, type Face } from '@electro/shared/elevation.ts';
 import { FRAME_TEMPLATES, type FrameTemplateId } from '@electro/shared/frames.ts';
 import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, isStrip, polyCentroid, ptPos, roomById, wallById } from '@electro/shared/geometry.ts';
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
@@ -204,6 +204,7 @@ function renderLooks(): void {
   h.querySelectorAll<HTMLButtonElement>('[data-stand]').forEach((b) => b.onclick = () => standInRoom(b.dataset.stand!));
 }
 function renderHud(): void {
+  const own = $('hudSheet'); own.hidden = true; own.innerHTML = '';
   if (showsViz()) { renderLooks(); return; }
   const S = app.S, tool = app.tool;
   // on a wall's face (3D, Разгъвка) a click has a height of its own; on the Plan it has not
@@ -246,8 +247,11 @@ function renderHud(): void {
   if (app.viewMode === 'front' && !splitOn()) html = '';
   if (showsSheet() && sheetMode() === 'elev') {
     const f = elevFrame();
-    html = `<div class="opt">${f ? `<label>Стена <select id="elevWall" aria-label="Стена на Разгъвката">${S.layout.walls.map((w) => `<option value="${esc(w.id)}" ${w.id === f.wall.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
-      <button id="elevFlip" title="Покажи другото лице на стената">Другото лице</button>` : 'Няма стени. Начертайте ги в Плана или в 3D.'}</div>` + html;
+    const elev = `<div class="opt">${f ? `<label>Стена <select id="elevWall" aria-label="Стена на Разгъвката">${S.layout.walls.map((w) => `<option value="${esc(w.id)}" ${w.id === f.wall.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
+      <button id="elevFlip" title="Завърти стената и я виж от другото ѝ Лице (Shift+E)">⟲ Завърти</button><span id="elevFace">${esc(faceLabel(S, f))}</span>
+      <button id="elevBack" class="${app.showBack ? 'on' : ''}" aria-pressed="${app.showBack}" title="Показва бледо устройствата и Кабелите от другото Лице на стената">Отзад</button>` : 'Няма стени. Начертайте ги в Плана или в 3D.'}</div>`;
+    // beside 3D the choice of the wall is over its own pane; the options of the tool are of both
+    if (splitOn()) { own.innerHTML = elev; own.hidden = false; } else html = elev + html;
   }
   h.innerHTML = html;
   const on = (id: string, ev: 'onclick' | 'onchange', fn: (e: Event) => void) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
@@ -267,7 +271,7 @@ function renderHud(): void {
   on('opWall', 'onclick', () => { app.outletPlace = 'wall'; renderHud(); setHint(); render(); }); on('opCeil', 'onclick', () => { app.outletPlace = 'ceiling'; renderHud(); setHint(); render(); });
   on('byClick', 'onchange', (e) => { app.fixDevH = !checked(e); renderHud(); });
   on('elevWall', 'onchange', (e) => openElevation(value(e)));
-  on('elevFlip', 'onclick', () => { app.elev.side = app.elev.side > 0 ? -1 : 1; fittedE = null; setView('elev'); });
+  on('elevFlip', 'onclick', turnWall); on('elevBack', 'onclick', () => { app.showBack = !app.showBack; savePref(); clearPointer(); render(); renderSide(); updateUI(); });
   on('ceilPoly', 'onclick', () => { app.ceilingWhole = false; app.draft = null; renderHud(); setHint(); render(); });
   on('ceilRoom', 'onclick', () => { app.ceilingWhole = true; app.draft = null; renderHud(); setHint(); render(); });
   on('bpCeil', 'onclick', () => { app.boxPlace = 'ceiling'; renderHud(); render(); }); on('bpWall', 'onclick', () => { app.boxPlace = 'wall'; renderHud(); render(); });
@@ -334,6 +338,9 @@ function layoutPanes(): void {
   stage.classList.toggle('split', splitOn()); stage.dataset.pane = app.viewMode === '3d' ? '3d' : 'sheet';
   // „Визуализация“ has the whole stage and no tools beside it
   $('app').classList.toggle('viz', showsViz()); showViz(showsViz());
+  // what is only of 3D is over its pane, and among the rest when there is one pane
+  const own = $('corner3'); own.hidden = !splitOn();
+  if (splitOn()) { own.append($('btnTop'), $('btnXray')); $('sheetTop').append($('draftbar')); } else { $('cmdbar').before($('draftbar')); $('btnFit').before($('btnTop')); $('btnLbl').before($('btnXray')); }
   planEl.hidden = !showsSheet(); if (T3.el) T3.el.hidden = !shows3(); $('labels').hidden = !shows3();
 }
 export function setView(mode: ViewMode): void {
@@ -347,7 +354,7 @@ export function setView(mode: ViewMode): void {
   if (shows3()) resize3D();
   rebuild(); if (app.sel !== sel) renderSide(); updateUI();
 }
-/** Fits the sheet on the stage the first time it shows, and the Разгъвка for every other face; else its view stays. */
+/** Fits the sheet on the stage the first time it shows, and the Разгъвка for every other face it is opened on; else, and when the wall is turned, its view stays. */
 function fitSheetOnce(): void {
   const m = sheetMode();
   if (m === '2d') { if (!fitted2) { fit2D(); fitted2 = true; } }
@@ -406,9 +413,18 @@ function enterPane(e: PointerEvent): void {
 
 /** The big Разгъвка of a wall, on the whole stage (§9 т. 2) or beside 3D, on `side` or else the face shown. A Cable being drawn goes on in it. */
 export function openElevation(wallId: string, side?: Face): void {
-  if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = 1; }
+  if (app.elev.wallId !== wallId) { app.elev.wallId = wallId; app.elev.side = app.smallElev?.wallId === wallId ? app.smallElev.side : 1; }
   if (side) app.elev.side = side;
   fittedE = null; setView('elev');
+  if (app.sel?.kind === 'wall') renderSide();
+}
+/** „Завърти“: the wall of the Разгъвка from its other Лице, as near as before and at the same place. */
+export function turnWall(): void {
+  const f = elevFrame(); if (!f) return;
+  const shown = showsSheet() && sheetMode() === 'elev', side = otherFace(f.side);
+  app.elev.side = side;
+  if (shown) { app.elev.view = turnedView(app.elev.view, f.L, planEl.clientWidth); fittedE = f.wall.id + side; app.hover = null; clearPointer(); render(); updateUI(); } else fittedE = null;
+  if (app.sel?.kind === 'wall') renderSide();
 }
 /**
  * „Към Разгъвката“ of the tool „Кабел“ in 3D (§16 т. 7): the face of the Cable's last point,
@@ -536,6 +552,7 @@ function bindKeyboard(): void {
     }
     const k = e.key.toUpperCase();
     if (k === 'F') { fitBtn(e.shiftKey); return; }
+    if (k === 'E' && e.shiftKey && showsSheet() && sheetMode() === 'elev') { turnWall(); return; }
     if (e.shiftKey) return;
     const t = toolsOf(app.mode).find((t) => t.key === k); if (t) { if (toolShown(t.id)) setTool(t.id); return; }
     if (k === 'G') { app.showGrid = !app.showGrid; setGrid3(app.showGrid); draw2D(); }

@@ -22,7 +22,7 @@ beforeEach(() => {
   // 100 px per metre: a mouse grabs at 8 cm and snaps at 10 cm (§16 т. 3)
   Object.assign(app, {
     S: room(), viewMode: 'elev', elev: { wallId: 'w1', side: 1, view: { s: 100, ox: 0, oy: 0 } },
-    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1', pointer: 'mouse',
+    tool: 'select', sel: null, draft: null, ortho: true, fixDevH: true, cableMode: 'wall', placeH: { panel: 1.5 }, frameTpl: 'switch1', showBack: true, pointer: 'mouse',
   });
 });
 
@@ -44,6 +44,13 @@ describe('Разгъвката като лист', () => {
     it('with „Избор“ selects the device under it, else the wall itself', () => {
       expect(elevSheet(face()).tap(at(1, 0.3))).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
       expect(elevSheet(face()).tap(at(3, 1.5))).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
+    });
+
+    it('with „Отзад“ off does not select what is on the other face, only the wall', () => {
+      const back = frameOf(app.S, 'w1', -1)!;
+      expect(elevSheet(back).tap(at(3, 0.3))).toEqual({ kind: 'select', sel: { kind: 'device', id: 'd1' } });
+      app.showBack = false;
+      expect(elevSheet(back).tap(at(3, 0.3))).toEqual({ kind: 'select', sel: { kind: 'wall', id: 'w1' } });
     });
 
     it('with „Стена“ says where walls are drawn', () => {
@@ -72,6 +79,16 @@ describe('Разгъвката като лист', () => {
       sh.drag(d, at(2, 1.1), at(1, 0.3));
       expect(app.S.devices[0]).toMatchObject({ wallId: 'w1', t: 0.5, z: 1.1, x: 2, y: 0 });
       expect(app.sel).toEqual({ kind: 'device', id: 'd1' });
+    });
+
+    it('takes the Кабели of a device along, or with `keep` only their point in it', () => {
+      const up = { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.3, side: 1 } as const;
+      app.S.cables = [{ id: 'c1', name: 'Каб1', kind: 'NYM', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { ...up }, { ...up, t: 0.9 }] } as Project['cables'][number]];
+      const sh = elevSheet(face()), d = sh.pickDrag(at(1, 0.3))!;
+      sh.drag(d, at(2, 0.3), at(1, 0.3));
+      expect(app.S.cables[0]!.points[1]).toMatchObject({ t: 0.5, z: 2.3 });
+      sh.drag(d, at(2, 0.3), at(1, 0.3), true);
+      expect(app.S.cables[0]!.points[1]).toEqual(up);
     });
 
     it('picks nothing on an empty spot: the press moves the view', () => {

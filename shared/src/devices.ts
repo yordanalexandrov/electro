@@ -178,7 +178,7 @@ export function setLampKind(P: Project, d: PointLamp, kind: PointLampKind): void
 
 /**
  * Moves a device to `to`; everything else of it stays, its IP too. A Кабел follows it only with the point that
- * is the device: the other points of the Трасе stay where they are. A ЛЕД лента moves as a whole, its захранен край to `to`;
+ * is the device: the other points of the Трасе stay where they are. In a drag by hand `followDevice` moves them too. A ЛЕД лента moves as a whole, its захранен край to `to`;
  * one in a Ниша stays, as its place is that of its таван.
  */
 export function moveDevice(P: Project, d: Device, to: Placement): void {

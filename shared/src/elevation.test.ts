@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type CablePoint, type Project } from './index.ts';
+import { emptyProject, type CablePoint, type Device, type Project } from './index.ts';
 import {
-  dragOnFace, faceCavities, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, type CableOpts, type ElevScene, type Frame,
+  dragOnFace, faceCavities, faceLabel, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, turnedView, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
 import { frameFromTemplate } from './frames.ts';
 
@@ -205,6 +205,68 @@ describe('другото лице на стената', () => {
     expect(tags(front, 'polyline').find((l) => l.stroke === '#cab')!['stroke-opacity']).toBeUndefined();
   });
 
+  it('on the screen shows what is on the other face fainter than on paper', () => {
+    const back = renderElevation(scene(cabled(), { side: -1, back: 'faint' }));
+    expect(tags(back, 'g').find((g) => g.opacity)).toMatchObject({ opacity: '0.25', 'stroke-dasharray': '2 2' });
+    expect(tags(back, 'polyline').find((l) => l.stroke === '#cab')!['stroke-opacity']).toBe('0.25');
+  });
+
+  it('draws nothing of the устройства and the Кабели on the other face when they are hidden, nor their marks', () => {
+    const hidden: Partial<ElevScene> = { back: 'hidden', marks: new Map([['d1', 'error'], ['c1', 'error']]), dots: new Set(['d1', 'c1']) };
+    const back = renderElevation(scene(cabled(), { side: -1, ...hidden }));
+    expect(texts(back)).not.toContain('К1');
+    expect(back).not.toContain('#cab');
+    expect(back).not.toContain('#bad');
+    const front = renderElevation(scene(cabled(), hidden));
+    expect(texts(front)).toContain('К1');
+    expect(front).toContain('#cab');
+  });
+
+  it('of a Cable on both faces draws only what is on this one when the other is hidden', () => {
+    const S = cabled();
+    S.cables[0]!.points.push({ kind: 'wall', wallId: 'w1', t: 0.75, z: 2, side: -1 }, { kind: 'wall', wallId: 'w1', t: 0.5, z: 2, side: -1 });
+    const runs = (back: 'faint' | 'hidden') => tags(renderElevation(scene(S, { back })), 'polyline').filter((l) => l.stroke === '#cab').length;
+    expect([runs('faint'), runs('hidden')]).toEqual([3, 2]);
+  });
+
+  it('hides the way of a Cable on the other face from the Отвор it went through', () => {
+    const S = cabled();
+    S.holes.push({ id: 'h1', name: 'О1', host: 'wall', hostId: 'w1', t: 0.5, z: 1, dia: 0.03, status: 'permitted' } as Project['holes'][number]);
+    S.cables[0]!.points = [{ kind: 'wall', wallId: 'w1', t: 0.25, z: 1, side: 1 }, { kind: 'hole', holeId: 'h1' }, { kind: 'wall', wallId: 'w1', t: 0.9, z: 1, side: -1 }];
+    const lines = (back: 'faint' | 'hidden') => tags(renderElevation(scene(S, { back })), 'polyline').filter((l) => l.stroke === '#cab').map((l) => l['stroke-opacity']);
+    expect([lines('faint'), lines('hidden')]).toEqual([['0.25', undefined], [undefined]]);
+    expect(hitFaceAll(S, face(S), 3, 1, 0.1, 'route', { hideBack: true })).toEqual([]);
+  });
+
+  it('keeps the selected object on the drawing, faint, when the other face is hidden', () => {
+    const back = renderElevation(scene(cabled(), { side: -1, back: 'hidden', sel: { kind: 'device', id: 'd1' } }));
+    expect(texts(back)).toContain('К1');
+    expect(tags(back, 'g').find((g) => g.opacity)!.opacity).toBe('0.25');
+    expect(back).not.toContain('#cab');
+  });
+
+  it('draws what is on this face over what is behind it, and a click takes it first', () => {
+    const S = room();
+    S.devices.push({ ...S.devices[0]!, id: 'd2', name: 'К2', side: -1 } as Device);
+    for (const [side, over, under] of [[1, 'К1', 'К2'], [-1, 'К2', 'К1']] as const) {
+      const names = texts(renderElevation(scene(S, { side })));
+      expect(names.indexOf(over)).toBeGreaterThan(names.indexOf(under));
+    }
+    expect(hitFaceAll(S, face(S), 1, 0.3, 0.1).map((x) => x.id)).toEqual(['d1', 'd2']);
+    expect(hitFaceAll(S, face(S, -1), 3, 0.3, 0.1).map((x) => x.id)).toEqual(['d2', 'd1']);
+  });
+
+  it('a click takes a Cable on this face before a device behind it', () => {
+    const S = cabled(); S.devices.push({ ...S.devices[0]!, id: 'd2', name: 'К2', side: -1, t: 0.5 } as Device);
+    expect(hitFace(S, face(S), 2, 0.3, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
+  });
+
+  it('does not select what is hidden on the other face, but for what is selected already', () => {
+    const S = cabled(), back = face(S, -1);
+    expect(hitFaceAll(S, back, 3, 0.3, 0.1, 'route', { hideBack: true })).toEqual([]);
+    expect(hitFaceAll(S, back, 3, 0.3, 0.1, 'route', { hideBack: true, sel: { kind: 'device', id: 'd1' } })).toEqual([{ kind: 'device', id: 'd1' }]);
+  });
+
   it('does not end a Cable on a device of the other face', () => {
     const S = cabled();
     expect(snapFaceCable(S, face(S, -1), 3, 0.35, opts())).toMatchObject({ kind: 'wall', side: -1 });
@@ -223,6 +285,42 @@ describe('другото лице на стената', () => {
     expect(S.devices[0]).toMatchObject({ t: 0.25, z: 0.3, side: 1 });
     dragOnFace(S, face(S), { kind: 'device', id: 'd1' }, 2, 1.1);
     expect(S.devices[0]).toMatchObject({ t: 0.5, z: 1.1, side: 1 });
+  });
+});
+
+describe('завъртане на стената', () => {
+  /** A Стая 4 × 3 m on one side of the wall: y from 0 up or down. */
+  const roomAt = (id: string, name: string, y: number) => ({ id, name, pts: [[0, 0], [4, 0], [4, y], [0, y]] as [number, number][] });
+  function rooms(...of: [string, number][]): Project {
+    const S = room(); S.layout.rooms = of.map(([name, y], i) => ({ ...S.layout.rooms[0], ...roomAt('r' + i, name, y) }) as Project['layout']['rooms'][number]); return S;
+  }
+
+  it('names a face by the Стая before it', () => {
+    const S = rooms(['Хол', 3], ['Спалня', -3]);
+    expect([faceLabel(S, face(S, 1)), faceLabel(S, face(S, -1))]).toEqual(['откъм Хол', 'откъм Спалня']);
+  });
+
+  it('numbers a face with no Стая before it', () => {
+    const S = rooms(['Хол', 3]);
+    expect([faceLabel(S, face(S, 1)), faceLabel(S, face(S, -1))]).toEqual(['откъм Хол', 'лице 2']);
+    const none = room();
+    expect([faceLabel(none, face(none, 1)), faceLabel(none, face(none, -1))]).toEqual(['лице 1', 'лице 2']);
+  });
+
+  it('numbers both faces when the names before them are the same', () => {
+    const S = rooms(['Хол', 3], ['Хол', -3]);
+    expect([faceLabel(S, face(S, 1)), faceLabel(S, face(S, -1))]).toEqual(['откъм Хол, лице 1', 'откъм Хол, лице 2']);
+  });
+
+  it('lists every Стая along the face', () => {
+    const S = room(); const r = (id: string, name: string, a: number, b: number) => ({ id, name, pts: [[a, 0], [b, 0], [b, 3], [a, 3]] });
+    S.layout.rooms = [r('r1', 'Хол', 0, 2), r('r2', 'Кухня', 2, 4)] as unknown as Project['layout']['rooms'];
+    expect(faceLabel(S, face(S, 1))).toBe('откъм Хол, Кухня');
+  });
+
+  it('keeps the zoom and the place in the middle of the view', () => {
+    // 1 m from the left edge is in the middle of 500 px; from the other face it is 3 m from the left edge
+    expect(turnedView({ s: 100, ox: 150, oy: 20 }, 4, 500)).toEqual({ s: 100, ox: -50, oy: 20 });
   });
 });
 
