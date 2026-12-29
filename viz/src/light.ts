@@ -29,15 +29,20 @@ export const LAMP = { color: '#ffe0bd', power: 0.75, reach: 14 };
  * behind it, over the board, it does not light: that is too near for the shadows. In „Рендер“ it is a point that moves along the line.
  */
 const CONE = { decay: -2, edge: 0.42, full: 0.87, power: 3 }, FLAT = { decay: -1, power: 2 }, WASH = { decay: -10, power: 1 };
+/** Whether a decay is of a ЛЕД лента in a Ниша, and whether of any that is not all round, in GLSL: between the numbers above, for rounding not to matter. */
+export const isWash = (decay: string): string => `( ${decay} < -9.0 )`;
+const isFlat = (decay: string): string => `( ${decay} < 0.0 && ${decay} > -1.5 )`, isCone = (decay: string): string => `( ${decay} <= -1.5 && ${decay} >= -9.0 )`;
 /** Between these sines of the angle from straight down to the wall its light goes out: a little of it comes past the edge of the board. */
 const EDGE = { from: '-0.25', to: '0.05' };
+/** The decay of one in a Ниша from half the length of its share, m, and the way to the wall; and the two back from it, in GLSL. */
 const washDecay = (half: number, { x, y }: { x: number; y: number }): number => WASH.decay * (1 + Math.round(half * 100)) - (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
+const washTurn = (decay: string): string => `mod( - ${decay}, 10.0 )`, washHalf = (decay: string): string => `max( ( floor( - ${decay} / 10.0 ) - 1.0 ) / 100.0, 0.01 )`;
 /** How much of the light of a лампа goes where the cosine of the angle to straight down is `cos`, in GLSL. */
-export const shapeOf = (decay: string, cos: string): string => `( ${decay} >= 0.0 || ${decay} < -9.0 ? 1.0 : ${decay} > -1.5 ? max( ${cos}, 0.0 ) : smoothstep( ${CONE.edge}, ${CONE.full}, ${cos} ) )`;
+export const shapeOf = (decay: string, cos: string): string => `( ${isFlat(decay)} ? max( ${cos}, 0.0 ) : ${isCone(decay)} ? smoothstep( ${CONE.edge}, ${CONE.full}, ${cos} ) : 1.0 )`;
 /** How much of the light of a лампа in a Ниша, by its decay, goes to a point it is in the direction `d` from, in „Рендер“; of any other лампа all of it. Without it many rays would look for it where the board stops it. */
 export const WASHED = `float washed( float decay, vec3 d ) {
-  if ( decay > -9.0 ) return 1.0;
-  float turn = mod( - decay, 10.0 ), to = dot( d.xz, vec2( cos( turn ), sin( turn ) ) );
+  if ( ! ${isWash('decay')} ) return 1.0;
+  float turn = ${washTurn('decay')}, to = dot( d.xz, vec2( cos( turn ), sin( turn ) ) );
   return smoothstep( ${EDGE.from}, ${EDGE.to}, - to / max( length( vec2( to, d.y ) ), 1e-4 ) );
 }`;
 /** By what power of the distance it gets weaker, in GLSL. */
@@ -56,7 +61,7 @@ export function lightShaped(): void {
   const up = 'dot( light.direction, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) )';
   // of a share of a line: what comes from all along it is added up, in closed form
   const wash = `
-    float code = -pointLight.decay, turn = mod( code, 10.0 ), halfLength = max( ( floor( code / 10.0 ) - 1.0 ) / 100.0, 0.01 );
+    float turn = ${washTurn('pointLight.decay')}, halfLength = ${washHalf('pointLight.decay')};
     vec3 toWall = ( viewMatrix * vec4( cos( turn ), 0.0, sin( turn ), 0.0 ) ).xyz, axis = ( viewMatrix * vec4( - sin( turn ), 0.0, cos( turn ), 0.0 ) ).xyz;
     float s = dot( lVector, axis ); vec3 across = lVector - axis * s; float far2 = max( dot( across, across ), 0.0025 );
     float s0 = s - halfLength, s1 = s + halfLength, r0 = sqrt( far2 + s0 * s0 ), r1 = sqrt( far2 + s1 * s1 );
@@ -64,7 +69,7 @@ export function lightShaped(): void {
     float all = length( sum );
     light.direction = sum / max( all, 1e-5 );
     light.color *= all / ( 2.0 * halfLength ) * smoothstep( ${EDGE.from}, ${EDGE.to}, dot( - across, toWall ) / sqrt( far2 ) ) * pow2( saturate( 1.0 - pow4( lightDistance / pointLight.distance ) ) );`;
-  ShaderChunk.lights_pars_begin = chunk.replace(was, `if ( pointLight.decay < -9.0 ) {${wash}
+  ShaderChunk.lights_pars_begin = chunk.replace(was, `if ${isWash('pointLight.decay')} {${wash}
   } else light.color *= getDistanceAttenuation( lightDistance, pointLight.distance, ${decayOf('pointLight.decay')} ) * ${shapeOf('pointLight.decay', up)};`);
 }
 /** The ground around the flat is this much under its floors, m, so that they do not flicker into each other. */

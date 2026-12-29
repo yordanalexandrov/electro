@@ -129,7 +129,10 @@ export const stripMiddle = (P: Project, s: Strip): XYZ => stripAt(P, s, 0.5);
 /** How a Профил is mounted: вграден in the gypsum board, when the whole of it is under an Окачен таван, else открит under the ceiling. */
 export const stripMount = (P: Project, s: ProfileStrip): 'recessed' | 'surface' =>
   stripParts(P, s).some((p) => p.ceilingId === null && partLen(p) > INSIDE) ? 'surface' : 'recessed';
-export const STRIP_MOUNTS: Record<ReturnType<typeof stripMount>, string> = { recessed: 'вграден в Окачения таван', surface: 'открит, под тавана' };
+/** The two in words: in a line of the сметка, and where only one Профил is spoken of. */
+export const STRIP_MOUNTS: Record<ReturnType<typeof stripMount>, { short: string; full: string }> = {
+  recessed: { short: 'вграден', full: 'вграден в Окачения таван' }, surface: { short: 'открит', full: 'открит, под тавана' },
+};
 
 /** Why a ЛЕД лента does not go by its ceiling (Л23), as the finding says it: what its Профил goes through, or what became of its Ниша; null when it does. */
 export const stripOff = (P: Project, s: Strip): string | null => (isNiche(s) ? nicheLost(P, s) : stripThrough(P, s));

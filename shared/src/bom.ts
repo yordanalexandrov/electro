@@ -12,7 +12,7 @@ import { deviceLabel, freeSlots } from './frames.ts';
 import { applianceEndpoint } from './appliances.ts';
 import type { Selection } from './validate.ts';
 import { groupKeys, groupMembers } from './lighting.ts';
-import { lampWatts, perMetre, stripDriver, stripLength, stripMount } from './strips.ts';
+import { lampWatts, perMetre, STRIP_MOUNTS, stripDriver, stripLength, stripMount } from './strips.ts';
 import { unresolvedWordsOf } from './unresolved.ts';
 
 /** The place in the Ръководство for the Количествена сметка. */
@@ -365,7 +365,6 @@ function frameItems(P: Project): BomItem[] {
 
 // ——— ЛЕД ленти (#192) ———
 
-const PROFILE_MOUNT: Record<ReturnType<typeof stripMount>, string> = { recessed: 'вграден', surface: 'открит' };
 
 /**
  * What a ЛЕД лента adds: its metres by W/m, those of its Профил by how it is mounted, and its Драйвер by size. The metres go up as
@@ -381,7 +380,7 @@ function stripItems(P: Project): BomItem[] {
       input: { name: d.name, value: metres(qty), source: { kind: 'calc', label: `L = ${metres(L)} по линията на лентата, без запас; нагоре до 0,1 м → ${metres(qty)}` } },
     });
     const out = [run('strip', `strip:24V:${d.wattsPerMetre}`, `ЛЕД лента 24 V, ${perMetre(d.wattsPerMetre)}`)];
-    if (d.kind === 'profile') { const mount = stripMount(P, d); out.push(run('profile', `profile:${mount}`, `Профил за ЛЕД лента, ${PROFILE_MOUNT[mount]}`)); }
+    if (d.kind === 'profile') { const mount = stripMount(P, d); out.push(run('profile', `profile:${mount}`, `Профил за ЛЕД лента, ${STRIP_MOUNTS[mount].short}`)); }
     const { count, watts } = driver.value;
     out.push({
       ...common, kind: 'driver', key: `driver:24V:${watts}`, name: `Драйвер 24 V, ${watts} W`, unit: 'бр.', qty: count,

@@ -160,6 +160,18 @@ const PlacedSchema = z.object({
   /** null means on the ceiling; else the height of the centre from the finished floor */
   z: z.number().nullable(),
 });
+/** What a ЛЕД лента in a Профил and one in a Ниша have alike: no place of a point, and the мощност by the metre. */
+const StripBase = PlacedSchema.extend({
+  type: z.literal('light'), wallId: z.null(), z: z.null(),
+  t: z.undefined().optional(), side: z.undefined().optional(), x: z.undefined().optional(), y: z.undefined().optional(),
+  /** мощност на метър, W/m */
+  wattsPerMetre: z.number().nonnegative(),
+  /** захраненият край: the start of its line, or the end */
+  fed: z.enum(['start', 'end']).default('start'),
+  ip: z.string().default('IP20'), group: z.string().nullable().default(null),
+});
+/** The процеп of a new Ниша, m, and „Място на драйвера“ of a new лента in it. */
+export const NICHE_GAP = 0.1, NICHE_DRIVER = 'в нишата, до захранения край';
 
 /**
  * Корпус на Табло (spec #27, §5, §6 т. 7): `count` Корпуси side by side, each with `rows` DIN редове of
@@ -217,26 +229,19 @@ export const DeviceSchema = z.discriminatedUnion('type', [
    * ЛЕД лента в Профил (#191, ADR 0006): a Лампа that is a line on the ceiling. Its length and its power are never kept:
    * they come from `line` and `wattsPerMetre` (shared/src/strips.ts), and its place is its захранен край. Read its line with `stripLine`.
    */
-  PlacedSchema.extend({
-    type: z.literal('light'), kind: z.literal('profile'), wallId: z.null(), z: z.null(),
-    t: z.undefined().optional(), side: z.undefined().optional(), x: z.undefined().optional(), y: z.undefined().optional(),
+  StripBase.extend({
+    kind: z.literal('profile'),
     /** the points, from the first drawn to the last, m */
     line: z.array(z.tuple([z.number(), z.number()])).min(2, { message: 'Лентата трябва да има поне 2 точки.' }),
-    /** мощност на метър, W/m */
-    wattsPerMetre: z.number().nonnegative(),
-    /** захраненият край: the first point of the line, or the last */
-    fed: z.enum(['start', 'end']).default('start'),
     /** „Място на драйвера“ in words, as the Драйвер has no place on the drawing (ADR 0006); '' while nobody has said it */
     driverPlace: z.string().default(''),
-    ip: z.string().default('IP20'), group: z.string().nullable().default(null),
   }),
   /**
    * ЛЕД лента в Ниша (#194, ADR 0006): a Лампа that is a line along a край of an Окачен таван by a wall, hidden in the процеп between
    * them. Its place is never kept: it comes from the таван (shared/src/niche.ts). Read its line with `stripLine`.
    */
-  PlacedSchema.extend({
-    type: z.literal('light'), kind: z.literal('niche'), wallId: z.null(), z: z.null(),
-    t: z.undefined().optional(), side: z.undefined().optional(), x: z.undefined().optional(), y: z.undefined().optional(),
+  StripBase.extend({
+    kind: z.literal('niche'),
     ceilingId: z.string(),
     /** the край: from corner `edge` of the таван to the next one */
     edge: z.int().nonnegative(),
@@ -245,14 +250,9 @@ export const DeviceSchema = z.discriminatedUnion('type', [
     /** where along the край the лента begins and ends, as a share of it */
     from: z.number().min(0).max(1), to: z.number().min(0).max(1),
     /** the процеп between the wall and the board, m */
-    gap: z.number().positive().default(0.1),
-    /** мощност на метър, W/m */
-    wattsPerMetre: z.number().nonnegative(),
-    /** захраненият край на лентата: at `from`, or at `to` */
-    fed: z.enum(['start', 'end']).default('start'),
+    gap: z.number().positive().default(NICHE_GAP),
     /** „Място на драйвера“ in words */
-    driverPlace: z.string().default('в нишата, до захранения край'),
-    ip: z.string().default('IP20'), group: z.string().nullable().default(null),
+    driverPlace: z.string().default(NICHE_DRIVER),
   }),
   ]),
   /**

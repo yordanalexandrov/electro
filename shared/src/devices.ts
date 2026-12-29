@@ -1,6 +1,6 @@
 // Placing, changing, moving and deleting devices (spec #27, §7), and a new Уред on a Крайна точка and its values: one set of rules for what
 // is done by hand and what Claude does (spec #140). They change the Project they are given.
-import type { Appliance, ApplianceTemplate, Ceiling, Device, DeviceType, Frame, LampKind, NicheStrip, PointLamp, PointLampKind, ProfileStrip, Project, Strip, Unresolved } from './index.ts';
+import { NICHE_DRIVER, NICHE_GAP, type Appliance, type ApplianceTemplate, type Ceiling, type Device, type DeviceType, type Frame, type LampKind, type NicheStrip, type PointLamp, type PointLampKind, type ProfileStrip, type Project, type Strip, type Unresolved } from './index.ts';
 import { applianceTemplate, connectAppliance, makeAppliance, outletDefaults, type Endpoint } from './appliances.ts';
 import { lampIp } from './bathZones.ts';
 import { removePanel } from './boards.ts';
@@ -8,10 +8,10 @@ import { removeCable } from './cables.ts';
 import { LAMP_KINDS, TOP_BAND, TYPES } from './constants.ts';
 import type { Placement } from './drawing.ts';
 import { frameFromTemplate, frameTemplate, type FrameTemplateId } from './frames.ts';
-import { ceilH, deviceRoom, isNiche, isStrip, lineRooms, stripLine } from './geometry.ts';
+import { ceilH, deviceRoom, isNiche, isStrip, lineRooms } from './geometry.ts';
 import { freshId, nextName, retireId } from './ids.ts';
 import { pruneGroups } from './lighting.ts';
-import { clampGap, NICHE_DRIVER, NICHE_GAP, nicheOn } from './niche.ts';
+import { clampGap, nicheLine, nicheOn } from './niche.ts';
 import { dropPoints } from './segments.ts';
 import { moveStripTo, tidyLine } from './strips.ts';
 import { dropHoles } from './structure.ts';
@@ -65,24 +65,27 @@ export function placeDevice(P: Project, what: NewDevice, at: Placement): Device 
     else if (what.type === 'outlet') {
       const { ip } = outletDefaults(P, at, what.template);
       d = { ...placed, type: 'outlet', name, ip, ...(what.template ? { appliance: newAppliance(P, what.template).id } : {}), group: null };
-    } else d = { ...placed, type: what.type, name } as Device;
+    } else d = what.type === 'panel' ? { ...placed, type: 'panel', name } : { ...placed, type: 'box', name };
   }
   P.devices.push(d);
   return d;
 }
 
+/** What a new ЛЕД лента along `line` has, whatever hides it: the W/m of the Project (`lampPower`), and IP44 when any part of it is in a баня. */
+function newStrip(P: Project, kind: Strip['kind'], line: readonly (readonly [number, number])[]) {
+  const bath = lineRooms(P, line).some((r) => r.kind === 'bathroom');
+  return {
+    id: freshId(P, 'deviceId', 'd'), type: 'light', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
+    wattsPerMetre: lampPower(P, kind), ip: lampIp(bath ? 'bathroom' : null), group: null,
+  } as const;
+}
 /**
- * Adds a ЛЕД лента along `line`, захранена from its first point, with the W/m of the Project (`lampPower`), IP44 when any part of it
- * is in a баня. Null when no line is left of its points.
+ * Adds a ЛЕД лента along `line`, захранена from its first point. Null when no line is left of its points.
  */
 export function placeStrip(P: Project, line: readonly (readonly [number, number])[]): ProfileStrip | null {
   const pts = tidyLine(line);
   if (pts.length < 2) return null;
-  const bath = lineRooms(P, pts).some((r) => r.kind === 'bathroom');
-  const s: ProfileStrip = {
-    id: freshId(P, 'deviceId', 'd'), type: 'light', kind: 'profile', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
-    line: pts, wattsPerMetre: lampPower(P, 'profile'), fed: 'start', driverPlace: '', ip: lampIp(bath ? 'bathroom' : null), group: null,
-  };
+  const s: ProfileStrip = { ...newStrip(P, 'profile', pts), kind: 'profile', line: pts, fed: 'start', driverPlace: '' };
   P.devices.push(s);
   return s;
 }
@@ -92,12 +95,8 @@ export function placeStrip(P: Project, line: readonly (readonly [number, number]
  * the farther end; W/m and IP as in a Профил. Ask `nicheProblem` first.
  */
 export function placeNiche(P: Project, c: Ceiling, edge: number, from: number, to: number): NicheStrip {
-  const s: NicheStrip = {
-    id: freshId(P, 'deviceId', 'd'), type: 'light', kind: 'niche', name: nextName(P, 'strip', 'ЛЕД'), wallId: null, z: null,
-    ...nicheOn(c, edge, Math.min(from, to), Math.max(from, to)), gap: NICHE_GAP,
-    wattsPerMetre: lampPower(P, 'niche'), fed: from <= to ? 'start' : 'end', driverPlace: NICHE_DRIVER, ip: lampIp(null), group: null,
-  };
-  if (lineRooms(P, stripLine(P, s)).some((r) => r.kind === 'bathroom')) s.ip = lampIp('bathroom');
+  const spot = { ...nicheOn(c, edge, Math.min(from, to), Math.max(from, to)), gap: NICHE_GAP };
+  const s: NicheStrip = { ...newStrip(P, 'niche', nicheLine(P, spot)), kind: 'niche', ...spot, fed: from <= to ? 'start' : 'end', driverPlace: NICHE_DRIVER };
   P.devices.push(s);
   return s;
 }

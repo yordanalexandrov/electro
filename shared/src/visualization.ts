@@ -233,15 +233,22 @@ function standingAt(p: XY, blocks: Block[], floors: Floor[]): XY {
   }
   return p;
 }
+/** Where a лампа is and what of it shines, by its вид. */
+function lampShape(P: Project, d: Extract<Device, { type: 'light' }>, scheme: boolean): Omit<Lamp, 'id' | 'kind' | 'lit' | 'lights' | 'watts' | 'colour'> {
+  const { x, y, z } = isStrip(d) ? stripMiddle(P, d) : devPos(P, d), strip = { x, y, z, r: PROFILE.light / 2, h: PROFILE.out };
+  switch (d.kind) {
+    case 'pendant': return { x, y, z: z - LAMP_DROP, r: BULB, h: 2 * BULB, points: [{ x, y, z: z - LAMP_DROP }] };
+    case 'downlight': return { x, y, z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out, points: [{ x, y, z: z - DOWNLIGHT.out - UNDER_LIGHT }] };
+    case 'profile': return { ...strip, glow: stripGlow(P, d), ...lightAlong(stripParts(P, d), profileOut(P, d) + PROFILE.out - PROFILE.trim + UNDER_LIGHT) };
+    case 'niche': return { ...strip, ...nicheShape(P, d, scheme) };
+  }
+}
 /** The light of the scene on its own, for when only the state changed. */
 export function describeLight(P: Project, state: VizState): VizLight {
   const scheme = state.look === 'scheme', on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
   const lamps = P.devices.filter((d) => d.type === 'light').map((d): Lamp => {
-    const { x, y, z } = isStrip(d) ? stripMiddle(P, d) : devPos(P, d), g = groupById(P, d.group);
-    const shape = isStrip(d) ? { z, r: PROFILE.light / 2, h: PROFILE.out, ...(isNiche(d) ? nicheShape(P, d, scheme) : { glow: stripGlow(P, d), ...lightAlong(stripParts(P, d), profileOut(P, d) + PROFILE.out - PROFILE.trim + UNDER_LIGHT) }) }
-      : d.kind === 'downlight' ? { z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out, points: [{ x, y, z: z - DOWNLIGHT.out - UNDER_LIGHT }] }
-      : { z: z - LAMP_DROP, r: BULB, h: 2 * BULB, points: [{ x, y, z: z - LAMP_DROP }] };
-    return { id: d.id, kind: d.kind, x, y, ...shape, lit: d.group !== null && on.has(d.group), lights: false, watts: lampWatts(P, d) || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
+    const g = groupById(P, d.group);
+    return { id: d.id, kind: d.kind, ...lampShape(P, d, scheme), lit: d.group !== null && on.has(d.group), lights: false, watts: lampWatts(P, d) || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
   });
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.min(...l.points.map((p) => Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z)));

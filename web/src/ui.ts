@@ -12,7 +12,7 @@ import { FRAME_TEMPLATES, type FrameTemplateId } from '@electro/shared/frames.ts
 import { cableById, ceilH, ceilingHeightAt, devById, devPos, isEmptyProject, isStrip, polyCentroid, ptPos, roomById, wallById } from '@electro/shared/geometry.ts';
 import { commit, editable, geometryEditable, pushHistory, redo, redoStack, savePref, undo, undoStack, deleteSelected } from './model.ts';
 import { renderSide } from './panel.ts';
-import { drawsStrip, lastDraftPt, placeZ, STRIP_IN_PLAN } from './snap.ts';
+import { stripKind, lastDraftPt, placeZ, STRIP_IN_PLAN } from './snap.ts';
 import { stripMiddle } from '@electro/shared/strips.ts';
 import { app, geometryOff, penMode, putView, sheetMode, showNow, shows3, showsSheet, showsViz, snapOn, splitOn, resetViz, type ViewMode } from './state.ts';
 import { cancelDraft, finishDraft, undoPoint } from './tools.ts';
@@ -149,7 +149,7 @@ function renderCommands(shown: boolean): void {
     bar.innerHTML = (Object.keys(COMMANDS) as Command[]).map((c) => `<button data-cmd="${c}" title="${esc(COMMANDS[c].title)}" aria-label="${esc(COMMANDS[c].title)}">${esc(COMMANDS[c].label)}</button>`).join('');
     bar.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((b) => b.onclick = () => runCommand(b.dataset.cmd as Command));
   }
-  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode, !drawsStrip() ? null : app.lampKind === 'niche' ? 'niche' : 'profile');
+  const draft = !!app.draft, level = LEVELS.find((l) => l.id === app.cableLevel)!, these = commandsFor(app.tool, app.viewMode, stripKind());
   const state: Partial<Record<Command, { on?: boolean; off?: boolean; label?: string }>> = {
     snap: { on: snapOn() }, level: { label: app.tool === 'zone' ? (app.zoneOn === 'ceiling' ? 'На тавана' : 'На пода') : 'Ниво: ' + level.label.toLowerCase() },
     undoPt: { off: !draft }, cancel: { off: !draft }, finish: { off: !draft, on: draft },

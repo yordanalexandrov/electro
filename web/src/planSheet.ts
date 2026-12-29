@@ -6,7 +6,7 @@ import { hitCavityAll, type LiningAt, type ZoneAt } from '@electro/shared/cavity
 import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan } from '@electro/shared/planSvg.ts';
 import type { Sheet } from './sheet.ts';
-import { applyDrag2, drawsNiche, nichePoint, snapCable, drawsStrip, snapDevicePlace, snapThr, snapWallPoint, stripDrag, stripPoint, thr, type Drag } from './snap.ts';
+import { applyDrag2, nichePoint, snapCable, stripKind, snapDevicePlace, snapThr, snapWallPoint, stripDrag, stripPoint, thr, type Drag } from './snap.ts';
 import { app, snapOn, type Selection, type Snap, focusScene, onStage } from './state.ts';
 import { beamEnd, columnCorners, columnPlace, hitStructure, hitStructureAll, isStructureKind, selectableIn, structureEditableIn, type HoleAt } from '@electro/shared/structure.ts';
 import { clamp, fmt } from '@electro/shared/util.ts';
@@ -56,8 +56,8 @@ export const planSheet: Sheet<Drag> = {
     if (isStructureTool(tool)) return structureSnap(tool, x, y);
     if (tool === 'wall') return snapWallPoint(x, y);
     if (tool === 'cable') return snapCable(x, y);
-    if (drawsNiche()) { const p = nichePoint(x, y); return 'why' in p ? { x, y, label: p.why } : { x: p.x, y: p.y, label: p.label }; }
-    if (drawsStrip()) return { ...stripPoint(x, y), label: app.draft ? '' : 'начало на ЛЕД лента' };
+    if (stripKind() === 'niche') { const p = nichePoint(x, y); return 'why' in p ? { x, y, label: p.why } : { x: p.x, y: p.y, label: p.label }; }
+    if (stripKind()) return { ...stripPoint(x, y), label: app.draft ? '' : 'начало на ЛЕД лента' };
     if (isDeviceTool(tool)) { const s = snapDevicePlace(tool, x, y); return { x: s.ok ? s.x : x, y: s.ok ? s.y : y, label: s.label }; }
     return null;
   },
@@ -79,8 +79,8 @@ export const planSheet: Sheet<Drag> = {
     if (tool === 'lining') { const at = liningAt(x, y); return at ? { kind: 'liningPt', at } : { kind: 'say', text: 'Кликнете върху стена' }; }
     if (tool === 'zone') return { kind: 'zonePt', at: zoneAt(x, y) };
     if (tool === 'wall') return { kind: 'wallPt', at: snapWallPoint(x, y) };
-    if (drawsNiche()) { const p = nichePoint(x, y); return 'why' in p ? { kind: 'say', text: p.why } : { kind: 'nichePt', at: p.at }; }
-    if (drawsStrip()) return { kind: 'stripPt', at: stripPoint(x, y) };
+    if (stripKind() === 'niche') { const p = nichePoint(x, y); return 'why' in p ? { kind: 'say', text: p.why } : { kind: 'nichePt', at: p.at }; }
+    if (stripKind()) return { kind: 'stripPt', at: stripPoint(x, y) };
     if (isDeviceTool(tool)) { const s = snapDevicePlace(tool, x, y); return s.ok ? { kind: 'place', tool, at: s } : { kind: 'say', text: s.label }; }
     if (tool === 'cable') return { kind: 'cablePt', at: snapCable(x, y) };
     return null;

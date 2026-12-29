@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DenoiseMaterial, GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { inPoly } from '@electro/shared/util.ts';
 import { CUT, type Lamp, type VizLight, type VizScene } from '@electro/shared/visualization.ts';
-import { decayOf, GROUND, LAMP, OWN, shapeOf, shineAs, SUN, SUN_COLOUR, TIMES, WASHED } from './light.ts';
+import { decayOf, GROUND, isWash, LAMP, OWN, shapeOf, shineAs, SUN, SUN_COLOUR, TIMES, WASHED } from './light.ts';
 
 /** What is rendered: the scene as it is drawn live, without its lights and what is not seen. */
 export interface Subject {
@@ -95,7 +95,7 @@ const CHANGES: [string, string][] = [
     for ( uint i = 0u; i < lightCount; i ++ ) { l = i; there = lightThere( readLightInfo( lights, i ), rayOrigin, all.x ); sum += there; if ( ruv.x * all.y < sum ) break; }`],
   ['randomAreaLightSample( light, rayOrigin, ruv.yz );\n\n\t\t}\n', 'randomAreaLightSample( light, rayOrigin, ruv.yz );\n\n\t\t}\n\t\tresult.pdf *= there * float( lightCount ) / all.y;\n'],
   // the wall is centimetres from a лампа in a Ниша: the few rays that find it there would leave bright grains all over the Стая
-  ['lightDist, light.decay ), 0.01 )', `lightDist, light.decay ), light.decay < -9.0 ? 0.0225 : 0.01 )`],
+  ['lightDist, light.decay ), 0.01 )', `lightDist, light.decay ), ${isWash('light.decay')} ? 0.0225 : 0.01 )`],
   ['pow( lightDist, light.decay )', `pow( lightDist, ${decayOf('light.decay')} )`],
   ['light.color * light.intensity * distanceFalloff;', `light.color * light.intensity * distanceFalloff * ${shapeOf('light.decay', 'rec.direction.y')} * washed( light.decay, rec.direction );`],
   // the same choice for a прозорец that is met by chance
