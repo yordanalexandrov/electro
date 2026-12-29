@@ -82,7 +82,7 @@ export function stripDriver(P: Project, s: Strip): Derived<Driver> {
       calc: `P × ${num(1 + DRIVER_RESERVE, 1)} = ${watts(p.value)} × ${num(1 + DRIVER_RESERVE, 1)} = ${watts(need)}${count > 1 ? ` > ${DRIVER_MAX} W → ${count} × ${watts(share)}` : ''} → ${driverText(value)}`,
       inputs: [
         { name: 'P', value: watts(p.value), source: { kind: 'calc', label: p.derivation.what } },
-        { name: 'Запас', value: `${num(DRIVER_RESERVE * 100, 0)} %`, source: { kind: 'standard', label: 'Правило на приложението: Драйверът да не работи на предела си' } },
+        { name: 'Запас', value: `${num(DRIVER_RESERVE * 100, 0)} %`, source: { kind: 'rule', label: 'Драйверът да не работи на предела си' } },
         { name: 'Размери', value: sizes, source: { kind: 'standard', label: 'Обичайни размери на Драйвер 24 V в каталозите' } },
       ],
       guide: 'osvetlenie#драйвер',
@@ -129,7 +129,10 @@ export const stripMiddle = (P: Project, s: Strip): XYZ => stripAt(P, s, 0.5);
 /** How a Профил is mounted: вграден in the gypsum board, when the whole of it is under an Окачен таван, else открит under the ceiling. */
 export const stripMount = (P: Project, s: ProfileStrip): 'recessed' | 'surface' =>
   stripParts(P, s).some((p) => p.ceilingId === null && partLen(p) > INSIDE) ? 'surface' : 'recessed';
-export const STRIP_MOUNTS: Record<ReturnType<typeof stripMount>, string> = { recessed: 'вграден в Окачения таван', surface: 'открит, под тавана' };
+/** The two in words: in a line of the сметка, and where only one Профил is spoken of. */
+export const STRIP_MOUNTS: Record<ReturnType<typeof stripMount>, { short: string; full: string }> = {
+  recessed: { short: 'вграден', full: 'вграден в Окачения таван' }, surface: { short: 'открит', full: 'открит, под тавана' },
+};
 
 /** Why a ЛЕД лента does not go by its ceiling (Л23), as the finding says it: what its Профил goes through, or what became of its Ниша; null when it does. */
 export const stripOff = (P: Project, s: Strip): string | null => (isNiche(s) ? nicheLost(P, s) : stripThrough(P, s));

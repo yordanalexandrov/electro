@@ -544,6 +544,7 @@ describe('ЛЕД лента в Профил', () => {
       const object = await seen('Лента');
       expect(object.Драйвер).toBe(size);
       expect(JSON.stringify(object)).toContain(calc);
+      expect(JSON.stringify(object)).toContain('правило на приложението: Драйверът да не работи на предела си');
     });
 
     it('leaves the мощност of the лента, not that of the Драйвер, in the товар of the Верига', async () => {
@@ -679,6 +680,29 @@ describe('ЛЕД лента в Ниша', () => {
     expect(await place({ to: 4 })).toMatchObject({ Ниша: { край: 1, 'от, m': 1, 'до, m': 4, 'процеп, m': 0.1 }, 'дължина, m': 3 });
     expect(await place({ gap: 0.2 })).toMatchObject({ Ниша: { 'от, m': 1, 'до, m': 4, 'процеп, m': 0.2 }, линия: [[1.06, 0.26], [4.06, 0.26]] });
     expect(await place({ edge: 2 })).toMatchObject({ Ниша: { край: 2, 'от, m': 0, 'до, m': 3.08, 'процеп, m': 0.2 }, линия: [[4.24, 0.06], [4.24, 3.14]] });
+  });
+
+  /** a таван with 45° between its край 1, 3,08 m along С1, and its край 3 */
+  const ACUTE = [[0.06, 0.06], [3.14, 0.06], [3.14, 3.14]];
+  it('ends at the other край where they meet at an acute ъгъл: its length, its мощност and its Драйвер are of what is left', async () => {
+    await inApp((P) => { P.ceilings[0].pts = ACUTE; });
+    const [whole] = (await done({ add: [{ ...niche, watts_per_metre: 17 }] }))['добавени устройства'];
+    // 3,08 m by 17 W/m and 20 % more would be over 60 W
+    expect(whole).toMatchObject({ линия: [[0.16, 0.16], [3.14, 0.16]], 'захранен край': [0.16, 0.16], 'дължина, m': 2.98, Драйвер: '100 W', Стая: 'Дневна', Ниша: { 'от, m': 0, 'до, m': 3.08 } });
+    const [wide] = (await done({ change: [{ device: 'ЛЕД1', niche: { gap: 0.5 }, watts_per_metre: 19 }] }))['променени устройства'];
+    expect(wide).toMatchObject({ линия: [[0.56, 0.56], [3.14, 0.56]], 'дължина, m': 2.58, 'мощност, W': 49, Драйвер: '60 W' });
+    // a part of the край away from the ъгъл is as long as it is told to be
+    expect((await done({ change: [{ device: 'ЛЕД1', niche: { from: 1, to: 2 } }] }))['променени устройства'][0].линия).toEqual([[1.06, 0.56], [2.06, 0.56]]);
+    expect(await failing('Л23')).toEqual([]);
+  });
+
+  it('is refused where its процеп leaves no 10 cm for it, and gives Л23 when that comes later', async () => {
+    await inApp((P) => { P.ceilings[0].pts = ACUTE; });
+    expect((await run({ add: [{ ...niche, to: 0.15 }] })).text).toMatch(/при процеп 10 см .*остават под 10 см за лентата/);
+    await done({ add: [{ ...niche, to: 0.45 }] });
+    expect(await failing('Л23')).toEqual([]);
+    await done({ change: [{ device: 'ЛЕД1', niche: { gap: 0.5 } }] });
+    expect(await failing('Л23')).toEqual([byName(await doc(), 'ЛЕД1').id]);
   });
 
   it('follows its таван when a ъгъл moves and when the height changes, and its Кабел follows the захранен край', async () => {

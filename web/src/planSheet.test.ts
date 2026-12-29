@@ -354,6 +354,12 @@ describe('Планът като лист', () => {
       expect(planSheet.tap({ x: 2, y: 0.28 })).toEqual({ kind: 'select', sel: { kind: 'device', id: strip().id } });
     });
 
+    it('does not cover the devices on its wall: they are drawn over its процеп', () => {
+      draw(); click([0, 0.06], [4, 0.06]);
+      const svg = planSheet.render(sc);
+      expect(svg.indexOf('>К1<')).toBeGreaterThan(svg.indexOf('data-strip="niche"'));
+    });
+
     it('has a handle at each край, which goes along the край of the таван and not past its end, nor past the other handle', () => {
       draw(); click([1, 0.06], [3, 0.06]); app.tool = 'select';
       expect(planSheet.render({ ...sc, sel: app.sel }).match(/class="handle"/g)).toHaveLength(2);
@@ -369,6 +375,20 @@ describe('Планът като лист', () => {
       expect([by(0.72), by(-5), by(9)]).toEqual([[1.7, 2.7], [0, 1], [3, 4]]);
       app.S.layout.walls[0]!.x2 = 2.5; by(0);
       expect(by(2)).toEqual([1, 2]);
+    });
+
+    it('ends inside the таван at an acute ъгъл: the length while it is drawn, the процеп and the handle', () => {
+      app.S.ceilings[0]!.pts = [[0, 0.06], [4, 0.06], [4, 4.06]];
+      draw(); click([3.98, 0.06]);
+      expect(planSheet.render({ ...sc, draft: app.draft, snap: planSheet.snap({ x: 0.02, y: 0.06 }) })).toContain('3,90 м · 39 W');
+      expect(click([0.02, 0.06])).toBeNull();
+      expect(line()).toBe('0,6 400,6 400,16 10,16');
+      app.tool = 'select';
+      // the handle is where the лента ends, and goes back to the whole край by the ъгъл
+      const end = planSheet.pickDrag({ x: 0.1, y: 0.16 })!, to = (x: number) => { planSheet.drag(end, { x, y: 0.16 }, { x: 0.1, y: 0.16 }); return span(); };
+      expect(end).toEqual<Drag>({ kind: 'stripPt', id: strip().id, i: 0 });
+      expect([to(1), to(0.1)]).toEqual([[1, 4], [0, 4]]);
+      expect(line()).toBe('0,6 400,6 400,16 10,16');
     });
 
     it('follows a dragged ъгъл of its таван, with its Кабел', () => {

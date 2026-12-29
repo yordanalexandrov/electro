@@ -2,7 +2,7 @@
 // the board. It is kept only in its лента: the таван, which край of it, from where to where along it and how wide. Its place comes from
 // the таван every time, so it follows a moved ъгъл and another height, and the outline of the таван never changes. Pure functions of the
 // Project, but for the ones that place or drag a лента.
-import { num, type Ceiling, type NicheStrip, type Project, type Wall } from './index.ts';
+import { NICHE_GAP, num, type Ceiling, type NicheStrip, type Project, type Wall } from './index.ts';
 import { inPoly, isNiche, wallLen, type XY } from './geometry.ts';
 import { clamp, cm } from './util.ts';
 
@@ -11,12 +11,10 @@ type Poly = readonly (readonly [number, number])[];
 
 /** How far from the face of a wall a край may be for a Ниша, m. */
 export const NICHE_NEAR = 0.05;
-/** The процеп of a new Ниша, and the least and the most it may be, m. */
-export const NICHE_GAP = 0.1, NICHE_GAP_MIN = 0.02, NICHE_GAP_MAX = 0.5;
+/** The least and the most a процеп may be, m. */
+export const NICHE_GAP_MIN = 0.02, NICHE_GAP_MAX = 0.5;
 /** The shortest лента in a Ниша, m. */
 export const NICHE_MIN = 0.1;
-/** „Място на драйвера“ of a new лента in a Ниша. */
-export const NICHE_DRIVER = 'в нишата, до захранения край';
 /** The sine of the angle up to which a край is along a wall: the ъгли are dragged to the centimetre, which turns a short край a little. */
 const ALONG = Math.sin(2 * Math.PI / 180);
 /** A part of a край with no wall by it shorter than this is only where two walls meet, m. */
@@ -71,6 +69,8 @@ export function edgeWalls(P: Project, c: Ceiling, edge: number): { wall: Wall; f
   const e = edgeOf(c, edge);
   return e ? parallel(P, e).filter(near).map(({ wall, from, to }) => ({ wall, from, to })) : [];
 }
+/** Whether a wall a Ниша may be along is by the край `at` m along it, or no farther than the corner of two walls. */
+export const wallAlong = (P: Project, c: Ceiling, edge: number, at: number): boolean => edgeWalls(P, c, edge).some((w) => at >= w.from - HOLE && at <= w.to + HOLE);
 
 /** How a край is called: by its number from 1, the one from the first corner to the second being 1. */
 export const edgeName = (c: Ceiling, edge: number): string => `край ${edge + 1} на ${c.name || 'Окачения таван'}`;
@@ -86,46 +86,113 @@ function apart(P: Project, c: Ceiling, edge: number, from: number, to: number): 
   for (const b of [...beside, { from: to, to }]) { if (b.from - at > HOLE) return `от ${num(at)} до ${num(b.from)} м по него няма стена`; at = Math.max(at, b.to); }
   return null;
 }
-/** Why no Ниша can be along the край, from `from` to `to` m of it, as the user and Claude are told; null when it can. */
-export function nicheProblem(P: Project, c: Ceiling, edge: number, from = 0, to = edgeLength(c, edge)): string | null {
-  const why = apart(P, c, edge, from, to), name = edgeName(c, edge);
-  if (why) return `${name[0]!.toUpperCase()}${name.slice(1)} не става за Ниша: ${why}. ${RULE}`;
-  return to - from < NICHE_MIN - EPS ? `ЛЕД лентата в Ниша е поне ${cm(NICHE_MIN)} см дълга.` : null;
-}
 
-/** The таван of a Ниша. */
-export const nicheCeiling = (P: Project, s: NicheStrip): Ceiling | undefined => P.ceilings.find((c) => c.id === s.ceilingId);
-/** Whether the таван still has the ъгли it had: with one more or one fewer its край may be another. */
-const sameEdges = (c: Ceiling, s: NicheStrip): boolean => c.pts.length === s.corners;
-/** Why a лента is no longer in its Ниша (Л23); null when it is. */
-export function nicheLost(P: Project, s: NicheStrip): string | null {
-  const c = nicheCeiling(P, s); if (!c) return 'няма го Окачения ѝ таван';
-  if (!sameEdges(c, s)) return `ъглите на ${c.name} са станали ${c.pts.length}, а бяха ${s.corners}: не е ясно кой е нейният край`;
-  const L = edgeLength(c, s.edge), why = apart(P, c, s.edge, s.from * L, s.to * L);
-  return why && `${edgeName(c, s.edge)}: ${why}`;
-}
-
-/** A Ниша where it is now: its край, the part of it the лента is along, m, and how far in from the край the face of the wall and the edge of the board are. */
-function placeOfNiche(P: Project, s: NicheStrip): { e: Edge; from: number; to: number; wall: number; board: number } | null {
-  const c = nicheCeiling(P, s), e = c && edgeOf(c, s.edge % c.pts.length); if (!e) return null;
-  const from = s.from * e.L, to = s.to * e.L;
+/** A Ниша on its край: the part of it the лента is along, m, and how far in from the край the face of the wall and the edge of the board are.
+ * The процеп is as long as `slot` by the wall: it goes on into an acute ъгъл, where the лента does not. `fits` is false when it leaves no place for the лента. */
+interface Place { e: Edge; from: number; to: number; slot: [number, number]; wall: number; board: number; fits: boolean }
+/**
+ * Where a Ниша with a процеп of `gap` m along a край from `from` to `to` m of it is. It is all inside the outline of the таван: where
+ * another край comes into the процеп, as at an acute ъгъл, the лента ends before it.
+ */
+function placeOn(P: Project, c: Ceiling, edge: number, from: number, to: number, gap: number): Place | null {
+  const e = edgeOf(c, edge); if (!e) return null;
   // the wall most of it is along; with none left it is measured from the край
   let wall = 0, most = 0;
   for (const b of parallel(P, e).filter(near)) {
     const p = Math.max(from, b.from), q = Math.min(to, b.to); if (q - p <= most) continue;
     most = q - p; wall = b.face0 + (b.face1 - b.face0) * ((p + q) / 2 - b.from) / (b.to - b.from);
   }
-  return { e, from, to, wall, board: Math.max(0.01, wall + s.gap) };
+  // of what is told it is shorter only by the few mm of an ъгъл that is not quite square
+  const wanted = Math.max(0.01, wall + gap), least = Math.min(NICHE_MIN, to - from) - 0.005;
+  // a процеп wider than the таван is drawn as much narrower as it takes, for the лента to stay under it
+  for (let board = wanted; board >= 0.01; board /= 2) {
+    const [a, b] = clear(c, e, from, to, board), face = Math.min(wall, board);
+    if (b - a >= least) return { e, from: a, to: b, slot: slotEnds(c, e, [from, to], [a, b], Math.max(0, face), board), wall: face, board, fits: board === wanted };
+  }
+  return { e, from, to, slot: [from, to], wall: Math.min(wall, 0.01), board: 0.01, fits: false };
+}
+/** The ъгли of a таван by a край of it: `s` m along it and `d` m in. */
+const cornersBy = (c: Ceiling, e: Edge): { s: number; d: number }[] => c.pts.map(([x, y]) => ({ s: (x - e.a.x) * e.u.x + (y - e.a.y) * e.u.y, d: (x - e.a.x) * e.n.x + (y - e.a.y) * e.n.y }));
+/** From where to where a процеп is by the wall, `face` m in from the край, when it is wanted along `all` and its лента is along `line` at the edge of the `board`. */
+function slotEnds(c: Ceiling, e: Edge, all: [number, number], line: [number, number], face: number, board: number): [number, number] {
+  const wide = face < EPS ? all : clear(c, e, ...all, face), pts = cornersBy(c, e);
+  return [0, 1].map((i) => {
+    const near = wide[i]!, far = line[i]!;
+    if ((i ? near - far : far - near) < EPS) return far;
+    // straight from the лента to there, unless the outline of the таван is in the way
+    const side = (p: { s: number; d: number }) => ((far - near) * (p.d - face) - (board - face) * (p.s - near)) / Math.hypot(far - near, board - face);
+    const cut = pts.some((p, j) => {
+      const between = (d: number) => d > face + EPS && d < board - EPS, q = pts[(j + 1) % pts.length]!, a = side(p), b = side(q);
+      if (between(p.d) && (i ? a > EPS && p.s < near : a < -EPS && p.s > near)) return (i ? p.s > far : p.s < far);
+      return Math.min(a, b) < -EPS && Math.max(a, b) > EPS && between(p.d + (q.d - p.d) * a / (a - b));
+    });
+    return cut ? far : near;
+  }) as [number, number];
+}
+/** The longest part of a край, between `from` and `to` m along it, with nothing but the таван `depth` m in from it; one of no length when there is none. */
+function clear(c: Ceiling, e: Edge, from: number, to: number, depth: number): [number, number] {
+  const pts = cornersBy(c, e);
+  // where the other краища go through that strip
+  const taken = pts.flatMap((p, i): [number, number][] => {
+    const q = pts[(i + 1) % pts.length]!, [low, high] = p.d < q.d ? [p, q] : [q, p];
+    if (high.d < EPS || low.d > depth - EPS) return [];
+    const at = (d: number) => (high.d - low.d < EPS ? low.s : low.s + (high.s - low.s) * clamp((d - low.d) / (high.d - low.d), 0, 1));
+    const a = at(0), b = high.d - low.d < EPS ? high.s : at(depth);
+    return [[Math.min(a, b), Math.max(a, b)]];
+  }).sort((p, q) => p[0] - q[0]);
+  let best: [number, number] = [from, from], at = from;
+  for (const [a, b] of [...taken, [to, to] as const]) {
+    const end = Math.min(a, to), mid = on(e, (at + end) / 2, depth / 2);
+    if (end - at > best[1] - best[0] + EPS && inPoly(c.pts, mid.x, mid.y)) best = [at, end];
+    at = Math.max(at, b);
+  }
+  return best;
+}
+/** What is said when the процеп leaves no place for the лента. */
+const tight = (gap: number): string => `при процеп ${cm(gap)} см в очертанието на тавана остават под ${cm(NICHE_MIN)} см за лентата`;
+/** The length of a new лента in a Ниша along a край, from `from` to `to` m of it: less than that where it meets another край at an acute ъгъл. */
+export function nicheLength(P: Project, c: Ceiling, edge: number, from: number, to: number): number {
+  const o = placeOn(P, c, edge, from, to, NICHE_GAP);
+  return o ? o.to - o.from : 0;
+}
+
+/** Why no Ниша can be along the край, from `from` to `to` m of it, as the user and Claude are told; null when it can. */
+export function nicheProblem(P: Project, c: Ceiling, edge: number, from = 0, to = edgeLength(c, edge), gap = NICHE_GAP): string | null {
+  const why = apart(P, c, edge, from, to), name = edgeName(c, edge), no = `${name[0]!.toUpperCase()}${name.slice(1)} не става за Ниша: `;
+  if (why) return `${no}${why}. ${RULE}`;
+  if (to - from < NICHE_MIN - EPS) return `ЛЕД лентата в Ниша е поне ${cm(NICHE_MIN)} см дълга.`;
+  return placeOn(P, c, edge, from, to, gap)?.fits ? null : `${no}${tight(gap)}.`;
+}
+
+/** What of a лента says where its Ниша is. */
+export type NicheSpot = Pick<NicheStrip, 'ceilingId' | 'edge' | 'corners' | 'from' | 'to' | 'gap'>;
+/** The таван of a Ниша. */
+export const nicheCeiling = (P: Project, s: NicheSpot): Ceiling | undefined => P.ceilings.find((c) => c.id === s.ceilingId);
+/** Whether the таван still has the ъгли it had: with one more or one fewer its край may be another. */
+const sameEdges = (c: Ceiling, s: NicheStrip): boolean => c.pts.length === s.corners;
+/** Why a лента is no longer in its Ниша (Л23); null when it is. */
+export function nicheLost(P: Project, s: NicheStrip): string | null {
+  const c = nicheCeiling(P, s); if (!c) return 'няма го Окачения ѝ таван';
+  if (!sameEdges(c, s)) return `ъглите на ${c.name} са станали ${c.pts.length}, а бяха ${s.corners}: не е ясно кой е нейният край`;
+  const L = edgeLength(c, s.edge), why = apart(P, c, s.edge, s.from * L, s.to * L) ?? (placeOfNiche(P, s)?.fits ? null : tight(s.gap));
+  return why && `${edgeName(c, s.edge)}: ${why}`;
+}
+
+/** A Ниша where it is now. */
+function placeOfNiche(P: Project, s: NicheSpot): Place | null {
+  const c = nicheCeiling(P, s); if (!c) return null;
+  const edge = s.edge % c.pts.length, L = edgeLength(c, edge);
+  return placeOn(P, c, edge, s.from * L, s.to * L, s.gap);
 }
 /** The line of a лента in a Ниша: along the edge of the board. */
-export function nicheLine(P: Project, s: NicheStrip): Pt[] {
+export function nicheLine(P: Project, s: NicheSpot): Pt[] {
   const o = placeOfNiche(P, s); if (!o) return [[0, 0], [0, 0]];
   return [on(o.e, o.from, o.board), on(o.e, o.to, o.board)].map((p): Pt => [p.x, p.y]);
 }
 /** The процеп of a Ниша in the plan: two corners along the face of the wall, then two along the edge of the board. */
 export function nicheSlot(P: Project, s: NicheStrip): XY[] {
   const o = placeOfNiche(P, s); if (!o) return [];
-  return [on(o.e, o.from, o.wall), on(o.e, o.to, o.wall), on(o.e, o.to, o.board), on(o.e, o.from, o.board)];
+  return [on(o.e, o.slot[0], o.wall), on(o.e, o.slot[1], o.wall), on(o.e, o.to, o.board), on(o.e, o.from, o.board)];
 }
 /** The way in the plan from the лента to the wall it lights. */
 export function nicheOut(P: Project, s: NicheStrip): XY { const o = placeOfNiche(P, s); return o ? { x: -o.e.n.x, y: -o.e.n.y } : { x: 0, y: -1 }; }
@@ -179,8 +246,10 @@ function triangles(pts: Pt[]): Pt[][] | null {
 export function boardPieces(P: Project, c: Ceiling): Pt[][] {
   const slots = P.devices.flatMap((d): Pt[][] => {
     const o = isNiche(d) && d.ceilingId === c.id ? placeOfNiche(P, d) : null;
+    if (!o) return [];
     // out past the край, for nothing of the board to be left by the wall
-    return o ? [[on(o.e, o.from, -NICHE_NEAR - 0.01), on(o.e, o.to, -NICHE_NEAR - 0.01), on(o.e, o.to, o.board), on(o.e, o.from, o.board)].map((p): Pt => [p.x, p.y])] : [];
+    const [a, b] = o.slot, out = -NICHE_NEAR - 0.01, face = Math.max(0, o.wall);
+    return [[on(o.e, a, out), on(o.e, b, out), on(o.e, b, face), on(o.e, o.to, o.board), on(o.e, o.from, o.board), on(o.e, a, face)].map((p): Pt => [p.x, p.y])];
   });
   if (!slots.length) return [c.pts];
   return slots.reduce<Pt[][]>((pieces, slot) => pieces.flatMap((p) => without(p, slot)), triangles(c.pts) ?? [c.pts]);
@@ -196,7 +265,7 @@ export function nearestEdge(P: Project, x: number, y: number, tol: number): Nich
   for (const c of P.ceilings) for (let edge = 0; edge < c.pts.length; edge++) {
     const e = edgeOf(c, edge); if (!e) continue;
     const s = clamp((x - e.a.x) * e.u.x + (y - e.a.y) * e.u.y, 0, e.L), p = on(e, s, 0), d = Math.hypot(p.x - x, p.y - y); if (d > tol) continue;
-    const fits = edgeWalls(P, c, edge).some((w) => s >= w.from - HOLE && s <= w.to + HOLE);
+    const fits = wallAlong(P, c, edge, s);
     if (!best || (fits === best.fits ? d < best.d : fits)) best = { ceilingId: c.id, edge, along: s, d, fits };
   }
   return best && { ceilingId: best.ceilingId, edge: best.edge, along: best.along };
@@ -211,8 +280,8 @@ export function alongEdge(c: Ceiling, edge: number, x: number, y: number, snap: 
   if (snap !== null) for (const end of [0, e.L]) if (Math.abs(s - end) <= snap) return end;
   return clamp(Math.round(s * (snap === null ? 100 : 10)) / (snap === null ? 100 : 10), 0, e.L);
 }
-/** What of a лента says where its Ниша is, from `from` to `to` m along the край. */
-export function nicheOn(c: Ceiling, edge: number, from: number, to: number): Pick<NicheStrip, 'ceilingId' | 'edge' | 'corners' | 'from' | 'to'> {
+/** Where a лента from `from` to `to` m along a край is, but for its процеп. */
+export function nicheOn(c: Ceiling, edge: number, from: number, to: number): Omit<NicheSpot, 'gap'> {
   const L = edgeLength(c, edge) || 1;
   return { ceilingId: c.id, edge, corners: c.pts.length, from: clamp(from / L, 0, 1), to: clamp(to / L, 0, 1) };
 }

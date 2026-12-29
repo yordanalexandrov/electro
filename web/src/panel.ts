@@ -452,7 +452,7 @@ function stripRows(s: Strip): string {
   const held = isNiche(s)
     ? `<label>Ниша</label><div>${esc(nicheCeiling(app.S, s)?.name ?? '')}, край ${s.edge + 1}</div>
       <label for="pGap">Процеп</label><div><input type="number" id="pGap" step="1" min="${cm(NICHE_GAP_MIN)}" max="${cm(NICHE_GAP_MAX)}" value="${cm(s.gap)}" ${placeOff('device', 'gap')}> см до стената</div>`
-    : `<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)]}</div>`;
+    : `<label>Профил</label><div>${STRIP_MOUNTS[stripMount(app.S, s)].full}</div>`;
   return `${explainedRow('striplen:' + s.id, x.length)}<label for="pPerM">На метър</label><div><input type="number" id="pPerM" step="0.1" min="0" value="${s.wattsPerMetre}"> W/m</div>
       ${explainedRow('strippow:' + s.id, x.power)}${held}
       ${explainedRow('stripdrv:' + s.id, x.driver)}<label for="pDriver">Място на драйвера</label><input type="text" id="pDriver" value="${esc(s.driverPlace)}" placeholder="например в шкафа под тавана">`;

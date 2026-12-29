@@ -65,7 +65,7 @@ export function describeStrip(P: Project, d: Device) {
   if (!isStrip(d)) return {};
   const fed = fedPoint(P, d);
   const c = isNiche(d) ? nicheCeiling(P, d) : undefined, L = c && isNiche(d) ? edgeLength(c, d.edge) : 0;
-  const held = isNiche(d) ? { Ниша: { 'Окачен таван': c?.name ?? null, край: d.edge + 1, 'от, m': metres(d.from * L), 'до, m': metres(d.to * L), 'процеп, m': d.gap } } : { Профил: STRIP_MOUNTS[stripMount(P, d)] };
+  const held = isNiche(d) ? { Ниша: { 'Окачен таван': c?.name ?? null, край: d.edge + 1, 'от, m': metres(d.from * L), 'до, m': metres(d.to * L), 'процеп, m': d.gap } } : { Профил: STRIP_MOUNTS[stripMount(P, d)].full };
   return { 'дължина, m': metres(stripLength(P, d).value), 'мощност на метър, W/m': d.wattsPerMetre, ...held, Драйвер: driverText(stripDriver(P, d).value), 'място на драйвера': d.driverPlace || 'не е описано', 'захранен край': [metres(fed.x), metres(fed.y)] };
 }
 /** The краища of an Окачен таван a Ниша can be along, by their number, with the wall each part of them is by. */

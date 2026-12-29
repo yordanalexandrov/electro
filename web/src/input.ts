@@ -2,6 +2,7 @@
 // last event, never from media queries. The zones to grab and to snap and the size of the handles
 // go by it, and so does what a press on the drawing does in Режим писалка, the Лента с команди
 // and „Кое?“. Pure: the stages (view2d.ts, view3d.ts) and the bar (pointer.ts) use it.
+import type { Strip } from '@electro/shared';
 import type { ToolId } from './constants.ts';
 import type { XY } from '@electro/shared/geometry.ts';
 import type { ViewMode } from './state.ts';
@@ -86,7 +87,7 @@ export type Command =
 export const commandBarShown = (tool: ToolId, kind: PointerKind): boolean => kind !== 'mouse' && tool !== 'select' && tool !== 'pan';
 
 /** The buttons of the Лента с команди for `tool` in `view`: only those of the tool; `strip` when „Лампа“ draws a ЛЕД лента: in a Профил by points, in a Ниша with two clicks. */
-export function commandsFor(tool: ToolId, view: ViewMode, strip: 'profile' | 'niche' | null = null): Command[] {
+export function commandsFor(tool: ToolId, view: ViewMode, strip: Strip['kind'] | null = null): Command[] {
   const out: Command[] = [];
   // what is drawn point by point, and what is drawn with two clicks (§8 т. 3)
   const drawn = tool === 'light' && view === '2d' ? strip : null, line = drawn === 'profile', points = tool === 'wall' || tool === 'cable' || tool === 'ceiling' || line, two = drawn === 'niche' || tool === 'beam' || tool === 'lining' || tool === 'zone';

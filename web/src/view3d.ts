@@ -17,7 +17,7 @@ import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThr
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
-import { beltPoint, ceilingPoint, drawsStrip, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, onKeepKey, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, STRIP_IN_PLAN, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, stripKind, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, onKeepKey, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, STRIP_IN_PLAN, type Drag } from './snap.ts';
 import { boardPieces } from '@electro/shared/niche.ts';
 import { stripMiddle, stripParts } from '@electro/shared/strips.ts';
 import { profileOut } from '@electro/shared/visualization.ts';
@@ -595,7 +595,7 @@ function computeSnap3(): Snap | null {
   }
   if (tool === 'wall') { const f = floorPt(); return f ? snapWallPoint3(f.x, f.y) : null; }
   if (tool === 'cable') return snapCable3();
-  if (drawsStrip()) return { label: STRIP_IN_PLAN };
+  if (stripKind()) return { label: STRIP_IN_PLAN };
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); return s.ok ? { pos3: s.pos3, label: s.label } : { label: s.label }; }
   return null;
 }
@@ -670,7 +670,7 @@ function tap3(): void {
     else { const w = wallById(app.S, s.wallId); if (w) setMaterial(w, app.material); }
     return;
   }
-  if (drawsStrip()) { toast(STRIP_IN_PLAN); return; }
+  if (stripKind()) { toast(STRIP_IN_PLAN); return; }
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
   if (tool === 'cable') { const s = snapCable3(); if (s) cableTap(s); else toast('Посочете стена, таван или елемент'); }
 }

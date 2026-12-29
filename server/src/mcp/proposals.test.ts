@@ -180,6 +180,27 @@ describe('„Приложи“', () => {
     expect((await listed()).proposal).toBeNull();
   });
 
+  it('writes a ЛЕД лента as it was proposed; it is in a Версия and in a Вариант of it, and goes when the Версия before is restored', async () => {
+    const pts = [[4.56, 0.06], [7.94, 0.06], [7.94, 3], [4.56, 3]];
+    await edit((d) => { d.ceilings.push({ id: 'ot', name: 'ОТ1', pts, h: 2.4, insulation: false }); });
+    const leds = (doc: any) => doc.devices.filter((d: any) => ['ЛЕД профил', 'ЛЕД ниша'].includes(d.name));
+    const { data } = await t.call('edit_devices', { project: home, rev: (await read())[STATE], add: [{ type: 'strip', name: 'ЛЕД профил', line: [[5, 1], [6, 1], [6, 2]], fed: 'end' }, { type: 'niche', name: 'ЛЕД ниша', ceiling: 'ОТ1', edge: 1, gap: 0.15 }] });
+    expect(leds((await get()).data)).toEqual([]);
+    const { changes, data: proposed } = await proposal();
+    expect(changes.added.map((o: any) => [o.kind, o.name])).toEqual([['Лампа', 'ЛЕД профил'], ['Лампа', 'ЛЕД ниша']]);
+    expect((await send('apply', data[STATE])).status).toBe(200);
+    const both = leds((await get()).data);
+    expect(both).toMatchObject([{ kind: 'profile', line: [[5, 1], [6, 1], [6, 2]], fed: 'end' }, { kind: 'niche', ceilingId: 'ot', edge: 0, from: 0, to: 1, gap: 0.15 }]);
+    expect(both).toEqual(leds(proposed));
+    const { id: version } = await t.api('POST', `/api/projects/${home}/versions`, { label: 'с лентите' }), [before] = (await history()).filter((v: any) => v.kind === 'auto');
+    await t.api('POST', `/api/projects/${home}/versions/${before.id}/restore`);
+    expect(leds((await get()).data)).toEqual([]);
+    const { data: variant } = await t.call('create_variant', { project: home, version });
+    expect(leds((await get(variant.id)).data)).toEqual(both);
+    await t.api('POST', `/api/projects/${home}/versions/${version}/restore`);
+    expect(leds((await get()).data)).toEqual(both);
+  });
+
   it('refuses when the Project was changed after it, and says why', async () => {
     const { data } = await draw('Нов');
     const rev = await edit((d) => { d.layout.H = 3; }), versions = await history();

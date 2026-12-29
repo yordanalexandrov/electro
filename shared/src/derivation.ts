@@ -8,15 +8,16 @@ export interface Source {
    * `field`: a field of an object in the Project (or its place in the layout);
    * `setting`: a setting of the Project, or its default while it has none;
    * `standard`: a table or clause of a наредба or standard;
+   * `rule`: a rule of the app itself, which no наредба or standard asks for;
    * `calc`: another computed value, which has its own derivation.
    */
-  kind: 'field' | 'setting' | 'standard' | 'calc';
+  kind: 'field' | 'setting' | 'standard' | 'rule' | 'calc';
   /** what a person reads: „Трасето на Кабел Каб1“, „Наредба № 3, чл. 1234“ */
   label: string;
 }
 
 /** The kind of a source in words, as the Обяснение writes it before the label. */
-export const SOURCE_KINDS: Record<Source['kind'], string> = { field: 'поле', setting: 'настройка', standard: 'стандарт', calc: 'изчислено' };
+export const SOURCE_KINDS: Record<Source['kind'], string> = { field: 'поле', setting: 'настройка', standard: 'стандарт', rule: 'правило на приложението', calc: 'изчислено' };
 
 /** One input number of a computation. */
 export interface DerivationInput {

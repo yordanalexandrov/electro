@@ -157,9 +157,9 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   const glowing = bulb.lit.clone(); glowing.userData.seenOnly = true;
   /** of what is not seen but stops the light of the лампи */
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
   /** the mouths of the Ниши: they are not in the scene, only a press finds them */
   const mouths = new THREE.Group();
+  /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
   const solids = new THREE.Group(), bulbs = new THREE.Group(), apart = new THREE.Group(), arcs = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.22 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -GROUND; ground.receiveShadow = true;

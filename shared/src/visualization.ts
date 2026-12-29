@@ -233,15 +233,22 @@ function standingAt(p: XY, blocks: Block[], floors: Floor[]): XY {
   }
   return p;
 }
+/** Where a лампа is and what of it shines, by its вид. */
+function lampShape(P: Project, d: Extract<Device, { type: 'light' }>, scheme: boolean): Omit<Lamp, 'id' | 'kind' | 'lit' | 'lights' | 'watts' | 'colour'> {
+  const { x, y, z } = isStrip(d) ? stripMiddle(P, d) : devPos(P, d), strip = { x, y, z, r: PROFILE.light / 2, h: PROFILE.out };
+  switch (d.kind) {
+    case 'pendant': return { x, y, z: z - LAMP_DROP, r: BULB, h: 2 * BULB, points: [{ x, y, z: z - LAMP_DROP }] };
+    case 'downlight': return { x, y, z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out, points: [{ x, y, z: z - DOWNLIGHT.out - UNDER_LIGHT }] };
+    case 'profile': return { ...strip, glow: stripGlow(P, d), ...lightAlong(stripParts(P, d), profileOut(P, d) + PROFILE.out - PROFILE.trim + UNDER_LIGHT) };
+    case 'niche': return { ...strip, ...nicheShape(P, d, scheme) };
+  }
+}
 /** The light of the scene on its own, for when only the state changed. */
 export function describeLight(P: Project, state: VizState): VizLight {
   const scheme = state.look === 'scheme', on = new Set(P.groups.filter((g) => groupKeys(P, g.id).length && !state.off.includes(g.id)).map((g) => g.id));
   const lamps = P.devices.filter((d) => d.type === 'light').map((d): Lamp => {
-    const { x, y, z } = isStrip(d) ? stripMiddle(P, d) : devPos(P, d), g = groupById(P, d.group);
-    const shape = isStrip(d) ? { z, r: PROFILE.light / 2, h: PROFILE.out, ...(isNiche(d) ? nicheShape(P, d, scheme) : { glow: stripGlow(P, d), ...lightAlong(stripParts(P, d), profileOut(P, d) + PROFILE.out - PROFILE.trim + UNDER_LIGHT) }) }
-      : d.kind === 'downlight' ? { z: z + (DOWNLIGHT.over - DOWNLIGHT.out) / 2, r: DOWNLIGHT.r, h: DOWNLIGHT.over + DOWNLIGHT.out, points: [{ x, y, z: z - DOWNLIGHT.out - UNDER_LIGHT }] }
-      : { z: z - LAMP_DROP, r: BULB, h: 2 * BULB, points: [{ x, y, z: z - LAMP_DROP }] };
-    return { id: d.id, kind: d.kind, x, y, ...shape, lit: d.group !== null && on.has(d.group), lights: false, watts: lampWatts(P, d) || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
+    const g = groupById(P, d.group);
+    return { id: d.id, kind: d.kind, ...lampShape(P, d, scheme), lit: d.group !== null && on.has(d.group), lights: false, watts: lampWatts(P, d) || LAMP_WATTS, colour: scheme && g ? groupColour(g) : null };
   });
   const b = bounds(P), from = state.from ?? { x: (b.minx + b.maxx) / 2, y: (b.miny + b.maxy) / 2, z: 0 };
   const far = (l: Lamp) => Math.min(...l.points.map((p) => Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z)));
@@ -345,8 +352,9 @@ function nicheShape(P: Project, s: NicheStrip, scheme: boolean): Pick<Lamp, 'r' 
   const off = (p: XY): XY => ({ x: p.x + out.x * NICHE.out, y: p.y + out.y * NICHE.out });
   const light = { r: NICHE.out / 2, wall: out, ...lightAlong([{ ...part, a: off(part.a), b: off(part.b) }], -over) };
   if (scheme || slot.length < 4) return { ...light, glow: [along(part, PROFILE.light, part.z - PROFILE.out, part.z + PROFILE.trim)] };
-  const [p, q, r, t] = slot as [XY, XY, XY, XY], mid = { x: (p.x + q.x + r.x + t.x) / 4, y: (p.y + q.y + r.y + t.y) / 4 };
-  const box = (z0: number, z1: number): Solid => ({ ...mid, a: Math.atan2(q.y - p.y, q.x - p.x), w: Math.hypot(q.x - p.x, q.y - p.y), d: Math.hypot(t.x - p.x, t.y - p.y), z0, z1 });
+  // as long as the лента: in an acute ъгъл the процеп goes on, but a box there would come out of the other wall
+  const [p] = slot as [XY], { a, b } = part, d = (p.x - a.x) * out.x + (p.y - a.y) * out.y, mid = { x: (a.x + b.x + out.x * d) / 2, y: (a.y + b.y + out.y * d) / 2 };
+  const box = (z0: number, z1: number): Solid => ({ ...mid, a: Math.atan2(b.y - a.y, b.x - a.x), w: Math.hypot(b.x - a.x, b.y - a.y), d, z0, z1 });
   // the mouth comes a little out of the board, for its middle to be seen from anywhere under it
   return { ...light, glow: [box(H - NICHE.glow, H)], mouth: box(part.z - 0.01, part.z + 0.005) };
 }

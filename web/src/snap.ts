@@ -7,7 +7,7 @@ import { defaultHeight, moveDevice, nicheStrips, type NewDevice } from '@electro
 import { cableById, devById, devRP, isNiche, isStrip, nearestWall, ptPos, sideOf, snapGrid, wallById, wallLen, wallPtLabel, ceilH } from '@electro/shared/geometry.ts';
 import { followDevices, grabDevice, type Grab } from '@electro/shared/follow.ts';
 import type { PlaceSnap } from '@electro/shared/drawing.ts';
-import { alongEdge, dragNicheEnd, edgeName, edgePart, edgeWalls, nearestEdge, nicheProblem, slideNiche, type NicheAt } from '@electro/shared/niche.ts';
+import { alongEdge, dragNicheEnd, edgeName, edgePart, nearestEdge, nicheProblem, slideNiche, wallAlong, type NicheAt } from '@electro/shared/niche.ts';
 import { app, snapOn, zone, type Snap, onStage } from './state.ts';
 import { dragBeamEnd, dragColumnCorner } from '@electro/shared/structure.ts';
 import { dragCeilingCorner } from '@electro/shared/cavity.ts';
@@ -73,10 +73,8 @@ export function toolDevice(kind: DeviceType): NewDevice {
   if (kind === 'light') return { type: kind, kind: app.lampKind === 'downlight' ? 'downlight' : 'pendant' };
   return { type: kind };
 }
-/** Whether „Лампа“ draws a ЛЕД лента, point by point, and does not place a Лампа. */
-export const drawsStrip = (): boolean => app.tool === 'light' && (app.lampKind === 'profile' || app.lampKind === 'niche');
-/** Whether that лента is in a Ниша: two places on one край of an Окачен таван. */
-export const drawsNiche = (): boolean => app.tool === 'light' && app.lampKind === 'niche';
+/** What ЛЕД лента „Лампа“ draws: in a Профил, point by point, or in a Ниша, with two places on one край of an Окачен таван; null when it places a Лампа. */
+export const stripKind = (): Strip['kind'] | null => (app.tool === 'light' && (app.lampKind === 'profile' || app.lampKind === 'niche') ? app.lampKind : null);
 /** What a view in which no ЛЕД лента is drawn says. */
 export const STRIP_IN_PLAN = 'ЛЕД лентата се чертае в Плана.';
 /** The next point of a ЛЕД лента at (x, y): on the grid, and at 0/45/90° to the walls from the last one (with „Орто“); without snapping, where the pointer is. */
@@ -96,7 +94,7 @@ export function nichePoint(x: number, y: number): { at: NicheAt; x: number; y: n
   const e = first ?? nearestEdge(S, x, y, snapThr()), c = e && S.ceilings.find((o) => o.id === e.ceilingId);
   if (!e || !c) return { why: S.ceilings.length ? 'Кликнете върху край на Окачен таван до стена' : 'Няма Окачен таван: първо го начертайте в режим „Конструкция“' };
   const along = alongEdge(c, e.edge, x, y, nicheSnap()), at = { ceilingId: c.id, edge: e.edge, along }, p = edgePart(c, e.edge, along, along)![0];
-  if (!first && !edgeWalls(S, c, e.edge).some((w) => along >= w.from - 0.05 && along <= w.to + 0.05)) return { why: nicheProblem(S, c, e.edge) ?? 'Тук до края няма стена' };
+  if (!first && !wallAlong(S, c, e.edge, along)) return { why: nicheProblem(S, c, e.edge) ?? 'Тук до края няма стена' };
   if (first) { const why = nicheProblem(S, c, e.edge, Math.min(first.along, along), Math.max(first.along, along)); if (why) return { why }; }
   return { at, x: p.x, y: p.y, label: first ? 'край на лентата' : `Ниша по ${edgeName(c, e.edge)}` };
 }
