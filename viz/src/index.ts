@@ -49,10 +49,10 @@ export interface Viz {
 /** What the scene tells the page. */
 export interface VizEvents {
   /** A Клавиш or a лампа was pressed, or a Рамка with a ключ chosen: a click or a tap with no drag, on it or by it. */
-  press(what: Aimed): void;
+  tap(what: Aimed): void;
   /**
    * A double click or a double tap on the floor, at this place in the plan. `pressed` tells that its first press was a
-   * `press` too: it is to be taken back. False when nobody stands there: then the second one is a press like any other.
+   * `tap` too: it is to be taken back. False when nobody stands there: then the second one is a press like any other.
    */
   stand(x: number, y: number, pressed: boolean): boolean;
   /** What is looked at, before every frame: the eye inside the flat, else the middle of the view. In the plan, z up. */
@@ -231,7 +231,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   }
   function lampMesh(l: Lamp): THREE.Mesh {
     const m = new THREE.Mesh(ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
-    m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.press = { lamp: l.id } satisfies Aimed;
+    m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
     return m;
   }
   /** A дъга over what is between its ends, with a dot on each: on a Клавиш it is seen, in a bulb it is not. */
@@ -321,9 +321,9 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return { x: p.x, y: p.z, z: p.y };
   }
 
-  const { pressAt, floorAt } = choosing(el, camera, { solids, bulbs, floors, ceilings });
-  // the hand shows what can be pressed
-  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = pressAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : ''; });
+  const { aimedAt, floorAt } = choosing(el, camera, { solids, bulbs, floors, ceilings });
+  // the hand shows what can be pressed or chosen
+  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = aimedAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : ''; });
 
   /** Turns the head to where the place it is looked from faces, or leaves it as it is when that is any way. */
   function face(): void { if (eye) { const to = eye.towards; inside.enter(to && { right: to.x - eye.x, back: to.y - eye.y }); camera.fov = inside.fov(camera.aspect); camera.updateProjectionMatrix(); } }
@@ -362,8 +362,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     if (rendering && byFinger) { didPress = false; return; }
     const floor = second ? floorAt(x, y, on.zone().move) : null;
     if (floor && on.stand(floor.x, floor.y, didPress)) return;
-    const what = pressAt(x, y, on.zone().grab); didPress = !!what;
-    if (what) on.press(what);
+    const what = aimedAt(x, y, on.zone().grab); didPress = !!what;
+    if (what) on.tap(what);
   });
   /** Puts the camera at `off` from the middle of the view; inside, the one it goes back to. */
   function place(off: THREE.Vector3): void { if (eye) { outside.position.copy(outside.target).add(off); return; } camera.position.copy(controls.target).add(off); controls.update(); invalidate(); }
@@ -421,8 +421,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
       size = next.size; shown = next; moveTo(next.eye);
       for (const m of [...floors.children, ...ceilings.children]) (m as THREE.Mesh).geometry.dispose();
       solids.clear(); apart.clear(); floors.clear(); ceilings.clear();
-      for (const b of next.blocks) { const m = blockMesh(b); if (b.device) m.userData.press = { frame: b.device } satisfies Aimed; (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(m); }
-      for (const k of next.keys) { const m = blockMesh(k); m.userData.press = { key: { device: k.device, module: k.module, key: k.key } } satisfies Aimed; solids.add(m); }
+      for (const b of next.blocks) { const m = blockMesh(b); if (b.device) m.userData.aimed = { frame: b.device } satisfies Aimed; (b.of === 'glass' || b.of === 'lamp' ? apart : solids).add(m); }
+      for (const k of next.keys) { const m = blockMesh(k); m.userData.aimed = { key: { device: k.device, module: k.module, key: k.key } } satisfies Aimed; solids.add(m); }
       for (const f of next.floors) floors.add(floorMesh(f));
       for (const c of next.ceilings) { const m = ceilingMesh(c); ceilings.add(m); if (c.z < c.top) apart.add(ceilingBlocker(m)); }
       for (const b of next.shades) apart.add(shadeMesh(b));

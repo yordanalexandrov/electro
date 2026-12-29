@@ -27,7 +27,7 @@ import { frontCentre } from '@electro/shared/front.ts';
 import { role, setPenMode } from './pointer.ts';
 import { toolOnPhone } from './phone.ts';
 import { drawnRooms, LOOKS, lookOf } from '@electro/shared/visualization.ts';
-import { closeSwitch, drawViz, fitViz, insideViz, leaveViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showRender, showViz, standInRoom, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
+import { closeFrame, drawViz, fitViz, insideViz, leaveViz, loadViz, openInViz, orbitViz, pressAllViz, saveVizPicture, setVizLook, setVizTime, showRender, showViz, standInRoom, toggleRender, vizNote, vizReady, vizRooms, zoomViz } from './viz.ts';
 import { closeWhich } from './which.ts';
 import { clearHover3, clearPreview3, dolly3, fit3D, focus3, orbit3, overlay3D, rebuild3D, resize3D, setGrid3, setTool3, snapshot3, T3, markDirty3, pointUnder3 } from './view3d.ts';
 
@@ -263,7 +263,7 @@ function renderHud(): void {
 function setHint(): void {
   if (showsViz()) {
     $('coords').textContent = '';
-    $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата, а клик на ключ го показва отблизо. ' + (insideViz() ? 'Влачене оглежда, двоен клик на пода мести, колелце приближава. „Отгоре“ връща погледа отвън.'
+    $('hint').textContent = 'Клик на Клавиш или лампа включва и изключва групата, а клик на Рамка с ключ я показва отблизо. ' + (insideViz() ? 'Влачене оглежда, двоен клик на пода мести, колелце приближава. „Отгоре“ връща погледа отвън.'
       : (app.viz.look === 'scheme' || !drawnRooms(app.S).length ? '' : 'Двоен клик на пода влиза вътре. ') + 'Влачене върти, десен бутон мести, колелце приближава.');
     return;
   }
@@ -493,7 +493,7 @@ function bindKeyboard(): void {
   window.addEventListener('keydown', (e) => {
     const ae = document.activeElement as HTMLElement | null; const inField = !!ae && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ae.tagName);
     if (e.key === 'Shift' && !app.shiftDown) { app.shiftDown = true; render(); }
-    if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (showsViz()) { closeSwitch(); return; } if (app.draft) cancelDraft(); else { app.sel = null; app.litKey = null; commit(); } return; }
+    if (e.key === 'Escape') { if ($('modal').classList.contains('show')) { closeModal(); return; } if (inField) { ae!.blur(); return; } if (showsViz()) { closeFrame(); return; } if (app.draft) cancelDraft(); else { app.sel = null; app.litKey = null; commit(); } return; }
     if (inField || $('modal').classList.contains('show')) return;
     if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
       e.preventDefault();
