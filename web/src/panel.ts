@@ -3,7 +3,8 @@ import { FRAME_SLOTS_MAX, num, outerDia, LAYING_PLACES, mm2, LayingPlaceSchema, 
 import { cableTypeLabel, IP_CHOICES, ROOM_KINDS, sectionColour, WALL_MATERIALS, WALL_T } from '@electro/shared/constants.ts';
 import { changeDevice, moveDevice } from '@electro/shared/devices.ts';
 import { addModule, deviceLabel, freeSlots, moduleLabel, moveModule, needsCable, removeModule, setKeys, setSlots, slotCells } from '@electro/shared/frames.ts';
-import { frameOf, renderElevation } from '@electro/shared/elevation.ts';
+import { faceLabel, frameOf, renderElevation, type Face } from '@electro/shared/elevation.ts';
+import { backOnSheet } from './elevSheet.ts';
 import { bindExplanations, calcCell, calcDetail, calcRow, explainedRow } from './explanation.ts';
 import { cableById, devById, devPos, deviceCables, ptPos, roomById, roomName, wallById, wallLen, ceilH } from '@electro/shared/geometry.ts';
 import { openGuide } from './guide/view.ts';
@@ -21,7 +22,7 @@ import { noteSelection, setSheet } from './layout.ts';
 import { unfoldSide } from './sideWidth.ts';
 import { fieldOnPhone } from './phone.ts';
 import { C, readColors } from './theme.ts';
-import { focusSel, openElevation, rebuild, render, setMode, setView, toast, updateUI } from './ui.ts';
+import { focusSel, openElevation, rebuild, render, setMode, setView, toast, turnWall, updateUI } from './ui.ts';
 import { center2D } from './view2d.ts';
 import { clamp, cm, fmt } from '@electro/shared/util.ts';
 import { $, esc, numIn } from './util.ts';
@@ -43,14 +44,18 @@ import { bindGroupProps, bindKeyGroups, bindLampGroup, groupPropsHtml, keyGroupR
 import { groupById, hasKeys, pruneGroups } from '@electro/shared/lighting.ts';
 import { bindWorking, workingHtml } from './working.ts';
 
+/** The wall last turned in the small Разгъвка, and the Лице of it shown there. */
+let turned: { wallId: string; side: Face } | null = null;
+/** The Лице in the small Разгъвка: that of the big one when they are of the same wall. */
+const smallSide = (w: Wall): Face => (app.elev.wallId === w.id ? app.elev.side : turned?.wallId === w.id ? turned.side : 1);
 /** The small Разгъвка under a wall's properties: only for a look, a click opens the big one (§9 т. 2). */
 function drawElevationPreview(box: HTMLElement, w: Wall): void {
   readColors();
-  const f = frameOf(app.S, w.id, 1); if (!f) return;
+  const f = frameOf(app.S, w.id, smallSide(w)); if (!f) return;
   const cw = box.clientWidth || 280, pad = 28;
   const s = Math.max(1, Math.min((cw - pad * 2) / Math.max(f.L, 0.1), (260 - pad * 2) / f.H)), ch = Math.round(f.H * s + pad * 2);
   box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" aria-hidden="true">${renderElevation({
-    S: app.S, wallId: w.id, side: 1, view: { s, ox: (cw - f.L * s) / 2, oy: pad }, W: cw, H: ch, colors: C,
+    S: app.S, wallId: w.id, side: f.side, back: backOnSheet(), view: { s, ox: (cw - f.L * s) / 2, oy: pad }, W: cw, H: ch, colors: C,
     sel: app.sel, draft: null, snap: null, showGrid: true, showLabels: true, byFinger: false, draftColor: '', handle: geometryOff() ? 0 : undefined, byCircuit: app.planColor === 'circuit',
   })}</svg>`;
 }
@@ -120,7 +125,7 @@ function renderProps(): void {
       <label>Врати</label><div class="num">${S.layout.doors.filter((o) => o.wallId === w.id).length}</div>
       <label>Елементи</label><div>${devs.length ? devs.map((d) => `<span class="pill">${esc(d.name)}</span>`).join(' ') : '<span class="muted">няма</span>'}</div>
       ${S.sh3d ? '<p class="full small muted">Стената идва от Sweet Home 3D: мести се, сменя и изтрива там, а тук идва с „Повторен внос“.</p>' : '<div class="full row"><button id="pDel" class="danger geom">Изтрий стената</button></div>'}</div>
-      <h4>Разгъвка</h4><button id="elevMini" class="elevmini" title="Отвори голямата Разгъвка" aria-label="Отвори голямата Разгъвка на стената"></button>
+      <h4>Разгъвка</h4><div class="row elevturn"><button id="elevMiniFlip" title="Завърти стената и я виж от другото ѝ лице">⟲ Завърти</button><span class="muted">${esc(faceLabel(S, frameOf(S, w.id, smallSide(w))!))}</span></div><button id="elevMini" class="elevmini" title="Отвори голямата Разгъвка" aria-label="Отвори голямата Разгъвка на стената"></button>
       <p class="small muted">Кликнете върху Разгъвката, за да я отворите на цял екран и да чертаете в нея. Пунктир: кабелът напуска стената към тавана или към друга стена. Височините са в см от пода. Краищата на маркираната стена се влачат.</p>`;
     $('pName').onchange = (e) => { pushHistory(); w.name = val(e); commit(); };
     $('pTh').onchange = (e) => { if (!placeEditable('wall', 'th') || !layoutEditable()) return; pushHistory(); w.th = Math.max(.05, (numIn(val(e)) || 12) / 100); commit(); };
@@ -129,7 +134,11 @@ function renderProps(): void {
     document.getElementById('pMarkBeam')?.addEventListener('click', () => markOnWall(w, 'beam'));
     document.getElementById('pMarkColumn')?.addEventListener('click', () => markOnWall(w, 'column'));
     document.getElementById('pDel')?.addEventListener('click', deleteSelected);
-    $('elevMini').onclick = () => { closeSide(); openElevation(w.id); };
+    $('elevMini').onclick = () => { closeSide(); openElevation(w.id, smallSide(w)); };
+    $('elevMiniFlip').onclick = () => {
+      if (app.elev.wallId === w.id) turnWall(); else { turned = { wallId: w.id, side: smallSide(w) > 0 ? -1 : 1 }; renderSide(); }
+      document.getElementById('elevMiniFlip')?.focus();
+    };
     requestAnimationFrame(() => { const b = document.getElementById('elevMini'); if (b) drawElevationPreview(b, w); });
     return;
   }

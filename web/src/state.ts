@@ -82,6 +82,8 @@ export const app = {
   ortho: true,
   xray: false,
   showLabels: true,
+  /** „Отзад“: the other Лице of the wall shows faintly on the Разгъвка; off, nothing on it is drawn but the selected object */
+  showBack: true,
   /** „Цвят на Кабелите“ (§6 т. 6): по сечение (the type of the Cable) or по Верига */
   planColor: 'section' as 'section' | 'circuit',
   /** the row of the tree of a Табло whose „↳“ is open, picking where it goes */

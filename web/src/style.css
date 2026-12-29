@@ -96,7 +96,19 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 .stage.split #plan{left:50%;width:50%;border-left:1px solid var(--line)}
 .stage.split::after{content:"";position:absolute;top:0;left:50%;width:50%;height:2px;background:var(--accent);pointer-events:none}
 .stage.split[data-pane="3d"]::after{left:0}
+.corner3{display:none}
+/* what is of one pane is over it: the choice of the wall over the sheet, „Отгоре“ and „Прозрачни“ over 3D */
+.stage.split #hud,.stage.split .corner{max-width:calc(50% - 20px)}
+.sheettop{display:none}
+/* „Готово“ and the rest are under the choice of the wall, however many rows it takes */
+.stage.split .sheettop{position:absolute;left:calc(50% + 10px);right:10px;top:10px;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.stage.split .sheettop>*{position:static;max-width:none}
+.stage.split .sheettop .draftbar>*{pointer-events:auto}
+.stage.split .corner3{display:flex;right:calc(50% + 10px)}
 @media (orientation:portrait){
+  .stage.split #hud,.stage.split .corner{max-width:calc(100% - 20px)}
+  .stage.split .sheettop{left:10px;top:calc(50% + 10px)}
+  .stage.split .corner3{right:10px;bottom:calc(50% + 10px)}
   .stage.split #cv3,.stage.split #labels{width:100%;bottom:auto;height:50%}
   .stage.split #plan{left:0;width:100%;top:50%;height:50%;border-left:0;border-top:1px solid var(--line)}
   .stage.split::after{left:0;width:100%;top:50%}
@@ -195,7 +207,7 @@ main.stage{grid-area:stage;position:relative;min-width:0;min-height:0;background
 .hud>.rooms button{flex:none;font-size:12px}
 .phone .hud>.rooms button{min-height:44px}
 /* while drawing, „Готово“ and the rest sit top right: the options wrap before them */
-.stage:has(#draftbar:not([hidden])) .hud{max-width:calc(100% - 300px)}
+.stage:not(.split):has(#draftbar:not([hidden])) .hud{max-width:calc(100% - 300px)}
 .hud .opt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:5px 8px;font-size:12px;color:var(--muted)}
 .hud .opt input,.hud .opt select{font-size:12px;padding:2px 5px}
 .hud .opt .seg button{font-size:12px;padding:3px 8px}
@@ -291,6 +303,7 @@ table.list tr[data-sel]{cursor:pointer}
 table.list td.num,table.list th.num{text-align:right}
 .ptlist{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-size:12px}
 .ptlist input{width:4.5em;padding:2px 5px}
+.elevturn{align-items:center;margin-bottom:6px;font-size:12px}
 .elevmini{width:100%;padding:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);display:block;cursor:zoom-in;overflow:hidden}
 .elevmini:hover{border-color:var(--accent)}
 .elevmini svg{display:block;width:100%}
