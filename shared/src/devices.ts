@@ -118,7 +118,7 @@ export function changeDevice(d: Device, x: DeviceChange): void {
 
 /**
  * Moves a device to `to`; everything else of it stays, its IP too. A Кабел follows it only with the point that
- * is the device: the other points of the Трасе stay where they are.
+ * is the device: the other points of the Трасе stay where they are. In a drag by hand `followDevice` moves them too.
  */
 export function moveDevice(d: Device, to: Placement): void {
   d.wallId = to.wallId; d.z = to.z;

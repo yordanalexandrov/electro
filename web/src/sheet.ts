@@ -65,8 +65,8 @@ export interface Sheet<D = unknown> {
   background(s: Selection): boolean;
   /** What a press at `w` with „Избор“ drags, if anything. */
   pickDrag(w: XY): D | null;
-  /** Moves what is dragged to `w`; the press was at `start`. Changes the Project. */
-  drag(d: D, w: XY, start: XY): void;
+  /** Moves what is dragged to `w`; the press was at `start`. With `keep` the Кабели of a dragged device stay. Changes the Project. */
+  drag(d: D, w: XY, start: XY, keep?: boolean): void;
   /** The sheet as SVG markup. */
   render(sc: SheetScene): string;
 }
