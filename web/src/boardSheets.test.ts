@@ -19,7 +19,7 @@ function board(): Project {
   P.layout.walls.push({ id: 'w1', name: 'С1', x1: 0, y1: 0, x2: 4, y2: 0, th: 0.12, material: 'brick' });
   P.devices.push(
     { id: 't', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-    { id: 'l', type: 'light', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
+    { id: 'l', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null },
   );
   P.breakers.push(ap('Q0', 'main', null), ap('F9', 'spd', 'Q0'), ap('F1', 'rcd', 'Q0'), ap('Q1', 'mcb', 'F1'), ap('Q2', 'mcb', 'F1', 't', { In: 10 }), ap('Q3', 'rcbo', 'Q0', 't', { In: 20, curve: 'C' }));
   P.circuits.push(

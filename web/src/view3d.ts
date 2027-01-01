@@ -1,11 +1,11 @@
 // 3D view (three.js 0.128): scene, raycasting, pointer input.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { CablePoint, CableSegment, Device } from '@electro/shared';
+import type { CablePoint, CableSegment, Device, Strip } from '@electro/shared';
 import { sectionColour, TYPES, WALL_T, ZSTEP } from '@electro/shared/constants.ts';
 import { cableType, isDeviceTool } from './constants.ts';
 import {
-  bounds, cableById, ceilingHeightAt, devById, devPos, isCeil, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
+  bounds, cableById, ceilingHeightAt, ceilingOnRay, devById, devMount, devPos, isCeil, isNiche, isStrip, nearestWall, projWall, ptPos, roomAt, roomName, sideOf, sideRaw, snapGrid, wallById, wallLen, wallN, wallOff, wallPieces, wallPt, wallPtLabel, ceilH, type XYZ } from '@electro/shared/geometry.ts';
 import { addColumn, addDevice, addHole, addRoomCeiling, commit, pushHistoryMark, revertChange, setMaterial, type HistoryMark } from './model.ts';
 import { FingerTaps, LONG_PRESS_MS, pointerKind, pressMode, PressTrack, yieldsToPen, ZONES } from './input.ts';
 import { role } from './pointer.ts';
@@ -17,7 +17,10 @@ import { beamEnd, beamSolid, columnPlace, columnSolid, holeDir, holePos, holeThr
 import { levelSurface, wallZones } from '@electro/shared/belts.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes, type BathZone } from '@electro/shared/bathZones.ts';
 import { moveDevice } from '@electro/shared/devices.ts';
-import { beltPoint, ceilingPoint, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, onKeepKey, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, type Drag } from './snap.ts';
+import { beltPoint, ceilingPoint, stripKind, holeSnap, dragDevice, dragWall, floorPoint, keepsCables, onKeepKey, lastDraftPt, lastDraftZ, placesOnWall, placeZ, snapWallPoint, snapZ, STRIP_IN_PLAN, type Drag } from './snap.ts';
+import { boardPieces } from '@electro/shared/niche.ts';
+import { stripMiddle, stripParts } from '@electro/shared/strips.ts';
+import { profileOut } from '@electro/shared/visualization.ts';
 import { cleanPt } from '@electro/shared/drawing.ts';
 import { app, beltsShown, focusNow, onStage, geometryOff, penMode, shows3, snapOn, splitOn, zone, type Snap } from './state.ts';
 import { C, markColour, readColors, UNRESOLVED_YELLOW } from './theme.ts';
@@ -133,12 +136,9 @@ function addEdges3(g: THREE.Group, m: THREE.Mesh, mat: THREE.Material, solids: r
   const geo = new THREE.BufferGeometry().setFromPoints(pts); T3.disp.push(geo); g.add(new THREE.LineSegments(geo, mat));
 }
 function clearGroup(g: THREE.Group): void { g.children.slice().forEach((o) => g.remove(o)); }
-function devFrame3(d: Device) {
-  const S = app.S; const p = devPos(S, d);
-  if (d.wallId) { const w = wallById(S, d.wallId); if (w) { const o = wallOff(w, d.t!, d.side, 0); const n = wallN(w), s = d.side || 1; return { pos: V3(o.x, p.z, o.y), n: V3(n.x * s, 0, n.y * s), wall: true }; } }
-  return { pos: V3(p.x, ceilH(S), p.y), n: V3(0, -1, 0), wall: false };
-}
 const toV3 = (q: XYZ): THREE.Vector3 => V3(q.x, q.z, q.y);
+const fromV3 = (v: THREE.Vector3): XYZ => ({ x: v.x, y: v.z, z: v.y });
+function devFrame3(d: Device) { const { pos, out, wall } = devMount(app.S, d); return { pos: toV3(pos), n: toV3(out), wall }; }
 const pt3 = (p: CablePoint): THREE.Vector3 => toV3(cablePt(app.S, p));
 const path3 = (pts: CablePoint[], segs: readonly CableSegment[] = []): THREE.Vector3[] => cablePath(app.S, pts, segs).map(toV3);
 function seg3(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, ud?: object): void {
@@ -222,7 +222,7 @@ export function rebuild3D(): void {
   const ceilMat = mat3('ceilT', () => new THREE.MeshLambertMaterial({ color: DRYWALL, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
   const liningMat = lambert(DRYWALL, see), zoneMat3 = mat3('zoneT', () => new THREE.MeshBasicMaterial({ color: C.bad, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
   for (const c of S.ceilings) {
-    const geo = new THREE.ShapeGeometry(new THREE.Shape(c.pts.map(([x, y]) => new THREE.Vector2(x, y)))); T3.disp.push(geo);
+    const geo = new THREE.ShapeGeometry(boardPieces(S, c).map((pts) => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))))); T3.disp.push(geo);
     const isSel = sel?.kind === 'ceiling' && sel.id === c.id;
     const m = new THREE.Mesh(geo, isSel ? cavSel : ceilMat); m.rotation.x = Math.PI / 2; m.position.y = c.h; m.userData = { kind: 'ceiling', id: c.id }; T3.gCav.add(m);
   }
@@ -273,9 +273,33 @@ export function rebuild3D(): void {
   // a row of „Сметка“ lights its objects and the rest fades (§12 т. 9)
   const fadeIf = (id: string) => { fade = app.mode === 'construction' || (!!focus && !focus.has(id)) || (!!app.lit && !app.lit.has(id)) ? faint : undefined; };
   const fadeL = (col: string, extra?: THREE.MeshLambertMaterialParameters) => lambert(col, fade ? { ...extra, ...fade } : extra);
+  const glow = { emissive: '#ffb43a', emissiveIntensity: 0.6 };
+  // a ЛЕД лента: its Профил and what shines of it along every part, вграден or открит, with a block at its захранен край; in a Ниша it is on the edge of the board, by the процеп
+  const strip3 = (d: Strip): void => {
+    const isSel = sel?.kind === 'device' && sel.id === d.id, mark = marks.get(d.id), niche = isNiche(d), out = niche ? 0 : profileOut(S, d);
+    const mid = toV3(stripMiddle(S, d)), fed = devPos(S, d);
+    for (const p of stripParts(S, d)) {
+      const L = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y); if (L < 1e-4) continue;
+      const bar = (w: number, h: number, y: number, mat: THREE.Material, ud?: object) => {
+        const m = new THREE.Mesh(T3.G.box, mat); m.scale.set(L, h, w); m.position.set((p.a.x + p.b.x) / 2, y, (p.a.y + p.b.y) / 2); m.rotation.y = -Math.atan2(p.b.y - p.a.y, p.b.x - p.a.x);
+        if (ud) m.userData = ud; T3.gDev.add(m);
+      };
+      // 3D is mostly looked at from above: what shines is seen over the ceiling too, a little wider than it is made
+      if (niche) bar(0.02, 0.02, p.z + 0.01, fadeL('#ffd27a', glow));
+      else { bar(0.045, out, p.z - out / 2, fadeL('#3b434e')); bar(0.03, out + 0.012, p.z - out / 2, fadeL('#ffd27a', glow)); }
+      if (isSel) bar(0.1, 0.08, p.z - 0.03, halo);
+      if (mark) bar(0.13, 0.1, p.z - 0.03, markMat(mark));
+      bar(0.14, 0.12, p.z - 0.05, inv, { kind: 'device', id: d.id });
+    }
+    const end = new THREE.Mesh(T3.G.box, fadeL('#3b434e')); end.scale.set(0.05, 0.03, 0.05); end.position.set(fed.x, fed.z - 0.015, fed.y); end.userData = { kind: 'device', id: d.id }; T3.gDev.add(end);
+    if (mark) addBadge3(d.id, mark, mid);
+    if (dots.has(d.id)) ball3(T3.gDev, V3(fed.x + 0.06, fed.z - 0.05, fed.y), 0.045, dotMat);
+    addLabel3(d.name, mid.clone().add(V3(0, -0.08, 0)), isSel);
+  };
   for (const d of S.devices) {
     if (!seen(d.id)) continue;
     fadeIf(d.id);
+    if (isStrip(d)) { strip3(d); continue; }
     const f = devFrame3(d); const g = new THREE.Group(); g.position.copy(f.pos);
     if (f.wall) g.lookAt(f.pos.clone().add(f.n)); else g.rotation.x = Math.PI / 2; // local +Z points out of the mounting surface
     const B = (sx: number, sy: number, sz: number, z: number, col: string) => { const m = new THREE.Mesh(T3.G.box, fadeL(col)); m.scale.set(sx, sy, sz); m.position.z = z; g.add(m); return m; };
@@ -294,18 +318,20 @@ export function rebuild3D(): void {
     }
     else if (d.type === 'box') { Cy(0.05, 0.04, 0.02, '#8d96a2'); Cy(0.052, 0.006, 0.042, '#aab2bc'); }
     else if (d.type === 'outlet') { B(0.09, 0.09, 0.03, 0.015, '#f7f8fa'); Cy(0.012, 0.03, 0.045, '#3b434e'); }
-    else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, fadeL('#ffd27a', { emissive: '#ffb43a', emissiveIntensity: 0.6 })); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
-    const isSel = !!sel && sel.kind === 'device' && sel.id === d.id;
-    if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(h); }
+    // a Луна is flat in its ceiling: a white ring and what shines in it
+    else if (d.type === 'light' && d.kind === 'downlight') { Cy(0.07, 0.012, 0.006, '#f7f8fa'); Cy(0.05, 0.012, 0.012, '#ffd27a', glow); }
+    else if (d.type === 'light') { Cy(0.006, 0.16, 0.08, '#3b434e'); const b = new THREE.Mesh(T3.G.sph, fadeL('#ffd27a', glow)); b.scale.setScalar(0.075); b.position.z = 0.22; g.add(b); }
+    const isSel = !!sel && sel.kind === 'device' && sel.id === d.id, hangs = d.type === 'light' && d.kind === 'pendant';
+    if (isSel) { const h = new THREE.Mesh(T3.G.sph, halo); h.scale.setScalar(0.17); h.position.z = hangs ? 0.2 : 0.04; g.add(h); }
     const mark = marks.get(d.id);
     if (mark) {
-      const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = d.type === 'light' ? 0.2 : 0.04; g.add(o);
+      const o = new THREE.Mesh(T3.G.sph, markMat(mark)); o.scale.setScalar(d.type === 'panel' ? 0.32 : 0.2); o.position.z = hangs ? 0.2 : 0.04; g.add(o);
       g.updateMatrixWorld(); addBadge3(d.id, mark, o.getWorldPosition(new THREE.Vector3()));
     }
     if (dots.has(d.id)) { const o = new THREE.Mesh(T3.G.sph, dotMat); o.scale.setScalar(0.045); o.position.set(d.type === 'panel' ? -0.2 : -0.09, d.type === 'panel' ? 0.26 : 0.09, 0.08); g.add(o); }
-    const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = d.type === 'light' ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
+    const px = new THREE.Mesh(T3.G.sph, inv); px.scale.setScalar(d.type === 'panel' ? 0.26 : 0.13); px.position.z = hangs ? 0.18 : 0.05; px.userData = { kind: 'device', id: d.id }; g.add(px);
     T3.gDev.add(g);
-    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().setY(ceilH(S) - (d.type === 'light' ? 0.32 : 0.08)), isSel);
+    addLabel3(d.name, f.wall ? f.pos.clone().addScaledVector(f.n, 0.08).add(V3(0, d.type === 'panel' ? 0.3 : 0.1, 0)) : f.pos.clone().addScaledVector(f.n, hangs ? 0.32 : 0.08), isSel);
   }
   // cables
   for (const c of S.cables) {
@@ -402,6 +428,12 @@ export function overlay3D(): void {
     for (let i = 1; i < pts.length; i++) seg3(g, pts[i - 1]!, pts[i]!, 0.015, mk);
     pts.forEach((p) => { const b = ball3(g, p, 0.05, mk); b.renderOrder = 11; });
   }
+  if (draft && draft.type === 'strip') {
+    // a ЛЕД лента being drawn in the sheet beside 3D, under its ceiling
+    const pts = draft.pts.map((p) => V3(p.x, ceilingHeightAt(S, p.x, p.y) - 0.02, p.y));
+    for (let i = 1; i < pts.length; i++) seg3(g, pts[i - 1]!, pts[i]!, 0.015, mk);
+    pts.forEach((p) => { const b = ball3(g, p, 0.05, mk); b.renderOrder = 11; });
+  }
   if (draft && (draft.type === 'lining' || draft.type === 'zone')) {
     const a = draft.pts[0]!, w = 'wallId' in a ? wallById(S, a.wallId) : undefined;
     const at = w && 't' in a ? wallPt(w, a.t) : 'x' in a ? { x: a.x, y: a.y } : null;
@@ -431,6 +463,8 @@ function hits3(groups: THREE.Object3D[]) { return T3.ray.intersectObjects(groups
 function planeHit(y: number): THREE.Vector3 | null { const v = new THREE.Vector3(); const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y); return T3.ray.ray.intersectPlane(pl, v) ? v : null; }
 function floorPt() { const v = planeHit(0); return v ? { x: v.x, y: v.z } : null; }
 function ceilPt() { const v = planeHit(ceilH(app.S)); return v ? { x: v.x, y: v.z, dist: v.distanceTo(T3.ray.ray.origin) } : null; }
+/** The point under the pointer on the ceiling a device is on: an Окачен таван or the slab, or its own height `z`. */
+function deviceCeilPt(z: number | null = null) { const { origin, direction } = T3.ray.ray; return ceilingOnRay(app.S, fromV3(origin), fromV3(direction), z); }
 function wallInfo(h: THREE.Intersection) {
   const S = app.S; const w = wallById(S, h.object.userData.id); if (!w) return null; const pr = projWall(w, h.point.x, h.point.z);
   const raw = sideRaw(w, h.point.x, h.point.z); const th = w.th || WALL_T;
@@ -446,9 +480,9 @@ function snapPlace3(kind: Device['type']) {
     const o = wallOff(wi.wall, wi.t, wi.side, 0.02);
     return { ok: true as const, wallId: wi.wall.id, t: wi.t, side: wi.side, x: wi.x, y: wi.y, z, label: 'стена ' + wi.wall.name + ' · h ' + cm(z) + ' см', pos3: V3(o.x, z, o.y) };
   }
-  const c = ceilPt(); if (!c) return { ok: false as const, label: 'Посочете тавана' };
+  const c = deviceCeilPt(); if (!c) return { ok: false as const, label: 'Посочете тавана' };
   const x = snapGrid(c.x), y = snapGrid(c.y);
-  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, ceilH(S) - 0.02, y) };
+  return { ok: true as const, wallId: null, x, y, z: null, label: 'таван', pos3: V3(x, ceilingHeightAt(S, x, y) - 0.02, y) };
 }
 /**
  * The next point of a Cable under the pointer in 3D: a device, a point on the wall at the pointer's
@@ -561,6 +595,7 @@ function computeSnap3(): Snap | null {
   }
   if (tool === 'wall') { const f = floorPt(); return f ? snapWallPoint3(f.x, f.y) : null; }
   if (tool === 'cable') return snapCable3();
+  if (stripKind()) return { label: STRIP_IN_PLAN };
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); return s.ok ? { pos3: s.pos3, label: s.label } : { label: s.label }; }
   return null;
 }
@@ -585,6 +620,8 @@ function pickDrag3(): Drag | null {
   if (hh) { const u = hh.object.userData; return u.h === 'cablePt' ? { kind: 'cablePt', id: u.id, idx: u.idx } : { kind: 'wallEnd', id: u.id, end: u.end }; }
   if (!sel) return null;
   const h = pickHit3(); if (!h) return null; const u = h.object.userData;
+  // a ЛЕД лента is drawn and moved in the Plan
+  if (sel.kind === 'device' && u.kind === 'device' && u.id === sel.id) { const d = devById(S, u.id); if (d && isStrip(d)) return null; }
   if (sel.kind === 'device' && u.kind === 'device' && u.id === sel.id) return { kind: 'device', id: u.id };
   if (sel.kind === 'wall' && u.kind === 'wall' && u.id === sel.id && !S.sh3d) { const w = wallById(S, u.id); const f = floorPt(); if (w && f) return { kind: 'wallMove', id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, start: f }; }
   return null;
@@ -594,8 +631,8 @@ function applyDrag3(d: Drag, keep: boolean): void {
   if (d.kind === 'wallEnd' || d.kind === 'wallMove') { const f = floorPt(); if (f) dragWall(d, f.x, f.y, d.kind === 'wallMove' ? d.start : undefined); return; }
   if (d.kind === 'device') {
     const dev = devById(S, d.id); if (!dev) return;
-    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dragDevice(d, keep, () => moveDevice(dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) })); }
-    else { const c = ceilPt(); if (c) dragDevice(d, keep, () => moveDevice(dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z })); }
+    if (dev.wallId || TYPES[dev.type].place === 'wall') { const wi = firstWallHit(); if (!wi) return; dragDevice(d, keep, () => moveDevice(S, dev, { wallId: wi.wall.id, t: wi.t, side: wi.side, z: app.fixDevH ? dev.z : clamp(Math.round(wi.hz / ZSTEP) * ZSTEP, 0, ceilH(S)) })); }
+    else { const c = deviceCeilPt(dev.z); if (c) dragDevice(d, keep, () => moveDevice(S, dev, { wallId: null, x: snapGrid(c.x), y: snapGrid(c.y), z: dev.z })); }
     return;
   }
   if (d.kind === 'cablePt') {
@@ -633,6 +670,7 @@ function tap3(): void {
     else { const w = wallById(app.S, s.wallId); if (w) setMaterial(w, app.material); }
     return;
   }
+  if (stripKind()) { toast(STRIP_IN_PLAN); return; }
   if (isDeviceTool(tool)) { const s = snapPlace3(tool); if (!s.ok) { toast(s.label); return; } addDevice(tool, s); return; }
   if (tool === 'cable') { const s = snapCable3(); if (s) cableTap(s); else toast('Посочете стена, таван или елемент'); }
 }

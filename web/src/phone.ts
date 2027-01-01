@@ -53,7 +53,7 @@ const PLACE_FIELDS: Partial<Record<SelKind, readonly string[]>> = {
   lining: ['t1', 't2', 'depth', 'side'],
   zone: ['t1', 't2', 'z1', 'z2', 'x1', 'y1', 'x2', 'y2'],
   cable: ['pointZ'],
-  device: ['z', 't', 'side'],
+  device: ['z', 't', 'side', 'fed', 'gap'],
   wall: ['th'],
 };
 /** The field `field` of a `kind` is changed in Телефонна подредба: it does not move or size anything. */

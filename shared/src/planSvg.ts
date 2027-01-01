@@ -1,15 +1,17 @@
 // План: the 2D top view as SVG markup. A pure function of the Project and the view,
 // so the same drawing serves the screen, print and the pictures of the server.
-import type { CablePoint, Device, Project } from './index.ts';
+import type { CablePoint, Device, Project, Strip } from './index.ts';
 import { CEIL_EPS, GRID, sectionColour, WALL_T } from './constants.ts';
 import { cleanPt, type Draft, type PlanView, type Snap } from './drawing.ts';
 import { markColour, type Ink } from './ink.ts';
-import { devRP, isCeil, polyCentroid, ptPos, ptRP, roomArea, roomName, wallById, wallLen, wallPt, type XY } from './geometry.ts';
+import { devRP, fedPoint, isCeil, isNiche, isStrip, polyCentroid, ptPos, ptRP, roomArea, roomName, stripLine, wallById, wallLen, wallPt, type XY } from './geometry.ts';
 import { ZONE_COLOURS, ZONE_OPACITY, zoneShapes } from './bathZones.ts';
 import { beamAxis, beamCorners, columnCorners, holePos, type Mode } from './structure.ts';
 import { liningCorners, zoneCorners } from './cavity.ts';
+import { alongEdge, edgePart, nicheLength, nicheSlot } from './niche.ts';
 import { planPath } from './planPath.ts';
 import { attrs, badge as badgeSvg, el, lanMark, num, text, unresolvedDot, type TextStyle } from './svg.ts';
+import { lineLength, lineText, stripMiddle, stripMount } from './strips.ts';
 import { boxAt, patched, Tags, textBox } from './tags.ts';
 import { partitionCrossings } from './obstacles.ts';
 import { clamp, cm, fmt } from './util.ts';
@@ -166,7 +168,8 @@ export function renderPlan(sc: PlanScene): string {
     faded(outside(c.id) || (shown !== null && c.circuitId !== shown) || unlit(c.id), () => cable(color, c.points, !!sel && sel.kind === 'cable' && sel.id === c.id, markOf(c.id), sc.dots?.has(c.id)));
     tags?.lines.push({ name: c.name || c.id, colour: color, lines: [planPath(S, c.points).map((q) => toScreen(q.x, q.y))] });
   }
-  for (const d of S.devices) if (!hidden(d.id)) faded(outside(d.id) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
+  // the ЛЕД ленти first: the процеп of a Ниша would cover the devices on its wall
+  for (const d of [...S.devices.filter(isStrip), ...S.devices.filter((o) => !isStrip(o))]) if (!hidden(d.id)) faded(outside(d.id) || (shown !== null && !onShown.has(d.id)) || unlit(d.id), () => device(d, !!sel && sel.kind === 'device' && sel.id === d.id, markOf(d.id)));
   groups();
   if (fade) out.push('</g>');
   if (tags) out.push(tags.render(sc.W, sc.H, C));
@@ -190,7 +193,7 @@ export function renderPlan(sc: PlanScene): string {
       const from = lighting ? k : devRP(S, k.frame), a = toScreen(from.x, from.y);
       for (const lamp of groupMembers(S, g.id)) {
         if (hidden(lamp.id)) continue;
-        const p = devRP(S, lamp), b = toScreen(p.x, p.y);
+        const p = isStrip(lamp) ? stripMiddle(S, lamp) : devRP(S, lamp), b = toScreen(p.x, p.y);
         out.push(el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: groupColour(g), 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'data-link': `${keyId(k.ref)}-${lamp.id}` }));
       }
     }
@@ -261,6 +264,21 @@ export function renderPlan(sc: PlanScene): string {
       for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
       return;
     }
+    if (dr.type === 'strip') {
+      const pts = at ? [...dr.pts, at] : dr.pts, a = pts[pts.length - 2], b = pts[pts.length - 1]!;
+      out.push(el('polyline', { points: points(pts), fill: 'none', stroke: C.acc, 'stroke-width': 4, 'stroke-linejoin': 'round' }));
+      for (const p of dr.pts) { const q = toScreen(p.x, p.y); out.push(el('circle', { cx: q.x, cy: q.y, r: 4, fill: C.acc })); }
+      if (a) { const m = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2); out.push(text(m.x, m.y - 12, lineText(lineLength(pts.map((p) => [p.x, p.y])), S.settings.stripPower), { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' })); }
+      return;
+    }
+    if (dr.type === 'niche') {
+      const a = dr.pts[0]!, c = S.ceilings.find((o) => o.id === a.ceilingId), part = c && edgePart(c, a.edge, a.along, a.along); if (!part) return;
+      const b = at ?? part[0], p = toScreen(part[0].x, part[0].y), q = toScreen(b.x, b.y);
+      out.push(el('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, stroke: C.acc, 'stroke-width': 5 }), el('circle', { cx: p.x, cy: p.y, r: 4, fill: C.acc }));
+      const to = alongEdge(c, a.edge, b.x, b.y, null), long = nicheLength(S, c, a.edge, Math.min(a.along, to), Math.max(a.along, to));
+      if (at) out.push(text((p.x + q.x) / 2, (p.y + q.y) / 2 - 12, lineText(long, S.settings.stripPower), { fill: C.fg, size: 12, family: C.mono, align: 'center', base: 'bottom' }));
+      return;
+    }
     if (dr.type === 'zone') {
       const a = dr.pts[0]!;
       if (a.on !== 'wall' && at) out.push(el('polygon', { points: points([{ x: a.x, y: a.y }, { x: at.x, y: a.y }, at, { x: a.x, y: at.y }]), fill: C.bad, 'fill-opacity': 0.15, stroke: C.bad, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
@@ -317,6 +335,7 @@ export function renderPlan(sc: PlanScene): string {
 
   /** A device as its symbol; wall devices are turned to face out of their wall. */
   function device(d: Device, isSel: boolean, mark?: Mark): void {
+    if (isStrip(d)) { strip(d, isSel, mark); return; }
     const p = devRP(S, d), s = toScreen(p.x, p.y); const r = Math.max(6, Math.min(16, 0.12 * view.s));
     tags?.taken.push(boxAt(s.x, s.y, r * 1.3));
     let ang = 0; if (d.wallId) { const w = wallById(S, d.wallId); if (w) ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) + ((d.side || 1) < 0 ? Math.PI : 0); }
@@ -351,9 +370,11 @@ export function renderPlan(sc: PlanScene): string {
       out.push(el('rect', { x: -r * 0.8, y: -r * 0.8, width: r * 1.6, height: r * 1.6, ...sym }));
       out.push(el('path', { d: `M0 ${num(r * 0.4)}V${num(-r * 1.6)}M${num(-r * 0.4)} ${num(-r * 1.2)}L0 ${num(-r * 1.6)}L${num(r * 0.4)} ${num(-r * 1.2)}`, ...line }));
     } else if (d.type === 'light') {
+      // a Пендел is a circle with a cross, a Луна one circle in another
       const k = r * 0.6;
       out.push(el('circle', { r: r * 0.85, ...sym }));
-      out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
+      if (d.kind === 'downlight') out.push(el('circle', { r: r * 0.4, fill: C.fg }));
+      else out.push(el('path', { d: `M${num(-k)} ${num(-k)}L${num(k)} ${num(k)}M${num(k)} ${num(-k)}L${num(-k)} ${num(k)}`, ...line }));
     }
     out.push('</g>');
     if (mark) {
@@ -365,6 +386,33 @@ export function renderPlan(sc: PlanScene): string {
       label(s.x, s.y + r + 4, d.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'top' });
       if (view.s >= 70 && d.wallId) label(s.x, s.y + r + 17, cm(p.z) + ' см', { fill: C.muted, size: 10, family: C.mono, align: 'center', base: 'top' });
     }
+  }
+
+  /**
+   * A ЛЕД лента: the two edges of its Профил, with a dashed line between them when it is вграден in an Окачен таван; in a Ниша
+   * its процеп by the wall and a dashed line along the edge of the board, over which it is hidden. Either has a
+   * square at its захранен край, where its Кабел ends. The selected one has a handle at every point.
+   */
+  function strip(d: Strip, isSel: boolean, mark?: Mark): void {
+    const line = stripLine(S, d).map(([x, y]) => ({ x, y })), pts = points(line), niche = isNiche(d), mount = niche ? 'niche' : stripMount(S, d), w = Math.max(5, Math.min(9, 0.05 * view.s));
+    const run = (stroke: string, width: number, more: Record<string, string | number> = {}) => out.push(el('polyline', { points: pts, fill: 'none', stroke, 'stroke-width': width, 'stroke-linejoin': 'miter', ...more }));
+    if (tags) line.slice(1).forEach((b, i) => {
+      const p = toScreen(line[i]!.x, line[i]!.y), q = toScreen(b.x, b.y), n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 16));
+      for (let k = 0; k <= n; k++) tags.taken.push(boxAt(p.x + (q.x - p.x) * k / n, p.y + (q.y - p.y) * k / n, w));
+    });
+    if (isSel) run(C.acc, w + 10, { 'stroke-opacity': 0.3 });
+    if (mark) run(mark.colour, w + 6, { 'stroke-opacity': 0.6 });
+    if (niche) {
+      out.push(el('polygon', { points: points(nicheSlot(S, d)), fill: C.dev, stroke: C.fg, 'stroke-width': 1, 'data-strip': mount }));
+      run(C.fg, 3, { 'stroke-dasharray': '7 3', 'stroke-linecap': 'butt' });
+    } else { run(C.fg, w, { 'data-strip': mount }); run(C.dev, w - 3); }
+    if (mount === 'recessed') run(C.fg, 1, { 'stroke-dasharray': '5 4' });
+    const f = fedPoint(S, d), s = toScreen(f.x, f.y), r = Math.max(5, Math.min(8, 0.06 * view.s));
+    out.push(el('rect', { x: s.x - r, y: s.y - r, width: 2 * r, height: 2 * r, fill: C.fg, stroke: C.dev, 'stroke-width': 1.5, 'data-fed': `${num(s.x)},${num(s.y)}` }));
+    const m = stripMiddle(S, d), c = toScreen(m.x, m.y);
+    if (mark) badge(c.x + w + 8, c.y - w - 8, mark);
+    if (view.s >= 35 && sc.showLabels) label(c.x, c.y + w / 2 + 5, d.name, { fill: C.fg, size: 11, family: C.mono, align: 'center', base: 'top' });
+    if (isSel && sc.mode !== 'construction') line.forEach((p) => handle(toScreen(p.x, p.y)));
   }
 
   /** A Cable, dashed where it runs on the ceiling and dotted in the floor, with its points; risers are ringed. */

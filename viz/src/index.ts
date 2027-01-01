@@ -10,7 +10,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { Arc, Block, Eye, Finish, Floor, Lamp, VizCeiling, VizLight, VizScene, VizState } from '@electro/shared/visualization.ts';
 import type { Aimed } from '@electro/shared/vizPresses.ts';
 import { lookInside } from './inside.ts';
-import { GROUND, LAMP, OWN, SUN, SUN_COLOUR, TIMES } from './light.ts';
+import { GROUND, LAMP, lightShaped, OWN, shineAs, SUN, SUN_COLOUR, TIMES } from './light.ts';
 import { choosing } from './picking.ts';
 import { drawPicture } from './picture.ts';
 import type { Render, RenderProgress, Subject } from './render.ts';
@@ -22,7 +22,7 @@ export type { RenderProgress };
 export interface Viz {
   /** its canvas, for the page to show and hide */
   readonly el: HTMLCanvasElement;
-  /** the most лампи the video card can light at once: `most` of the light it is given is not over it */
+  /** from how many points the video card can light at once: `most` of the light it is given is not over it */
   readonly canLight: number;
   /**
    * Draws `scene` in place of the one before. The camera stays, unless the place it is looked from is another: it goes
@@ -128,6 +128,7 @@ function makeColour(css: string) {
 
 /** Makes the scene in `stage`, before `before`; throws when the browser has no WebGL 2. */
 export function createViz(stage: HTMLElement, before: Element | null, phone: boolean, on: VizEvents): Viz {
+  lightShaped();
   const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   // on an ordinary screen a little more than its pixels, for even edges
   renderer.setPixelRatio(Math.max(1.5, Math.min(2, window.devicePixelRatio || 1)));
@@ -143,7 +144,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 300);
   const materials = Object.fromEntries(Object.entries(MATERIALS).map(([k, make]) => [k, make()])) as Record<Finish, THREE.MeshStandardMaterial>;
   const bulb = { off: new THREE.MeshStandardMaterial({ color: '#fdf6e8', roughness: 0.4 }), lit: new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff0d6').multiplyScalar(6) }) };
-  const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20);
+  const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 32, 20), disc = new THREE.CylinderGeometry(1, 1, 2, 32);
   /** cylinders that fill the unit box, with the axis up and across it */
   const round = { z: new THREE.CylinderGeometry(0.5, 0.5, 1, 32), d: new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateX(Math.PI / 2) };
   /**
@@ -152,8 +153,12 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
    * write, so the shadows of what is no longer there would stay in it.
    */
   const noShadow = new THREE.ShaderMaterial({ vertexShader: 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' });
+  // what shines of a ЛЕД лента: in „Рендер“ it is only seen, as its light comes from its points
+  const glowing = bulb.lit.clone(); glowing.userData.seenOnly = true;
   /** of what is not seen but stops the light of the лампи */
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  /** the mouths of the Ниши: they are not in the scene, only a press finds them */
+  const mouths = new THREE.Group();
   /** what is drawn of the description: apart is what does not darken what is behind it, the glass and the thin cords */
   const solids = new THREE.Group(), bulbs = new THREE.Group(), apart = new THREE.Group(), arcs = new THREE.Group(), floors = new THREE.Group(), ceilings = new THREE.Group();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.22 }));
@@ -212,6 +217,8 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     if (plain.length && shown && camera.position.distanceTo(sharedFrom) > SHADOWS_MOVE) { lightLamps(shown.light); renderer.shadowMap.needsUpdate = true; }
     // a ceiling is seen only from under it
     for (const m of ceilings.children) m.visible = camera.position.y < m.userData.z;
+    // and so is what shines in a Ниша: it is over the board
+    for (const m of bulbs.children) m.visible = !(camera.position.y > m.userData.under);
     composer.render();
     if (rendering) render?.changed();
   }
@@ -246,8 +253,17 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     const m = new THREE.Mesh(geo, material); m.position.y = f.z; m.receiveShadow = true;
     return m;
   }
+  function lampMeshes(l: Lamp): THREE.Mesh[] { return l.glow ? l.glow.map((s) => glowMesh(l, s)) : [lampMesh(l)]; }
+  /** A straight part of a ЛЕД лента, or the процеп of its Ниша: it is seen to shine, and is pressed anywhere along it. */
+  function glowMesh(l: Lamp, s: NonNullable<Lamp['glow']>[number]): THREE.Mesh {
+    const m = new THREE.Mesh(box, (l.colour === null ? { ...bulb, lit: glowing } : ofColour(l.colour))[l.lit ? 'lit' : 'off']);
+    m.scale.set(s.w, s.z1 - s.z0, s.d); m.position.set(s.x, (s.z0 + s.z1) / 2, s.y); m.rotation.y = -s.a;
+    m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
+    if (l.mouth) m.userData.under = s.z0;
+    return m;
+  }
   function lampMesh(l: Lamp): THREE.Mesh {
-    const m = new THREE.Mesh(ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.setScalar(l.r); m.position.set(l.x, l.z, l.y);
+    const m = new THREE.Mesh(l.kind === 'downlight' ? disc : ball, (l.colour === null ? bulb : ofColour(l.colour))[l.lit ? 'lit' : 'off']); m.scale.set(l.r, l.h / 2, l.r); m.position.set(l.x, l.z, l.y);
     m.receiveShadow = true; m.customDepthMaterial = m.customDistanceMaterial = noShadow; m.userData.aimed = { lamp: l.id } satisfies Aimed;
     return m;
   }
@@ -282,7 +298,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     const m = blockMesh(b); m.material = unseen; m.receiveShadow = false; m.customDepthMaterial = noShadow;
     return m;
   }
-  /** Gives the лампи that light a light each, the nearest ones with shadows; one that had it keeps it, with its shadows. */
+  /** Gives every point the лампи light from a light, the nearest ones with shadows; one that had it keeps it, with its shadows. */
   function lightLamps({ time, lamps, most }: VizLight): void {
     if (madeFor !== most) {
       madeFor = most;
@@ -295,20 +311,20 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
         scene.add(p); return p;
       });
     }
-    const all = lamps.filter((l) => l.lights);
+    const all = lamps.filter((l) => l.lights).flatMap((l) => l.points.map((at) => ({ l, at })));
     if (plain.length) {
-      const c = lookedAt(), far = (l: Lamp) => Math.hypot(l.x - c.x, l.y - c.y, l.z - c.z);
+      const c = lookedAt(), far = ({ at }: (typeof all)[number]) => Math.hypot(at.x - c.x, at.y - c.y, at.z - c.z);
       all.sort((a, b) => far(a) - far(b)); sharedFrom.copy(camera.position);
     }
-    const shine = (p: THREE.PointLight, l: Lamp) => { p.color.set(l.colour === null ? LAMP.color : ofColour(l.colour).light); p.intensity = l.watts * LAMP.power * TIMES[time].lamps; };
-    plain.forEach((p, i) => { const l = all[shadowed.length + i]; if (!l) { p.intensity = 0; return; } p.position.set(l.x, l.z, l.y); shine(p, l); });
-    const lights = all.slice(0, shadowed.length), at = (l: Lamp) => `${l.id} ${l.x} ${l.y} ${l.z}`, kept = new Set(lights.map(at));
+    const shine = (p: THREE.PointLight, l: Lamp) => { p.color.set(l.colour === null ? LAMP.color : ofColour(l.colour).light); shineAs(p, l, TIMES[time].lamps); };
+    plain.forEach((p, i) => { const s = all[shadowed.length + i]; if (!s) { p.intensity = 0; return; } p.position.set(s.at.x, s.at.z, s.at.y); shine(p, s.l); });
+    const lights = all.slice(0, shadowed.length), key = ({ l, at }: (typeof all)[number]) => `${l.id} ${at.x} ${at.y} ${at.z}`, kept = new Set(lights.map(key));
     const free = shadowed.filter((p) => !kept.has(p.name)), has = new Map(shadowed.map((p) => [p.name, p]));
     for (const p of free) { p.intensity = 0; p.name = ''; }
-    for (const l of lights) {
-      let p = has.get(at(l));
-      if (!p) { p = free.pop(); if (!p) break; p.name = at(l); p.position.set(l.x, l.z, l.y); p.shadow.needsUpdate = true; }
-      shine(p, l);
+    for (const s of lights) {
+      let p = has.get(key(s));
+      if (!p) { p = free.pop(); if (!p) break; p.name = key(s); p.position.set(s.at.x, s.at.z, s.at.y); p.shadow.needsUpdate = true; }
+      shine(p, s.l);
     }
   }
   function light(next: VizLight): void {
@@ -320,10 +336,10 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     materials.glass.color.set(t.glass); materials.glass.opacity = t.glassOpacity;
     for (const f of ['white', 'furniture', 'floor'] as const) materials[f].color.set(t.colours[f]);
     lightLamps(next);
-    bulbs.clear(); for (const l of next.lamps) bulbs.add(lampMesh(l));
+    bulbs.clear(); mouths.clear(); for (const l of next.lamps) { bulbs.add(...lampMeshes(l)); if (l.mouth) mouths.add(glowMesh(l, l.mouth)); }
     drawArcs(next.arcs);
     // a second click may come before the next frame
-    bulbs.updateMatrixWorld();
+    bulbs.updateMatrixWorld(); mouths.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true; invalidate();
   }
   /** The sun over the whole flat, with its shadow map no bigger than it. */
@@ -347,7 +363,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
     return { x: p.x, y: p.z, z: p.y };
   }
 
-  const { aimedAt, floorAt } = choosing(el, camera, { solids, bulbs, floors, ceilings });
+  const { aimedAt, floorAt } = choosing(el, camera, { solids, bulbs, mouths, floors, ceilings });
   // the hand shows what can be pressed or chosen
   el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) el.style.cursor = aimedAt(e.clientX, e.clientY, on.zone().grab) ? 'pointer' : ''; });
 
@@ -418,7 +434,7 @@ export function createViz(stage: HTMLElement, before: Element | null, phone: boo
   function subject(): Subject {
     const all = [solids, bulbs, apart, arcs, floors, ...(eye ? [ceilings] : [])].flatMap((g) => g.children as THREE.Mesh[]);
     return {
-      scene: shown!, meshes: all.filter((m) => m.material !== unseen), shades: shown!.shades.length ? all.filter((m) => m.material === unseen) : [],
+      scene: shown!, meshes: all.filter((m) => m.material !== unseen && !(camera.position.y > m.userData.under)), shades: shown!.shades.length ? all.filter((m) => m.material === unseen) : [],
       background, lampLight: (colour) => (colour === null ? new THREE.Color(LAMP.color) : ofColour(colour).light),
     };
   }

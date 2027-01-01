@@ -7,12 +7,16 @@ import { devById, type XY } from './geometry.ts';
 import { controlOf, groupById, groupColour, groupKeys, groupLabel, groupMembers, hasKeys, keyAt } from './lighting.ts';
 import { describeLight, MODULE, PLATE, type Lamp, type VizKey, type VizState } from './visualization.ts';
 
-/** How many лампи shine, and how many of them only as a bulb, in words. */
-export function lampsNote(lamps: readonly Lamp[]): string {
+/** How many лампи shine, and how many of them only as a bulb or, a ЛЕД лента, as a line, in words; `all` for „Рендер“, which has no limit. */
+export function lampsNote(lamps: readonly Lamp[], all = false): string {
   if (!lamps.length) return 'В Проекта няма лампи';
-  const lit = lamps.filter((l) => l.lit).length, light = lamps.filter((l) => l.lights).length, bulbs = lit - light;
+  const lit = lamps.filter((l) => l.lit).length, dark = all ? [] : lamps.filter((l) => l.lit && !l.lights), light = lit - dark.length, lines = dark.filter((l) => l.glow).length, bulbs = dark.length - lines;
   if (!lit) return 'Не свети нито една лампа';
-  return `${lit === 1 ? 'Свети 1 лампа' : `Светят ${lit} лампи`}${bulbs ? `: ${light} ${light === 1 ? 'осветява' : 'осветяват'}, ${bulbs} ${bulbs === 1 ? 'е' : 'са'} само крушка` : ''}`;
+  const kinds = [
+    ...(light ? [`${light} ${light === 1 ? 'осветява' : 'осветяват'}`] : []), ...(bulbs ? [`${bulbs} ${bulbs === 1 ? 'е' : 'са'} само крушка`] : []),
+    ...(lines ? [`${lines} ${lines === 1 ? 'е' : 'са'} само линия`] : []),
+  ];
+  return `${lit === 1 ? 'Свети 1 лампа' : `Светят ${lit} лампи`}${dark.length ? `: ${kinds.join(', ')}` : ''}`;
 }
 
 /** What is pressed: a лампа or, in the list, a група by its id, or a Клавиш as it is in the scene. */

@@ -253,15 +253,6 @@ export function hitStructureAll(S: Project, x: number, y: number, tol: number, h
   for (let i = S.beams.length - 1; i >= 0; i--) { const b = S.beams[i]!; if (inPoly(beamCorners(b), x, y)) out.push({ kind: 'beam', id: b.id }); }
   return out;
 }
-/** Deletes an object of the Конструкция; a Греда or a Колона takes its Отвори with it. */
-export function removeStructure(S: Project, sel: Selection): void {
-  if (sel.kind === 'beam') { S.beams = S.beams.filter((b) => b.id !== sel.id); dropHoles(S, sel.id); }
-  else if (sel.kind === 'column') { S.columns = S.columns.filter((c) => c.id !== sel.id); dropHoles(S, sel.id); }
-  else if (sel.kind === 'hole') S.holes = S.holes.filter((o) => o.id !== sel.id);
-  else if (sel.kind === 'ceiling') S.ceilings = S.ceilings.filter((o) => o.id !== sel.id);
-  else if (sel.kind === 'lining') S.linings = S.linings.filter((o) => o.id !== sel.id);
-  else if (sel.kind === 'zone') S.zones = S.zones.filter((o) => o.id !== sel.id);
-}
 /** Takes away what of the Конструкция stands on a wall that is gone: its Отвори, Обшивки and Забранени зони. */
 export function dropOnWall(S: Project, wallId: string): void {
   dropHoles(S, wallId);

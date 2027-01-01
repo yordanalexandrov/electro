@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyProject, type Breaker, type Cable, type CablePoint, type Project } from '@electro/shared';
 import { bom } from '@electro/shared/bom.ts';
+import { changeDevice, placeStrip } from '@electro/shared/devices.ts';
 import { bomCsv, bomFileName, CSV_COLUMNS } from './bomCsv.ts';
 
 /**
@@ -68,6 +69,18 @@ describe('the CSV of the сметка', () => {
       ['Кухня', 'Q1 Контакти', '7,7', 'м', 'Кабел СВТ 3×2,5 mm²'],
     ]);
     expect(cables[0]!['откъде']).toMatch(/^Каб1: L = .* \| Каб2: L = /);
+  });
+
+  it('has the ЛЕД лента, its Профил and its Драйвер, with „Място на драйвера“ in „откъде“ and not in the name', () => {
+    const P = flat();
+    changeDevice(placeStrip(P, [[1, 1], [3.04, 1]])!, { driverPlace: 'в шкафа' });
+    const rows = records(P).filter((r) => /^(strip|profile|driver):/.test(r['ключ']!));
+    expect(rows.map((r) => [r['ключ'], r['позиция'], r['количество'], r['мярка'], r['стая']])).toEqual([
+      ['strip:24V:10', 'ЛЕД лента 24 V, 10 W/m', '2,1', 'м', 'Хол'],
+      ['profile:surface', 'Профил за ЛЕД лента, открит', '2,1', 'м', 'Хол'],
+      ['driver:24V:30', 'Драйвер 24 V, 30 W', '1', 'бр.', 'Хол'],
+    ]);
+    expect(rows[2]!['откъде']).toMatch(/^ЛЕД1: P × 1,2 = .* → 30 W; място: в шкафа$/);
   });
 
   it('has the Апарати and the Табло with no Стая, and what of a Табло has no Верига under „Табло <name>“, as the panel по Вериги', () => {

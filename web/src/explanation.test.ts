@@ -8,6 +8,8 @@ import { circuitIB, circuitKind, circuitName, deviceCircuits, panelIB } from '@e
 import { cableIZ, circuitIZ, minSection, protection } from '@electro/shared/rating.ts';
 import { controlOf } from '@electro/shared/lighting.ts';
 import { bom } from '@electro/shared/bom.ts';
+import { placeStrip } from '@electro/shared/devices.ts';
+import { stripExplained } from '@electro/shared/explained.ts';
 
 const root = new URL('../../', import.meta.url);
 const guide = buildGuide(
@@ -47,6 +49,7 @@ describe('the computed values the panel shows', () => {
 describe('the quantities of the Количествена сметка', () => {
   it('each have a derivation that ends in the shown number and leads into the Ръководство', () => {
     const P = sampleProject();
+    placeStrip(P, [[1, 1], [3, 1]]);
     const lines = (['room', 'circuit', 'total'] as const).flatMap((by) => bom(P, by).flatMap((g) => g.lines));
     expect(lines.length).toBeGreaterThan(20);
     for (const { qty: { value, derivation: d }, unit } of lines) {
@@ -56,6 +59,17 @@ describe('the quantities of the Количествена сметка', () => {
       expect(d.inputs.length).toBeGreaterThan(0);
       for (const i of d.inputs) expect(i.source.label).not.toBe('');
       expect(places).toContain(d.guide);
+    }
+  });
+});
+
+describe('the computed values of a ЛЕД лента', () => {
+  it('each have a derivation that ends in the shown text and leads into the Ръководство', () => {
+    const P = sampleProject();
+    for (const x of Object.values(stripExplained(P, placeStrip(P, [[1, 1], [3, 1]])!))) {
+      expect(x.derivation.calc.endsWith(' ' + x.text), x.label).toBe(true);
+      expect(x.derivation.inputs.length).toBeGreaterThan(0);
+      expect(places).toContain(x.derivation.guide);
     }
   });
 });

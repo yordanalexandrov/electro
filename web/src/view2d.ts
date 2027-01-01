@@ -19,7 +19,7 @@ import { role } from './pointer.ts';
 import { app, penMode, geometryOff, sheetMode, showsSheet, splitOn, zone } from './state.ts';
 import { C, readColors } from './theme.ts';
 import { choiceOpen } from './choice.ts';
-import { beamTap, cableTap, ceilingTap, liningTap, wallTap, zoneTap } from './tools.ts';
+import { beamTap, cableTap, ceilingTap, liningTap, nicheTap, stripTap, wallTap, zoneTap } from './tools.ts';
 import { rebuild, renderPointer, toast } from './ui.ts';
 import { cableSnap3 } from './view3d.ts';
 import { closeWhich, offerWhich } from './which.ts';
@@ -122,6 +122,8 @@ function act(a: TapAction | null): void {
   else if (a.kind === 'material') { const w = wallById(app.S, a.wallId); if (w) setMaterial(w, app.material); }
   else if (a.kind === 'ceilingPt') ceilingTap(a.at);
   else if (a.kind === 'ceilingRoom') { const r = roomById(app.S, a.roomId); if (r) addRoomCeiling(r); }
+  else if (a.kind === 'stripPt') stripTap(a.at);
+  else if (a.kind === 'nichePt') nicheTap(a.at);
   else if (a.kind === 'liningPt') liningTap(a.at);
   else if (a.kind === 'zonePt') zoneTap(a.at);
   else toast(a.text);

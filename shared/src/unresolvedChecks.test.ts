@@ -33,13 +33,13 @@ function flat(): Project {
   P.groups.push({ id: 'g', name: 'Хол' });
   P.devices.push(
     { ...at, id: 't', name: 'Т1', type: 'panel' },
-    { ...at, id: 'l1', name: 'Л1', type: 'light', power: 15, ip: 'IP20', group: 'g' },
+    { ...at, id: 'l1', name: 'Л1', type: 'light', kind: 'pendant', power: 15, ip: 'IP20', group: 'g' },
     outlet('i1', 'u1', 'g'),
     { ...at, id: 'k1', name: 'К1', type: 'frame', x: 3, y: 0.085, slots: 2, ip: 'IP20', orient: 'h', modules: [{ kind: 'socket', size: 1, socket: 'schuko', appliance: 'u2' }, { kind: 'socket', size: 1, socket: 'schuko' }] },
     ...['k2', 'k3'].map((id): Device => ({ ...at, id, name: id, type: 'frame', x: 3, y: 0.085, slots: 4, ip: 'IP20', orient: 'h', modules: Array.from({ length: 4 }, () => ({ kind: 'socket' as const, size: 1, socket: 'schuko' as const })) })),
     { ...outlet('i3', 'u3'), x: 3 } as Device,
     { ...at, id: 't2', name: 'Т2', type: 'panel', feed: 'V1' },
-    { ...at, id: 'l3', name: 'Л3', type: 'light', power: 15, ip: 'IP20', group: null },
+    { ...at, id: 'l3', name: 'Л3', type: 'light', kind: 'pendant', power: 15, ip: 'IP20', group: null },
   );
   P.appliances.push(
     { id: 'u1', name: 'Аспиратор', template: 'ac', power: 300 },

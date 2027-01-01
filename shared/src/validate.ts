@@ -6,8 +6,9 @@ import { amps, checkById, mm2, num, OWN_CIRCUIT_W, type AcceptedDeviation, type 
 import { TYPES } from './constants.ts';
 import { routeFindings } from './belts.ts';
 import { bathChecks, ipWater } from './bathZones.ts';
-import { devById, deviceCables, openingAt, roomById, roomName } from './geometry.ts';
+import { ceilingAt, devById, deviceCables, isStrip, openingAt, roomById, roomName } from './geometry.ts';
 import { needsCable } from './frames.ts';
+import { stripMount, stripOff } from './strips.ts';
 import { breakerById, circuitById, circuitIB, circuitKind, circuitLabel, circuitPanelId, consumers, deviceCircuits, isConsumer } from './circuits.ts';
 import { circuitIZ, minSection, protection } from './rating.ts';
 import { applianceTemplate, deviceEndpoints, endpointAppliance, endpointLabel } from './appliances.ts';
@@ -75,6 +76,10 @@ export function validate(P: Project): Finding[] {
     const n = deviceCables(P, d).length, name = `${TYPES[d.type].label} ${d.name}`;
     for (const check of bath.device(d)) at(check, 'device', d.id, name);
     if (n === 0 && d.type !== 'panel' && needsCable(d)) at('Л15', 'device', d.id, name);
+    if (d.type === 'light' && d.kind === 'downlight' && !ceilingAt(P, d.x ?? 0, d.y ?? 0)) at('Л22', 'device', d.id, name);
+    const off = isStrip(d) ? stripOff(P, d) : null;
+    if (off) out.push({ check: 'Л23', sel: { kind: 'device', id: d.id }, name, detail: off });
+    if (isStrip(d) && d.kind === 'profile' && !d.driverPlace.trim() && stripMount(P, d) === 'recessed') at('Л24', 'device', d.id, name);
     if (d.type === 'box' && n === 1) at('Л16', 'device', d.id, name);
     // a door a Повторен внос moved onto a Рамка or a кутия (§14 т. 15)
     if (openingAt(P, d)) at('Л12', 'device', d.id, name);

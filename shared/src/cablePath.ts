@@ -2,7 +2,7 @@
 // of the Project; view3d.ts draws what comes out.
 import type { CablePoint, CableSegment, Project } from './index.ts';
 import { CEIL_EPS } from './constants.ts';
-import { ceilH, devById, holeById, isCeil, ptPos, wallById, wallOff, type XY, type XYZ } from './geometry.ts';
+import { ceilH, devById, devMount, holeById, isCeil, ptPos, wallById, wallOff, type XY, type XYZ } from './geometry.ts';
 import { beamDetours, holeDir, holeThrough } from './structure.ts';
 import { clamp } from './util.ts';
 
@@ -14,8 +14,8 @@ export function cablePt(S: Project, p: CablePoint): XYZ {
   const top = ceilH(S) - OFF;
   if (p.kind === 'device') {
     const d = devById(S, p.deviceId); if (!d) return { x: 0, y: 0, z: 0 };
-    const q = ptPos(S, p), w = wallById(S, d.wallId);
-    return w ? { ...wallOff(w, d.t!, d.side, OFF), z: q.z } : { x: q.x, y: q.y, z: top };
+    const { pos, out } = devMount(S, d);
+    return { x: pos.x + out.x * OFF, y: pos.y + out.y * OFF, z: pos.z + out.z * OFF };
   }
   if (p.kind === 'wall') { const w = wallById(S, p.wallId); return w ? { ...wallOff(w, p.t, p.side, OFF), z: clamp(p.z, OFF, top) } : { x: 0, y: 0, z: 0 }; }
   if (p.kind === 'hole') return ptPos(S, p);

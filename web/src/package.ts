@@ -18,10 +18,11 @@ import { cableTypeLabel } from '@electro/shared/constants.ts';
 import { breakerById, breakerLabel, circuitColour, circuitLabel, circuitPanelId, rcdLabel, rcdOf } from '@electro/shared/circuits.ts';
 import { renderElevation, roomWalls, type RoomWall } from '@electro/shared/elevation.ts';
 import { deviceLabel, symbolKey } from '@electro/shared/frames.ts';
-import { cableDevices, cableLength, deviceCables, deviceRoom, devPos, devRP, isCeil, roomName, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
+import { cableDevices, cableLength, deviceCables, deviceRooms, devPos, devRP, isCeil, isNiche, isStrip, roomName, stripLine, wallById, wallLen, wallN, wallPt, withReserve } from '@electro/shared/geometry.ts';
 import { fmtDate } from './origin.ts';
 import { planPath } from '@electro/shared/planPath.ts';
 import { renderPlan, type PlanScene } from '@electro/shared/planSvg.ts';
+import { lineText, stripLength } from '@electro/shared/strips.ts';
 import { el, num, text } from '@electro/shared/svg.ts';
 import { PRINT_INK as INK } from './theme.ts';
 import { cm, fmt } from '@electro/shared/util.ts';
@@ -159,7 +160,7 @@ function extent(S: Project): Extent {
   const add = (x: number, y: number) => { xs.push(x); ys.push(y); };
   for (const w of S.layout.walls) { add(w.x1, w.y1); add(w.x2, w.y2); }
   for (const r of S.layout.rooms) for (const [x, y] of r.pts) add(x, y);
-  for (const d of S.devices) { const p = devRP(S, d); add(p.x, p.y); }
+  for (const d of S.devices) { if (isStrip(d)) { for (const [x, y] of stripLine(S, d)) add(x, y); continue; } const p = devRP(S, d); add(p.x, p.y); }
   for (const c of S.cables) for (const p of planPath(S, c.points)) add(p.x, p.y);
   if (!xs.length) return { x0: 0, y0: 0, x1: 4, y1: 3 };
   return { x0: Math.min(...xs) - PAD, y0: Math.min(...ys) - PAD, x1: Math.max(...xs) + PAD, y1: Math.max(...ys) + PAD };
@@ -222,7 +223,12 @@ function dimensions(S: Project, view: PlanScene['view']): string {
 /** The symbol of device `d` as the Plan draws it, for the legend: on its own, at the origin. */
 function symbol(d: Device): string {
   const S = emptyProject();
-  S.devices.push({ ...d, id: 'd', name: '', wallId: null, t: undefined, side: undefined, x: 0, y: 0, z: null });
+  // a ЛЕД лента is a short piece of it, with its захранен край
+  if (isNiche(d)) {
+    // its place is that of a таван: a long one, for only the край to be seen
+    S.ceilings.push({ id: 't', name: '', pts: [[-1, -0.05], [1, -0.05], [1, 1], [-1, 1]], h: 2.4, insulation: false });
+    S.devices.push({ ...d, id: 'd', name: '', ceilingId: 't', edge: 0, corners: 4, from: 0.43, to: 0.57, gap: 0.1 });
+  } else S.devices.push(isStrip(d) ? { ...d, id: 'd', name: '', line: [[-0.14, 0], [0.14, 0]] } : { ...d, id: 'd', name: '', wallId: null, t: undefined, side: undefined, x: 0, y: 0, z: null } as Device);
   const W = 60, H = 40;
   // drawn large, the symbol as the Plan draws it when zoomed in
   const plan = renderPlan({ S, view: { s: 150, ox: W / 2, oy: H / 2 }, W, H, colors: INK, sel: null, draft: null, snap: null, showGrid: false, showLabels: false, byFinger: true, draftColor: '' });
@@ -247,7 +253,7 @@ function legend(S: Project, marks: Marks, circuits: readonly PrintCircuit[]): st
   const cables = [...new Map(S.cables.map((c) => [byCircuit ? cableTypeLabel(c) : `${cableTypeLabel(c)} ${c.color}`, c])).values()];
   const row = (sym: string, label: string) => `<div class="legend-row">${sym}<span>${esc(label)}</span></div>`;
   return `<div class="legend">
-    ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d))).join('')}` : ''}
+    ${kinds.length ? `<div class="cap">Символи</div>${kinds.map((d) => row(symbol(d), deviceLabel(d) + (isNiche(d) ? '; квадратчето е захраненият ѝ край, а ивицата до стената е процепът' : isStrip(d) ? '; квадратчето е захраненият ѝ край, а вграденият Профил е с пунктир' : ''))).join('')}` : ''}
     <div class="cap">Линии</div>${row(line(''), 'Кабел по стена')}${row(line('7 5'), 'Кабел по таван')}${inFloor(S) ? row(line('2 4'), 'Кабел в пода') : ''}
     ${cables.length ? `<div class="cap">Кабели</div>${cables.map((c) => row(line('', byCircuit ? INK.fg : c.color || INK.fg), cableTypeLabel(c))).join('')}` : ''}
     ${byCircuit ? `<div class="cap">Вериги</div>${circuits.map((v) => row(line('', v.colour), v.name)).join('')}` : ''}
@@ -327,7 +333,7 @@ function devicesTable(S: Project, devices: Device[], circuits: readonly PrintCir
     const place = w ? `стена ${esc(w.name)}` : 'таван', height = !w || isCeil(S, z) ? 'таван' : `${cm(z)} см`;
     const names = cables.map((c) => `<span class="nobr">${swatch(c.color)}${esc(c.name)}</span>`).join(' ');
     const circuitNames = circuits.filter((v) => cables.some((c) => v.cableIds.includes(c.id))).map((v) => esc(v.name)).join(', ');
-    return `<tr><td>${esc(d.name)}</td><td>${esc(deviceLabel(d))}</td><td>${place}</td><td>${height}</td><td>${names || '—'}</td>${circuits.length ? `<td>${circuitNames || '—'}</td>` : ''}</tr>`;
+    return `<tr><td>${esc(d.name)}</td><td>${esc(deviceLabel(d) + (isStrip(d) ? ` · ${lineText(stripLength(S, d).value, d.wattsPerMetre)}` : ''))}</td><td>${place}</td><td>${height}</td><td>${names || '—'}</td>${circuits.length ? `<td>${circuitNames || '—'}</td>` : ''}</tr>`;
   }).join('');
   const cols = circuits.length ? 6 : 5;
   return `<table class="devices"><tr><th>Устройство</th><th>Вид</th><th>Място</th><th>Височина</th><th>Кабели</th>${circuits.length ? '<th>Верига</th>' : ''}</tr>${rows || `<tr><td colspan="${cols}" class="muted">Няма устройства</td></tr>`}</table>`;
@@ -344,7 +350,7 @@ function roomSheets(inp: Prepared): Sheet[] {
     const k = SCALES.find((x) => elevationsFit(walls, x)) ?? SCALES[SCALES.length - 1]!, kPlan = planScale(e, ROOM_PLAN_BOX);
     const scale = kPlan === k ? `1:${k}` : `1:${k}, план 1:${kPlan}`;
     const title = r.name.trim() ? `Стая ${r.name.trim()}` : roomName(S, r);
-    const devices = S.devices.filter((d) => deviceRoom(S, d) === r);
+    const devices = S.devices.filter((d) => deviceRooms(S, d).includes(r));
     const elevs = walls.map((rw) => `<div class="elev"><div class="cap"><b>${esc(rw.f.wall.name)} · ${fmt(rw.u1 - rw.u0)} м</b></div>${elevationSvg(S, rw, k, marks)}</div>`).join('');
     return {
       title, size: 'A3', scale,

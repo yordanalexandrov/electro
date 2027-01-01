@@ -1,7 +1,7 @@
 // How the Кабели of a device follow it while it is dragged by hand: their runs stretch and slide, and keep
 // their directions. A run that cannot slide stays where it was, and a corner at the device joins it.
-// Pure geometry; only `followDevice` changes the Project.
-import type { CablePoint, CableSegment, Project } from './index.ts';
+// A ЛЕД лента is where its захранен край is (`devPos`). Pure geometry; only `followDevice` and `followDevices` change the Project.
+import type { CablePoint, CableSegment, Device, Project } from './index.ts';
 import { faceOfPoint } from './elevation.ts';
 import { ceilH, dot, holeById, isCeil, ptPos, wallById, wallLen, type XY, type XYZ } from './geometry.ts';
 import { samePoint } from './route.ts';
@@ -35,14 +35,27 @@ export function grabDevice(P: Project, deviceId: string): Grab {
  * Lays the Кабели of the device for where it is now, always from how they were at the grab, so a drag there and
  * back changes nothing. With `keep` their other points stay as they were, and so they do on another wall or face.
  */
-export function followDevice(P: Project, g: Grab, keep = false): void {
-  const me: CablePoint = { kind: 'device', deviceId: g.deviceId };
-  const now = ptPos(P, me), face = faceOfPoint(P, me);
-  const still = keep || !sameFace(g.face, face) || Math.hypot(now.x - g.at.x, now.y - g.at.y, now.z - g.at.z) < EPS;
-  for (const was of g.cables) {
+export function followDevice(P: Project, g: Grab, keep = false): void { followDevices(P, [g], keep); }
+/** The same for devices that move together, as the ЛЕД ленти in the Ниши of one Окачен таван do; all grabbed before the move. */
+export function followDevices(P: Project, grabs: readonly Grab[], keep = false): void {
+  for (const was of grabs.flatMap((g) => g.cables)) {
     const c = P.cables.find((x) => x.id === was.id); if (!c) continue;
     c.points = structuredClone(was.points); c.segments = structuredClone(was.segments);
-    if (still) continue;
+  }
+  if (keep) return;
+  // one after another: a Кабел between two of them is laid for the first while the second is still where it was
+  grabs.forEach((g, i) => {
+    const later = new Map(grabs.slice(i + 1).filter((o) => !o.face).map((o) => [o.deviceId, o.at]));
+    const devices = P.devices.map((d): Device => { const at = later.get(d.id); return at ? { id: d.id, type: 'box', name: d.name, wallId: null, ...at } : d; });
+    layCables(later.size ? { ...P, devices } : P, g);
+  });
+}
+function layCables(P: Project, g: Grab): void {
+  const me: CablePoint = { kind: 'device', deviceId: g.deviceId };
+  const now = ptPos(P, me), face = faceOfPoint(P, me);
+  if (!sameFace(g.face, face) || Math.hypot(now.x - g.at.x, now.y - g.at.y, now.z - g.at.z) < EPS) return;
+  for (const { id } of g.cables) {
+    const c = P.cables.find((x) => x.id === id); if (!c) continue;
     const i = c.points.findIndex((p) => p.kind === 'device' && p.deviceId === g.deviceId);
     const start: Spot = { was: g.at, now, face: g.face, ceil: !g.face || isCeil(P, g.at.z) };
     const before = follow(P, steps(c.points.slice(0, i + 1).reverse(), c.segments.slice(0, i).reverse()), start, false)!.reverse();

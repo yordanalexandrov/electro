@@ -1,6 +1,6 @@
 // Shared UI state of the editor. One mutable object, so every module reads and
 // writes the same values the POC kept in globals.
-import { emptyProject, type ApplianceTemplate, type DeviceType, type Project, type WallMaterial } from '@electro/shared';
+import { emptyProject, type ApplianceTemplate, type DeviceType, type LampKind, type Project, type WallMaterial } from '@electro/shared';
 import type { FrameTemplateId } from '@electro/shared/frames.ts';
 import type { ProjectMeta, Proposal, ProposalMeta } from './api.ts';
 import type { Vector3 } from 'three';
@@ -110,6 +110,8 @@ export const app = {
   frameTpl: 'socket1' as FrameTemplateId,
   boxPlace: 'ceiling' as 'ceiling' | 'wall',
   /** the Уред the tool „Извод за кабел“ places with the Извод (§7 т. 5), or none */
+  /** the вид of the next Лампа */
+  lampKind: 'pendant' as LampKind,
   outletTpl: 'boiler' as ApplianceTemplate | 'none',
   outletPlace: 'wall' as 'ceiling' | 'wall',
   /** the Материал the tool „Материал“ gives a wall it is clicked on */

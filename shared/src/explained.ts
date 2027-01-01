@@ -1,13 +1,15 @@
 // The computed values of one object as the panel shows them, each with its Обяснение (ADR 0001): what it is
 // called, how it reads while a Нерешена стойност reaches it (§11), and the derivation. The panel „Свойства“
 // and the MCP tool `get_objects` both take them from here, so they always say the same.
-import { amps, mm2, num, type Cable, type Circuit, type Derivation, type Derived, type Device, type Hole, type LightingGroup, type Project } from './index.ts';
+import { amps, mm2, num, type Cable, type Circuit, type Derivation, type Derived, type Device, type Hole, type LightingGroup, type Project, type Strip } from './index.ts';
 import { effectiveSegments } from './cavityChecks.ts';
 import { CIRCUIT_KINDS, circuitIB, circuitInBathroom, circuitKind, circuitLabel, circuitName, deviceCircuits, panelIB } from './circuits.ts';
+import { isStrip } from './geometry.ts';
 import { controlOf } from './lighting.ts';
 import { holeFill, pct } from './obstacles.ts';
 import { cableIZ, circuitIZ, minSection } from './rating.ts';
 import { cableShown } from './shown.ts';
+import { driverText, stripDriver, stripLength, stripPower } from './strips.ts';
 import { derivedOver, MAX_COMBINATIONS, UNRESOLVED_FIELDS } from './unresolved.ts';
 import { circuitProtection, protectionVerdict, type CheckReport, type UnresolvedRow } from './validate.ts';
 
@@ -56,6 +58,12 @@ export function deviceExplained(P: Project, d: Device): Explained {
   return { label: 'Верига', text: v.value.length ? v.value.map((c) => circuitLabel(P, c)).join(', ') : 'без Верига', derivation: v.derivation };
 }
 
+/** The length, the мощност and the Драйвер of a ЛЕД лента. */
+export function stripExplained(P: Project, s: Strip): { length: Explained; power: Explained; driver: Explained } {
+  const p = stripPower(P, s), driver = stripDriver(P, s);
+  return { length: number('Дължина', stripLength(P, s), 'м'), power: { label: 'Мощност', text: `${num(p.value, 0)} W`, numeric: true, derivation: p.derivation }, driver: { label: 'Драйвер 24 V', text: driverText(driver.value), numeric: true, derivation: driver.derivation } };
+}
+
 /** Вид на управлението of an Осветителна група. */
 export function groupExplained(P: Project, g: LightingGroup): Explained {
   const c = controlOf(P, g);
@@ -75,7 +83,7 @@ export function explainedValues(P: Project, r: CheckReport, id: string): Explain
   const circuit = P.circuits.find((x) => x.id === id);
   if (circuit) return Object.values(circuitExplained(P, r, circuit)).filter((x) => x !== null);
   const d = P.devices.find((x) => x.id === id);
-  if (d) return [...(d.type === 'panel' ? [panelExplained(P, d.id)] : []), deviceExplained(P, d)];
+  if (d) return [...(d.type === 'panel' ? [panelExplained(P, d.id)] : []), ...(isStrip(d) ? Object.values(stripExplained(P, d)) : []), deviceExplained(P, d)];
   const group = P.groups.find((x) => x.id === id);
   if (group) return [groupExplained(P, group)];
   const hole = P.holes.find((x) => x.id === id);

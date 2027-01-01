@@ -7,6 +7,7 @@ import { pruneGoneWalls } from '@electro/shared/detached.ts';
 import { mostWallsUnmatched, reimportSh3d } from './reimport.ts';
 import { validate } from '@electro/shared/validate.ts';
 import { acceptSuggestion, applianceOf, declineSuggestion } from './suggest.ts';
+import { placeNiche } from '@electro/shared/devices.ts';
 import { devPos } from '@electro/shared/geometry.ts';
 
 /** A .sh3d as Sweet Home 3D writes it: a ZIP with `Home.xml` in it. */
@@ -55,6 +56,18 @@ describe('reimportSh3d', () => {
     expect(r.project.layout.walls[1]).toMatchObject({ id: 'w2', x1: 4, y1: 0, x2: 4, y2: 3 });
     expect(r.project.devices[0]).toMatchObject({ wallId: 'w1', t: 0.6 });
     expect(r.project.report!.rows).toEqual([]);
+  });
+
+  it('leaves a ЛЕД лента in a Ниша by its таван, with Л23 when the wall by it moved away (#194)', () => {
+    const P = first(A + B + C + D + ROOM, (p) => {
+      p.ceilings.push({ id: 't', name: 'ОТ1', pts: [[0, 0.05], [4, 0.05], [4, 2.95], [0, 2.95]], h: 2.3, insulation: false });
+      placeNiche(p, p.ceilings[0]!, 0, 1, 3);
+    });
+    const lost = (p: Project) => validate(p).filter((e) => e.check === 'Л23').map((e) => e.detail);
+    expect(lost(reimport(P, A + B + C + D + ROOM).project)).toEqual([]);
+    const r = reimport(P, wall('wall-a', 100, 170, 500, 170) + B + C + D + ROOM);
+    expect(r.project.devices).toEqual(P.devices);
+    expect(lost(r.project)).toEqual(['край 1 на ОТ1: лицето на стена С1 е на 30 см от него']);
   });
 
   it('puts a device the shorter wall no longer reaches at its end, as a row of the Доклад', () => {
@@ -270,7 +283,7 @@ describe('reimportSh3d: Стаи (§14 т. 12)', () => {
 });
 
 describe('Доклад от вноса: what the new layout does to what stays (§14 т. 15–16, 18)', () => {
-  const light = (id: string): Device => ({ id, type: 'light', name: id, wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null });
+  const light = (id: string): Device => ({ id, type: 'light', kind: 'pendant', name: id, wallId: null, x: 2, y: 1.5, z: null, power: 15, ip: 'IP20', group: null });
 
   it('has a row for a new height of the ceiling, which the devices on it follow and those on walls do not', () => {
     const P = first(A + B + C + D, (p) => p.devices.push(light('l1'), frame('d1', 'w1', 0.5)));
@@ -288,7 +301,7 @@ describe('Доклад от вноса: what the new layout does to what stays (
   });
 
   it('has a row, and Л12, for a Рамка a door moved onto', () => {
-    const P = first(A + B + C + D, (p) => p.devices.push({ ...frame('d1', 'w1', 0.25), z: 1 }));
+    const P = first(A + B + C + D, (p) => p.devices.push({ ...frame('d1', 'w1', 0.25), z: 1 } as Device));
     const r = reimport(P, A + B + C + D + door(200, 200));
     expect(r.project.report!.rows).toEqual([{ kind: 'inOpening', object: { kind: 'device', id: 'd1' }, name: 'd1', reviewed: false }]);
     expect(validate(r.project).filter((f) => f.check === 'Л12').map((f) => f.sel)).toEqual([{ kind: 'device', id: 'd1' }]);

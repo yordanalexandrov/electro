@@ -53,3 +53,23 @@ describe('Кабел през Отвор в 3D', () => {
     expect(line(flat(), [ceil(2, 0), ceil(2, 4)])).toEqual([[2, 0, 2.69], [2, 1.9, 2.69], [2, 1.9, 2.09], [2, 2.1, 2.09], [2, 2.1, 2.69], [2, 4, 2.69]]);
   });
 });
+
+describe('Кабел до устройство на тавана в 3D', () => {
+  // An Окачен таван at 2.4 m over x = 0…2, the slab at 2.7 m elsewhere; a lamp on each.
+  function lamps(): Project {
+    const p = flat(); p.beams = []; p.holes = [];
+    p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 4], [0, 4]], h: 2.4, insulation: false });
+    p.devices.push({ id: 'l1', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'l2', type: 'light', kind: 'pendant', name: 'Л2', wallId: null, x: 3, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    return p;
+  }
+  const to = (id: string): CablePoint => ({ kind: 'device', deviceId: id });
+
+  it('goes over the Окачен таван and comes down to the lamp on it', () => {
+    expect(line(lamps(), [ceil(1, 3), to('l1')])).toEqual([[1, 3, 2.69], [1, 1, 2.69], [1, 1, 2.39]]);
+  });
+
+  it('stays at the slab to a lamp with no Окачен таван over it', () => {
+    expect(line(lamps(), [ceil(3, 3), to('l2')])).toEqual([[3, 3, 2.69], [3, 1, 2.69]]);
+  });
+});

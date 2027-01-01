@@ -8,7 +8,7 @@ import { circuitColour, circuitIB, circuitKind, circuitName, deviceCircuits, fee
 function dev(id: string, type: Device['type'], x = 0, tpl: 'socket1' | 'socket2' | 'switch1' = 'socket1'): Device {
   const at = { id, name: id, wallId: null, x, y: 0.5, z: null };
   if (type === 'frame') return { ...at, type, ...frameFromTemplate(tpl, null) };
-  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20', group: null };
+  if (type === 'light') return { ...at, type, kind: 'pendant', power: 15, ip: 'IP20', group: null };
   if (type === 'outlet') return { ...at, type, ip: 'IP20', group: null };
   return { ...at, type };
 }

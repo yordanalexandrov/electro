@@ -3,10 +3,11 @@ import type { Device, Project, Wall, WallSide } from '@electro/shared';
 import { levelHeight } from '@electro/shared/belts.ts';
 import { TYPES, WALL_MATERIALS } from '@electro/shared/constants.ts';
 import { circuitLabel, circuitName } from '@electro/shared/circuits.ts';
-import { ceilH, devPos, deviceRoom, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
+import { ceilH, devPos, deviceRoom, isStrip, roomAt, roomName, wallById, wallLen } from '@electro/shared/geometry.ts';
 import { wallFaces, wallJoin } from '@electro/shared/route.ts';
+import { lampWatts } from '@electro/shared/strips.ts';
 import { z } from 'zod';
-import { faceSpan, holeValues, metres as m, round } from '../describe.ts';
+import { describeStrip, faceSpan, holeValues, lampKind, nicheEdges, stripPoints, metres as m, round } from '../describe.ts';
 import { fromInput, page } from '../page.ts';
 import { answerHeader, openProject, projectRef, showInput } from '../projects.ts';
 import { defineTool } from '../tool.ts';
@@ -57,7 +58,7 @@ function rowsOf(P: Project): { group: string; row: object }[] {
       const v = holeValues(P, o);
       return { id: o.id, име: o.name, в: v.host, на: [v.x, v.y], височина: v.z, 'диаметър, mm': v.dia, състояние: v.status, Кабели: v.cables.map((c) => c.name) };
     })),
-    ...of('Окачени тавани', P.ceilings.map((c) => ({ id: c.id, име: c.name, височина: m(c.h), ъгли: c.pts.map(([x, y]) => [m(x), m(y)]) }))),
+    ...of('Окачени тавани', P.ceilings.map((c) => ({ id: c.id, име: c.name, височина: m(c.h), ъгли: c.pts.map(([x, y]) => [m(x), m(y)]), ...nicheEdges(P, c) }))),
     ...of('Предстенни обшивки', P.linings.map((l) => ({ id: l.id, име: l.name, ...span(l.wallId, l.side, l.t1, l.t2), кухина: m(l.depth) }))),
     ...of('Забранени зони', P.zones.map((o) => ({
       id: o.id, име: o.name, причина: o.reason,
@@ -82,7 +83,8 @@ const nameOfRoom = (P: Project, id: string) => roomName(P, P.layout.rooms.find((
 function device(P: Project, d: Device) {
   const p = devPos(P, d), w = wallById(P, d.wallId), r = deviceRoom(P, d);
   return {
-    id: d.id, име: d.name, вид: TYPES[d.type].label, Стая: r ? roomName(P, r) : null,
+    id: d.id, име: d.name, вид: TYPES[d.type].label, ...lampKind(d), Стая: r ? roomName(P, r) : null,
     ...(w ? { стена: w.name, лице: d.side ?? 1, 'по стената': m(d.t! * wallLen(w)) } : { таван: [m(p.x), m(p.y)] }), височина: m(p.z),
+    ...(isStrip(d) ? { 'мощност, W': round(lampWatts(P, d), 1), ...describeStrip(P, d), ...stripPoints(P, d) } : {}),
   };
 }

@@ -6,7 +6,7 @@ import { addGroup, controlOf, groupKeys, groupLabel, groupMembers, linkMember, p
 /** A lamp, or a Рамка with a ключ of 1 or 2 Клавиша, at (x, 0.5). */
 function dev(id: string, type: 'light' | 'switch1' | 'switch2', x = 0): Device {
   const at = { id, name: id, wallId: null, x, y: 0.5, z: null };
-  if (type === 'light') return { ...at, type, power: 15, ip: 'IP20', group: null };
+  if (type === 'light') return { ...at, type, kind: 'pendant', power: 15, ip: 'IP20', group: null };
   return { ...at, z: 1, type: 'frame', ...frameFromTemplate(type, null) };
 }
 const key = (frameId: string, k = 0): KeyRef => ({ frameId, module: 0, key: k });

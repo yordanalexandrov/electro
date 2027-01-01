@@ -14,7 +14,7 @@
 import { HOLE_FILL, num, OUTER_DIA_SOURCE, outerDia, type Cable, type CablePoint, type CableSegment, type Derived, type Device, type Hole, type Project, type Wall } from './index.ts';
 import { CEIL_EPS, TYPES } from './constants.ts';
 import { liningAt } from './cavity.ts';
-import { cableLength, ceilingAt, ceilH, devById, holeById, isCeil, ptPos, sideRaw, wallById, wallLen, wallOff, type XY, type XYZ } from './geometry.ts';
+import { cableLength, ceilingAt, ceilH, cutPath, devById, holeById, isCeil, isNiche, isStrip, ptPos, sideRaw, stripLine, wallById, wallLen, wallOff, type XY, type XYZ } from './geometry.ts';
 import { cableSegments, DEFAULT_SEGMENT } from './segments.ts';
 import { beamDetours, columnCorners, holePos } from './structure.ts';
 import type { Finding } from './validate.ts';
@@ -75,8 +75,8 @@ export function clipBox(a: XY, b: XY, x0: number, y0: number, x1: number, y1: nu
   }
   return s1 > s0 ? [s0, s1] : null;
 }
-/** The part of a→b inside a Колона, in its own frame, grown by `grow` on every side (a little less than nothing, so that its faces do not count). */
-function clipColumn(c: Project['columns'][number], a: XY, b: XY, grow: number): [number, number] | null {
+/** The part of a→b inside a Колона, or the box of a Греда, in its own frame, grown by `grow` on every side (a little less than nothing, so that its faces do not count). */
+export function clipColumn(c: { x: number; y: number; a: number; w: number; d: number }, a: XY, b: XY, grow: number): [number, number] | null {
   const ca = Math.cos(c.a), sa = Math.sin(c.a);
   const local = (p: XY): XY => ({ x: (p.x - c.x) * ca + (p.y - c.y) * sa, y: -(p.x - c.x) * sa + (p.y - c.y) * ca });
   const u = c.w / 2 + grow, v = c.d / 2 + grow;
@@ -437,6 +437,20 @@ function deviceZone(P: Project, d: Device): string | null {
     const w = wallById(P, d.wallId), side = (d.side ?? 1) < 0 ? -1 : 1, z = ptPos(P, { kind: 'device', deviceId: d.id }).z;
     if (!w || d.t == null || liningAt(P, w.id, side, d.t)) return null;
     return P.zones.find((o) => o.on === 'wall' && o.wallId === w.id && o.side === side && d.t! > Math.min(o.t1, o.t2) && d.t! < Math.max(o.t1, o.t2) && z > o.z1 && z < o.z2)?.name ?? null;
+  }
+  // one in a Ниша is over the board of its Окачен таван
+  if (isNiche(d)) return null;
+  // a ЛЕД лента is in a зона when any part of its line is
+  if (isStrip(d)) {
+    const inside = P.zones.find((o) => {
+      if (o.on !== 'ceiling') return false;
+      const x0 = Math.min(o.x1, o.x2), x1 = Math.max(o.x1, o.x2), y0 = Math.min(o.y1, o.y2), y1 = Math.max(o.y1, o.y2);
+      return cutPath(stripLine(P, d), [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], ...P.ceilings.map((c) => c.pts)]).some(([a, b]) => {
+        const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+        return Math.hypot(b.x - a.x, b.y - a.y) > INSIDE && x > x0 && x < x1 && y > y0 && y < y1 && !ceilingAt(P, x, y);
+      });
+    });
+    return inside?.name ?? null;
   }
   const x = d.x ?? 0, y = d.y ?? 0;
   if (ceilingAt(P, x, y)) return null;

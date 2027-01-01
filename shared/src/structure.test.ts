@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { removeStructure } from './devices.ts';
 import { emptyProject, type Project } from './index.ts';
 import {
   beamDetours, beamEnd, columnCorners, columnPlace, dragBeamEnd, dragColumnCorner, hitStructure, hitStructureAll, markBeam, markColumn,
-  dropHoles, newHole, holePos, outsideSolids, removeStructure, selectableIn, setWallMaterial, structureEditableIn,
+  dropHoles, newHole, holePos, outsideSolids, selectableIn, setWallMaterial, structureEditableIn,
 } from './structure.ts';
 
 // A 4 m wall along the x axis and a 3 m one down the y axis, ceiling at 2.6 m.

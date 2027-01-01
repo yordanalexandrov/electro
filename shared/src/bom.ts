@@ -6,12 +6,13 @@ import { BREAKER_FIELDS, BREAKER_KINDS_BG, type BreakerKind, enclosureText, mm2,
 import { liningAt } from './cavity.ts';
 import { boxInCavity, effectiveSegments } from './cavityChecks.ts';
 import { circuitById, circuitLabel, deviceCircuits, powerText } from './circuits.ts';
-import { cableLength, devById, deviceRoom, ptPos, roomAt, roomName, segmentRuns, wallById } from './geometry.ts';
+import { cableLength, devById, deviceRoom, isStrip, ptPos, roomAt, roomName, segmentRuns, wallById } from './geometry.ts';
 import { enclosureOf, placesIn } from './front.ts';
-import { freeSlots } from './frames.ts';
+import { deviceLabel, freeSlots } from './frames.ts';
 import { applianceEndpoint } from './appliances.ts';
 import type { Selection } from './validate.ts';
 import { groupKeys, groupMembers } from './lighting.ts';
+import { lampWatts, perMetre, STRIP_MOUNTS, stripDriver, stripLength, stripMount } from './strips.ts';
 import { unresolvedWordsOf } from './unresolved.ts';
 
 /** The place in the Ръководство for the Количествена сметка. */
@@ -23,7 +24,7 @@ export type BomUnit = 'м' | 'бр.';
  * Ръководство. The `key` stays only for identity and summing.
  */
 export type BomKind = 'cable' | 'conduit' | 'box-flush' | 'box-junction' | 'box-cover' | 'frame' | 'module-socket' | 'module-switch'
-  | 'module-lan' | 'module-blank' | `breaker-${BreakerKind}` | 'enclosure' | 'kit';
+  | 'module-lan' | 'module-blank' | 'strip' | 'profile' | 'driver' | `breaker-${BreakerKind}` | 'enclosure' | 'kit';
 /** The breakdown of the сметка (§12 т. 9): по Стаи (the default), по Вериги or обща. */
 export type BomBy = 'room' | 'circuit' | 'total';
 /** The breakdowns in the order the panel and the print offer them, по Стаи first. */
@@ -60,6 +61,8 @@ export interface BomItem {
   /** where its Нерешена стойност is resolved: the Кабел or the Апарат (§12 т. 9) */
   fix?: Selection;
   input: DerivationInput;
+  /** where it is, in words, for one with no place on the drawing: the Обяснение says it, and the name does not, so equal ones sum */
+  where?: string;
 }
 
 /** A row of the panel: a Позиция with its quantity, rounded as the rule says, and its derivation. */
@@ -81,6 +84,7 @@ export interface BomGroup { id: string | null; title: string; lines: BomLine[] }
 
 /** The order of the kinds of Позиция in the сметка. */
 const ORDER: readonly BomKind[] = ['cable', 'conduit', 'box-flush', 'box-junction', 'box-cover', 'frame', 'module-socket', 'module-switch', 'module-lan', 'module-blank',
+  'strip', 'profile', 'driver',
   'breaker-main', 'breaker-rcd', 'breaker-rcbo', 'breaker-mcb', 'breaker-spd', 'enclosure', 'kit'];
 const rank = (kind: BomKind) => ORDER.indexOf(kind);
 
@@ -359,6 +363,34 @@ function frameItems(P: Project): BomItem[] {
   return out;
 }
 
+// ——— ЛЕД ленти (#192) ———
+
+
+/**
+ * What a ЛЕД лента adds: its metres by W/m, those of its Профил by how it is mounted, and its Драйвер by size. The metres go up as
+ * those of a Кабел, with no запас: the line is what is cut.
+ */
+function stripItems(P: Project): BomItem[] {
+  return P.devices.flatMap((d): BomItem[] => {
+    if (!isStrip(d)) return [];
+    const L = stripLength(P, d).value, qty = upToTenth(L), driver = stripDriver(P, d);
+    const common = { room: roomOfDevice(P, d), circuit: circuitOfDevice(P, d), ids: [d.id], unresolved: false, unresolvedWords: '' };
+    const run = (kind: BomKind, key: string, name: string): BomItem => ({
+      ...common, kind, key, name, unit: 'м', qty,
+      input: { name: d.name, value: metres(qty), source: { kind: 'calc', label: `L = ${metres(L)} по линията на лентата, без запас; нагоре до 0,1 м → ${metres(qty)}` } },
+    });
+    const out = [run('strip', `strip:24V:${d.wattsPerMetre}`, `ЛЕД лента 24 V, ${perMetre(d.wattsPerMetre)}`)];
+    if (d.kind === 'profile') { const mount = stripMount(P, d); out.push(run('profile', `profile:${mount}`, `Профил за ЛЕД лента, ${STRIP_MOUNTS[mount].short}`)); }
+    const { count, watts } = driver.value;
+    out.push({
+      ...common, kind: 'driver', key: `driver:24V:${watts}`, name: `Драйвер 24 V, ${watts} W`, unit: 'бр.', qty: count,
+      input: { name: d.name, value: `${count} бр.`, source: { kind: 'calc', label: driver.derivation.calc } },
+      where: d.driverPlace.trim() ? `място: ${d.driverPlace.trim()}` : 'мястото не е описано',
+    });
+    return out;
+  });
+}
+
 // ——— Табла (§12 т. 6) ———
 
 /** An Апарат as a Позиция, by its вид and parameters: „ДТЗ 40 A, 30 mA, тип A, 2P“. */
@@ -406,9 +438,9 @@ function boardItems(P: Project): BomItem[] {
   return out;
 }
 
-/** Every piece of every Позиция, unrounded beyond each object (§12 т. 1–6). Уреди and lamps are not Позиции (т. 7). */
+/** Every piece of every Позиция, unrounded beyond each object (§12 т. 1–6, #192). Уреди, Пендели and Луни are not Позиции (т. 7). */
 export function bomItems(P: Project): BomItem[] {
-  return [...cableItems(P), ...conduitItems(P), ...boxItems(P), ...frameItems(P), ...boardItems(P)];
+  return [...cableItems(P), ...conduitItems(P), ...boxItems(P), ...frameItems(P), ...stripItems(P), ...boardItems(P)];
 }
 
 /** The settings a Позиция reads, as the inputs of its Обяснение. */
@@ -425,7 +457,7 @@ function settingInputs(P: Project, kind: BomKind): DerivationInput[] {
 /** The place of each kind in the Ръководство. */
 const PLACE: Record<BomKind, string> = {
   cable: 'кабел', conduit: 'гофре', 'box-flush': 'кутии', 'box-junction': 'кутии', 'box-cover': 'кутии', frame: 'рамки-и-модули',
-  'module-socket': 'рамки-и-модули', 'module-switch': 'рамки-и-модули', 'module-lan': 'рамки-и-модули', 'module-blank': 'рамки-и-модули', 'breaker-main': 'табла',
+  'module-socket': 'рамки-и-модули', 'module-switch': 'рамки-и-модули', 'module-lan': 'рамки-и-модули', 'module-blank': 'рамки-и-модули', strip: 'лед-ленти', profile: 'лед-ленти', driver: 'лед-ленти', 'breaker-main': 'табла',
   'breaker-rcd': 'табла', 'breaker-rcbo': 'табла', 'breaker-mcb': 'табла', 'breaker-spd': 'табла', enclosure: 'табла', kit: 'табла',
 };
 
@@ -441,7 +473,7 @@ function lineOf(P: Project, items: BomItem[]): BomLine {
     what: 'Количество: ' + first.name,
     formula: metre ? 'Q = ⌈Σ Lк⌉: сборът от дължините по обектите, нагоре до цял метър' : 'Q = Σ бройките по обектите',
     calc: metre ? `⌈${parts}⌉ = ${num(value, 0)} м` : `Q = ${parts} = ${num(value, 0)} бр.`,
-    inputs: [...items.map((i) => i.input), ...settingInputs(P, first.kind)],
+    inputs: [...items.map((i) => (i.where ? { ...i.input, value: `${i.input.value}, ${i.where}` } : i.input)), ...settingInputs(P, first.kind)],
     guide: `${GUIDE}#${PLACE[first.kind]}`,
   };
   return {
@@ -491,16 +523,16 @@ export function bom(P: Project, by: BomBy = 'room'): BomGroup[] {
     .filter((g) => g.lines.length);
 }
 
-/** A row of the list „Консуматори“ (§12 т. 7): a lamp or a Уред, its Стая, its мощност and its Верига. */
+/** A row of the list „Консуматори“ (§12 т. 7): a lamp, by its вид, or a Уред, its Стая, its мощност and its Верига. */
 export interface ConsumerRow { name: string; room: string; power: string; circuit: string; unresolved: boolean; ids: string[] }
 
-/** The lamps and the Уреди of the Project, for information at the end of the сметка: they are not Позиции. */
+/** The lamps and the Уреди of the Project, for information at the end of the сметка: only the ЛЕД ленти are Позиции too. */
 export function bomConsumers(P: Project): ConsumerRow[] {
   const where = (d: Device | undefined) => {
     const r = d && deviceRoom(P, d), cs = d ? deviceCircuits(P, d).value : [];
     return { room: r ? roomName(P, r) : '—', circuit: cs.length ? cs.map((c) => circuitLabel(P, c)).join(', ') : '—' };
   };
-  const lamps = P.devices.flatMap((d): ConsumerRow[] => (d.type === 'light' ? [{ name: `Лампа ${d.name}`, ...where(d), power: `${num(d.power, 0)} W`, unresolved: false, ids: [d.id] }] : []));
+  const lamps = P.devices.flatMap((d): ConsumerRow[] => (d.type === 'light' ? [{ name: `${deviceLabel(d)} ${d.name}`, ...where(d), power: `${num(lampWatts(P, d), 0)} W`, unresolved: false, ids: [d.id] }] : []));
   const appliances = P.appliances.map((a): ConsumerRow => {
     const d = devById(P, applianceEndpoint(P, a.id)?.deviceId);
     return { name: a.name, ...where(d), power: powerText(a), unresolved: !!a.unresolved?.power, ids: d ? [d.id] : [] };

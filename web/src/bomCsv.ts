@@ -40,7 +40,7 @@ export function bomCsv(P: Project): string {
       i.key, i.name, i.unit, decimal(items.reduce((n, x) => n + x.qty, 0)),
       room ? roomName(P, room) : '', circuit ? circuitLabel(P, circuit) : i.panel ? panelTitle(P, i.panel) : '',
       unresolvedWordsIn(items),
-      items.map((x) => `${x.input.name}: ${x.input.source.label}`).join(' | '),
+      items.map((x) => `${x.input.name}: ${x.input.source.label}${x.where ? `; ${x.where}` : ''}`).join(' | '),
     ].map(field).join(';');
   });
   return '﻿' + [CSV_COLUMNS.join(';'), ...lines].join('\r\n') + '\r\n';

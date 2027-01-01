@@ -10,8 +10,10 @@
 // A душ without a tray (R = 120 cm from the water outlet) is not modelled: the outlet
 // is not in the layout, so its box stands for it.
 import type { Device, Furniture, Project, Room, RoomKind } from './index.ts';
-import { deviceCables, devById, devPos, deviceRoom, distToFurniture, placeFace, roomAt, type XY } from './geometry.ts';
+import { cutPath, deviceCables, devById, devPos, deviceRoom, distSeg, distToFurniture, isStrip, placeFace, roomAt, type XY } from './geometry.ts';
+import { clipBox } from './obstacles.ts';
 import { isOutlet } from './placement.ts';
+import { stripParts } from './strips.ts';
 
 export type BathZone = 0 | 1 | 2;
 
@@ -47,28 +49,43 @@ export function bathFixtures(P: Project): Fixture[] {
 /** How high zone 0 of a fixture goes. */
 const zone0Top = (f: Fixture): number => Math.min(f.furniture.h, f.kind === 'shower' ? SHOWER_ZONE0 : ZONE_TOP);
 
-/** The zone of a point of the Стая `roomId` for one fixture, or null outside its zones. */
-function zoneOf(fx: Fixture, roomId: string | null, x: number, y: number, z: number): BathZone | null {
+/** The plan distance from the line a–b to the box of a fixture; 0 when it goes through it. */
+function lineToFurniture(a: XY, b: XY, f: Furniture): number {
+  const c = Math.cos(f.a ?? 0), s = Math.sin(f.a ?? 0), u = f.w / 2, v = f.d / 2;
+  const [p, q] = [a, b].map((o) => ({ x: (o.x - f.x) * c + (o.y - f.y) * s, y: -(o.x - f.x) * s + (o.y - f.y) * c })) as [XY, XY];
+  if (clipBox(p, q, -u, -v, u, v)) return 0;
+  return Math.min(distToFurniture(a, f), distToFurniture(b, f), ...[[-u, -v], [u, -v], [u, v], [-u, v]].map(([x, y]) => distSeg(x!, y!, p.x, p.y, q.x, q.y)));
+}
+
+/** Where a device is for the zones: a point, or a part of the line of a ЛЕД лента, in one Стая and at one height. */
+interface Spot { a: XY; b: XY; z: number; roomId: string | null }
+/** A device on a wall is at the face it is mounted on; a ЛЕД лента is all along its line, so its nearest point counts. */
+function spots(P: Project, d: Device): Spot[] {
+  if (!isStrip(d)) { const p = placeFace(P, d); return [{ a: p, b: p, z: devPos(P, d).z, roomId: deviceRoom(P, d)?.id ?? null }]; }
+  const rooms = P.layout.rooms.map((r) => r.pts);
+  return stripParts(P, d).flatMap((o) => cutPath([[o.a.x, o.a.y], [o.b.x, o.b.y]], rooms).map(([a, b]) => ({ a, b, z: o.z, roomId: roomAt(P, (a.x + b.x) / 2, (a.y + b.y) / 2)?.id ?? null })));
+}
+
+/** The zone of a spot for one fixture, or null outside its zones. */
+function zoneOf(fx: Fixture, { a, b, z, roomId }: Spot): BathZone | null {
   if (roomId !== fx.roomId) return null;
   if (z > ZONE_TOP + 1e-9) return null;
-  const d = distToFurniture({ x, y }, fx.furniture);
+  const d = a === b ? distToFurniture(a, fx.furniture) : lineToFurniture(a, b, fx.furniture);
   if (d <= ON_EDGE) return z <= zone0Top(fx) ? 0 : 1;
   return d <= ZONE2_WIDTH + 1e-9 ? 2 : null;
 }
 
 /**
  * The zone a device is in, the strictest of all fixtures, or null outside every zone.
- * A device on a wall is taken at the face it is mounted on, as a point (its size is left out).
+ * A device on a wall is taken at the face it is mounted on, as a point (its size is left out); a ЛЕД лента by its nearest point.
  */
 export const deviceZone = (P: Project, d: Device): BathZone | null => zoneAmong(P, bathFixtures(P), d);
 
 function zoneAmong(P: Project, fixtures: Fixture[], d: Device): BathZone | null {
   if (!fixtures.length) return null;
-  const p = devPos(P, d), face = placeFace(P, d);
-  const roomId = deviceRoom(P, d)?.id ?? null;
   let best: BathZone | null = null;
-  for (const fx of fixtures) {
-    const z = zoneOf(fx, roomId, face.x, face.y, p.z);
+  for (const at of spots(P, d)) for (const fx of fixtures) {
+    const z = zoneOf(fx, at);
     if (z !== null && (best === null || z < best)) best = z;
   }
   return best;

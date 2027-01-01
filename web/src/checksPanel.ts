@@ -177,113 +177,115 @@ export function renderCounter(): void {
 }
 
 /** A setting of the Project with its Обяснение: what it is, its default and where that comes from, and what depends on it. */
-interface Setting { id: string; label: string; what: string; byDefault: string; source: string; affects: string; guide: string }
+interface Setting { label: string; what: string; byDefault: string; source: string; affects: string; guide: string }
 
-const SETTINGS: Setting[] = [{
-  id: 'disabledWarnings',
+const SETTINGS = { disabledWarnings: {
   label: 'Изключени Предупреждения',
   what: 'Предупреждения, които не се показват никъде в този Проект. Грешка не може да се изключи, а само да се приеме за конкретен обект с причина.',
   byDefault: 'няма: всички Предупреждения са включени.',
   source: 'Решението „Кои проверки и колко строги“ (§5.1 и §10 т. 3 на спецификацията): Предупреждение може да се изключи за целия Проект, Грешка не може.',
   affects: 'Панелът „Проверки“, броячът в горната лента и значките по обектите.',
   guide: 'proverki',
-}, {
-  id: 'beltProfile',
+}, beltProfile: {
   label: 'Профил на поясите',
   what: 'Поясите в стените, по които минават Кабелите: по Наредба № 3, чл. 1717 (200 mm под тавана и над пода, до 200 mm покрай вратите) или зоните на DIN 18015-3 (15–45 cm под тавана и над пода, 10–30 cm до врати и ъгли).',
   byDefault: 'Наредба № 3: тя е задължителна в България, а DIN 18015-3 е германска практика.',
   source: 'Решението „Автоматично трасиране: подход и правила“ (§5.1 и §9 т. 3 на спецификацията).',
   affects: 'Линиите, към които прилепва Кабел по стена, нивата „под тавана“ и „над пода“ в Плана, слоят с поясите и Проверката: Т2 (Грешка) по Наредба № 3 или Т4 (Предупреждение) по DIN 18015-3. Смяната на профила не мести Трасетата, а само преизчислява Проверките.',
   guide: 'chertane#пояси',
-}, {
-  id: 'lampPower',
+}, lampPower: {
   label: 'Мощност на лампа',
-  what: 'Мощността, с която се слага нова лампа. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
+  what: 'Мощността, с която се слага нов Пендел. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
   byDefault: '15 W: типична LED лампа за жилище.',
   source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията).',
-  affects: 'Мощността на новите лампи и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят.',
-  guide: 'tabla-i-verigi#i_b',
-}, {
-  id: 'socketPower',
+  affects: 'Мощността на новите Пендели и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят. Луна, сменена на Пендел, взема тази мощност, ако е била с „Мощност на луна“.',
+  guide: 'osvetlenie#видове-лампи',
+}, downlightPower: {
+  label: 'Мощност на луна',
+  what: 'Мощността, с която се слага нова Луна. Всяка лампа пази своята мощност и тя се сменя в свойствата ѝ.',
+  byDefault: '7 W: типична LED луна за жилище. Луните в Стая обикновено са няколко.',
+  source: 'Решението за видовете лампи (спецификация #188).',
+  affects: 'Мощността на новите Луни и чрез нея I_B на осветителните Вериги. Лампите, които вече са сложени, не се променят. Пендел, сменен на Луна, взема тази мощност, ако е бил с „Мощност на лампа“.',
+  guide: 'osvetlenie#видове-лампи',
+}, stripPower: {
+  label: 'Мощност на ЛЕД лента',
+  what: 'Мощността на метър, с която се чертае нова ЛЕД лента. Мощността на лентата е дължината ѝ по тази стойност. Всяка лента пази своята и тя се сменя в свойствата ѝ.',
+  byDefault: '10 W/m: обичайна лента 24 V за осветление на жилище.',
+  source: 'Решението за видовете лампи (спецификация #188).',
+  affects: 'Мощността на новите ЛЕД ленти и чрез нея I_B на осветителните Вериги. Лентите, които вече са начертани, не се променят.',
+  guide: 'osvetlenie#лед-лента',
+}, socketPower: {
   label: 'Мощност на гнездо',
   what: 'Мощността, с която всяко гнездо влиза в товара на Веригата си.',
   byDefault: '300 W: обичайната стойност за изчисляване на контактни вериги в жилище.',
   source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията).',
   affects: 'I_B на всяка Верига с гнезда и Обяснението на I_B.',
   guide: 'tabla-i-verigi#i_b',
-}, {
-  id: 'kc',
+}, kc: {
   label: 'Kс по Вид на Верига',
   what: 'Коефициентът на едновременност: каква част от мощността на консуматорите се включва едновременно. Kс, зададен на самата Верига, е с предимство.',
   byDefault: '1,0 за осветителна, 0,6 за контактна и 1,0 за специална Верига.',
   source: 'Решението „Модел на устройствата и консуматорите“ (§5.1 и §6 т. 5 на спецификацията): лампите и директно захранените Уреди светят и работят заедно, а от гнездата се ползват само някои.',
   affects: 'I_B = ΣP × Kс / 230 V на всяка Верига без собствен Kс и Обяснението на I_B.',
   guide: 'tabla-i-verigi#i_b',
-}, {
-  id: 'accessible',
+}, accessible: {
   label: 'Профил „Достъпна среда“',
   what: 'Контактите и ключовете се проверяват и за височина между 40 и 120 cm от пода, за да се стигат от инвалидна количка (Р6).',
   byDefault: 'изключен: правилото е задължително за достъпните маршрути в обществени сгради, не за обикновено жилище.',
   source: 'Наредба № РД-02-20-2/2021, чл. 64, и решението „Кои проверки и колко строги“ (§5.1 на спецификацията).',
   affects: 'Предупреждението Р6 за всяка Рамка с гнездо или ключ извън 40–120 cm. Р1 и Р2 по Наредба № 3 остават.',
   guide: checkPlace({ id: 'Р6' }),
-}, {
-  id: 'wetDistance',
+}, wetDistance: {
   label: 'Праг Р5: контакт до мивка или котлон',
   what: 'Контакт по-близо от това разстояние (в плана) до мебел мивка или котлон дава Предупреждение Р5.',
   byDefault: `${cm(WET_DISTANCE)} cm: норма за това разстояние няма, а 60 cm е обичайната практика.`,
   source: 'Проучването „Норми за нормативните проверки“ не намери норма, затова решението „Кои проверки и колко строги“ (§5.1 на спецификацията) прави прага настройка.',
   affects: 'Предупреждението Р5 за всяка Рамка с гнездо.',
   guide: checkPlace({ id: 'Р5' }),
-}, {
-  id: 'В8',
+}, В8: {
   label: 'В8 по NF C 15-100',
   what: `Броят контакти на Верига се сравнява с френската NF C 15-100: до ${NFC_SOCKETS.thin} на Верига с 1,5 mm² и до ${NFC_SOCKETS.thick} на ${mm2(NFC_THICK_MM2)} и повече.`,
   byDefault: 'включено като Предупреждение: българските норми не ограничават броя контакти на Верига, а френската е полезна мярка.',
   source: 'Проучването „Норми за веригите в жилище“ и решението „Кои проверки и колко строги“ (§5.1 на спецификацията).',
   affects: 'Предупреждението В8 за всяка Верига с повече гнезда 230 V. Отметката е същата като „изключи В8“ в „Изключени Предупреждения“.',
   guide: checkPlace({ id: 'В8' }),
-}, {
-  id: 'holeFill',
+}, holeFill: {
   label: 'Запълване на Отвор (К7)',
   what: 'Каква част от площта на Отвор може да заемат външните сечения на Кабелите през него. Над нея Отворът дава Предупреждение К7.',
   byDefault: `${HOLE_FILL * 100} %: както при Кабели в тръба, за да се прокарват без нараняване и да остане място за още един.`,
   source: 'Решението „Автоматично трасиране: подход и правила“ (§5.1 и §9 т. 6 на спецификацията).',
   affects: 'Предупреждението К7 за всеки Отвор и реда „Запълване“ в свойствата му.',
   guide: checkPlace({ id: 'К7' }),
-}, {
-  id: 'spareShare',
+}, spareShare: {
   label: 'Свободни места в Корпуса (Л9)',
   what: 'Каква част от местата в Корпуса на всяко Табло трябва да остане свободна за бъдещи Вериги. Под нея Таблото дава Предупреждение Л9.',
   byDefault: `${SPARE_SHARE * 100} %: обичайната резерва в Табло за жилище.`,
   source: 'Решението „Изглед отпред на таблото“ (§5.1 и §6 т. 7 на спецификацията).',
   affects: 'Предупреждението Л9 за всяко Табло и Корпусите, които Грешката Л8 предлага: те оставят и тази резерва.',
   guide: checkPlace({ id: 'Л9' }),
-}, {
-  id: 'reserve',
+}, reserve: {
   label: 'Резерв на край',
   what: 'Колко кабел се добавя в Количествената сметка на всеки край на Кабел: при Табло и при всеки друг край, и свободен.',
   byDefault: `${cm(END_RESERVE)} cm на всеки край и ${cm(PANEL_RESERVE)} cm при Табло: за свързване в кутията и за разпределяне в Таблото.`,
   source: 'Решението „Количествена сметка“ (§5.1 и §12 т. 2 на спецификацията).',
   affects: 'Метрите на всяка Позиция „Кабел“ в панела „Сметка“ и Обяснението им.',
   guide: 'kolichestvena-smetka#кабел',
-}, {
-  id: 'margin',
+}, margin: {
   label: 'Запас за кабел и гофре',
   what: 'Каква част от дължината се добавя отгоре на всеки Кабел и на гофрето за рязане, свързване и неравности по пътя.',
   byDefault: `${CABLE_MARGIN * 100} %: обичайният запас при количествена сметка.`,
   source: 'Решението „Количествена сметка“ (§5.1 и §12 т. 2–3 на спецификацията).',
   affects: 'Метрите на Позициите „Кабел“ и „Гофре“ в панела „Сметка“ и колоната „+ запас“ в „Списък“.',
   guide: 'chertane#запас',
-}];
+} } satisfies Record<string, Setting>;
 
 const PROFILES: { id: BeltProfile; label: string }[] = [
   { id: 'n3', label: 'Наредба № 3 (Т2, Грешка)' },
   { id: 'din', label: 'DIN 18015-3 (Т4, Предупреждение)' },
 ];
 
-function settingHtml(s: Setting, control: string): string {
-  const key = 'set:' + s.id;
+function settingHtml(id: keyof typeof SETTINGS, control: string): string {
+  const key = 'set:' + id, s = SETTINGS[id];
   return `<div class="setting"><div>${infoButton(key, s.label, s.label)}</div>
     <div class="explain" ${explainAttrs(key)}>
       <div class="formula">${esc(s.what)}</div>
@@ -303,18 +305,20 @@ export function openSettings(): void {
     <div class="setting"><label><input type="checkbox" id="setPhone"${app.phone ? ' checked' : ''}> Телефонна подредба</label>
       <p class="small muted">Чертежът е на цял екран и само се разглежда, а свойствата са в долния панел. Включва се сама на малък екран. Изборът се пази на устройството, не в Проекта.</p></div>` : ''}
     <h2>Настройки на Проекта</h2>
-    ${settingHtml(SETTINGS[1]!, `<div class="setlist">${PROFILES.map((p) => `<label><input type="radio" name="beltProfile" value="${p.id}"${p.id === profile ? ' checked' : ''}${ro}> ${esc(p.label)}</label>`).join('<br>')}</div>`)}
-    ${settingHtml(SETTINGS[2]!, numIn('lampPower', set.lampPower, 'W', 1))}
-    ${settingHtml(SETTINGS[3]!, numIn('socketPower', set.socketPower, 'W', 10))}
-    ${settingHtml(SETTINGS[4]!, `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
-    ${settingHtml(SETTINGS[5]!, `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
-    ${settingHtml(SETTINGS[6]!, `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
-    ${settingHtml(SETTINGS[7]!, `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
-    ${settingHtml(SETTINGS[8]!, `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
-    ${settingHtml(SETTINGS[9]!, `<div class="setlist"><label><input type="number" id="setSpare" min="0" max="100" step="5" inputmode="numeric" value="${Math.round(set.spareShare * 100)}"${ro}> %</label></div>`)}
-    ${settingHtml(SETTINGS[10]!, `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm на всеки край без Табло</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
-    ${settingHtml(SETTINGS[11]!, `<div class="setlist"><label><input type="number" id="setMargin" min="0" max="100" step="1" inputmode="numeric" value="${Math.round(set.margin * 100)}"${ro}> %</label></div>`)}
-    ${settingHtml(SETTINGS[0]!, `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
+    ${settingHtml('beltProfile', `<div class="setlist">${PROFILES.map((p) => `<label><input type="radio" name="beltProfile" value="${p.id}"${p.id === profile ? ' checked' : ''}${ro}> ${esc(p.label)}</label>`).join('<br>')}</div>`)}
+    ${settingHtml('lampPower', numIn('lampPower', set.lampPower, 'W', 1))}
+    ${settingHtml('downlightPower', numIn('downlightPower', set.downlightPower, 'W', 1))}
+    ${settingHtml('stripPower', numIn('stripPower', set.stripPower, 'W/m', 0.1))}
+    ${settingHtml('socketPower', numIn('socketPower', set.socketPower, 'W', 10))}
+    ${settingHtml('kc', `<div class="setlist">${(['lighting', 'socket', 'special'] as const).map((k) => `${KIND_LABEL[k]} ${numIn('kc.' + k, set.kc[k], '', 0.1, 1)}`).join('<br>')}</div>`)}
+    ${settingHtml('accessible', `<div class="setlist"><label><input type="checkbox" id="setAccessible"${set.accessible ? ' checked' : ''}${ro}> проверявай 40–120 cm (Р6)</label></div>`)}
+    ${settingHtml('wetDistance', `<div class="setlist"><label><input type="number" id="setWet" min="1" step="5" inputmode="numeric" value="${cm(set.wetDistance)}"${ro}> cm</label></div>`)}
+    ${settingHtml('В8', `<div class="setlist"><label><input type="checkbox" id="setNfc"${off.has('В8') ? '' : ' checked'}${ro}> проверявай броя контакти на Верига (В8)</label></div>`)}
+    ${settingHtml('holeFill', `<div class="setlist"><label><input type="number" id="setFill" min="1" max="100" step="5" inputmode="numeric" value="${Math.round(set.holeFill * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml('spareShare', `<div class="setlist"><label><input type="number" id="setSpare" min="0" max="100" step="5" inputmode="numeric" value="${Math.round(set.spareShare * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml('reserve', `<div class="setlist"><label><input type="number" id="setEnd" min="0" step="5" inputmode="numeric" value="${cm(set.endReserve)}"${ro}> cm на всеки край без Табло</label><br><label><input type="number" id="setPanelEnd" min="0" step="10" inputmode="numeric" value="${cm(set.panelReserve)}"${ro}> cm при Табло</label></div>`)}
+    ${settingHtml('margin', `<div class="setlist"><label><input type="number" id="setMargin" min="0" max="100" step="1" inputmode="numeric" value="${Math.round(set.margin * 100)}"${ro}> %</label></div>`)}
+    ${settingHtml('disabledWarnings', `<ul class="setlist">${warnings.map((c) => `<li><label><input type="checkbox" data-off="${esc(c.id)}"${off.has(c.id) ? ' checked' : ''}${ro}> изключи <b>${esc(c.id)}</b> ${esc(c.title)}</label> <a href="#" data-guide="${esc(checkPlace(c))}" class="small">в Ръководството</a></li>`).join('')}</ul>`)}
     <div class="row"><button id="mNo">Затвори</button></div>`);
   const box = $('modalBox');
   const guide = (place: string) => { closeModal(); openGuide(place, currentTab()); };
@@ -336,7 +340,7 @@ export function openSettings(): void {
     if (!editable() || !Number.isFinite(v) || v < 0) { openSettings(); return; }
     pushHistory();
     const key = inp.dataset.set!;
-    if (key === 'lampPower' || key === 'socketPower') set[key] = v;
+    if (key === 'lampPower' || key === 'downlightPower' || key === 'stripPower' || key === 'socketPower') set[key] = v;
     else { const k = key.slice(3) as keyof typeof set.kc; set.kc[k] = Math.min(1, v); }
     commit();
   });

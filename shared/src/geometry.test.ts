@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type Cable, type Project } from './index.ts';
-import { cableLength, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
+import { emptyProject, type Cable, type Project, type Strip } from './index.ts';
+import { cableLength, ceilingOnRay, deviceRoom, devMount, devPos, nearestWall, projWall, sideOf, wallN, wallOff, polyCentroid, bounds, isEmptyProject, totalsByType, withReserve, roomAt, roomName } from './geometry.ts';
 
 // One 4 m wall along the x axis, ceiling at 2.6 m.
 function room(): Project {
@@ -14,7 +14,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
+      { id: 'd2', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
     );
     const c = { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#000', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },          // (1, 0) at 1.5
@@ -66,7 +66,7 @@ describe('cable length', () => {
     const p = room();
     p.devices.push(
       { id: 'd1', type: 'panel', name: 'Т1', wallId: 'w1', t: 0.25, side: 1, z: 1.5 },
-      { id: 'd2', type: 'light', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
+      { id: 'd2', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 3, y: 2, z: null, power: 15, ip: 'IP20', group: null },
     );
     const { derivation } = cableLength(p, { id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '', circuitId: null, points: [
       { kind: 'device', deviceId: 'd1' },
@@ -130,7 +130,7 @@ describe('plan helpers', () => {
     expect(isEmptyProject(emptyProject())).toBe(true);
     expect(isEmptyProject(room())).toBe(false);
     const p = emptyProject();
-    p.devices.push({ id: 'd', type: 'light', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
+    p.devices.push({ id: 'd', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x: 1, y: 1, z: null, power: 15, ip: 'IP20', group: null });
     expect(isEmptyProject(p)).toBe(false);
   });
 
@@ -149,6 +149,11 @@ describe('Стаи', () => {
     return p;
   };
 
+  it('takes a ЛЕД лента to be in the Стая of its захранен край, and with that край in no Стая, in the one most of it is in', () => {
+    const p = flat();
+    const at = (x: number, fed: 'start' | 'end') => deviceRoom(p, { id: 's', name: 'ЛЕД1', type: 'light', kind: 'profile', wallId: null, z: null, line: [[x, 1], [4.5, 1]], wattsPerMetre: 10, fed, driverPlace: '', ip: 'IP20', group: null } satisfies Strip as Strip)?.id;
+    expect([at(1.5, 'start'), at(1.5, 'end'), at(-0.05, 'start')]).toEqual(['r1', 'r2', 'r2']);
+  });
   it('finds the Стая a point is in', () => {
     const p = flat();
     expect([roomAt(p, 1, 1)?.id, roomAt(p, 4, 1)?.id, roomAt(p, 3, 2.5)?.id, roomAt(p, 6, 1)?.id]).toEqual(['r1', 'r2', 'r2', undefined]);
@@ -157,5 +162,41 @@ describe('Стаи', () => {
   it('names a Стая without a name by its place', () => {
     const p = flat();
     expect(p.layout.rooms.map((r) => roomName(p, r))).toEqual(['Баня', 'Стая 2']);
+  });
+});
+
+describe('Устройство на тавана в 3D', () => {
+  // the slab at 2.6 m, an Окачен таван at 2.4 m over x = 0…2
+  const low = (): Project => { const p = room(); p.ceilings.push({ id: 't1', name: 'ОТ1', pts: [[0, 0], [2, 0], [2, 4], [0, 4]], h: 2.4, insulation: false }); return p; };
+  const lamp = (x: number, z: number | null = null) => ({ id: 'l', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, x, y: 1, z, power: 15, ip: 'IP20', group: null }) as const;
+
+  it('is fixed to the Окачен таван over it, to the slab where there is none, and at its own height when it has one', () => {
+    expect(devMount(low(), lamp(1))).toEqual({ pos: { x: 1, y: 1, z: 2.4 }, out: { x: 0, y: 0, z: -1 }, wall: false });
+    expect(devMount(low(), lamp(3)).pos.z).toBe(2.6);
+    expect(devMount(low(), lamp(3, 2.2)).pos.z).toBe(2.2);
+  });
+
+  it('on a wall is fixed to the face it is on', () => {
+    const { pos, out, wall } = devMount(low(), { id: 'b', type: 'box', name: 'РК1', wallId: 'w1', t: 0.5, side: -1, z: 2.5 });
+    expect(wall).toBe(true);
+    expect(pos.x).toBeCloseTo(2); expect(pos.y).toBeCloseTo(-0.06); expect(pos.z).toBe(2.5);
+    expect(out.y).toBeCloseTo(-1);
+  });
+
+  // a camera 5 m high that looks down at 45° along x: at 2.6 m it is 2.4 m on, at 2.4 m it is 2.6 m on
+  const from = (x: number) => ({ x, y: 1, z: 5 }), down = { x: 1, y: 0, z: -1 };
+  it('is pointed at on the ceiling it is on: the Окачен таван, or the slab where there is none', () => {
+    expect(ceilingOnRay(low(), from(-1.6), down)!.x).toBeCloseTo(1); // the lamp at x = 1 on the gypsum board
+    expect(ceilingOnRay(low(), from(0.6), down)!.x).toBeCloseTo(3);  // the lamp at x = 3 on the slab
+  });
+
+  it('is pointed at through the step between the two as on the slab', () => {
+    expect(ceilingOnRay(low(), from(-0.5), down)!.x).toBeCloseTo(1.9);
+  });
+
+  it('is pointed at on its own height when it has one, and not at all when the ray does not reach the ceiling', () => {
+    expect(ceilingOnRay(low(), from(0.2), down, 2.2)!.x).toBeCloseTo(3);
+    expect(ceilingOnRay(low(), from(1), { x: 1, y: 0, z: 0.5 })).toBeNull();
+    expect(ceilingOnRay(low(), from(1), { x: 1, y: 0, z: 0 })).toBeNull();
   });
 });

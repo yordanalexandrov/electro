@@ -9,6 +9,7 @@ import type { PlanScene } from '@electro/shared/planSvg.ts';
 import type { Selection, Snap } from './state.ts';
 import type { HoleAt } from '@electro/shared/structure.ts';
 import type { KeyRef } from '@electro/shared/lighting.ts';
+import type { NicheAt } from '@electro/shared/niche.ts';
 import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
 
 /** What a tap on a sheet does. */
@@ -35,6 +36,10 @@ export type TapAction =
   | { kind: 'ceilingPt'; at: XY & { close?: boolean } }
   /** „Цялата Стая“: an Окачен таван over the whole of the Стая */
   | { kind: 'ceilingRoom'; roomId: string }
+  /** the next point of a ЛЕД лента being drawn, snapped */
+  | { kind: 'stripPt'; at: XY }
+  /** the next end of a ЛЕД лента in a Ниша, on a край of an Окачен таван */
+  | { kind: 'nichePt'; at: NicheAt }
   /** the next end of an Обшивка being drawn */
   | { kind: 'liningPt'; at: LiningAt }
   /** the next corner of a Забранена зона being drawn */

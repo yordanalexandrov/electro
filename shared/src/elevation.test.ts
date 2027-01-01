@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyProject, type CablePoint, type Project } from './index.ts';
+import { emptyProject, type CablePoint, type Device, type Project } from './index.ts';
 import {
   dragOnFace, faceCavities, faceLabel, faceOfPoint, faceStructure, frameOf, inFrontOfFace, holeOnFace, goToOnFace, hitFace, hitFaceAll, pickFaceDrag, placeOnFace, renderElevation, snapFaceCable, turnedView, type CableOpts, type ElevScene, type Frame,
 } from './elevation.ts';
@@ -247,7 +247,7 @@ describe('другото лице на стената', () => {
 
   it('draws what is on this face over what is behind it, and a click takes it first', () => {
     const S = room();
-    S.devices.push({ ...S.devices[0]!, id: 'd2', name: 'К2', side: -1 });
+    S.devices.push({ ...S.devices[0]!, id: 'd2', name: 'К2', side: -1 } as Device);
     for (const [side, over, under] of [[1, 'К1', 'К2'], [-1, 'К2', 'К1']] as const) {
       const names = texts(renderElevation(scene(S, { side })));
       expect(names.indexOf(over)).toBeGreaterThan(names.indexOf(under));
@@ -257,7 +257,7 @@ describe('другото лице на стената', () => {
   });
 
   it('a click takes a Cable on this face before a device behind it', () => {
-    const S = cabled(); S.devices.push({ ...S.devices[0]!, id: 'd2', name: 'К2', side: -1, t: 0.5 });
+    const S = cabled(); S.devices.push({ ...S.devices[0]!, id: 'd2', name: 'К2', side: -1, t: 0.5 } as Device);
     expect(hitFace(S, face(S), 2, 0.3, 0.1)).toEqual({ kind: 'cable', id: 'c1' });
   });
 
@@ -366,7 +366,7 @@ describe('отиване до обект от Разгъвката', () => {
     const S = room();
     S.layout.walls.push({ id: 'w2', name: 'С2', x1: 0, y1: 0, x2: 0, y2: 3, th: 0.12, material: 'brick' });
     S.devices.push({ id: 'd2', type: 'frame', name: 'Кл1', wallId: 'w2', t: 0.5, side: -1, z: 1.1, ...frameFromTemplate('switch1', null) });
-    S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15, ip: 'IP20', group: null });
+    S.devices.push({ id: 'l1', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15, ip: 'IP20', group: null });
     S.cables.push({ id: 'c1', name: 'Каб1', kind: 'СВТ', cores: 3, section: 2.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'device', deviceId: 'd1' }, { kind: 'wall', wallId: 'w1', t: 0.25, z: 2.5, side: 1 }, { kind: 'ceiling', x: 1, y: 1 }] });
     S.cables.push({ id: 'c2', name: 'Каб2', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'wall', wallId: 'w2', t: 0.5, z: 2.5, side: -1 }, { kind: 'device', deviceId: 'd2' }] });
     S.cables.push({ id: 'c3', name: 'Каб3', kind: 'СВТ', cores: 3, section: 1.5, segments: [], color: '#cab', circuitId: null, points: [{ kind: 'ceiling', x: 1, y: 1 }, { kind: 'device', deviceId: 'l1' }] });
@@ -407,7 +407,7 @@ describe('отиване до обект от Разгъвката', () => {
 describe('стената на точка от Трасето', () => {
   it('is the wall and face of a wall point or of a wall device, and none on the ceiling', () => {
     const S = room();
-    S.devices.push({ id: 'l1', type: 'light', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15, ip: 'IP20', group: null });
+    S.devices.push({ id: 'l1', type: 'light', kind: 'pendant', name: 'Л1', wallId: null, z: null, x: 2, y: 1.5, power: 15, ip: 'IP20', group: null });
     expect(faceOfPoint(S, { kind: 'wall', wallId: 'w1', t: 0.5, z: 1, side: -1 })).toEqual({ wallId: 'w1', side: -1 });
     expect(faceOfPoint(S, { kind: 'device', deviceId: 'd1' })).toEqual({ wallId: 'w1', side: 1 });
     expect(faceOfPoint(S, { kind: 'device', deviceId: 'l1' })).toBeNull();

@@ -6,7 +6,7 @@ import { dragOnFace, fitFace, frameOf, hitFaceAll, isStructureDrag, pickFaceDrag
 import type { LiningAt, ZoneAt } from '@electro/shared/cavity.ts';
 import { BEAM_W, COLUMN_SIZE, columnPlace, selectableIn, structureEditableIn } from '@electro/shared/structure.ts';
 import type { Sheet } from './sheet.ts';
-import { dragDevice, lastDraftPt, placeZ } from './snap.ts';
+import { dragDevice, stripKind, lastDraftPt, placeZ, STRIP_IN_PLAN } from './snap.ts';
 import { app, beltsShown, snapOn, zone, type Selection, type Snap, focusScene, onStage } from './state.ts';
 import { cm, fmt } from '@electro/shared/util.ts';
 import { checkMarks } from '@electro/shared/validate.ts';
@@ -92,6 +92,7 @@ export function elevSheet(f: Frame | null): Sheet<FaceDrag> {
         return o ? { kind: 'hole', ...o } : { kind: 'say', text: 'Кликнете върху Греда, Колона или стоманобетонна стена' };
       }
       if (tool === 'wall') return { kind: 'say', text: 'Стените се чертаят в Плана или в 3D' };
+      if (stripKind()) return { kind: 'say', text: STRIP_IN_PLAN };
       if (isDeviceTool(tool)) { const s = place(f, tool, u, z); return s.ok ? { kind: 'place', tool, at: s } : { kind: 'say', text: s.label }; }
       if (tool === 'cable') { const s = snap(f, u, z); return s && { kind: 'cablePt', at: s }; }
       return null;
